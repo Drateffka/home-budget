@@ -466,14 +466,14 @@ pub fn create_profile(state: State<Db>, name: String, avatar: String, locale: St
 }
 
 #[tauri::command]
-pub fn open_profile(app: AppHandle, state: State<Db>, id: String) -> Res<()> {
+pub fn open_profile(app: AppHandle, state: State<Db>, id: String) -> Res<maintenance::DailyBackup> {
     let mut active = state.active.lock().map_err(err)?;
     *active = None;
     state.undo.lock().map_err(err)?.clear();
     let opened = open(&state.base, &id)?;
-    let _ = maintenance::daily_backup(&app, &opened.id, &opened.conn);
+    let backup = maintenance::daily_backup(&app, &opened.id, &opened.conn);
     *active = Some(opened);
-    Ok(())
+    Ok(backup)
 }
 
 #[tauri::command]

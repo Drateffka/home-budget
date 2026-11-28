@@ -1,4 +1,4 @@
-import { api, type AccountInput, type Profile, type Transaction } from './api';
+import { api, type AccountInput, type DailyBackup, type Profile, type Transaction } from './api';
 import { currentMonth, today } from './format';
 import { errorText, setLocale, t, type Locale } from './i18n/index.svelte';
 import { clearToasts, toast } from './toast.svelte';
@@ -74,7 +74,7 @@ export async function startApp() {
 }
 
 export async function openProfile(id: string) {
-  await api.openProfile(id);
+  const backup = await api.openProfile(id);
   closeQuickAdd();
   clearToasts();
   app.startupError = '';
@@ -83,6 +83,12 @@ export async function openProfile(id: string) {
   await loadAppState();
   app.phase = app.onboarding ? 'onboarding' : 'main';
   refresh();
+  toastDailyBackup(backup);
+}
+
+function toastDailyBackup(backup: DailyBackup) {
+  if (backup.status === 'fallback') toast.warning(t('backup.fallback', { custom: backup.custom, used: backup.used }));
+  if (backup.status === 'error') toast.error(t('backup.daily_failed', { error: backup.code }));
 }
 
 export async function createAndOpenProfile(name: string, avatar: Profile['avatar'], locale: Locale) {

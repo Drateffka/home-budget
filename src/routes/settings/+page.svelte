@@ -72,7 +72,7 @@
       },
       (e) => (recurringError = errorText(e)),
     );
-    api.listBackups().then((b) => (backups = b));
+    api.listBackups().then((b) => (backups = b)).catch(() => (backups = []));
     api.backupFolder().then((f) => (backupFolder = f));
   });
 
@@ -339,6 +339,9 @@
       <div class="folder" role="group" aria-label={t('settings.backup_folder')}>
         <span class="muted small">{t('settings.backup_folder')}{backupFolder && !backupFolder.custom ? ` (${t('settings.backup_folder_default')})` : ''}</span>
         <code class="folder-path" data-testid="backup-folder-path">{backupFolder?.path ?? ''}</code>
+        {#if backupFolder?.custom && !backupFolder.available}
+          <p class="folder-warning small" role="alert" data-testid="backup-folder-unavailable">{t('settings.backup_folder_unavailable')}</p>
+        {/if}
         <div class="row">
           <button class="btn" type="button" onclick={() => changeBackupFolder(false)}>{t('settings.backup_folder_change')}</button>
           {#if backupFolder?.custom}
@@ -539,6 +542,11 @@
   .folder-path {
     font-size: 13px;
     overflow-wrap: anywhere;
+  }
+
+  .folder-warning {
+    margin: 0;
+    color: var(--expense);
   }
 
   .check {

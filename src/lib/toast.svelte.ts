@@ -1,4 +1,4 @@
-export type ToastKind = 'success' | 'info' | 'error';
+export type ToastKind = 'success' | 'info' | 'warning' | 'error';
 
 export type ToastAction = { label: string; run: () => unknown };
 
@@ -18,7 +18,7 @@ function show(kind: ToastKind, text: string, options: { action?: ToastAction; du
   const id = nextId++;
   toasts.unshift({ id, kind, text, action: options.action ?? null });
   while (toasts.length > visibleLimit) dismissToast(toasts[toasts.length - 1].id);
-  if (kind !== 'error') timers.set(id, setTimeout(() => dismissToast(id), options.duration ?? successDuration));
+  if (kind !== 'error' && kind !== 'warning') timers.set(id, setTimeout(() => dismissToast(id), options.duration ?? successDuration));
   return id;
 }
 
@@ -36,5 +36,6 @@ export function clearToasts() {
 export const toast = {
   success: (text: string, options?: { action?: ToastAction; duration?: number }) => show('success', text, options),
   info: (text: string, options?: { action?: ToastAction; duration?: number }) => show('info', text, options),
+  warning: (text: string) => show('warning', text),
   error: (text: string, options?: { action?: ToastAction }) => show('error', text, options),
 };

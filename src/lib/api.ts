@@ -190,13 +190,16 @@ export interface BackupFile {
 export interface BackupFolder {
   path: string;
   custom: boolean;
+  available: boolean;
 }
+
+export type DailyBackup = { status: 'ok' } | { status: 'fallback'; custom: string; used: string } | { status: 'error'; code: string };
 
 export const api = {
   appState: () => invoke<AppState>('app_state'),
   listProfiles: () => invoke<ProfilesState>('list_profiles'),
   createProfile: (name: string, avatar: Avatar, locale: string) => invoke<Profile>('create_profile', { name, avatar, locale }),
-  openProfile: (id: string) => invoke<void>('open_profile', { id }),
+  openProfile: (id: string) => invoke<DailyBackup>('open_profile', { id }),
   renameProfile: (id: string, name: string, avatar: Avatar) => invoke<Profile>('rename_profile', { id, name, avatar }),
   setShowPicker: (show: boolean) => invoke<void>('set_show_picker', { show }),
   exportProfile: (id: string) => invoke<string | null>('export_profile', { id }),

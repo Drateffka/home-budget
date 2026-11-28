@@ -143,17 +143,55 @@ pub fn write_backup(conn: &Connection, dir: &Path, suffix: &str) -> Res<PathBuf>
     Ok(path)
 }
 
-pub fn daily_backup(app: &AppHandle, profile: &str, conn: &Connection) -> Res<()> {
-    let dir = backup_folder_in(&files_root(app)?, profile, conn)?;
-    let today: String = conn.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0)).map_err(err)?;
-    let has_today = backup_files(&dir)
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum DailyBackup {
+    Ok,
+    Fallback { custom: String, used: String },
+    Error { code: String },
+}
+
+fn backup_once_today(conn: &Connection, dir: &Path, today: &str) -> Res<()> {
+    fs::create_dir_all(dir).map_err(err)?;
+    let has_today = backup_files(dir)
         .iter()
         .any(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&format!("{BACKUP_PREFIX}{today}"))));
-    let has_data: i64 = conn.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0)).map_err(err)?;
-    if !has_today && has_data > 0 {
-        write_backup(conn, &dir, "")?;
+    if !has_today {
+        write_backup(conn, dir, "")?;
     }
     Ok(())
+}
+
+pub fn daily_backup_in(root: &Path, profile: &str, conn: &Connection) -> DailyBackup {
+    let prepared = conn
+        .query_row("SELECT date('now', 'localtime'), (SELECT COUNT(*) FROM accounts)", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+        .map_err(err);
+    let today = match prepared {
+        Ok((_, 0)) => return DailyBackup::Ok,
+        Ok((today, _)) => today,
+        Err(code) => return DailyBackup::Error { code },
+    };
+    let default = folder_in(root, profile, "backups");
+    let Some(custom) = custom_backup_dir(conn).map(|c| c.join(profile)) else {
+        return match backup_once_today(conn, &default, &today) {
+            Ok(()) => DailyBackup::Ok,
+            Err(code) => DailyBackup::Error { code },
+        };
+    };
+    if backup_once_today(conn, &custom, &today).is_ok() {
+        return DailyBackup::Ok;
+    }
+    match backup_once_today(conn, &default, &today) {
+        Ok(()) => DailyBackup::Fallback { custom: custom.to_string_lossy().into_owned(), used: default.to_string_lossy().into_owned() },
+        Err(code) => DailyBackup::Error { code },
+    }
+}
+
+pub fn daily_backup(app: &AppHandle, profile: &str, conn: &Connection) -> DailyBackup {
+    match files_root(app) {
+        Ok(root) => daily_backup_in(&root, profile, conn),
+        Err(code) => DailyBackup::Error { code },
+    }
 }
 
 #[derive(Serialize)]
@@ -219,12 +257,18 @@ pub fn open_folder(app: AppHandle, state: State<Db>, name: String) -> Res<()> {
 pub struct BackupFolder {
     path: String,
     custom: bool,
+    available: bool,
 }
 
 #[tauri::command]
 pub fn backup_folder(app: AppHandle, state: State<Db>) -> Res<BackupFolder> {
-    let custom = with_conn(&state, |conn| Ok(custom_backup_dir(conn).is_some()))?;
-    Ok(BackupFolder { path: active_backup_folder(&app, &state)?.to_string_lossy().into_owned(), custom })
+    let root = files_root(&app)?;
+    let guard = state.active.lock().map_err(err)?;
+    let active = guard.as_ref().ok_or("no_profile")?;
+    let custom = custom_backup_dir(&active.conn);
+    let target = backup_target(&root, &active.id, custom.as_deref());
+    let available = ensure_writable(&target).is_ok();
+    Ok(BackupFolder { path: target.to_string_lossy().into_owned(), custom: custom.is_some(), available })
 }
 
 #[tauri::command]
@@ -394,6 +438,61 @@ mod tests {
         let mut found: Vec<String> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         found.sort();
         found
+    }
+
+    fn with_account(conn: &Connection) {
+        conn.execute("INSERT INTO accounts (name, type, currency, opening_date) VALUES ('PKO', 'current', 'PLN', '2026-01-01')", []).unwrap();
+    }
+
+    #[test]
+    fn daily_backup_uses_an_available_custom_folder() {
+        let root = temp_root("daily-ok");
+        let conn = profile_conn(&root);
+        with_account(&conn);
+        let custom = root.join("OneDrive");
+        change_backup_folder(&conn, &root, "anna-1", Some(&custom), false).unwrap();
+        assert_eq!(daily_backup_in(&root, "anna-1", &conn), DailyBackup::Ok);
+        assert_eq!(backup_files(&custom.join("anna-1")).len(), 1);
+        assert!(backup_files(&folder_in(&root, "anna-1", "backups")).is_empty());
+        assert_eq!(daily_backup_in(&root, "anna-1", &conn), DailyBackup::Ok);
+        assert_eq!(backup_files(&custom.join("anna-1")).len(), 1);
+        drop(conn);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn daily_backup_falls_back_to_the_default_folder_when_the_custom_one_is_unavailable() {
+        let root = temp_root("daily-fallback");
+        let conn = profile_conn(&root);
+        with_account(&conn);
+        let blocker = root.join("offline-drive");
+        fs::write(&blocker, "x").unwrap();
+        let custom = blocker.join("Budget");
+        store_backup_dir(&conn, Some(&custom)).unwrap();
+        let default = folder_in(&root, "anna-1", "backups");
+        let expected = DailyBackup::Fallback {
+            custom: custom.join("anna-1").to_string_lossy().into_owned(),
+            used: default.to_string_lossy().into_owned(),
+        };
+        assert_eq!(daily_backup_in(&root, "anna-1", &conn), expected);
+        assert_eq!(backup_files(&default).len(), 1);
+        assert_eq!(custom_backup_dir(&conn), Some(custom.clone()));
+        assert_eq!(daily_backup_in(&root, "anna-1", &conn), expected);
+        assert_eq!(backup_files(&default).len(), 1);
+        drop(conn);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn daily_backup_reports_an_error_when_no_folder_works() {
+        let root = temp_root("daily-error");
+        let conn = profile_conn(&root);
+        with_account(&conn);
+        let blocker = root.join("Bad Boy Budget");
+        fs::write(&blocker, "x").unwrap();
+        assert!(matches!(daily_backup_in(&root, "anna-1", &conn), DailyBackup::Error { .. }));
+        drop(conn);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -14,7 +14,7 @@
     };
   });
 
-  const icons = { success: 'check', info: 'info', error: 'alert' };
+  const icons = { success: 'check', info: 'info', warning: 'alert', error: 'alert' };
 
   function runAction(item: Toast) {
     dismissToast(item.id);
@@ -25,7 +25,7 @@
 {#if docked ? toasts.length > 0 : toastDock.count === 0}
   <div class="toasts" class:docked>
     {#each toasts as item (item.id)}
-      <div class="toast {item.kind}" role={item.kind === 'error' ? 'alert' : 'status'}>
+      <div class="toast {item.kind}" role={item.kind === 'error' || item.kind === 'warning' ? 'alert' : 'status'}>
         <span class="mark"><Icon name={icons[item.kind]} size={20} stroke={2} /></span>
         <span class="text">{item.text}</span>
         {#if item.action}
@@ -78,6 +78,7 @@
     border-left-color: var(--muted);
   }
 
+  .toast.warning,
   .toast.error {
     border-left-color: var(--expense);
   }
@@ -92,6 +93,7 @@
     color: var(--muted);
   }
 
+  .warning .mark,
   .error .mark {
     color: var(--expense);
   }
