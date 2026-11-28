@@ -252,3 +252,10 @@ None of the first candidates were accepted. New candidates based on the owner's 
   - Open points:
     - A manual `workflow_dispatch` run from `main` would create a draft release for the tag name `main`. Using `tagName: v__VERSION__` would avoid this.
     - The BBB-023 "Done when" still mentions installing on a MacBook, which now belongs to BBB-021.
+
+## 2026-11-28 (phase 3 retest)
+
+- Tester retest of 0.0.3 at `78ee4e2`: cargo 58/58, check clean, E2E 96/96 in batches, upgrade of a copy of the owner's 0.0.2 data into the first profile verified.
+- Done: TST-010, BBB-024, BBB-025, BBB-028, BBB-068, BBB-069. New bugs: TST-011 (profiles sharing a custom backup folder mix their backups), TST-012 (daily backup silently skipped when the custom folder is unavailable), TST-013 (failed undo drops the entry), TST-014 (account undo bypasses the case-insensitive name rule), TST-015 (all-months search hangs on an error).
+- Accepted as designed: a manual backup counts as the day's backup; category delete in Settings has no confirmation because Undo covers it (once TST-013 is fixed).
+

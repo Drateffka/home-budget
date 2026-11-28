@@ -52,7 +52,7 @@ Test data sets:
 | ID | P | Method | Case | Expected |
 |---|---|---|---|---|
 | GEN-01 | P1 | E2E | First start with no data | Welcome screen with logo, PL/EN choice, "Start" |
-| GEN-02 | P1 | E2E | Choose EN on welcome, start | UI in English; default categories in English (Housing ... Other income); redirected to Accounts with the new-account form open |
+| GEN-02 | P1 | E2E | Choose EN on welcome, start | UI in English; default categories in English (Housing ... Other income); the onboarding wizard opens (BBB-024) and after it the app is usable without visiting Accounts |
 | GEN-03 | P2 | E2E | Choose PL, start | Polish UI and Polish categories (Mieszkanie ... Inne przychody) |
 | GEN-04 | P2 | E2E | Change language in Settings | Whole UI switches at once, number and date format follow (1 234,56 zł vs PLN 1,234.56); user data (category names) not translated |
 | GEN-05 | P2 | E2E | Restart after language change | Language kept |
@@ -238,7 +238,7 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 
 | ID | P | Method | Case | Expected |
 |---|---|---|---|---|
-| BAK-01 | P1 | E2E | First start of the day with data | One automatic backup in `Documents\Bad Boy Budget\backups`; a second start the same day adds none |
+| BAK-01 | P1 | E2E | First start of the day with data | One automatic backup in `Documents\Bad Boy Budget\backups\<profile-id>` (or the chosen folder, BBB-029); a second start the same day adds none |
 | BAK-02 | P2 | E2E | First start with no accounts | No backup created |
 | BAK-03 | P1 | E2E | "Back up now" | New file in the list with size; message with the path |
 | BAK-04 | P1 | E2E | Restore an older backup | Confirm dialog; current data saved as `...-before-restore.db`; data equals the backup; UI refreshed without restart |
@@ -255,7 +255,7 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 
 | ID | P | Method | Case | Expected |
 |---|---|---|---|---|
-| EXP-01 | P1 | E2E | Export the current year in PL | File in `Documents\Bad Boy Budget\export`; UTF-8 BOM, `;`, decimal comma, Polish header |
+| EXP-01 | P1 | E2E | Export the current year in PL | File in `Documents\Bad Boy Budget\export\<profile-id>`; UTF-8 BOM, `;`, decimal comma, Polish header |
 | EXP-02 | P2 | E2E | Export all years | Every transaction present |
 | EXP-03 | P2 | E2E | Export in EN | `,` separator, decimal dot, English header |
 | EXP-04 | P1 | E2E | Split transaction | One row per line; line amounts sum to the total |
@@ -296,10 +296,10 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 
 | ID | P | Method | Case | Expected |
 |---|---|---|---|---|
-| PRF-01 | P1 | E2E | First start: language PL then EN, name "Anna", avatar plum, "Let's go" | Name prefilled "Mój budżet" / "My budget" by language, sage preselected; profile created and opened with the new account form; sidebar shows "Anna" and "Switch profile"; `profiles.json` has one profile (`anna-` + 8 chars, `odi-plum`) as `last_profile`; `profiles/<id>/budget.db` exists, no root `budget.db`; English categories |
+| PRF-01 | P1 | E2E | First start: language PL then EN, name "Anna", avatar plum, "Let's go" | Name prefilled "Mój budżet" / "My budget" by language, sage preselected; profile created and opened in the onboarding wizard (BBB-024); sidebar shows "Anna" and "Switch profile"; `profiles.json` has one profile (`anna-` + 8 chars, `odi-plum`) as `last_profile`; `profiles/<id>/budget.db` exists, no root `budget.db`; English categories |
 | PRF-01b | P2 | E2E | First start with a blank profile name | "Enter a name."; no profile opened |
 | PRF-02 | P1 | E2E | Restart with one profile | Picker "Who is budgeting today?" with a tile (120 px Odi avatar in its colour, name) and "Add profile"; tile is keyboard focusable; Enter opens the profile on the Dashboard |
-| PRF-03 | P1 | E2E | Picker: Add profile with empty name, Esc, then "Kuba", blue, Polski | "Enter a name."; Esc closes without a profile; created and opened with the account form in Polish and Polish categories; registry has 2 profiles; after a restart the picker is in Polish ("Kto dziś budżetuje?") with both tiles |
+| PRF-03 | P1 | E2E | Picker: Add profile with empty name, Esc, then "Kuba", blue, Polski | "Enter a name."; Esc closes without a profile; created and opened in the onboarding wizard in Polish with Polish categories; registry has 2 profiles; after a restart the picker is in Polish ("Kto dziś budżetuje?") with both tiles |
 | PRF-04 | P1 | E2E | Two profiles with their own accounts and transactions; Back up now and Export in each; switch from the sidebar | Each profile shows only its own accounts and transactions; backups and exports land only in `Bad Boy Budget/backups/<id>/` and `.../export/<id>/` of the active profile; none in `backups/` itself; switching back sets `last_profile` |
 | PRF-05 | P1 | E2E | Restart and open a profile with data, twice the same day | One daily backup in `backups/<id>/` after the first open; none added by the second |
 | PRF-06 | P1 | E2E | "Show profile picker on start" off, restart; on again, restart | Off: `show_picker` false, the last profile opens directly with its data, toggle shown off; on: picker shown again |
@@ -388,12 +388,24 @@ Found by reading the code, then reproduced with E2E on 2026-11-28. Column "Resul
 - Result: TST-003 to TST-009, BBB-071 and BBB-030 Done; phase 1 back to Done; BBB-016 Done. Phase 2 stays In test only because of BBB-021 (needs the first push, BBB-023, owner).
 - Gaps for the next round: no E2E for toasts while a dialog is open; TST-009 checked with `setViewportSize`, the owner should confirm on the real window.
 
+### 2026-11-28, retest of phase 3 and TST-010 (v0.0.3, commit 78ee4e2)
+
+- `cargo test` 58 passed; `npm run check` 0 errors; fresh `npm run build:e2e`.
+- E2E in batches, one spec per command: smoke 6, layout 3, toasts 4, transactions 19, recurring 6, data 13, profiles 20, onboarding 15, search 3, undo 7: 96/96 passed; the real-data guard (GEN-17) stayed green.
+- Upgrade check: a copy of the owner's real 0.0.2 data (`budget.db` with a 1 MB WAL and one backup) in a temp `BBB_DATA_DIR` became one profile "Mój budżet"; `user_version` 2; 2 accounts, 5 transactions and the settings kept; the backup moved to `backups/<profile-id>`; root `budget.db` gone.
+- Code review: `profiles.rs`, `maintenance.rs`, `commands.rs` (undo, search, account delete, onboarding), Month view. New bugs TST-011 to TST-015.
+- Result: TST-010, BBB-024, BBB-025, BBB-028, BBB-068, BBB-069 Done. BBB-026 (TST-013, TST-014) and BBB-029 (TST-011, TST-012) stay In test. BBB-027 waits for the owner's installer check on a 0.0.3 bundle. BBB-023 waits for the owner's push and tag.
+- Plan rows updated for the new flows: GEN-02, PRF-01, PRF-03 (onboarding wizard), BAK-01, EXP-01 (per-profile folders).
+
 ## 10. Owner checks at the end of the iteration
 
 Collected for the owner's own test after phases 0-3 (report at the end of the iteration):
 
 - TST-009: the quick-add dialog fits the real window without scrolling (E2E only checks emulated sizes).
 - TST-010: the app window is fully visible above the taskbar on first start.
+- BBB-027: install the 0.0.3 `-setup.exe` over 0.0.2: installer and uninstaller screens in Polish (English selectable); the existing data opens as the first profile; version 0.0.3 under the logo.
+- BBB-068/069/024: create a second profile, go through the onboarding wizard, export it to `.bbb`, import it back, delete the copy (typing its name).
+- BBB-023: the first push and the `v0.0.3` tag (owner only, steps in `docs/release/v0.0.3.md`).
 
 ## 11. Reporting
 

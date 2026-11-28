@@ -26,7 +26,7 @@
 | 0 | - | Analysis and design | Done |
 | 1 | 0.0.1 | Foundation | Done |
 | 2 | 0.0.2 | Everyday use | Done |
-| 3 | 0.0.3 | Stabilisation and distribution | To do |
+| 3 | 0.0.3 | Stabilisation and distribution | In test |
 | 4 | 0.1.0 | Assets and properties | To do |
 | 5 | 0.2.0 | Bills control | To do |
 | 6 | 0.3.0 | Vehicles | To do |
@@ -80,16 +80,16 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
 | BBB-023 | First push and tagged release | S | release notes and owner checklist ready (docs/release/v0.0.3.md); the owner pushes and tags `v0.0.3`, CI builds the Windows installers (macOS check moved to BBB-021, phase 10) | In test |
-| BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first | In test |
-| BBB-025 | Search across all months | S | Search in the Month view can switch to "all months" and shows the month of each result | In test |
+| BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first | Done |
+| BBB-025 | Search across all months | S | Search in the Month view can switch to "all months" and shows the month of each result | Done |
 | BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds | In test |
 | BBB-027 | Polish installer | S | The Windows installer and uninstaller speak Polish (English selectable) | In test |
-| BBB-028 | Account safeguards | S | Archiving an account with a non-zero balance warns; an account without transactions can be deleted | In test |
+| BBB-028 | Account safeguards | S | Archiving an account with a non-zero balance warns; an account without transactions can be deleted | Done |
 | BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) | In test |
 | BBB-030 | Fixes from the v0.0.2 manual test | - | All TST items found in v0.0.2 are fixed or moved | Done |
-| BBB-068 | Profiles | L | At start a Netflix-style picker shows profile tiles (avatar + name) and "Add profile"; each profile is a separate SQLite file (app data dir `profiles/<id>/budget.db`, registry `profiles.json` with id, name, avatar, created); the existing `budget.db` is migrated into the first profile; switch profile from the sidebar; option "show the picker on start" (default on; off = open the last profile); backups per profile (ADR-0019) | In test |
+| BBB-068 | Profiles | L | At start a Netflix-style picker shows profile tiles (avatar + name) and "Add profile"; each profile is a separate SQLite file (app data dir `profiles/<id>/budget.db`, registry `profiles.json` with id, name, avatar, created); the existing `budget.db` is migrated into the first profile; switch profile from the sidebar; option "show the picker on start" (default on; off = open the last profile); backups per profile (ADR-0019) | Done |
 | BBB-071 | Success toasts | S | Successful actions (backup made, backup restored, CSV exported, NBP rates fetched, settings saved) show a visible toast for a few seconds, not only a small text line; errors stay visible until closed; one shared toast component, later reused by BBB-026 (undo) | Done |
-| BBB-069 | Profile export, import and delete | M | Export a profile to a single file (`.bbb`, a SQLite copy); import such a file as a new profile (name editable); delete a profile only after a confirmation dialog in which the user types the profile name; deletion removes the profile file (a last backup is kept in the backups folder) | In test |
+| BBB-069 | Profile export, import and delete | M | Export a profile to a single file (`.bbb`, a SQLite copy); import such a file as a new profile (name editable); delete a profile only after a confirmation dialog in which the user types the profile name; deletion removes the profile file (a last backup is kept in the backups folder) | Done |
 
 ## Phase 4: Assets and properties, v0.1.0
 
@@ -178,7 +178,12 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-007 | Duplicate account name shows a raw database error | 0.0.2 | 0.0.3 | Done |
 | TST-008 | Copy budget from previous month overwrites without confirmation | 0.0.2 | 0.0.3 | Done |
 | TST-009 | Quick-add dialog is taller than the window and needs scrolling | 0.0.2 | 0.0.3 | Done |
-| TST-010 | First window is bigger than the screen and its bottom hides under the taskbar | 0.0.2 | 0.0.3 | In test |
+| TST-010 | First window is bigger than the screen and its bottom hides under the taskbar | 0.0.2 | 0.0.3 | Done |
+| TST-011 | Profiles sharing a custom backup folder see, prune and restore each other's backups | 0.0.3 | | To do |
+| TST-012 | Daily backup is silently skipped when the custom backup folder is unavailable | 0.0.3 | | To do |
+| TST-013 | A failed undo drops the undo entry, so the deleted transaction is lost for good | 0.0.3 | | To do |
+| TST-014 | Undo of a deleted account bypasses the case-insensitive unique name rule | 0.0.3 | | To do |
+| TST-015 | All-months search hangs without a message when the search command fails | 0.0.3 | | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
@@ -228,13 +233,6 @@ Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/`
 - **Expected:** the whole dialog (kind, amount, category, accounts, date, description, Repeat, buttons) fits without scrolling; Save is visible at once; splitting into 3+ lines may scroll only the lines area.
 - **Actual:** the dialog is taller than the window and must be scrolled to reach the fields and buttons at the bottom (the Repeat row added in 0.0.2 made it longer).
 - **Hint:** a more compact layout (e.g. date, account and repeat in one row, smaller amount field, hint text shortened), checked at the minimum window size 960x640 too.
-## Ideas (not planned yet)
-
-- Sync between family members' computers.
-- Shared household budget across several people.
-- Attachments (receipt photos, invoices) on transactions.
-- Meter readings for utilities (open question 1).
-
 ### TST-010 (P2, BBB-009)
 
 - **Found by:** the owner, 2026-11-28; measured by the tester.
@@ -244,3 +242,41 @@ Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/`
 - **Actual:** `tauri.conf.json` asks for 1360x880. Windows clamps it to the screen, not to the work area: the window opens at y=30 with a 1283x700 content area, so about 60 px at the bottom (and the KPI or Save buttons on short screens) are under the taskbar until the user maximizes the window.
 - **Note:** the TST-009 E2E tests use `setViewportSize` and do not catch this; a test should read `screen.availHeight` against the real window (`screenY + outerHeight`).
 
+Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code read of `maintenance.rs`; TST-013 to TST-015 from a code review of `commands.rs` and the Month view.
+
+### TST-011 (P2, BBB-029, BBB-068)
+
+- **Steps:** profiles Anna and Jan; in both, Settings > Backups > choose the same folder (e.g. `OneDrive\Budget`); make backups in both; in Anna open the backup list and restore Jan's newest backup.
+- **Expected:** each profile lists, prunes and restores only its own backups, even in a shared folder (e.g. a per-profile subfolder or the profile id in the file name).
+- **Actual:** backup names are `backup-<timestamp>.db` with no profile, so Anna lists Jan's backups and restoring one replaces Anna's data with Jan's; the 30-file limit counts both profiles, so Jan's daily backups prune Anna's, including the `-before-delete` backup left by a deleted profile.
+
+### TST-012 (P2, BBB-029)
+
+- **Steps:** choose a custom backup folder on a drive or OneDrive path, then make it unavailable (disconnect the drive, rename the folder's parent so it cannot be created); start the app with data.
+- **Expected:** the daily backup still happens (fallback to the default folder) and a toast says the chosen folder was unavailable; Settings shows the problem.
+- **Actual:** `daily_backup` fails on `create_dir_all` and the error is ignored in `open_profile` (`let _ =`), so no backup is made and nothing is shown.
+
+### TST-013 (P2, BBB-026)
+
+- **Steps:** category "Cinema" used only by transaction T; delete T (Undo toast 1); delete "Cinema" in Settings (Undo toast 2); click Undo on toast 1, then Undo on toast 2, then try to restore T again.
+- **Expected:** a failed undo keeps the entry so it can be tried again once the category is back (or the restore order is handled).
+- **Actual:** `UndoLog::take` removes the entry before `restore` runs; the restore fails on the foreign key ("can no longer be undone") and T is lost for good. Same for a transaction followed by its account.
+
+### TST-014 (P3, BBB-026, BBB-010)
+
+- **Steps:** delete account "PKO"; create account "pko"; click Undo on the first toast.
+- **Expected:** "This can no longer be undone" (the name is taken, case-insensitively, as `write_account` checks).
+- **Actual:** the raw insert passes the case-sensitive `UNIQUE` constraint and there are two accounts, "PKO" and "pko".
+
+### TST-015 (P3, BBB-025)
+
+- **Steps:** Month view, search scope "All months", type a query while the backend returns an error (e.g. `no_profile` during a profile switch).
+- **Expected:** an error toast or message; the list is usable again.
+- **Actual:** `api.searchTransactions(...).then(...)` in `src/routes/month/+page.svelte` has no `catch`: unhandled rejection, `searchPending` stays true and the list stays blank.
+
+## Ideas (not planned yet)
+
+- Sync between family members' computers.
+- Shared household budget across several people.
+- Attachments (receipt photos, invoices) on transactions.
+- Meter readings for utilities (open question 1).
