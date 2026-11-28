@@ -1,6 +1,36 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { test, expect } from './fixtures';
-import { addTransaction, createAccount, goTo, kpi, quickAdd, startApp, startWithAccount } from './helpers';
+import type { Page } from '@playwright/test';
+import { addTransaction, createAccount, firstOfMonth, goTo, kpi, quickAdd, startApp, startWithAccount } from './helpers';
+
+async function setPlan(page: Page, category: string, value: string) {
+  const field = page.getByLabel(`Plan: ${category}`, { exact: true });
+  await field.fill(value);
+  await field.press('Tab');
+  await expect(field).toHaveValue(value === '' ? '' : `${value}.00`);
+}
+
+async function previousMonth(page: Page) {
+  const title = await page.getByRole('heading', { level: 1 }).innerText();
+  await page.getByRole('button', { name: 'Previous month', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(title);
+}
+
+async function nextMonth(page: Page) {
+  const title = await page.getByRole('heading', { level: 1 }).innerText();
+  await page.getByRole('button', { name: 'Next month', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(title);
+}
+
+function answerDialogs(page: Page) {
+  const state = { accept: true, messages: [] as string[] };
+  page.on('dialog', (dialog) => {
+    state.messages.push(dialog.message());
+    void (state.accept ? dialog.accept() : dialog.dismiss());
+  });
+  return state;
+}
+
 
 test('CAT-07 merge moves transactions and archives the source', async ({ page }) => {
   await startWithAccount(page);
@@ -13,29 +43,96 @@ test('CAT-07 merge moves transactions and archives the source', async ({ page })
   await expect(page.getByRole('button', { name: /Flowers/ })).toContainText('Other');
 });
 
-test('CAT-06 deleting a category with only a budget plan (TST-006)', async ({ page }) => {
+test('CAT-06 a category with only a budget plan offers archive and merge, not delete (TST-006)', async ({ page }) => {
   await startWithAccount(page);
   await goTo(page, 'Budget');
-  await page.getByLabel('Plan: Gifts').fill('100');
-  await page.getByLabel('Plan: Gifts').press('Tab');
+  await setPlan(page, 'Gifts', '100');
   await goTo(page, 'Settings');
-  await page.getByRole('button', { name: 'Delete: Gifts' }).click();
+  const row = page.locator('.cat', { has: page.locator('.name', { hasText: /^Gifts$/ }) });
+  await expect(row).toBeVisible();
+  await expect(row.locator('.usage')).toHaveText('0 lines · plan');
+  await expect(page.getByRole('button', { name: 'Delete: Gifts', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Archive: Gifts', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Merge into… Gifts', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Archive: Gifts', exact: true }).click();
+  await expect(page.locator('.cat.archived', { hasText: 'Gifts' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('BUD-03 copy from previous month asks before overwriting (TST-008)', async ({ page }) => {
+test('BUD-03 copy when the previous month has no plan keeps the current plan and says so (TST-008)', async ({ page }) => {
   await startWithAccount(page);
   await goTo(page, 'Budget');
-  await page.getByLabel('Plan: Food').fill('500');
-  await page.getByLabel('Plan: Food').press('Tab');
-  let asked = false;
-  page.once('dialog', (d) => {
-    asked = true;
-    d.dismiss();
-  });
+  await setPlan(page, 'Food', '500');
+  const dialogs = answerDialogs(page);
   await page.getByRole('button', { name: 'Copy plan from previous month' }).click();
-  await expect(page.getByLabel('Plan: Food')).toHaveValue('500.00');
-  expect(asked).toBe(true);
+  await expect(page.getByRole('status').filter({ hasText: 'Previous month has no plan' })).toBeVisible();
+  await expect(page.getByLabel('Plan: Food', { exact: true })).toHaveValue('500.00');
+  expect(dialogs.messages).toEqual([]);
+});
+
+test('BUD-03b copy asks before replacing an existing plan; Cancel keeps it, OK replaces it (TST-008)', async ({ page }) => {
+  await startWithAccount(page);
+  await goTo(page, 'Budget');
+  await previousMonth(page);
+  await setPlan(page, 'Food', '300');
+  await nextMonth(page);
+  const dialogs = answerDialogs(page);
+  const copied = page.getByRole('status').filter({ hasText: /Plan copied from the previous month/ });
+  await page.getByRole('button', { name: 'Copy plan from previous month' }).click();
+  await expect(page.getByLabel('Plan: Food', { exact: true })).toHaveValue('300.00');
+  await expect(copied).toBeVisible();
+  expect(dialogs.messages).toEqual([]);
+  await setPlan(page, 'Food', '500');
+  dialogs.accept = false;
+  await page.getByRole('button', { name: 'Copy plan from previous month' }).click();
+  await expect.poll(() => dialogs.messages.length).toBe(1);
+  await expect(page.getByLabel('Plan: Food', { exact: true })).toHaveValue('500.00');
+  await expect(copied).toHaveCount(0);
+  dialogs.accept = true;
+  await page.getByRole('button', { name: 'Copy plan from previous month' }).click();
+  await expect.poll(() => dialogs.messages.length).toBe(2);
+  await expect(page.getByLabel('Plan: Food', { exact: true })).toHaveValue('300.00');
+  await expect(copied).toBeVisible();
+});
+
+test('BUD-03c copy replaces the current plan, it does not merge (TST-008)', async ({ page }) => {
+  await startWithAccount(page);
+  await goTo(page, 'Budget');
+  await previousMonth(page);
+  await setPlan(page, 'Food', '300');
+  await nextMonth(page);
+  await setPlan(page, 'Food', '500');
+  await setPlan(page, 'Gifts', '100');
+  const dialogs = answerDialogs(page);
+  await page.getByRole('button', { name: 'Copy plan from previous month' }).click();
+  await expect(page.getByLabel('Plan: Food', { exact: true })).toHaveValue('300.00');
+  await expect(page.getByLabel('Plan: Gifts', { exact: true })).toHaveValue('');
+  expect(dialogs.messages).toHaveLength(1);
+  expect(dialogs.messages[0]).toMatch(/^Replace the plan for .+ with the plan from .+\?$/);
+  expect(dialogs.messages[0]).not.toMatch(/\badd\b/i);
+});
+
+test('BUD-04b set from averages asks only when the month already has a plan (TST-008)', async ({ page }) => {
+  await startWithAccount(page);
+  await addTransaction(page, { amount: '300', category: 'Food', description: 'Groceries', date: firstOfMonth(1) });
+  await goTo(page, 'Budget');
+  const food = page.getByLabel('Plan: Food', { exact: true });
+  await expect(food).toHaveValue('');
+  const dialogs = answerDialogs(page);
+  await page.getByRole('button', { name: 'Set from averages' }).click();
+  await expect(food).not.toHaveValue('');
+  expect(dialogs.messages).toEqual([]);
+  const average = await food.inputValue();
+  await setPlan(page, 'Food', '999');
+  dialogs.accept = false;
+  await page.getByRole('button', { name: 'Set from averages' }).click();
+  await expect.poll(() => dialogs.messages.length).toBe(1);
+  await expect(food).toHaveValue('999.00');
+  dialogs.accept = true;
+  await page.getByRole('button', { name: 'Set from averages' }).click();
+  await expect.poll(() => dialogs.messages.length).toBe(2);
+  await expect(food).toHaveValue(average);
+  expect(dialogs.messages[0]).toMatch(/^Replace the plan for .+ with values from the averages\?$/);
 });
 
 test('ACC-06 changing a rate does not change history', async ({ page }) => {

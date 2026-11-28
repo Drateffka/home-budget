@@ -62,6 +62,8 @@ Test data sets:
 | GEN-09 | P3 | M | Window resize to the minimum 960x640 | No overlapping or cut-off controls |
 | GEN-10 | P3 | M | Work offline (network off) | App starts, font (Manrope) renders, no errors |
 | GEN-11 | P2 | E2E | Every string in both languages | No visible raw keys like `tx.repeat` on any screen in PL and EN |
+| GEN-12 | P2 | E2E | Success toasts: "Back up now", "Export to CSV", theme change (BBB-071) | Toast with `role="status"` and the message (backup path, file path, "Settings saved"); still visible after 1,5 s, gone by itself within 6 s |
+| GEN-13 | P2 | E2E | Error toast: restore a backup whose file was deleted meanwhile (BBB-071) | Toast with `role="alert"` and "Not found."; still visible after 7 s; gone after its "Close" button |
 
 ### 5.2 Accounts and exchange rates (BBB-010, BBB-018)
 
@@ -70,6 +72,7 @@ Test data sets:
 | ACC-01 | P1 | E2E | Create a PLN current account with opening balance 1 000,00 | Listed under its type; balance 1 000,00 zł; net worth in KPI 1 000 zł |
 | ACC-02 | P2 | E2E | Empty account name | Error "name required"; nothing saved |
 | ACC-03 | P2 | E2E | Duplicate account name | Translated error message, not a raw SQLite text (see D-05) |
+| ACC-03b | P3 | E2E | Rename an account to its own name, then to the same name in another case (TST-007) | Both saves succeed, no error |
 | ACC-04 | P1 | E2E | EUR account without any EUR rate | Balance in PLN missing or flagged; KPI shows the missing-rate state; adding a transaction gives "missing rate" |
 | ACC-05 | P1 | E2E | Set EUR rate 4,30 for today | Base balance = balance x 4,30; net worth updated |
 | ACC-06 | P1 | E2E + U | Change the rate after transactions exist | Historical income/expenses in base currency unchanged (ADR-0003); only balance valuation changes |
@@ -128,6 +131,8 @@ Test data sets:
 | TX-20 | P3 | E2E | Large amount 9 999 999,99 | Saved and shown exactly, no rounding |
 | TX-21 | P2 | E2E | No accounts at all, press N | Message "no accounts"; save not possible |
 | TX-22 | P2 | E2E | Double-click Save | Exactly one transaction created |
+| TX-23 | P2 | E2E | Quick add at 1360x880 (viewport emulation), expense and transfer PLN -> EUR with Repeat (TST-009) | Whole dialog inside the viewport; title and Save visible and not covered; nothing scrolls |
+| TX-24 | P3 | E2E | Quick add at 960x640 (viewport emulation): expense, transfer PLN -> EUR, expense with 3 split lines and Repeat (TST-009) | Dialog inside the viewport; title and Save visible and not covered, also after scrolling the middle to the bottom; only the middle part may scroll |
 
 ### 5.5 Split lines (BBB-017, ADR-0007)
 
@@ -188,7 +193,10 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | BUD-01 | P1 | E2E | Plan per category, real, left, % used | Expense left = plan - real; income missing = plan - real; colours by favourable result |
 | BUD-02 | P2 | E2E | Clear a plan | Plan removed (not 0) |
 | BUD-03 | P1 | E2E | Copy from previous month with overwrite confirmation | Previous plans copied; existing plans replaced only after confirmation |
+| BUD-03b | P1 | E2E | Copy when both months have plans; empty current month first (TST-008) | Empty current month: copied without a question; with a plan: confirmation; Cancel keeps the values, OK replaces them; "Plan copied" toast |
+| BUD-03c | P1 | E2E | Previous month plans only Food, current plans Food and Gifts; copy, OK (TST-008) | Current month equals the previous one (Gifts plan removed, no merge); question says "Replace", not "add" |
 | BUD-04 | P2 | E2E | Set from average | Average over the last 6 months with data (as in Excel) |
+| BUD-04b | P2 | E2E | "Set from averages" with and without an existing plan (TST-008) | No plan: set without a question; with a plan: confirmation; Cancel keeps the values, OK sets the averages |
 | BUD-05 | P2 | E2E | "Left to allocate" | Planned income - planned expenses |
 | BUD-06 | P2 | E2E | KPI "left in budget" | Planned expenses - all expenses (operating + capital) |
 | BUD-07 | P3 | E2E | Archived category | Not in the budget list |

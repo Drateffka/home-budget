@@ -9,10 +9,26 @@ test('ACC-01 account with opening balance counts into net worth', async ({ page 
 
 test('ACC-03 duplicate account name gives a translated error (TST-007)', async ({ page }) => {
   await startWithAccount(page, { name: 'PKO' });
-  await createAccount(page, { name: 'PKO' });
-  const error = page.getByRole('form', { name: 'New account' }).getByRole('alert');
-  await expect(error).toBeVisible();
-  await expect(error).not.toContainText('Something went wrong');
+  const form = page.getByRole('form', { name: 'New account' });
+  for (const name of ['PKO', ' pko ']) {
+    await createAccount(page, { name });
+    await expect(form.getByRole('alert')).toHaveText('An account with this name already exists.');
+    await form.getByRole('button', { name: 'Cancel' }).click();
+    await expect(form).toBeHidden();
+  }
+  await expect(page.locator('.card.account')).toHaveCount(1);
+});
+
+test('ACC-03b renaming an account to its own name still saves (TST-007)', async ({ page }) => {
+  await startWithAccount(page, { name: 'PKO' });
+  const form = page.getByRole('form', { name: 'Edit account' });
+  for (const name of ['PKO', 'Pko']) {
+    await page.locator('.card.account').getByRole('button', { name: 'Edit' }).click();
+    await form.getByLabel('Name').fill(name);
+    await form.getByRole('button', { name: 'Save' }).click();
+    await expect(form).toBeHidden();
+    await expect(page.locator('.card.account strong')).toHaveText(name);
+  }
 });
 
 test('TX-01 expense updates balance and KPI', async ({ page }) => {

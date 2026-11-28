@@ -27,12 +27,17 @@ export class App {
     this.browser = await connect();
     const context = this.browser.contexts()[0];
     this.page = context.pages()[0] ?? (await context.waitForEvent('page'));
-    await this.page.waitForLoadState('domcontentloaded');
+    await this.page.waitForURL((url) => url.protocol !== 'about:', { waitUntil: 'load' });
   }
 
   async close() {
     await this.browser?.close().catch(() => undefined);
-    if (this.process?.pid) spawnSync('taskkill', ['/PID', String(this.process.pid), '/T', '/F']);
+    const child = this.process;
+    if (child?.pid) {
+      const exited = child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise<void>((r) => child.once('exit', () => r()));
+      spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F']);
+      await Promise.race([exited, new Promise((r) => setTimeout(r, 10_000))]);
+    }
     this.browser = null;
     this.process = null;
     await waitForPortFree();
@@ -73,14 +78,26 @@ async function waitForPortFree() {
   }
 }
 
+async function removeDataDir(dir: string) {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (attempt === 5) console.warn(`Could not remove the test data folder ${dir}: ${(error as Error).message}`);
+      else await new Promise((r) => setTimeout(r, 250 * 2 ** attempt));
+    }
+  }
+}
+
 export const test = base.extend<{ app: App; page: Page }>({
   app: async ({}, use, testInfo) => {
     if (!existsSync(executable)) throw new Error('Build the app first: npm run build:e2e');
     const app = new App(mkdtempSync(join(tmpdir(), 'bbb-e2e-')));
     await app.launch();
     await use(app);
-    await app.close();
-    if (testInfo.status === testInfo.expectedStatus) rmSync(app.dataDir, { recursive: true, force: true });
+    await app.close().catch((error) => console.warn(`Could not close the app: ${(error as Error).message}`));
+    if (testInfo.status === testInfo.expectedStatus) await removeDataDir(app.dataDir);
     else testInfo.annotations.push({ type: 'data dir', description: app.dataDir });
   },
   page: async ({ app }, use) => {
