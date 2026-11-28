@@ -40,3 +40,7 @@ CLAUDE.md
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 !.env.example
+
+# Playwright
+e2e/results/
+e2e/report/

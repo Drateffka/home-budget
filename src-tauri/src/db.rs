@@ -1,5 +1,5 @@
 use rusqlite::{Connection, OptionalExtension, params};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_initial.sql")];
 
@@ -29,6 +29,10 @@ const EXPENSE_CATEGORIES_EN: &[&str] = &[
     "Housing", "Bills", "Food", "Transport", "Health", "Entertainment", "Clothes", "Gifts", "Irregular", "Other",
 ];
 const INCOME_CATEGORIES_EN: &[&str] = &["Salary", "Interest", "Refunds", "Other income"];
+
+pub fn data_dir_override() -> Option<PathBuf> {
+    std::env::var_os("BBB_DATA_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from)
+}
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;

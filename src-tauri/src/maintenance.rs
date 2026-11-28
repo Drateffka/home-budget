@@ -11,7 +11,10 @@ const BACKUP_PREFIX: &str = "backup-";
 const DEFAULT_KEEP: usize = 30;
 
 fn app_folder(app: &AppHandle, name: &str) -> Res<PathBuf> {
-    let base = app.path().document_dir().or_else(|_| app.path().app_data_dir()).map_err(err)?;
+    let base = match db::data_dir_override() {
+        Some(dir) => dir,
+        None => app.path().document_dir().or_else(|_| app.path().app_data_dir()).map_err(err)?,
+    };
     let dir = base.join("Bad Boy Budget").join(name);
     fs::create_dir_all(&dir).map_err(err)?;
     Ok(dir)

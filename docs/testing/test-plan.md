@@ -270,17 +270,18 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 
 ## 7. Suspected defects from the code review (to confirm)
 
-Found by reading the code; each needs a reproduction before it gets a `TST` key.
+Found by reading the code, then reproduced with E2E on 2026-11-28. Column "Result" gives the TST key or the state.
 
-| ID | Area | Suspicion | How to reproduce | Case |
-|---|---|---|---|---|
-| D-01 | Recurring | Confirming or skipping a later pending item silently drops all older pending items of the same rule (`last_generated` jumps forward). | Expense dated 3 months ago, monthly, not automatic. In Month click "Skip" (or "Add") on the newest item. | REC-04 |
-| D-02 | Recurring | Deleting a category referenced only by a recurring template breaks the whole recurring list, the pending box and automatic generation, silently. `delete_category` does not check templates. | Expense with Repeat monthly in new category X; edit the transaction to category Y; delete X in Settings; open Settings > Recurring and Month. | CAT-09 |
-| D-03 | Transactions | Saving an edit recomputes `rate_to_base` from today's rate table, so editing only the description of an old EUR transaction can change its historical base value (conflicts with ADR-0003 intent). | EUR expense on day D with rate 4,30; add a manual rate 5,00 for day D; edit the description; check KPI for that month. | DAT-05 |
-| D-04 | Categories | Settings counts usage only from transactions, so a category with budget plans shows a delete button that then fails with "category in use". | Plan 100 for a new category, no transactions, delete it. | CAT-06 |
-| D-05 | Accounts | Duplicate account name hits the `UNIQUE` constraint and the UI shows the raw SQLite message inside "error.generic". | Create two accounts named "PKO". | ACC-03 |
-| D-06 | Backups | A `-before-restore` file made today counts as today's daily backup, so no regular daily backup is made that day. | Restore something, restart. | BAK-01 |
-| D-07 | Settings | Load errors of recurring rules and backups are not caught; the lists just stay empty with no message. | Follows from D-02. | CAT-09 |
+| ID | Area | Suspicion | How to reproduce | Case | Result |
+|---|---|---|---|---|---|
+| D-01 | Recurring | Confirming or skipping a later pending item silently drops all older pending items of the same rule (`last_generated` jumps forward). | Expense dated 3 months ago, monthly, not automatic. In Month click "Skip" (or "Add") on the newest item. | REC-04 | confirmed, TST-003 |
+| D-02 | Recurring | Deleting a category referenced only by a recurring template breaks the whole recurring list, the pending box and automatic generation, silently. `delete_category` does not check templates. | Expense with Repeat monthly in new category X; edit the transaction to category Y; delete X in Settings; open Settings > Recurring and Month. | CAT-09 | confirmed, TST-004 |
+| D-03 | Transactions | Saving an edit recomputes `rate_to_base` from today's rate table, so editing only the description of an old EUR transaction can change its historical base value (conflicts with ADR-0003 intent). | EUR expense on day D with rate 4,30; add a manual rate 5,00 for day D; edit the description; check KPI for that month. | DAT-05 | confirmed, TST-005 |
+| D-04 | Categories | Settings counts usage only from transactions, so a category with budget plans shows a delete button that then fails with "category in use". | Plan 100 for a new category, no transactions, delete it. | CAT-06 | confirmed, TST-006 |
+| D-05 | Accounts | Duplicate account name hits the `UNIQUE` constraint and the UI shows the raw SQLite message inside "error.generic". | Create two accounts named "PKO". | ACC-03 | confirmed, TST-007 |
+| D-06 | Backups | A `-before-restore` file made today counts as today's daily backup, so no regular daily backup is made that day. | Restore something, restart. | BAK-01 | not tested yet |
+| D-07 | Settings | Load errors of recurring rules and backups are not caught; the lists just stay empty with no message. | Follows from D-02. | CAT-09 | confirmed, part of TST-004 |
+| D-08 | Budget | "Copy from previous month" has no overwrite confirmation and wipes the plan when the previous month is empty. | Plan Food 500, previous month empty, click copy. | BUD-03 | confirmed, TST-008 |
 
 ## 8. Open questions for the owner
 
@@ -294,7 +295,16 @@ Found by reading the code; each needs a reproduction before it gets a `TST` key.
 | Q-06 | Should a rule stop generating when its account or category is archived? |
 | Q-07 | Uninstall: keep or remove the data folder and backups? |
 
-## 9. Reporting
+## 9. Test runs
+
+### 2026-11-28, v0.0.2, Windows 11, debug build
+
+- `cargo test` 8 passed; `npm run check` 0 errors.
+- E2E: 33 tests, 27 passed, 6 failed. All 6 failures are confirmed bugs TST-003 to TST-008 (tests are left failing on purpose as regression tests).
+- Phases: phase 0 confirmed Done; phase 1 moved back to In test (BBB-010, BBB-011, BBB-012, BBB-014 have bugs); phase 2: BBB-017, BBB-018, BBB-022 Done; BBB-016 has bugs; BBB-019 and BBB-020 wait for the manual checks below; BBB-021 needs the first push (BBB-023).
+- Manual checks by the owner: BAK-07 "Open folder" passed; EXP-07 PL export in Polish Excel passed (feedback: the success message is easy to miss, BBB-071); GEN-06 theme "system" passed; INS-01/INS-02 installer and upgrade skipped by the owner. New bug from the owner: quick-add dialog needs scrolling (TST-009). BBB-019 and BBB-020 moved to Done.
+
+## 10. Reporting
 
 - Each run: date, version, environment, passed / failed / blocked per area; failed cases link to `TST` keys.
 - Playwright HTML report and traces kept locally in `e2e/report/` (not committed).
