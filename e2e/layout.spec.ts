@@ -103,3 +103,40 @@ test('TX-24 at the minimum window 960x640 the header and Save stay visible, only
   await body.evaluate((element) => element.scrollTo(0, element.scrollHeight));
   await expectHeaderAndSaveVisible(page);
 });
+
+test('GEN-14 the real window opens inside the screen work area with the KPI bar, Settings and quick-add Save visible (TST-010)', async ({ page }) => {
+  const geometry = await page.evaluate(() => ({
+    screenX: window.screenX,
+    screenY: window.screenY,
+    outerWidth: window.outerWidth,
+    outerHeight: window.outerHeight,
+    innerWidth: window.innerWidth,
+    innerHeight: window.innerHeight,
+    availLeft: (screen as Screen & { availLeft: number }).availLeft,
+    availTop: (screen as Screen & { availTop: number }).availTop,
+    availWidth: screen.availWidth,
+    availHeight: screen.availHeight,
+    devicePixelRatio: window.devicePixelRatio,
+  }));
+  test.info().annotations.push({ type: 'window', description: JSON.stringify(geometry) });
+  expect(geometry.screenY + geometry.outerHeight).toBeLessThanOrEqual(geometry.availTop + geometry.availHeight + 1);
+  expect(geometry.screenX).toBeGreaterThanOrEqual(geometry.availLeft - 1);
+  expect(geometry.screenX + geometry.outerWidth).toBeLessThanOrEqual(geometry.availLeft + geometry.availWidth + 1);
+
+  await startWithAccount(page);
+  await expect(page.getByRole('status')).toHaveCount(0);
+  const kpiBar = page.locator('header').filter({ has: page.locator('.kpi') });
+  await expect(kpiBar).toBeVisible();
+  await expectInViewport(page, kpiBar);
+  const settings = page.getByRole('navigation').getByRole('link', { name: 'Settings', exact: true });
+  await expect(settings).toBeVisible();
+  await expectInViewport(page, settings);
+  await expectUncovered(settings);
+
+  await openExpense(page);
+  const save = quickAdd(page).getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeVisible();
+  await expectInViewport(page, save);
+  await expectUncovered(save);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});

@@ -64,6 +64,9 @@ Test data sets:
 | GEN-11 | P2 | E2E | Every string in both languages | No visible raw keys like `tx.repeat` on any screen in PL and EN |
 | GEN-12 | P2 | E2E | Success toasts: "Back up now", "Export to CSV", theme change (BBB-071) | Toast with `role="status"` and the message (backup path, file path, "Settings saved"); still visible after 1,5 s, gone by itself within 6 s |
 | GEN-13 | P2 | E2E | Error toast: restore a backup whose file was deleted meanwhile (BBB-071) | Toast with `role="alert"` and "Not found."; still visible after 7 s; gone after its "Close" button |
+| GEN-14 | P2 | E2E | Real window after start, no viewport emulation (TST-010) | `screenY + outerHeight` <= `availTop + availHeight` (+1 px rounding), `screenX` >= `availLeft` and `screenX + outerWidth` <= `availLeft + availWidth` (1 px tolerance); KPI bar and the sidebar's Settings link fully inside the viewport; quick-add Save inside the viewport and not covered without scrolling |
+| GEN-15 | P2 | E2E | Quick add open, 3 error toasts raised meanwhile (restore of a deleted backup, triggered behind the dialog) (BBB-071) | Toasts docked above the dialog; Close, "Save and add another" and Save inside the viewport, not covered (`elementFromPoint`) and not overlapped by a toast; both saves and Close work while the toasts stay |
+| GEN-16 | P2 | E2E | As GEN-15 at 960x640 (viewport emulation) (BBB-071) | Same as GEN-15 |
 
 ### 5.2 Accounts and exchange rates (BBB-010, BBB-018)
 
@@ -320,7 +323,14 @@ Found by reading the code, then reproduced with E2E on 2026-11-28. Column "Resul
 - Result: TST-003 to TST-009, BBB-071 and BBB-030 Done; phase 1 back to Done; BBB-016 Done. Phase 2 stays In test only because of BBB-021 (needs the first push, BBB-023, owner).
 - Gaps for the next round: no E2E for toasts while a dialog is open; TST-009 checked with `setViewportSize`, the owner should confirm on the real window.
 
-## 10. Reporting
+## 10. Owner checks at the end of the iteration
+
+Collected for the owner's own test after phases 0-3 (report at the end of the iteration):
+
+- TST-009: the quick-add dialog fits the real window without scrolling (E2E only checks emulated sizes).
+- TST-010: the app window is fully visible above the taskbar on first start.
+
+## 11. Reporting
 
 - Each run: date, version, environment, passed / failed / blocked per area; failed cases link to `TST` keys.
 - Playwright HTML report and traces kept locally in `e2e/report/` (not committed).
