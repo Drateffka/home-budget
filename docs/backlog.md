@@ -188,9 +188,9 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-015 | All-months search hangs without a message when the search command fails | 0.0.3 | 0.0.3 | Done |
 | TST-016 | After a failed month load the heading and the list show different months | 0.0.3 | | To do |
 | TST-017 | Installer stays in English after choosing Polish in its language selector | 0.0.3 | | To do |
-| TST-018 | Quick-add shortcut hint wraps in the middle of "Ctrl+Enter adds another" | 0.0.3 | | To do |
-| TST-019 | "Exchange rates" sits inside the CSV export section of Settings | 0.0.3 | | To do |
-| TST-020 | KPI bar wraps into two rows when the net worth value is long | 0.0.3 | | To do |
+| TST-018 | Quick-add shortcut hint wraps in the middle of "Ctrl+Enter adds another" | 0.0.3 | 0.0.3 | Done |
+| TST-019 | "Exchange rates" sits inside the CSV export section of Settings | 0.0.3 | 0.0.3 | Done |
+| TST-020 | KPI bar wraps into two rows when the net worth value is long | 0.0.3 | 0.0.3 | Done |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 

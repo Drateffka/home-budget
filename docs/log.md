@@ -302,4 +302,6 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - BBB-027 Done: the installer works; it stays in English after choosing Polish (TST-017), which the owner accepts for now.
 - To fix before the first push (BBB-023): TST-018 (quick-add hint replaced by shortcuts on the buttons), TST-019 (Exchange rates moved out of CSV export, next to Modules), TST-020 (KPI bar wraps when the net worth value is long).
 - BBB-073 (own profile photo) added to phase 4.
+- Tester retest at `333f5c1`: check clean, cargo 67/67 (developer), targeted E2E TX-29, TX-29b, MOD-04, KPI-06, KPI-07, GEN-15, GEN-16, TX-08 passed; KpiBar fit-to-one-row code reviewed. TST-018, TST-019, TST-020 Done. 0.0.3 is ready for the owner's push and tag (BBB-023).
+- Owner rule: fix rounds run only the E2E tests related to the change (plus check and cargo test); the full suite runs at the end of a phase.
 

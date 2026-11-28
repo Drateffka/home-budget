@@ -22,7 +22,7 @@ The tester verifies; the developing agent fixes and writes new E2E tests. Do not
 Run in this order and keep the evidence (command output, test names, file paths):
 
 1. `npm run check` and `cargo test` in `src-tauri/` (PowerShell; refresh `$env:Path` from Machine and User if `npm`/`cargo` are not found; use `npm.cmd`/`npx.cmd`).
-2. E2E: `npm run build:e2e` when Rust or front-end code changed since the last build, then `npx playwright test` (or the spec for the area). Each test starts the real app with an empty `BBB_DATA_DIR`, so the owner's data is never touched. Never point tests at `%APPDATA%\com.badboybudget.app`.
+2. E2E: `npm run build:e2e` when Rust or front-end code changed since the last build. Scope (owner rule): for a fix or bug round run only the E2E tests related to the change (`-g "<ID>"`, one pattern per command, since `|` breaks npx.cmd); run the full suite, one spec per command, only at the end of a phase. Each test starts the real app with an empty `BBB_DATA_DIR`, so the owner's data is never touched. Never point tests at `%APPDATA%\com.badboybudget.app`.
 3. Code read (white-box) of the changed area: look for gaps against the criteria, missing error translations (`error.*` in both `pl.json` and `en.json`), unhandled promise rejections, data loss paths.
 4. Anything that cannot be automated (installers, macOS, Excel, network, OS dialogs, visuals): write a short numbered checklist for the owner's helper and wait for their result. Do not mark such a criterion as passed without it.
 
