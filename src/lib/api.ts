@@ -93,6 +93,28 @@ export interface Valuation {
   source: 'manual' | 'capitalised';
 }
 
+export interface PropertyMonthRow {
+  asset_id: number;
+  role: AssetRole;
+  income: number;
+  costs: number;
+  capex: number;
+  result: number;
+}
+
+export interface PropertyMonth {
+  month: string;
+  rows: PropertyMonthRow[];
+  totals: {
+    rental_income: number;
+    rental_costs: number;
+    rental_capex: number;
+    rental_result: number;
+    own_use_costs: number;
+    own_use_capex: number;
+  };
+}
+
 export interface Category {
   id: number;
   kind: 'income' | 'expense';
@@ -256,6 +278,7 @@ export const api = {
   saveAssetValuation: (assetId: number, originalDate: string | null, date: string, value: number) =>
     invoke<void>('save_asset_valuation', { assetId, originalDate, date, value }),
   deleteAssetValuation: (assetId: number, date: string) => invoke<number>('delete_asset_valuation', { assetId, date }),
+  propertyMonth: (month: string) => invoke<PropertyMonth>('property_month', { month }),
   listCategories: () => invoke<Category[]>('list_categories'),
   createCategory: (kind: string, name: string, expenseClass: string | null) =>
     invoke<number>('create_category', { kind, name, expenseClass }),

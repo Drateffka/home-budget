@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type Valuation } from '$lib/api';
+  import { api, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type PropertyMonth, type PropertyMonthRow, type Valuation } from '$lib/api';
   import { app, refresh, toastDeleted } from '$lib/app.svelte';
-  import { amountInput, dateLabel, money, parseAmount, signedMoney, today } from '$lib/format';
+  import { amountInput, dateLabel, money, moneyShort, monthLabel, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from '$lib/components/Icon.svelte';
@@ -15,6 +15,7 @@
   let assets = $state<Asset[]>([]);
   let currencies = $state<Currency[]>([]);
   let loaded = $state(false);
+  let figures = $state<PropertyMonth | null>(null);
   let showArchived = $state(false);
   let editor = $state<{ id: number | null; form: AssetInput; priceText: string; dateText: string } | null>(null);
   let error = $state('');
@@ -39,6 +40,15 @@
 
   $effect(() => {
     void app.version;
+    const month = app.month;
+    if (!enabled) return;
+    api.propertyMonth(month).then((result) => {
+      if (result.month === app.month) figures = result;
+    });
+  });
+
+  $effect(() => {
+    void app.version;
     const id = history?.asset.id;
     if (id === undefined) return;
     api.listAssetValuations(id).then((items) => {
@@ -54,6 +64,37 @@
     ...roles.map((role) => ({ key: role, items: active.filter((a) => a.role === role) })),
     ...(showArchived ? [{ key: 'archived', items: archived }] : []),
   ].filter((g) => g.items.length > 0));
+
+  const monthRows = $derived(new Map((figures?.rows ?? []).map((row) => [row.asset_id, row])));
+  const monthName = $derived(monthLabel(app.month));
+  const hasRental = $derived(active.some((a) => a.role === 'rental'));
+  const hasOwnUse = $derived(active.some((a) => a.role === 'own_use'));
+
+  function monthRow(asset: Asset): PropertyMonthRow | null {
+    return figures?.month === app.month ? (monthRows.get(asset.id) ?? null) : null;
+  }
+
+  function breakableCurrency(text: string) {
+    return text.replace(/\u00a0(?=[^\d\u00a0]+$)/, ' ').replace(/^([−+]?[^\d\s]+)\u00a0/, '$1 ');
+  }
+
+  const breakFrom = 100_000_000;
+
+  function base(minor: number) {
+    const text = moneyShort(minor, app.baseCurrency);
+    return Math.abs(minor) >= breakFrom ? breakableCurrency(text) : text;
+  }
+
+  function signedBase(minor: number) {
+    const text = signedMoney(minor, app.baseCurrency);
+    return Math.abs(minor) >= breakFrom ? breakableCurrency(text) : text;
+  }
+
+  function purchase(asset: Asset) {
+    const parts = [asset.purchase_date ? dateLabel(asset.purchase_date) : null, asset.purchase_price === null ? null : price(asset)];
+    const details = parts.filter((part) => part !== null).join(' · ');
+    return details ? t('properties.purchased', { details }) : '';
+  }
 
   function amount(minor: number, currency: string) {
     return money(minor, currency, minor % 100 === 0 ? 0 : 2);
@@ -225,7 +266,10 @@
 
 <div class="page">
   <div class="page-head">
-    <h1>{t('properties.title')}</h1>
+    <div class="title">
+      <h1>{t('properties.title')}</h1>
+      {#if enabled && loaded && active.length > 0}<span class="muted">{t('properties.month_subtitle', { month: monthName })}</span>{/if}
+    </div>
     {#if enabled}
       <div class="tools">
         {#if archived.length > 0}
@@ -253,6 +297,35 @@
       </section>
     {/if}
 
+    {#if active.length > 0 && figures?.month === app.month}
+      <section class="cards" aria-label={t('properties.summary')}>
+        {#if hasRental}
+          <div class="card stat">
+            <span class="muted">{t('properties.summary.rental_income')}</span>
+            <strong class="num income">{base(figures.totals.rental_income)}</strong>
+            <span class="muted small">{t('properties.summary.income_hint')}</span>
+          </div>
+          <div class="card stat">
+            <span class="muted">{t('properties.summary.rental_costs')}</span>
+            <strong class="num expense">{base(figures.totals.rental_costs)}</strong>
+            <span class="muted small">{t('properties.summary.costs_hint')}</span>
+          </div>
+          <div class="card stat">
+            <span class="muted">{t('properties.summary.rental_result')}</span>
+            <strong class="num" class:income={figures.totals.rental_result > 0} class:expense={figures.totals.rental_result < 0}>{signedBase(figures.totals.rental_result)}</strong>
+            <span class="muted small">{t('properties.summary.result_hint')}</span>
+          </div>
+        {/if}
+        {#if hasOwnUse}
+          <div class="card stat">
+            <span class="muted">{t('properties.summary.own_use_costs')}</span>
+            <strong class="num expense">{base(figures.totals.own_use_costs)}</strong>
+            <span class="muted small">{t('properties.summary.own_use_hint')}</span>
+          </div>
+        {/if}
+      </section>
+    {/if}
+
     {#each groups as group (group.key)}
       <section class="group" aria-labelledby="properties-group-{group.key}">
         <h2 class="muted" id="properties-group-{group.key}">{t(`properties.group.${group.key}`)}</h2>
@@ -262,8 +335,13 @@
               <tr>
                 <th scope="col">{t('properties.name')}</th>
                 <th scope="col" class="num-col">{t('properties.value')}</th>
-                <th scope="col">{t('properties.purchase_date')}</th>
-                <th scope="col" class="num-col">{t('properties.purchase_price')}</th>
+                {#if group.key === 'rental'}
+                  <th scope="col" class="num-col">{t('properties.income')}</th>
+                  <th scope="col" class="num-col">{t('properties.costs')}</th>
+                  <th scope="col" class="num-col">{t('properties.result')}</th>
+                {:else if group.key === 'own_use'}
+                  <th scope="col" class="num-col">{t('properties.cost_of_living')}</th>
+                {/if}
                 <th scope="col" class="actions-col"><span class="visually-hidden">{t('properties.actions')}</span></th>
               </tr>
             </thead>
@@ -276,6 +354,7 @@
                       <span class="sub muted" title={asset.notes || undefined}>
                         {t(`properties.kind.${asset.kind}`)}{group.key === 'archived' ? ` · ${t(`properties.role.${asset.role}`)}` : ''}{asset.notes ? ` · ${asset.notes}` : ''}
                       </span>
+                      {#if purchase(asset)}<span class="sub muted purchase">{purchase(asset)}</span>{/if}
                     </div>
                   </th>
                   <td class="num-col value-cell">
@@ -289,8 +368,19 @@
                       {/if}
                     </button>
                   </td>
-                  <td class="num">{asset.purchase_date ? dateLabel(asset.purchase_date) : '–'}</td>
-                  <td class="num num-col">{price(asset)}</td>
+                  {#if group.key !== 'archived'}
+                    {@const row = monthRow(asset)}
+                    {#if group.key === 'rental'}
+                      <td class="num num-col figure">{row ? base(row.income) : '–'}</td>
+                    {/if}
+                    <td class="num-col figure">
+                      <span class="num">{row ? base(row.costs) : '–'}</span>
+                      {#if row && row.capex !== 0}<span class="sub muted capex">{t('properties.capex', { amount: base(row.capex) })}</span>{/if}
+                    </td>
+                    {#if group.key === 'rental'}
+                      <td class="num num-col figure strong" class:income={row !== null && row.result > 0} class:expense={row !== null && row.result < 0}>{row ? signedBase(row.result) : '–'}</td>
+                    {/if}
+                  {/if}
                   <td class="actions-col">
                     <div class="actions">
                       <button class="btn ghost small-btn" type="button" aria-label={t('properties.edit_named', { name: asset.name })} onclick={() => openEditor(asset)}><Icon name="edit" size={16} />{t('common.edit')}</button>
@@ -308,6 +398,8 @@
         </div>
       </section>
     {/each}
+
+    {#if active.length > 0}<p class="note muted">{t('properties.figures_note')}</p>{/if}
   {/if}
 </div>
 
@@ -422,6 +514,55 @@
 {/if}
 
 <style>
+  .title {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+  }
+
+  .stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    container-type: inline-size;
+  }
+
+  .stat strong {
+    font-size: clamp(16px, 14cqi, 22px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .small {
+    font-size: 12px;
+  }
+
+  .figure .capex {
+    display: block;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .name-stack .purchase {
+    display: block;
+    overflow: visible;
+    -webkit-line-clamp: none;
+    line-clamp: none;
+  }
+
+  .note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    max-width: 720px;
+  }
+
   .tools {
     display: flex;
     gap: 12px;
@@ -578,6 +719,40 @@
     .actions {
       flex-direction: column;
       align-items: stretch;
+    }
+
+    tbody td,
+    tbody th,
+    thead th {
+      padding-left: 4px;
+      padding-right: 4px;
+    }
+
+    thead th:first-child,
+    .name-cell {
+      padding-left: 12px;
+    }
+
+    .actions .small-btn {
+      padding: 0 8px;
+    }
+
+    .value-cell .value-btn {
+      margin-right: -4px;
+    }
+
+    .figure,
+    .value-btn .value {
+      font-size: 13px;
+    }
+
+    .figure,
+    .figure .num {
+      white-space: normal;
+    }
+
+    .name-stack {
+      min-width: 80px;
     }
   }
 

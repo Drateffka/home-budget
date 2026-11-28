@@ -193,8 +193,12 @@ async function rowNames(scope: Locator) {
 }
 
 function cells(rowLocator: Locator) {
-  return { value: rowLocator.getByRole('cell').nth(0), date: rowLocator.getByRole('cell').nth(1), price: rowLocator.getByRole('cell').nth(2) };
+  return { value: rowLocator.getByRole('cell').nth(0), purchase: rowLocator.getByRole('rowheader').locator('.purchase') };
 }
+
+const rentalHeaders = { pl: ['Nazwa', 'Wartość', 'Przychody', 'Koszty', 'Wynik', /Akcje/], en: ['Name', 'Value', 'Income', 'Costs', 'Result', /Actions/] };
+const ownUseHeaders = { pl: ['Nazwa', 'Wartość', 'Koszt utrzymania', /Akcje/], en: ['Name', 'Value', 'Cost of living', /Actions/] };
+const archivedHeaders = { pl: ['Nazwa', 'Wartość', /Akcje/], en: ['Name', 'Value', /Actions/] };
 
 async function invoke(page: Page, command: string, args: Record<string, unknown>) {
   return page.evaluate(
@@ -301,33 +305,34 @@ test('PROP-03 rental and own-use properties are grouped, sorted and shown with f
   await expect(page.getByRole('heading', { name: texts.pl.emptyTitle })).toHaveCount(0);
   await addProperty(page, garage);
   await addProperty(page, house);
+  await addProperty(page, { name: 'Altana', kind: 'other', role: 'ownUse', date: '2020-05-01' });
+  await addProperty(page, { name: 'Działka', kind: 'other', role: 'ownUse', price: '80000' });
 
   expect(await groupNames(page)).toEqual(['Na wynajem', 'Do własnego użytku']);
   const rental = group(page, 'Na wynajem');
   const ownUse = group(page, 'Do własnego użytku');
   expect(await rowNames(rental)).toEqual(['Garaż', 'Mieszkanie Wrocław']);
-  expect(await rowNames(ownUse)).toEqual(['Dom nad jeziorem']);
-  for (const scope of [rental, ownUse]) {
-    await expect(scope.getByRole('columnheader')).toHaveText(['Nazwa', 'Wartość', 'Data zakupu', 'Cena zakupu', /Akcje/]);
-  }
+  expect(await rowNames(ownUse)).toEqual(['Altana', 'Dom nad jeziorem', 'Działka']);
+  await expect(rental.getByRole('columnheader')).toHaveText(rentalHeaders.pl);
+  await expect(ownUse.getByRole('columnheader')).toHaveText(ownUseHeaders.pl);
 
   const flatRow = row(rental, flat.name);
   await expect(flatRow.getByRole('rowheader')).toContainText(flat.name);
   await expect(flatRow.getByRole('rowheader')).toContainText('Nieruchomość · 52 m2, 3 pokoje');
-  await expect(cells(flatRow).date).toHaveText('15.03.2019');
-  await expect(cells(flatRow).price).toHaveText(/^450\s000\szł$/);
+  await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
   await expect(valueButton(cells(flatRow).value, flat.name)).toContainText(valuationTexts.pl.addValuation);
   await expect(flatRow.getByRole('button', { name: 'Archiwizuj: Mieszkanie Wrocław', exact: true })).toBeVisible();
 
   const garageRow = row(rental, garage.name);
   await expect(garageRow.getByRole('rowheader')).toHaveText(/^\s*Garaż\s*Inne\s*$/);
-  await expect(cells(garageRow).date).toHaveText('–');
-  await expect(cells(garageRow).price).toHaveText('–');
+  await expect(cells(garageRow).purchase).toHaveCount(0);
+  await expect(garageRow.getByRole('rowheader')).not.toContainText('Zakup');
 
   const houseRow = row(ownUse, house.name);
-  await expect(houseRow.getByRole('rowheader')).toHaveText(/^\s*Dom nad jeziorem\s*Nieruchomość\s*$/);
-  await expect(cells(houseRow).date).toHaveText('01.06.2010');
-  await expect(cells(houseRow).price).toHaveText(/^250\s000,50\s€$/);
+  await expect(houseRow.getByRole('rowheader')).toHaveText(/^\s*Dom nad jeziorem\s*Nieruchomość\s*Zakup: 01\.06\.2010 · 250\s000,50\s€\s*$/);
+  await expect(cells(houseRow).purchase).toHaveText(/^Zakup: 01\.06\.2010 · 250\s000,50\s€$/);
+  await expect(cells(row(ownUse, 'Altana')).purchase).toHaveText('Zakup: 01.05.2020');
+  await expect(cells(row(ownUse, 'Działka')).purchase).toHaveText(/^Zakup: 80\s000\szł$/);
 });
 
 test('PROP-04 editing a property shows its values and moves it when the use changes', async ({ page }) => {
@@ -363,12 +368,10 @@ test('PROP-04 editing a property shows its values and moves it when the use chan
   expect(await rowNames(group(page, 'Na wynajem'))).toEqual(['Mieszkanie Wrocław']);
   const moved = row(group(page, 'Do własnego użytku'), 'Garaż podziemny');
   await expect(moved.getByRole('rowheader')).toContainText('Inne · miejsce 12');
-  await expect(cells(moved).date).toHaveText('10.01.2021');
-  await expect(cells(moved).price).toHaveText(/^30\s000\szł$/);
+  await expect(cells(moved).purchase).toHaveText(/^Zakup: 10\.01\.2021 · 30\s000\szł$/);
   await expect(page.getByRole('button', { name: 'Edytuj: Garaż', exact: true })).toHaveCount(0);
   const flatRow = row(group(page, 'Na wynajem'), flat.name);
-  await expect(cells(flatRow).date).toHaveText('15.03.2019');
-  await expect(cells(flatRow).price).toHaveText(/^450\s000\szł$/);
+  await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
 });
 
 test('PROP-05 the dialog refuses an empty name and duplicate names, also of archived properties', async ({ page }) => {
@@ -493,8 +496,8 @@ test('PROP-07 show archived lists them in their own group, restore brings a prop
   const archivedGroup = group(page, 'Zarchiwizowane');
   const archivedRow = row(archivedGroup, flat.name);
   await expect(archivedRow.getByRole('rowheader')).toContainText('Nieruchomość · Na wynajem · 52 m2, 3 pokoje');
-  await expect(cells(archivedRow).date).toHaveText('15.03.2019');
-  await expect(cells(archivedRow).price).toHaveText(/^450\s000\szł$/);
+  await expect(archivedGroup.getByRole('columnheader')).toHaveText(archivedHeaders.pl);
+  await expect(cells(archivedRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
   await expect(archivedRow.getByRole('button', { name: 'Przywróć: Mieszkanie Wrocław', exact: true })).toBeVisible();
   await expect(archivedRow.getByRole('button', { name: 'Archiwizuj: Mieszkanie Wrocław', exact: true })).toHaveCount(0);
 
@@ -507,7 +510,7 @@ test('PROP-07 show archived lists them in their own group, restore brings a prop
   await expect(toast(page, texts.pl.restored('Mieszkanie Wrocław'))).toBeVisible();
   expect(await groupNames(page)).toEqual(['Na wynajem', 'Do własnego użytku']);
   expect(await rowNames(group(page, 'Na wynajem'))).toEqual(['Garaż', 'Mieszkanie Wrocław']);
-  await expect(cells(row(group(page, 'Na wynajem'), flat.name)).price).toHaveText(/^450\s000\szł$/);
+  await expect(cells(row(group(page, 'Na wynajem'), flat.name)).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
   await expect(page.getByRole('button', { name: /^(Pokaż|Ukryj) zarchiwizowane/ })).toHaveCount(0);
 });
 
@@ -564,11 +567,9 @@ test('PROP-09 properties, archived ones and the module setting survive a restart
   expect(await groupNames(restarted)).toEqual(['Na wynajem', 'Do własnego użytku']);
   const flatRow = row(group(restarted, 'Na wynajem'), flat.name);
   await expect(flatRow.getByRole('rowheader')).toContainText('Nieruchomość · 52 m2, 3 pokoje');
-  await expect(cells(flatRow).date).toHaveText('15.03.2019');
-  await expect(cells(flatRow).price).toHaveText(/^450\s000\szł$/);
+  await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
   const houseRow = row(group(restarted, 'Do własnego użytku'), house.name);
-  await expect(cells(houseRow).date).toHaveText('01.06.2010');
-  await expect(cells(houseRow).price).toHaveText(/^250\s000,50\s€$/);
+  await expect(cells(houseRow).purchase).toHaveText(/^Zakup: 01\.06\.2010 · 250\s000,50\s€$/);
   await expect(row(restarted, 'Garaż')).toHaveCount(0);
 
   await restarted.getByRole('button', { name: texts.pl.showArchived(1), exact: true }).click();
@@ -635,11 +636,10 @@ test('PROP-11 the Properties page in English', async ({ page }) => {
 
   expect(await groupNames(page)).toEqual(['Rental']);
   const rental = group(page, 'Rental');
-  await expect(rental.getByRole('columnheader')).toHaveText(['Name', 'Value', 'Purchase date', 'Purchase price', /Actions/]);
+  await expect(rental.getByRole('columnheader')).toHaveText(rentalHeaders.en);
   const flatRow = row(rental, 'City flat', 'en');
   await expect(flatRow.getByRole('rowheader')).toContainText('Real estate · 52 m2');
-  await expect(cells(flatRow).date).toHaveText('15/03/2019');
-  await expect(cells(flatRow).price).toHaveText(/^PLN\s450,000$/);
+  await expect(cells(flatRow).purchase).toHaveText(/^Purchased: 15\/03\/2019 · PLN\s450,000$/);
 
   await headerAddButton(page, 'en').click();
   await fillProperty(page, { name: 'CITY FLAT' }, 'en');
@@ -656,6 +656,7 @@ test('PROP-11 the Properties page in English', async ({ page }) => {
   await page.getByRole('button', { name: t.showArchived(1), exact: true }).click();
   await expect(page.getByRole('button', { name: t.hideArchived, exact: true })).toBeVisible();
   expect(await groupNames(page)).toEqual(['Archived']);
+  await expect(group(page, 'Archived').getByRole('columnheader')).toHaveText(archivedHeaders.en);
   await expect(row(group(page, 'Archived'), 'City flat', 'en').getByRole('rowheader')).toContainText('Real estate · Rental · 52 m2');
   await page.getByRole('button', { name: t.restore('City flat'), exact: true }).click();
   await expect(toast(page, t.restored('City flat'))).toBeVisible();
@@ -692,7 +693,7 @@ test('PROP-12 at 960x640 the list and the dialog do not overflow and their contr
   await addProperty(page, { name: longName, date: '2015-09-30', price: '1234567,89', notes: longNotes });
   await addProperty(page, { name: 'Działka', role: 'ownUse', notes: longNotes });
   await expectListFits(page, [longName, 'Działka']);
-  await expect(cells(row(page, longName)).price).toHaveText(/^1\s234\s567,89\szł$/);
+  await expect(cells(row(page, longName)).purchase).toHaveText(/^Zakup: 30\.09\.2015 · 1\s234\s567,89\szł$/);
 
   await headerAddButton(page).click();
   const dialog = propertyDialog(page);
@@ -938,7 +939,7 @@ test('VAL-02 valuations are listed newest first; the latest one is the value in 
   await expect(netWorth(page)).toHaveText(spaced('620 000 zł'));
   await page.keyboard.press('Escape');
   expect(await shownValue(page, flat.name)).toEqual({ value: '620 000 zł', asOf: 'z 30.06.2024' });
-  await expect(cells(row(page, flat.name)).price).toHaveText(/^450\s000\szł$/);
+  await expect(cells(row(page, flat.name)).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
 });
 
 test('VAL-03 editing a valuation changes its value and can move its date; Cancel editing changes nothing', async ({ page }) => {

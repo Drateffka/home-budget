@@ -305,6 +305,71 @@ pub fn delete_asset_valuation(state: State<Db>, asset_id: i64, date: String) -> 
     delete_with_undo(&state, |conn| remove_valuation(conn, asset_id, &date))
 }
 
+#[derive(Serialize, Debug, PartialEq)]
+pub struct PropertyMonthRow {
+    asset_id: i64,
+    role: String,
+    income: i64,
+    costs: i64,
+    capex: i64,
+    result: i64,
+}
+
+#[derive(Serialize, Debug, Default, PartialEq)]
+pub struct PropertyMonthTotals {
+    rental_income: i64,
+    rental_costs: i64,
+    rental_capex: i64,
+    rental_result: i64,
+    own_use_costs: i64,
+    own_use_capex: i64,
+}
+
+#[derive(Serialize, Debug)]
+pub struct PropertyMonth {
+    month: String,
+    rows: Vec<PropertyMonthRow>,
+    totals: PropertyMonthTotals,
+}
+
+fn query_property_month(conn: &Connection, month: &str) -> rusqlite::Result<PropertyMonth> {
+    let mut stmt = conn.prepare(
+        "SELECT a.id, a.role,
+            COALESCE(SUM(CASE WHEN v.category_kind = 'income' THEN v.base_amount END), 0),
+            COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'operating' THEN v.base_amount END), 0),
+            COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'capital' THEN v.base_amount END), 0)
+         FROM assets a
+         LEFT JOIN line_values v ON v.asset_id = a.id AND v.month = ?1
+         WHERE a.archived_at IS NULL AND a.kind IN ('real_estate', 'other') AND a.role IN ('rental', 'own_use')
+         GROUP BY a.id
+         ORDER BY a.name, a.id",
+    )?;
+    let rows = stmt.query_map(params![month], |r| {
+        let income: i64 = r.get(2)?;
+        let costs: i64 = r.get(3)?;
+        Ok(PropertyMonthRow { asset_id: r.get(0)?, role: r.get(1)?, income, costs, capex: r.get(4)?, result: income - costs })
+    })?;
+    let rows: Vec<PropertyMonthRow> = rows.collect::<rusqlite::Result<_>>()?;
+    let mut totals = PropertyMonthTotals::default();
+    for row in &rows {
+        if row.role == "rental" {
+            totals.rental_income += row.income;
+            totals.rental_costs += row.costs;
+            totals.rental_capex += row.capex;
+            totals.rental_result += row.result;
+        } else {
+            totals.own_use_costs += row.costs;
+            totals.own_use_capex += row.capex;
+        }
+    }
+    Ok(PropertyMonth { month: month.to_string(), rows, totals })
+}
+
+#[tauri::command]
+pub fn property_month(state: State<Db>, month: String) -> Res<PropertyMonth> {
+    with_db(&state, |conn| query_property_month(conn, &month))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -466,5 +531,119 @@ mod tests {
         assert_eq!(worth(&conn, "2026-06-15"), (55000000, false));
         archive_asset(&conn, empty, true).unwrap();
         assert_eq!(worth(&conn, "2026-06-30"), (55000000, false));
+    }
+
+    fn category_of(conn: &Connection, kind: &str, class: Option<&str>, name: &str) -> i64 {
+        conn.execute("INSERT INTO categories (kind, expense_class, name) VALUES (?1, ?2, ?3)", params![kind, class, name]).unwrap();
+        conn.last_insert_rowid()
+    }
+
+    fn account_in(conn: &Connection, name: &str, currency: &str) -> i64 {
+        conn.execute(
+            "INSERT INTO accounts (name, type, currency, opening_balance, opening_date) VALUES (?1, 'current', ?2, 0, '2026-01-01')",
+            params![name, currency],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    }
+
+    fn post(conn: &Connection, kind: &str, date: &str, account: i64, rate: f64, lines: &[(i64, Option<i64>, Option<i64>)]) -> i64 {
+        let total: i64 = lines.iter().map(|l| l.0).sum();
+        conn.execute(
+            "INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES (?1, ?2, 'x', ?3, ?4, ?5)",
+            params![kind, date, account, total, rate],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        for (amount, category, asset) in lines {
+            conn.execute(
+                "INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id) VALUES (?1, ?2, ?3, ?4)",
+                params![id, amount, category, asset],
+            )
+            .unwrap();
+        }
+        id
+    }
+
+    fn figures(month: &PropertyMonth, asset_id: i64) -> (i64, i64, i64, i64) {
+        let row = month.rows.iter().find(|r| r.asset_id == asset_id).unwrap();
+        (row.income, row.costs, row.capex, row.result)
+    }
+
+    #[test]
+    fn property_month_sums_lines_per_property_in_base_currency() {
+        let conn = setup();
+        let rental = write_asset(&conn, None, &flat("Flat")).unwrap();
+        let studio = write_asset(&conn, None, &flat("Studio")).unwrap();
+        let home = write_asset(&conn, None, &AssetInput { role: "own_use".into(), ..flat("Home") }).unwrap();
+        let old = write_asset(&conn, None, &flat("Old flat")).unwrap();
+        let rent = category_of(&conn, "income", None, "Rent");
+        let gas = category_of(&conn, "expense", Some("operating"), "Gas");
+        let power = category_of(&conn, "expense", None, "Power");
+        let repair = category_of(&conn, "expense", Some("capital"), "Renovation");
+        let pln = account_in(&conn, "Main", "PLN");
+        let eur = account_in(&conn, "Euro", "EUR");
+
+        post(&conn, "income", "2026-11-01", pln, 1.0, &[(420000, Some(rent), Some(rental))]);
+        post(&conn, "income", "2026-11-10", eur, 4.25, &[(10000, Some(rent), Some(studio))]);
+        post(&conn, "expense", "2026-11-30", pln, 1.0, &[(15000, Some(gas), Some(rental)), (8000, Some(power), Some(home)), (5000, Some(gas), None)]);
+        post(&conn, "expense", "2026-11-15", eur, 4.3, &[(1000, Some(power), Some(studio)), (20000, Some(repair), Some(studio))]);
+        post(&conn, "expense", "2026-11-20", pln, 1.0, &[(300000, Some(repair), Some(home))]);
+        post(&conn, "expense", "2026-10-31", pln, 1.0, &[(99900, Some(gas), Some(rental))]);
+        post(&conn, "expense", "2026-12-01", pln, 1.0, &[(77700, Some(gas), Some(rental))]);
+        post(&conn, "expense", "2026-11-05", pln, 1.0, &[(12300, Some(gas), Some(old))]);
+        let principal = post(&conn, "expense", "2026-11-25", pln, 1.0, &[(40000, Some(gas), Some(rental))]);
+        conn.execute(
+            "INSERT INTO transaction_lines (transaction_id, amount, to_account_id, asset_id) VALUES (?1, 60000, ?2, ?3)",
+            params![principal, eur, rental],
+        )
+        .unwrap();
+        conn.execute("UPDATE transactions SET amount = 100000 WHERE id = ?1", params![principal]).unwrap();
+        conn.execute(
+            "INSERT INTO transactions (kind, date, description, account_id, to_account_id, amount, amount_to, rate_to_base)
+             VALUES ('transfer', '2026-11-12', 'move', ?1, ?2, 50000, 12000, 1.0)",
+            params![pln, eur],
+        )
+        .unwrap();
+        archive_asset(&conn, old, true).unwrap();
+
+        let month = query_property_month(&conn, "2026-11").unwrap();
+        assert_eq!(month.month, "2026-11");
+        assert_eq!(month.rows.iter().map(|r| r.asset_id).collect::<Vec<_>>(), vec![rental, home, studio]);
+        assert_eq!(figures(&month, rental), (420000, 55000, 0, 365000));
+        assert_eq!(figures(&month, studio), (42500, 4300, 86000, 38200));
+        assert_eq!(figures(&month, home), (0, 8000, 300000, -8000));
+        assert_eq!(
+            month.totals,
+            PropertyMonthTotals {
+                rental_income: 462500,
+                rental_costs: 59300,
+                rental_capex: 86000,
+                rental_result: 403200,
+                own_use_costs: 8000,
+                own_use_capex: 300000,
+            }
+        );
+
+        let october = query_property_month(&conn, "2026-10").unwrap();
+        assert_eq!(figures(&october, rental), (0, 99900, 0, -99900));
+        assert_eq!(figures(&october, home), (0, 0, 0, 0));
+        let december = query_property_month(&conn, "2026-12").unwrap();
+        assert_eq!(december.totals.rental_costs, 77700);
+        assert_eq!(december.totals.own_use_costs, 0);
+
+        archive_asset(&conn, old, false).unwrap();
+        assert_eq!(figures(&query_property_month(&conn, "2026-11").unwrap(), old), (0, 12300, 0, -12300));
+    }
+
+    #[test]
+    fn property_month_skips_vehicles_and_is_empty_without_active_properties() {
+        let conn = setup();
+        let id = write_asset(&conn, None, &flat("Flat")).unwrap();
+        write_asset(&conn, None, &AssetInput { kind: "vehicle".into(), role: "vehicle".into(), ..flat("Car") }).unwrap();
+        archive_asset(&conn, id, true).unwrap();
+        let month = query_property_month(&conn, "2026-11").unwrap();
+        assert!(month.rows.is_empty());
+        assert_eq!(month.totals, PropertyMonthTotals::default());
     }
 }

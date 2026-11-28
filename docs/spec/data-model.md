@@ -1,6 +1,6 @@
 # Data model
 
-- **Last change:** 2026-11-27 (session 4)
+- **Last change:** 2026-11-29 (BBB-035)
 - **Status:** Draft
 - **Based on:**
   - accepted: [ADR-0002](../decisions/ADR-0002-single-transactions-table.md), [ADR-0003](../decisions/ADR-0003-exchange-rate-history.md), [ADR-0006](../decisions/ADR-0006-transaction-kinds-and-expense-classes.md) to [ADR-0014](../decisions/ADR-0014-simple-by-default.md);
@@ -331,6 +331,13 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
 - **Asset P&L for a period** (`rental`) = income lines with that asset - operating expense lines with that asset; capital lines shown separately.
 - **Asset yield** (`rental` only) = annual P&L / latest valuation.
 - **Monthly cost per place** (`own_use`, `vehicle`) = operating expense lines with that asset in the month; for comparison only, no yield.
+- **Property month figures** (BBB-035, command `property_month(month)` in `src-tauri/src/assets.rs`): for every non-archived asset of kind `real_estate` or `other` with role `rental` or `own_use`, from `line_values` (so transfers and transfer parts of splits are excluded, amounts are `base_amount` with the stored `rate_to_base`) with `month = M`:
+  - `income` = sum of lines whose category kind is `income`;
+  - `costs` = sum of expense lines with class `operating` (the class of a category without one is `operating`);
+  - `capex` = sum of expense lines with class `capital`, reported separately and never part of `costs` or `result`, whether or not the line increases the asset value (BBB-037);
+  - `result` = `income - costs` (shown for `rental`; for `own_use` the UI shows `costs` as the monthly cost of living);
+  - `totals`: `rental_income`, `rental_costs`, `rental_capex`, `rental_result` (sums over `rental` rows) and `own_use_costs`, `own_use_capex` (sums over `own_use` rows).
+  Rows come sorted by name; a property without lines has zeros. Lines of archived properties are left out entirely. No schema change.
 - **Bill status for (schedule, period)**:
   - `paid` when a matching line (asset, category) is dated in the period;
   - `missing` when there is none by the due day + `grace_days`;
