@@ -218,6 +218,7 @@ export const api = {
   deleteCategory: (id: number) => invoke<void>('delete_category', { id }),
   mergeCategory: (fromId: number, intoId: number) => invoke<void>('merge_category', { fromId, intoId }),
   listTransactions: (month: string) => invoke<Transaction[]>('list_transactions', { month }),
+  searchTransactions: (query: string, limit: number) => invoke<Transaction[]>('search_transactions', { query, limit }),
   createTransaction: (input: TransactionInput) => invoke<number>('create_transaction', { input }),
   updateTransaction: (id: number, input: TransactionInput) => invoke<number>('update_transaction', { id, input }),
   deleteTransaction: (id: number) => invoke<void>('delete_transaction', { id }),

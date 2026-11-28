@@ -10,6 +10,10 @@
   let accounts = $state<Account[]>([]);
   let filter = $state<Kind | 'all'>('all');
   let search = $state('');
+  let scope = $state<'month' | 'all'>('month');
+  let results = $state<Transaction[]>([]);
+  let resultsQuery = $state('');
+  const searchLimit = 200;
   let pending = $state<PendingOccurrence[]>([]);
   let pendingError = $state('');
   let pendingLoadError = $state('');
@@ -59,6 +63,34 @@
     });
   });
 
+  const query = $derived(search.trim());
+
+  $effect(() => {
+    if (scope !== 'all') return;
+    const text = query;
+    void app.version;
+    if (!text) {
+      results = [];
+      resultsQuery = '';
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api.searchTransactions(text, searchLimit).then((found) => {
+        if (cancelled) return;
+        results = found;
+        resultsQuery = text;
+      });
+    }, 200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  });
+
+  const source = $derived(scope === 'all' ? (resultsQuery === query ? results : []) : transactions);
+  const searchPending = $derived(scope === 'all' && query !== '' && resultsQuery !== query);
+
   function categoryLabel(tx: Transaction): string {
     if (tx.kind === 'transfer') return t('kind.transfer');
     if (tx.lines.length > 1) return t('tx.split', { count: tx.lines.length });
@@ -85,29 +117,35 @@
   }
 
   const counts = $derived({
-    all: transactions.length,
-    expense: transactions.filter((x) => x.kind === 'expense').length,
-    income: transactions.filter((x) => x.kind === 'income').length,
-    transfer: transactions.filter((x) => x.kind === 'transfer').length,
+    all: source.length,
+    expense: source.filter((x) => x.kind === 'expense').length,
+    income: source.filter((x) => x.kind === 'income').length,
+    transfer: source.filter((x) => x.kind === 'transfer').length,
   });
 
   const visible = $derived.by(() => {
-    const query = search.trim().toLowerCase();
-    return transactions.filter((tx) => {
+    const needle = query.toLowerCase();
+    return source.filter((tx) => {
       if (filter !== 'all' && tx.kind !== filter) return false;
-      if (!query) return true;
+      if (scope === 'all' || !needle) return true;
       const haystack = [tx.description, categoryLabel(tx), accountLabel(tx), (tx.amount / 100).toFixed(2), (tx.amount / 100).toFixed(2).replace('.', ',')].join(' ').toLowerCase();
-      return haystack.includes(query);
+      return haystack.includes(needle);
     });
   });
 
-  const days = $derived.by(() => {
-    const groups: { date: string; sum: number; rows: Transaction[] }[] = [];
+  const months = $derived.by(() => {
+    const groups: { month: string; days: { date: string; sum: number; rows: Transaction[] }[] }[] = [];
     for (const tx of visible) {
-      let group = groups.find((g) => g.date === tx.date);
+      const key = tx.date.slice(0, 7);
+      let monthGroup = groups.find((g) => g.month === key);
+      if (!monthGroup) {
+        monthGroup = { month: key, days: [] };
+        groups.push(monthGroup);
+      }
+      let group = monthGroup.days.find((g) => g.date === tx.date);
       if (!group) {
         group = { date: tx.date, sum: 0, rows: [] };
-        groups.push(group);
+        monthGroup.days.push(group);
       }
       group.rows.push(tx);
       if (tx.kind === 'income') group.sum += tx.base_amount;
@@ -135,6 +173,10 @@
         <Icon name="search" size={18} stroke={2} />
         <input type="search" bind:value={search} placeholder={t('month.search')} aria-label={t('month.search')} />
       </label>
+      <div class="scope" role="group" aria-label={t('month.scope')}>
+        <button class="chip" type="button" aria-pressed={scope === 'month'} onclick={() => (scope = 'month')}>{t('month.scope_month')}</button>
+        <button class="chip" type="button" aria-pressed={scope === 'all'} onclick={() => (scope = 'all')}>{t('month.scope_all')}</button>
+      </div>
       <button class="btn primary" type="button" onclick={() => openQuickAdd()}><Icon name="plus" size={18} stroke={2} />{t('month.add')}</button>
     </div>
   </div>
@@ -171,29 +213,39 @@
 
   <div class="layout">
     <section class="card list" aria-label={t('nav.month')}>
-      {#if transactions.length === 0}
+      {#if scope === 'all' && !query}
+        <div class="empty">{t('month.search_hint')}</div>
+      {:else if searchPending}
+        <div class="empty"></div>
+      {:else if scope === 'month' && transactions.length === 0}
         <div class="empty">{t('month.empty')}</div>
       {:else if visible.length === 0}
         <div class="empty">{t('month.no_results')}</div>
       {:else}
-        {#each days as day (day.date)}
-          <div class="day">
-            <span>{dayLabel(day.date)}</span>
-            <span class="num">{day.sum ? signedMoney(day.sum, app.baseCurrency, 2) : ''}</span>
-          </div>
-          {#each day.rows as tx (tx.id)}
-            <button class="row" type="button" onclick={() => openQuickAdd(tx)}>
-              <span class="icon {tx.kind}"><Icon name={tx.kind} size={18} stroke={2} /></span>
-              <span class="what">
-                <strong>{tx.description || categoryLabel(tx)}</strong>
-                <small class="muted">{categoryLabel(tx)}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
-              </span>
-              <span class="acc muted">{accountLabel(tx)}</span>
-              <span class="amt">
-                <strong class="num" class:income={tx.kind === 'income'} class:expense={tx.kind === 'expense'}>{amountLabel(tx)}</strong>
-                {#if subLabel(tx)}<small class="muted num">{subLabel(tx)}</small>{/if}
-              </span>
-            </button>
+        {#if scope === 'all' && results.length >= searchLimit}
+          <p class="limit muted">{t('month.search_limit', { count: searchLimit })}</p>
+        {/if}
+        {#each months as group (group.month)}
+          {#if scope === 'all'}<h2 class="month-head">{monthLabel(group.month)}</h2>{/if}
+          {#each group.days as day (day.date)}
+            <div class="day">
+              <span>{dayLabel(day.date)}</span>
+              <span class="num">{day.sum ? signedMoney(day.sum, app.baseCurrency, 2) : ''}</span>
+            </div>
+            {#each day.rows as tx (tx.id)}
+              <button class="row" type="button" onclick={() => openQuickAdd(tx)}>
+                <span class="icon {tx.kind}"><Icon name={tx.kind} size={18} stroke={2} /></span>
+                <span class="what">
+                  <strong>{tx.description || categoryLabel(tx)}</strong>
+                  <small class="muted">{categoryLabel(tx)}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
+                </span>
+                <span class="acc muted">{accountLabel(tx)}</span>
+                <span class="amt">
+                  <strong class="num" class:income={tx.kind === 'income'} class:expense={tx.kind === 'expense'}>{amountLabel(tx)}</strong>
+                  {#if subLabel(tx)}<small class="muted num">{subLabel(tx)}</small>{/if}
+                </span>
+              </button>
+            {/each}
           {/each}
         {/each}
       {/if}
@@ -295,6 +347,29 @@
     background: transparent;
     flex: 1;
     color: var(--ink);
+  }
+
+  .scope {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .month-head {
+    margin: 0;
+    padding: 14px 20px 8px;
+    font-size: 15px;
+    border-top: 1px solid var(--line);
+  }
+
+  .month-head:first-child {
+    border-top: 0;
+  }
+
+  .limit {
+    margin: 0;
+    padding: 10px 20px;
+    font-size: 12px;
   }
 
   .filters {

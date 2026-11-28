@@ -93,6 +93,7 @@ pub fn run() {
             commands::delete_category,
             commands::merge_category,
             commands::list_transactions,
+            commands::search_transactions,
             commands::create_transaction,
             commands::update_transaction,
             commands::delete_transaction,

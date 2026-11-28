@@ -102,6 +102,7 @@ Acceptance criteria:
 
 - Month transactions grouped by day: kind, description, category, asset (only when the Properties or Vehicles module is on), account, amount, base amount.
 - Filters: kind, category, asset, account, tag. Full-text search on description.
+- Search scope switch next to the search field: "This month" (default, filters the month's list) or "All months" (BBB-025). All months searches every transaction by description, category name of any line, account names (from and to) and amount (the typed text also as a number: "186,40", "186.4" and "186" all find 186.40), case-insensitive including Polish letters, newest first, at most 200 results (a note "Showing the newest 200 results" when the limit is reached). Results are grouped by month (heading with the month name) and day; kind filters apply; clicking a row opens the edit dialog. An empty query in All months shows a hint instead of results.
 - Side panel:
   - category budget (plan / real / left),
   - goal contributions (only when goals exist),
@@ -110,7 +111,7 @@ Acceptance criteria:
 Acceptance criteria:
 
 - [ ] In-place or dialog editing; delete with confirmation and undo.
-- [ ] Search also works globally (all months).
+- [x] Search also works globally (all months) (BBB-025).
 
 ### Quick-add dialog
 

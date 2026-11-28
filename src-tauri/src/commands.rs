@@ -561,49 +561,86 @@ pub struct TransactionInput {
 
 #[tauri::command]
 pub fn list_transactions(state: State<Db>, month: String) -> Res<Vec<TransactionRow>> {
-    with_db(&state, |conn| {
-        let mut stmt = conn.prepare(
-            "SELECT t.id, t.kind, t.date, t.description, t.account_id, a.name, a.currency, t.to_account_id, b.name, b.currency,
-                    t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER), t.recurring_id
-             FROM transactions t
-             JOIN accounts a ON a.id = t.account_id
-             LEFT JOIN accounts b ON b.id = t.to_account_id
-             WHERE substr(t.date, 1, 7) = ?1
-             ORDER BY t.date DESC, t.id DESC",
-        )?;
-        let rows = stmt.query_map(params![month], |r| {
-            Ok(TransactionRow {
-                id: r.get(0)?,
-                kind: r.get(1)?,
-                date: r.get(2)?,
-                description: r.get(3)?,
-                account_id: r.get(4)?,
-                account_name: r.get(5)?,
-                currency: r.get(6)?,
-                to_account_id: r.get(7)?,
-                to_account_name: r.get(8)?,
-                to_currency: r.get(9)?,
-                amount: r.get(10)?,
-                amount_to: r.get(11)?,
-                base_amount: r.get(12)?,
-                recurring_id: r.get(13)?,
-                lines: Vec::new(),
-            })
-        })?;
-        let mut list: Vec<TransactionRow> = rows.collect::<rusqlite::Result<_>>()?;
-        let mut line_stmt = conn.prepare(
-            "SELECT l.amount, l.category_id, c.name, l.asset_id FROM transaction_lines l
-             LEFT JOIN categories c ON c.id = l.category_id WHERE l.transaction_id = ?1 ORDER BY l.id",
-        )?;
-        for row in list.iter_mut() {
-            row.lines = line_stmt
-                .query_map(params![row.id], |r| {
-                    Ok(LineRow { amount: r.get(0)?, category_id: r.get(1)?, category_name: r.get(2)?, asset_id: r.get(3)? })
-                })?
-                .collect::<rusqlite::Result<_>>()?;
-        }
-        Ok(list)
-    })
+    with_db(&state, |conn| read_transactions(conn, Some(&month)))
+}
+
+#[tauri::command]
+pub fn search_transactions(state: State<Db>, query: String, limit: usize) -> Res<Vec<TransactionRow>> {
+    with_db(&state, |conn| find_transactions(conn, &query, limit))
+}
+
+fn find_transactions(conn: &Connection, query: &str, limit: usize) -> rusqlite::Result<Vec<TransactionRow>> {
+    let needle = query.trim().to_lowercase();
+    if needle.is_empty() {
+        return Ok(Vec::new());
+    }
+    let compact: String = needle.chars().filter(|c| !c.is_whitespace()).collect();
+    let number = compact.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| (v * 100.0).round() as i64);
+    let mut found = read_transactions(conn, None)?;
+    found.retain(|row| transaction_matches(row, &needle, &compact, number));
+    found.truncate(limit);
+    Ok(found)
+}
+
+fn transaction_matches(row: &TransactionRow, needle: &str, compact: &str, number: Option<i64>) -> bool {
+    let amounts: Vec<i64> = std::iter::once(row.amount).chain(row.amount_to).collect();
+    if number.is_some_and(|n| amounts.contains(&n)) {
+        return true;
+    }
+    let mut haystack = vec![row.description.clone(), row.account_name.clone(), row.to_account_name.clone().unwrap_or_default()];
+    haystack.extend(row.lines.iter().filter_map(|l| l.category_name.clone()));
+    for amount in amounts {
+        let text = format!("{}.{:02}", amount / 100, amount % 100);
+        haystack.push(text.replace('.', ","));
+        haystack.push(text);
+    }
+    let haystack = haystack.join("
+").to_lowercase();
+    haystack.contains(needle) || (number.is_some() && haystack.contains(compact))
+}
+
+fn read_transactions(conn: &Connection, month: Option<&str>) -> rusqlite::Result<Vec<TransactionRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.kind, t.date, t.description, t.account_id, a.name, a.currency, t.to_account_id, b.name, b.currency,
+                t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER), t.recurring_id
+         FROM transactions t
+         JOIN accounts a ON a.id = t.account_id
+         LEFT JOIN accounts b ON b.id = t.to_account_id
+         WHERE ?1 IS NULL OR substr(t.date, 1, 7) = ?1
+         ORDER BY t.date DESC, t.id DESC",
+    )?;
+    let rows = stmt.query_map(params![month], |r| {
+        Ok(TransactionRow {
+            id: r.get(0)?,
+            kind: r.get(1)?,
+            date: r.get(2)?,
+            description: r.get(3)?,
+            account_id: r.get(4)?,
+            account_name: r.get(5)?,
+            currency: r.get(6)?,
+            to_account_id: r.get(7)?,
+            to_account_name: r.get(8)?,
+            to_currency: r.get(9)?,
+            amount: r.get(10)?,
+            amount_to: r.get(11)?,
+            base_amount: r.get(12)?,
+            recurring_id: r.get(13)?,
+            lines: Vec::new(),
+        })
+    })?;
+    let mut list: Vec<TransactionRow> = rows.collect::<rusqlite::Result<_>>()?;
+    let mut line_stmt = conn.prepare(
+        "SELECT l.amount, l.category_id, c.name, l.asset_id FROM transaction_lines l
+         LEFT JOIN categories c ON c.id = l.category_id WHERE l.transaction_id = ?1 ORDER BY l.id",
+    )?;
+    for row in list.iter_mut() {
+        row.lines = line_stmt
+            .query_map(params![row.id], |r| {
+                Ok(LineRow { amount: r.get(0)?, category_id: r.get(1)?, category_name: r.get(2)?, asset_id: r.get(3)? })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+    }
+    Ok(list)
 }
 
 fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Res<(String, Option<i64>)> {
@@ -1327,6 +1364,51 @@ mod tests {
         let conn = setup();
         conn.execute("INSERT INTO settings (key, value) VALUES (?1, '0')", params![ONBOARDING_KEY]).unwrap();
         assert!(!needs_onboarding(&conn).unwrap());
+    }
+
+    fn add_described(conn: &mut Connection, date: &str, account: i64, amount: i64, cat: i64, description: &str) -> i64 {
+        let input = TransactionInput {
+            kind: "expense".into(),
+            date: date.into(),
+            description: description.into(),
+            account_id: account,
+            to_account_id: None,
+            amount,
+            amount_to: None,
+            lines: vec![LineInput { amount, category_id: Some(cat), asset_id: None }],
+        };
+        write_transaction(conn, None, &input).unwrap()
+    }
+
+    fn found_ids(conn: &Connection, query: &str, limit: usize) -> Vec<i64> {
+        find_transactions(conn, query, limit).unwrap().iter().map(|r| r.id).collect()
+    }
+
+    #[test]
+    fn search_transactions_across_months() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        let health = category(&conn, "Zdrowie");
+        conn.execute("UPDATE accounts SET name = 'Gotówka Łódź' WHERE id = 3", []).unwrap();
+        let shop = add_described(&mut conn, "2026-01-10", 1, 18640, food, "ŻABKA Śródmieście");
+        let pharmacy = add_described(&mut conn, "2026-03-05", 1, 4999, health, "Apteka");
+        let cash = add_described(&mut conn, "2026-02-20", 3, 1200, food, "Kiosk");
+        let later_shop = add_described(&mut conn, "2026-03-05", 1, 2500, food, "żabka");
+
+        assert_eq!(found_ids(&conn, "żabka", 200), vec![later_shop, shop]);
+        assert_eq!(found_ids(&conn, "  ŚRÓDMIEŚCIE ", 200), vec![shop]);
+        assert_eq!(found_ids(&conn, "zdrow", 200), vec![pharmacy]);
+        assert_eq!(found_ids(&conn, "GOTÓWKA łódź", 200), vec![cash]);
+        assert_eq!(found_ids(&conn, "186,40", 200), vec![shop]);
+        assert_eq!(found_ids(&conn, "186.4", 200), vec![shop]);
+        assert_eq!(found_ids(&conn, "186", 200), vec![shop]);
+        assert_eq!(found_ids(&conn, "49,99", 200), vec![pharmacy]);
+        assert_eq!(found_ids(&conn, "jedzenie", 200), vec![later_shop, cash, shop]);
+        assert_eq!(found_ids(&conn, "jedzenie", 2), vec![later_shop, cash]);
+        assert!(found_ids(&conn, "   ", 200).is_empty());
+        assert!(found_ids(&conn, "brak", 200).is_empty());
+        let row = &find_transactions(&conn, "apteka", 200).unwrap()[0];
+        assert_eq!((row.date.as_str(), row.account_name.as_str(), row.lines[0].category_name.as_deref()), ("2026-03-05", "PKO", Some("Zdrowie")));
     }
 
     #[test]
