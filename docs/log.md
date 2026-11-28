@@ -127,3 +127,6 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - **New backlog items:** BBB-068 Profiles and BBB-069 Profile export, import and delete (phase 3); BBB-070 Valuation history and capital gains/losses (phase 7, extends BBB-033 and BBB-053).
 - **Profiles storage:** one SQLite file per profile with a JSON registry outside the databases ([ADR-0019](decisions/ADR-0019-profiles.md)).
 - **Backlog board:** `docs/backlog.html` generated from `docs/backlog.md` by `scripts/backlog_board.py` (Kanban by status, phases roadmap, filters); regenerate after every backlog edit.
+- **Commit permission.** The owner gave standing permission to commit per ticket (`BBB-NNN` / `TST-NNN`). Pushing still needs explicit approval each time.
+- **Phase 3 waits** for the owner's testing agent, which is testing phases 0-2 and writing end-to-end tests for the existing features.
+- **Agent roles** (`docs/process/agents.md`): developer subagents implement tickets with unit tests. A different subagent writes the end-to-end tests for each ticket, deriving cases from the documentation first and reading the code only second. The tester owns `docs/testing/` and the Playwright setup.

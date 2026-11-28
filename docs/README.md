@@ -3,6 +3,7 @@
 ```
 docs/
 ├── backlog.md     development plan: phases and BBB/TST tickets
+├── process/       how agents work on the repository (roles, ticket lifecycle)
 ├── version-history.txt  version history for users (in Polish)
 ├── log.md         chronological log of agreements (newest at the bottom)
 ├── decisions/     architecture decision records (ADR), one decision per file

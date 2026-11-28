@@ -13,7 +13,8 @@
   - `docs(BBB-058): add bank csv formats analysis`
   - Work without a ticket (rare): `chore: ...`, `docs: ...`.
 - No branches for now (single developer); commit directly to main.
-- Work is done by subagents coordinated by the main session ("mother process"): one subagent per phase task or bug.
+- Work is done by subagents coordinated by the main session ("mother process"): one developer subagent per ticket or bug, and a separate test-writer subagent that writes the end-to-end tests for that ticket from the documentation first and the code second. Roles and lifecycle: [process/agents.md](process/agents.md).
+- The mother process commits per ticket (owner's standing permission); pushing needs the owner's explicit approval.
 - After editing this file run `python -I scripts/backlog_board.py` to refresh `docs/backlog.html`.
 - A phase ends with a version bump, an entry in `docs/version-history.txt` (Polish) and a manual test by the owner. Bugs found get `TST` keys in the Bugs section below.
 - New ideas go to the Ideas section first; they get a `BBB` key when planned into a phase.
