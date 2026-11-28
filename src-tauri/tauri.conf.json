@@ -33,6 +33,18 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "windows": {
+      "nsis": {
+        "languages": ["Polish", "English"],
+        "displayLanguageSelector": true,
+        "customLanguageFiles": {
+          "Polish": "nsis/Polish.nsh"
+        }
+      },
+      "wix": {
+        "language": ["pl-PL", "en-US"]
+      }
+    }
   }
 }
