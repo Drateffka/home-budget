@@ -80,7 +80,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
 | BBB-023 | First push and tagged release | S | `v0.0.3` tag builds both installers in CI; the macOS app is installed on a family MacBook following the Gatekeeper steps | To do |
-| BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first | To do |
+| BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first | In test |
 | BBB-025 | Search across all months | S | Search in the Month view can switch to "all months" and shows the month of each result | To do |
 | BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds | To do |
 | BBB-027 | Polish installer | S | The Windows installer and uninstaller speak Polish (English selectable) | To do |

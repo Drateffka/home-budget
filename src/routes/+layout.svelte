@@ -10,6 +10,7 @@
   import ImportProfile from '$lib/components/ImportProfile.svelte';
   import KpiBar from '$lib/components/KpiBar.svelte';
   import Logo from '$lib/components/Logo.svelte';
+  import Onboarding from '$lib/components/Onboarding.svelte';
   import ProfilePicker from '$lib/components/ProfilePicker.svelte';
   import QuickAdd from '$lib/components/QuickAdd.svelte';
   import Sidebar from '$lib/components/Sidebar.svelte';
@@ -39,7 +40,7 @@
     busy = true;
     try {
       await createAndOpenProfile(name, avatar, chosen);
-      goto('/accounts?new=1');
+      goto('/');
     } catch (e) {
       startError = errorText(e);
     } finally {
@@ -64,6 +65,7 @@
 {:else if app.phase === 'welcome'}
   <div class="center">
     <div class="welcome card">
+      <p class="step muted">{t('onboarding.step', { current: 1, total: 4 })}</p>
       <Logo size={80} />
       <h1>{t('welcome.title')}</h1>
       <p class="muted">{t('welcome.subtitle')}</p>
@@ -83,6 +85,8 @@
   </div>
 {:else if app.phase === 'picker'}
   <ProfilePicker />
+{:else if app.phase === 'onboarding'}
+  <Onboarding />
 {:else}
   <div class="shell">
     <Sidebar />
@@ -122,18 +126,27 @@
   }
 
   .welcome {
+    position: relative;
     width: 480px;
     max-width: 100%;
-    padding: 40px;
+    padding: 32px 40px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 16px;
+    gap: 14px;
     text-align: center;
   }
 
   .welcome p {
     margin: 0;
+  }
+
+  .welcome .step {
+    position: absolute;
+    top: 16px;
+    left: 20px;
+    font-size: 13px;
+    font-weight: 600;
   }
 
   .welcome .segmented,

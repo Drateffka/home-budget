@@ -79,6 +79,8 @@ pub fn run() {
             commands::set_setting,
             commands::list_currencies,
             commands::set_rate,
+            commands::set_base_currency,
+            commands::complete_onboarding,
             commands::list_accounts,
             commands::create_account,
             commands::update_account,

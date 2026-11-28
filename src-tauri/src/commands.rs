@@ -57,7 +57,10 @@ pub struct AppState {
     initialized: bool,
     settings: HashMap<String, String>,
     base_currency: String,
+    onboarding: bool,
 }
+
+pub const ONBOARDING_KEY: &str = "onboarding_done";
 
 pub fn read_settings(conn: &Connection) -> rusqlite::Result<HashMap<String, String>> {
     let mut stmt = conn.prepare("SELECT key, value FROM settings")?;
@@ -69,8 +72,67 @@ pub fn read_settings(conn: &Connection) -> rusqlite::Result<HashMap<String, Stri
 pub fn app_state(state: State<Db>) -> Res<AppState> {
     with_db(&state, |conn| {
         let count: i64 = conn.query_row("SELECT COUNT(*) FROM categories", [], |r| r.get(0))?;
-        Ok(AppState { initialized: count > 0, settings: read_settings(conn)?, base_currency: db::base_currency(conn)? })
+        Ok(AppState {
+            initialized: count > 0,
+            settings: read_settings(conn)?,
+            base_currency: db::base_currency(conn)?,
+            onboarding: needs_onboarding(conn)?,
+        })
     })
+}
+
+pub fn needs_onboarding(conn: &Connection) -> rusqlite::Result<bool> {
+    let pending: Option<String> =
+        conn.query_row("SELECT value FROM settings WHERE key = ?1", params![ONBOARDING_KEY], |r| r.get(0)).optional()?;
+    if pending.as_deref() != Some("0") {
+        return Ok(false);
+    }
+    let accounts: i64 = conn.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0))?;
+    Ok(accounts == 0)
+}
+
+#[tauri::command]
+pub fn set_base_currency(state: State<Db>, code: String) -> Res<()> {
+    with_conn(&state, |conn| change_base_currency(conn, &code))
+}
+
+fn change_base_currency(conn: &mut Connection, code: &str) -> Res<()> {
+    let known: i64 = conn.query_row("SELECT COUNT(*) FROM currencies WHERE code = ?1", params![code], |r| r.get(0)).map_err(err)?;
+    if known == 0 {
+        return Err("not_found".into());
+    }
+    if db::base_currency(conn).map_err(err)? == code {
+        return Ok(());
+    }
+    let transactions: i64 = conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0)).map_err(err)?;
+    if transactions > 0 {
+        return Err("base_currency_locked".into());
+    }
+    let tx = conn.transaction().map_err(err)?;
+    tx.execute("UPDATE currencies SET is_base = CASE WHEN code = ?1 THEN 1 ELSE 0 END", params![code]).map_err(err)?;
+    tx.execute("DELETE FROM exchange_rates", []).map_err(err)?;
+    if code != "PLN" {
+        tx.execute("UPDATE settings SET value = '0' WHERE key = 'nbp_enabled'", []).map_err(err)?;
+    }
+    tx.commit().map_err(err)
+}
+
+#[tauri::command]
+pub fn complete_onboarding(state: State<Db>, accounts: Vec<AccountInput>) -> Res<()> {
+    with_conn(&state, |conn| finish_onboarding(conn, &accounts))
+}
+
+fn finish_onboarding(conn: &mut Connection, accounts: &[AccountInput]) -> Res<()> {
+    let tx = conn.transaction().map_err(err)?;
+    for account in accounts {
+        write_account(&tx, None, account)?;
+    }
+    tx.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, '1') ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![ONBOARDING_KEY],
+    )
+    .map_err(err)?;
+    tx.commit().map_err(err)
 }
 
 #[tauri::command]
@@ -1152,6 +1214,59 @@ mod tests {
         let conn = setup();
         let error = conn.execute("INSERT INTO accounts (name, type, currency, opening_date) VALUES ('PKO', 'current', 'PLN', '2026-01-01')", []).unwrap_err();
         assert_eq!(account_error(error), "account_name_taken");
+    }
+
+    fn base(conn: &Connection) -> String {
+        db::base_currency(conn).unwrap()
+    }
+
+    #[test]
+    fn base_currency_switches_while_no_transactions_exist() {
+        let mut conn = setup();
+        change_base_currency(&mut conn, "EUR").unwrap();
+        assert_eq!(base(&conn), "EUR");
+        let bases: i64 = conn.query_row("SELECT COUNT(*) FROM currencies WHERE is_base = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(bases, 1);
+        let rates: i64 = conn.query_row("SELECT COUNT(*) FROM exchange_rates", [], |r| r.get(0)).unwrap();
+        assert_eq!(rates, 0);
+        assert_eq!(change_base_currency(&mut conn, "XYZ").unwrap_err(), "not_found");
+        change_base_currency(&mut conn, "PLN").unwrap();
+        assert_eq!(base(&conn), "PLN");
+    }
+
+    #[test]
+    fn base_currency_is_locked_once_a_transaction_exists() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        add(&mut conn, "expense", "2026-02-01", 1, None, 1000, None, Some(food)).unwrap();
+        assert_eq!(change_base_currency(&mut conn, "EUR").unwrap_err(), "base_currency_locked");
+        assert_eq!(base(&conn), "PLN");
+        change_base_currency(&mut conn, "PLN").unwrap();
+    }
+
+    #[test]
+    fn onboarding_flag_and_completion() {
+        let mut conn = db::open(std::path::Path::new(":memory:")).unwrap();
+        assert!(!needs_onboarding(&conn).unwrap());
+        conn.execute("INSERT INTO settings (key, value) VALUES (?1, '0')", params![ONBOARDING_KEY]).unwrap();
+        assert!(needs_onboarding(&conn).unwrap());
+        let duplicate = [account_input("PKO"), account_input("pko")];
+        assert_eq!(finish_onboarding(&mut conn, &duplicate).unwrap_err(), "account_name_taken");
+        let accounts: i64 = conn.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0)).unwrap();
+        assert_eq!(accounts, 0);
+        assert!(needs_onboarding(&conn).unwrap());
+        finish_onboarding(&mut conn, &[account_input("PKO"), account_input("Cash")]).unwrap();
+        let accounts: i64 = conn.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0)).unwrap();
+        assert_eq!(accounts, 2);
+        assert!(!needs_onboarding(&conn).unwrap());
+        assert_eq!(read_settings(&conn).unwrap().get(ONBOARDING_KEY).map(String::as_str), Some("1"));
+    }
+
+    #[test]
+    fn existing_profile_with_accounts_skips_onboarding() {
+        let conn = setup();
+        conn.execute("INSERT INTO settings (key, value) VALUES (?1, '0')", params![ONBOARDING_KEY]).unwrap();
+        assert!(!needs_onboarding(&conn).unwrap());
     }
 
     #[test]

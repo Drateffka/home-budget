@@ -1,9 +1,9 @@
-import { api, type Profile, type Transaction } from './api';
+import { api, type AccountInput, type Profile, type Transaction } from './api';
 import { currentMonth, today } from './format';
 import { errorText, setLocale, type Locale } from './i18n/index.svelte';
 import { clearToasts } from './toast.svelte';
 
-export type Phase = 'loading' | 'welcome' | 'picker' | 'main';
+export type Phase = 'loading' | 'welcome' | 'picker' | 'onboarding' | 'main';
 
 export const app = $state({
   phase: 'loading' as Phase,
@@ -13,6 +13,7 @@ export const app = $state({
   initialized: false,
   settings: {} as Record<string, string>,
   baseCurrency: 'PLN',
+  onboarding: false,
   month: currentMonth(),
   version: 0,
   quickAdd: { open: false, editing: null as Transaction | null },
@@ -64,7 +65,7 @@ export async function openProfile(id: string) {
   app.month = currentMonth();
   app.profile = app.profiles.find((p) => p.id === id) ?? null;
   await loadAppState();
-  app.phase = 'main';
+  app.phase = app.onboarding ? 'onboarding' : 'main';
   refresh();
 }
 
@@ -119,6 +120,7 @@ export async function loadAppState() {
   app.initialized = state.initialized;
   app.settings = state.settings;
   app.baseCurrency = state.base_currency;
+  app.onboarding = state.onboarding;
   setLocale((state.settings.locale as Locale) ?? 'pl');
   applyTheme(state.settings.theme ?? 'system');
   if (state.initialized) runStartupTasks(state.settings);
@@ -140,6 +142,13 @@ export async function updateSetting(key: string, value: string) {
   app.settings = { ...app.settings, [key]: value };
   if (key === 'locale') setLocale(value as Locale);
   if (key === 'theme') applyTheme(value);
+}
+
+export async function finishOnboarding(accounts: AccountInput[]) {
+  await api.completeOnboarding(accounts);
+  app.onboarding = false;
+  app.phase = 'main';
+  refresh();
 }
 
 export function openQuickAdd(editing: Transaction | null = null) {

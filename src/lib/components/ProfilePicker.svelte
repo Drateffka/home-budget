@@ -52,7 +52,7 @@
     try {
       await createAndOpenProfile(name, adding.avatar, adding.locale);
       adding = null;
-      goto('/accounts?new=1');
+      goto('/');
     } catch (e) {
       error = errorText(e);
     } finally {
@@ -133,6 +133,7 @@
 {#if adding}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && (adding = null)}>
     <form class="dialog" aria-label={t('profile.new')} onsubmit={(e) => { e.preventDefault(); save(); }}>
+      <p class="step muted">{t('onboarding.step', { current: 1, total: 4 })}</p>
       <h2>{t('profile.new')}</h2>
       <label class="field">{t('profile.name')}<input class="input" bind:value={adding.name} bind:this={nameInput} maxlength="40" /></label>
       <AvatarPicker bind:value={adding.avatar} name={adding.name} />
@@ -314,6 +315,12 @@
     flex-direction: column;
     gap: 14px;
     text-align: left;
+  }
+
+  .dialog .step {
+    margin: 0 0 -8px;
+    font-size: 13px;
+    font-weight: 600;
   }
 
   .dialog h2 {

@@ -7,6 +7,7 @@ export interface AppState {
   initialized: boolean;
   settings: Record<string, string>;
   base_currency: string;
+  onboarding: boolean;
 }
 
 export const avatars = ['odi-sage', 'odi-blue', 'odi-plum', 'odi-terracotta', 'odi-graphite', 'odi-mustard', 'initials'] as const;
@@ -198,6 +199,8 @@ export const api = {
   closeProfile: () => invoke<void>('close_profile'),
   setSetting: (key: string, value: string) => invoke<void>('set_setting', { key, value }),
   listCurrencies: () => invoke<Currency[]>('list_currencies'),
+  setBaseCurrency: (code: string) => invoke<void>('set_base_currency', { code }),
+  completeOnboarding: (accounts: AccountInput[]) => invoke<void>('complete_onboarding', { accounts }),
   setRate: (currency: string, date: string, rate: number) => invoke<void>('set_rate', { currency, date, rate }),
   listAccounts: (month: string) => invoke<Account[]>('list_accounts', { month }),
   createAccount: (input: AccountInput) => invoke<number>('create_account', { input }),

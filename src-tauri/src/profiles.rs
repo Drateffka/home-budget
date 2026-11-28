@@ -1,4 +1,4 @@
-use crate::commands::{Active, Db, Res, err, read_settings};
+use crate::commands::{Active, Db, ONBOARDING_KEY, Res, err, read_settings};
 use crate::{db, maintenance};
 use rusqlite::{Connection, OpenFlags, params};
 use serde::{Deserialize, Serialize};
@@ -200,6 +200,7 @@ pub fn create(base: &Path, name: &str, avatar: &str, locale: &str) -> Res<Profil
     fs::create_dir_all(path.parent().ok_or("not_found")?).map_err(err)?;
     let conn = db::open(&path).map_err(err)?;
     conn.execute("UPDATE settings SET value = ?1 WHERE key = 'locale'", params![locale]).map_err(err)?;
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, '0')", params![ONBOARDING_KEY]).map_err(err)?;
     db::seed_categories(&conn, locale).map_err(err)?;
     let profile = Profile { id, name, avatar: avatar.into(), created: now(&conn).map_err(err)? };
     registry.profiles.push(profile.clone());
@@ -318,7 +319,7 @@ pub fn inspect(path: &Path) -> Res<ImportCandidate> {
 fn copy_into(source: &Path, target: &Path) -> Res<String> {
     read_only(source)?.execute("VACUUM INTO ?1", params![target.to_string_lossy()]).map_err(err)?;
     let conn = db::open(target).map_err(err)?;
-    conn.execute("DELETE FROM settings WHERE key IN (?1, ?2)", params![STORED_NAME, STORED_AVATAR]).map_err(err)?;
+    conn.execute("DELETE FROM settings WHERE key IN (?1, ?2, ?3)", params![STORED_NAME, STORED_AVATAR, ONBOARDING_KEY]).map_err(err)?;
     let locale = read_settings(&conn).map_err(err)?.get("locale").cloned().unwrap_or_else(|| "pl".into());
     db::seed_categories(&conn, &locale).map_err(err)?;
     now(&conn).map_err(err)
@@ -516,6 +517,7 @@ pub fn close_profile(state: State<Db>) -> Res<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::needs_onboarding;
 
     fn temp_base(name: &str) -> PathBuf {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
@@ -627,6 +629,26 @@ mod tests {
         assert_eq!(load_registry(&base).unwrap().last_profile.as_deref(), Some(jan.id.as_str()));
         assert_eq!(open(&base, "nobody").err().as_deref(), Some("not_found"));
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn only_new_profiles_need_onboarding() {
+        let base = temp_base("onboarding");
+        let anna = create(&base, "Anna", "odi-sage", "pl").unwrap();
+        let file = base.join("anna.bbb");
+        {
+            let active = open(&base, &anna.id).unwrap();
+            assert!(needs_onboarding(&active.conn).unwrap());
+            export(&base, &anna.id, Some(&active), &file).unwrap();
+        }
+        let copy = import(&base, &file, "Anna copy", "odi-sage").unwrap();
+        assert!(!needs_onboarding(&open(&base, &copy.id).unwrap().conn).unwrap());
+        let legacy = temp_base("onboarding-legacy");
+        db::open(&legacy.join(DB_FILE)).unwrap();
+        let migrated = migrate_legacy(&legacy, &legacy).unwrap().unwrap();
+        assert!(!needs_onboarding(&open(&legacy, &migrated).unwrap().conn).unwrap());
+        fs::remove_dir_all(base).unwrap();
+        fs::remove_dir_all(legacy).unwrap();
     }
 
     #[test]
