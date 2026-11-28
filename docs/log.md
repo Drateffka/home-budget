@@ -130,3 +130,11 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - **Commit permission.** The owner gave standing permission to commit per ticket (`BBB-NNN` / `TST-NNN`). Pushing still needs explicit approval each time.
 - **Phase 3 waits** for the owner's testing agent, which is testing phases 0-2 and writing end-to-end tests for the existing features.
 - **Agent roles** (`docs/process/agents.md`): developer subagents implement tickets with unit tests. A different subagent writes the end-to-end tests for each ticket, deriving cases from the documentation first and reading the code only second. The tester owns `docs/testing/` and the Playwright setup.
+
+## 2026-11-28 (test run)
+
+- **Test plan** for v0.0.2 with regression of phase 1: [testing/test-plan.md](testing/test-plan.md) (test cases per area, suspected defects from the code review, open questions Q-01 to Q-07).
+- **E2E tests** with Playwright in `e2e/`, driving the real app (debug build) through WebView2 over CDP. Each test starts the app on an empty temporary folder set by the new `BBB_DATA_DIR` environment variable (database, backups and export), so the owner's data is never touched. Commands: `npm run build:e2e`, `npm run test:e2e`. From now on new E2E tests are written by the developing agent together with each feature or fix; `BBB_DATA_DIR` must keep working (also after profiles, BBB-068).
+- **Result:** 33 E2E tests, 27 passed; 6 bugs confirmed and logged as TST-003 to TST-008 (each has a failing E2E test).
+- **Statuses:** phase 0 confirmed Done. Phase 1 back to In test (BBB-010, BBB-011, BBB-012, BBB-014 have bugs). Phase 2: BBB-017, BBB-018, BBB-022 Done; BBB-016 In test (TST-003, TST-004); BBB-019, BBB-020 wait for manual checks; BBB-021 waits for the first push.
+- **Tester skill** `.claude/skills/test-ticket` describes how to test one ticket, one bug or a whole phase and record the result.

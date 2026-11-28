@@ -24,7 +24,7 @@
 | Phase | Version | Goal | Status |
 |---|---|---|---|
 | 0 | - | Analysis and design | Done |
-| 1 | 0.0.1 | Foundation | Done |
+| 1 | 0.0.1 | Foundation | In test |
 | 2 | 0.0.2 | Everyday use | In test |
 | 3 | 0.0.3 | Stabilisation and distribution | To do |
 | 4 | 0.1.0 | Assets and properties | To do |
@@ -47,7 +47,7 @@ The order puts the client's needs (properties, bills, vehicles) before the nice-
 | BBB-004 | Mockups and visual direction A "Sage" | L | Done |
 | BBB-005 | App name "Bad Boy Budget" and Odi logo | S | Done |
 
-## Phase 1: Foundation, v0.0.1 (Done)
+## Phase 1: Foundation, v0.0.1 (In test)
 
 | Key | Title | Size | Status |
 |---|---|---|---|
@@ -55,11 +55,11 @@ The order puts the client's needs (properties, bills, vehicles) before the nice-
 | BBB-007 | Database schema, migrations, calculation views, unit tests | L | Done |
 | BBB-008 | Polish/English UI and welcome screen with language choice | M | Done |
 | BBB-009 | App shell: sidebar, KPI bar, light/dark/system theme | M | Done |
-| BBB-010 | Accounts and manual exchange rates | M | Done |
-| BBB-011 | Categories: rename, class, archive, delete, merge | M | Done |
-| BBB-012 | Transactions and quick-add dialog | L | Done |
+| BBB-010 | Accounts and manual exchange rates | M | In test |
+| BBB-011 | Categories: rename, class, archive, delete, merge | M | In test |
+| BBB-012 | Transactions and quick-add dialog | L | In test |
 | BBB-013 | Month view | M | Done |
-| BBB-014 | Budget planning | M | Done |
+| BBB-014 | Budget planning | M | In test |
 | BBB-015 | Analytics dashboard | M | Done |
 
 ## Phase 2: Everyday use, v0.0.2 (In test)
@@ -69,12 +69,12 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | Key | Title | Size | Status |
 |---|---|---|---|
 | BBB-016 | Recurring transactions (auto or confirmed, list in Settings) | L | In test |
-| BBB-017 | Split lines in the quick-add dialog | M | In test |
-| BBB-018 | NBP exchange rates (button and automatic on start) | S | In test |
-| BBB-019 | Daily backups, manual backup, restore | M | In test |
-| BBB-020 | CSV export of transactions | S | In test |
+| BBB-017 | Split lines in the quick-add dialog | M | Done |
+| BBB-018 | NBP exchange rates (button and automatic on start) | S | Done |
+| BBB-019 | Daily backups, manual backup, restore | M | Done |
+| BBB-020 | CSV export of transactions | S | Done |
 | BBB-021 | GitHub Actions release workflow (Windows, macOS) | S | In test |
-| BBB-022 | Version under the logo and Polish version history | S | In test |
+| BBB-022 | Version under the logo and Polish version history | S | Done |
 
 ## Phase 3: Stabilisation and distribution, v0.0.3
 
@@ -89,6 +89,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) |
 | BBB-030 | Fixes from the v0.0.2 manual test | - | All TST items found in v0.0.2 are fixed or moved |
 | BBB-068 | Profiles | L | At start a Netflix-style picker shows profile tiles (avatar + name) and "Add profile"; each profile is a separate SQLite file (app data dir `profiles/<id>/budget.db`, registry `profiles.json` with id, name, avatar, created); the existing `budget.db` is migrated into the first profile; switch profile from the sidebar; option "show the picker on start" (default on; off = open the last profile); backups per profile (ADR-0019) |
+| BBB-071 | Success toasts | S | Successful actions (backup made, backup restored, CSV exported, NBP rates fetched, settings saved) show a visible toast for a few seconds, not only a small text line; errors stay visible until closed; one shared toast component, later reused by BBB-026 (undo) |
 | BBB-069 | Profile export, import and delete | M | Export a profile to a single file (`.bbb`, a SQLite copy); import such a file as a new profile (name editable); delete a profile only after a confirmation dialog in which the user types the profile name; deletion removes the profile file (a last backup is kept in the backups folder) |
 
 ## Phase 4: Assets and properties, v0.1.0
@@ -170,9 +171,62 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 |---|---|---|---|---|
 | TST-001 | Broken characters in the module hints in Settings | 0.0.1 | 0.0.2 | Done |
 | TST-002 | Amount fields accept letters | 0.0.1 | 0.0.2 | Done |
+| TST-003 | Confirming or skipping a later pending recurring item drops the older ones | 0.0.2 | | In progress |
+| TST-004 | Deleting a category used by a recurring template silently breaks recurring transactions | 0.0.2 | | To do |
+| TST-005 | Editing a transaction recaptures its exchange rate and changes history | 0.0.2 | | To do |
+| TST-006 | Category with only a budget plan offers Delete, which then fails | 0.0.2 | | To do |
+| TST-007 | Duplicate account name shows a raw database error | 0.0.2 | | To do |
+| TST-008 | Copy budget from previous month overwrites without confirmation | 0.0.2 | | To do |
+| TST-009 | Quick-add dialog is taller than the window and needs scrolling | 0.0.2 | | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
+Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
+
+### TST-003 (P1, BBB-016)
+
+- **Steps:** add an expense dated on the 1st three months ago with Repeat "Every month", not automatic. Month view shows 3 items "To confirm". Click "Skip" (or "Add") on the newest one.
+- **Expected:** the two older items stay.
+- **Actual:** all items disappear; the older occurrences are lost without a trace (`last_generated` jumps to the clicked date). Test `REC-04`.
+
+### TST-004 (P1, BBB-016, BBB-011)
+
+- **Steps:** create category "Gym"; add an expense in Gym with Repeat "Every month"; edit that transaction to another category; delete Gym in Settings (it is offered, usage 0).
+- **Expected:** deleting is refused (the rule template uses it) or the rule keeps working.
+- **Actual:** Settings > Recurring transactions shows "None yet", the Month "To confirm" box and the automatic generation stop working, with no error message (`describe()` fails on the missing category and the front end swallows the rejection). Test `CAT-09`.
+
+### TST-005 (P1, BBB-012, ADR-0003)
+
+- **Steps:** EUR account, rate 4,00 today; expense 10 EUR (KPI expenses 40 zł); set the rate for the same day to 5,00; edit the transaction and change only the description.
+- **Expected:** expenses stay 40 zł; the rate stored when the transaction was saved is kept.
+- **Actual:** expenses become 50 zł; `write_transaction` recomputes `rate_to_base` on every update. Test `DAT-05`.
+
+### TST-006 (P3, BBB-011)
+
+- **Steps:** set a plan of 100 for "Gifts" in Budget (no transactions); Settings > Categories > Delete Gifts.
+- **Expected:** the delete button is not offered (archive/merge instead), as for used categories.
+- **Actual:** the button is shown and the click ends with "This category has transactions or a plan". Test `CAT-06`.
+
+### TST-007 (P3, BBB-010)
+
+- **Steps:** create account "PKO", then another account "PKO".
+- **Expected:** translated message, e.g. "An account with this name already exists".
+- **Actual:** "Something went wrong: UNIQUE constraint failed: accounts.name". Test `ACC-03`.
+
+### TST-008 (P2, BBB-014)
+
+- **Steps:** Budget for the current month: plan 500 for Food; previous month has no plan; click "Copy plan from previous month".
+- **Expected:** confirmation before overwriting (acceptance criterion in `features.md`).
+- **Actual:** no question; the current plan is wiped (copied from an empty month). Test `BUD-03`.
+
+
+### TST-009 (P2, BBB-012, BBB-016, BBB-017)
+
+- **Found by:** the owner, manual test 2026-11-28.
+- **Steps:** default window (1360x880) on Windows; press N or "Add".
+- **Expected:** the whole dialog (kind, amount, category, accounts, date, description, Repeat, buttons) fits without scrolling; Save is visible at once; splitting into 3+ lines may scroll only the lines area.
+- **Actual:** the dialog is taller than the window and must be scrolled to reach the fields and buttons at the bottom (the Repeat row added in 0.0.2 made it longer).
+- **Hint:** a more compact layout (e.g. date, account and repeat in one row, smaller amount field, hint text shortened), checked at the minimum window size 960x640 too.
 ## Ideas (not planned yet)
 
 - Sync between family members' computers.
