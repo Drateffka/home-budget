@@ -65,7 +65,7 @@ Test data sets:
 | GEN-12 | P2 | E2E | Success toasts: "Back up now", "Export to CSV", theme change (BBB-071) | Toast with `role="status"` and the message (backup path, file path, "Settings saved"); still visible after 1,5 s, gone by itself within 6 s |
 | GEN-13 | P2 | E2E | Error toast: restore a backup whose file was deleted meanwhile (BBB-071) | Toast with `role="alert"` and "Not found."; still visible after 7 s; gone after its "Close" button |
 | GEN-14 | P2 | E2E | Real window after start, no viewport emulation (TST-010) | `screenY + outerHeight` <= `availTop + availHeight` (+1 px rounding), `screenX` >= `availLeft` and `screenX + outerWidth` <= `availLeft + availWidth` (1 px tolerance); KPI bar and the sidebar's Settings link fully inside the viewport; quick-add Save inside the viewport and not covered without scrolling |
-| GEN-15 | P2 | E2E | Quick add open, 3 error toasts raised meanwhile (restore of a deleted backup, triggered behind the dialog) (BBB-071) | Toasts docked above the dialog; Close, "Save and add another" and Save inside the viewport, not covered (`elementFromPoint`) and not overlapped by a toast; both saves and Close work while the toasts stay |
+| GEN-15 | P2 | E2E | Quick add open, 3 error toasts raised meanwhile (restore of a deleted backup, triggered behind the dialog) (BBB-071) | Toasts docked above the dialog; Close, "Add another" (was "Save and add another" before TST-018) and Save inside the viewport, not covered (`elementFromPoint`) and not overlapped by a toast; both saves and Close work while the toasts stay |
 | GEN-16 | P2 | E2E | As GEN-15 at 960x640 (viewport emulation) (BBB-071) | Same as GEN-15 |
 | GEN-17 | P1 | E2E | Isolation guard: every E2E run (worker fixture in `e2e/fixtures.ts`) snapshots `%APPDATA%\com.badboybudget.app` and `Documents\Bad Boy Budget` (existence, file list, sizes, mtimes; read only) before and after | Both snapshots equal; any difference fails the run and lists the changed paths |
 
@@ -130,7 +130,7 @@ Test data sets:
 | TX-08 | P1 | E2E | Keyboard only: N, type amount, Tab to fields, Enter | Saved and closed; Ctrl+Enter saves and keeps the dialog open, cleared, focus on amount |
 | TX-09 | P2 | E2E | N while typing in an input (e.g. Month search) | Dialog does not open, letter typed |
 | TX-10 | P2 | E2E | Esc and click outside | Dialog closes, nothing saved |
-| TX-11 | P2 | E2E | "Save and add another" button | Same as Ctrl+Enter |
+| TX-11 | P2 | E2E | "Add another" button (named "Save and add another" before TST-018) | Same as Ctrl+Enter |
 | TX-12 | P2 | E2E | Description suggestions: type 2+ letters of an earlier description, pick it | Kind, category and account filled; amount filled only if empty |
 | TX-13 | P2 | E2E | Last used account remembered | Next quick add preselects it; an archived last account falls back to the first usable one |
 | TX-14 | P2 | E2E | Default date when another month is selected | 1st day of the selected month; current month gives today |
@@ -149,6 +149,7 @@ Test data sets:
 | TX-26 | P2 | E2E | BBB-026. Delete a transaction and do not undo | Toast with "Undo" still there after 6 s, gone within 11 s; transaction stays deleted after navigating |
 | TX-27 | P2 | E2E | BBB-026. Delete a transaction, "Switch profile", open the same profile | Undo no longer possible (toast gone, or Undo gives "This can no longer be undone."); transaction stays deleted |
 | TX-28 | P1 | E2E | TST-013. Category "Cinema" with transaction T; delete T, delete "Cinema" in Settings; Undo on T's toast; Undo on the category toast; Undo on the error toast | Error toast "Restore the deleted category or account first, then try again." with its own Undo, no "Restored."; category restored ("Restored."); retry restores T with category Cinema and the net worth |
+| TX-29 | P3 | E2E | TST-018. Quick add footer in EN and PL at 1280x672 and 960x640 (viewport emulation) | No shortcut hint line and no "Esc" text; footer text is only "Add another (Ctrl+Enter)" and "Save (Enter)" (PL "Dodaj kolejną (Ctrl+Enter)", "Zapisz (Enter)"); accessible names "Add another" / "Save" ("Dodaj kolejną" / "Zapisz"), `aria-keyshortcuts` Control+Enter / Enter; each label on one line, not clipped, no taller than the single-line Close button, inside the viewport. Enter / Ctrl+Enter behaviour stays covered by TX-08 |
 
 ### 5.5 Split lines (BBB-017, ADR-0007)
 
@@ -235,6 +236,8 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | KPI-03 | P2 | E2E | Month switcher | Changes Month, Budget, Accounts and KPI together |
 | KPI-04 | P2 | E2E | Income 0 | Savings rate shown as "–", no division error |
 | KPI-05 | P2 | E2E | Capital expense | Not in result; reduces cash flow and savings rate |
+| KPI-06 | P3 | E2E | TST-020. KPI bar at 1280x672 (viewport emulation): short values first, then an account with opening balance 123 456 789 plus income 9 876 543,21 and expense 1 234 567,89 this month | Still one row: month block and every KPI share one vertical centre line (spread <= 4 px), header height within 2 px of the short-value height; nothing clipped or outside the header |
+| KPI-07 | P3 | E2E | TST-020. Same long values at 960x640 | No horizontal scroll of the page or the header; month block and every KPI inside the header and the viewport; month label on one line; no value clipped |
 | DSH-01 | P2 | E2E | Year summary on the "Year" set | Totals equal the sum of the 12 months |
 | DSH-02 | P2 | M | Charts: income vs expenses, net worth trend, expenses by category, heat map | Readable in both themes and both languages; values match the Month view |
 | DSH-03 | P3 | M | Year with no data | Empty state, no broken charts |
@@ -278,6 +281,7 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | MOD-01 | P2 | E2E | All modules off by default | No asset field, no module views |
 | MOD-02 | P2 | E2E | Turn Loans on and off | Loan account type appears/disappears; data kept |
 | MOD-03 | P3 | E2E | Properties, Vehicles, Goals toggles | Hint "coming soon"; no broken views; texts without broken characters (TST-001 regression) |
+| MOD-04 | P3 | E2E | TST-019. Settings: where "Exchange rates" lives | "Exchange rates" heading and the NBP auto-fetch toggle are in the Modules card, below the Modules heading; the CSV export card has neither |
 
 ### 5.13 Installers and CI (BBB-006, BBB-021)
 

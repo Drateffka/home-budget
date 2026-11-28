@@ -95,7 +95,7 @@ async function toastsOverOpenQuickAdd(app: App, size?: { width: number; height: 
 
   const buttons = [
     dialog.getByRole('button', { name: 'Close', exact: true }),
-    dialog.getByRole('button', { name: 'Save and add another', exact: true }),
+    dialog.getByRole('button', { name: 'Add another', exact: true }),
     dialog.getByRole('button', { name: 'Save', exact: true }),
   ];
   for (const button of buttons) {
@@ -130,7 +130,7 @@ async function toastsOverOpenQuickAdd(app: App, size?: { width: number; height: 
   await expect(page.getByRole('button', { name: /Second under toasts/ })).toContainText('7.00');
 }
 
-test('GEN-15 toasts raised while the quick-add dialog is open never cover its Save, Save and add another or Close (BBB-071)', async ({ app }) => {
+test('GEN-15 toasts raised while the quick-add dialog is open never cover its Save, Add another or Close (BBB-071)', async ({ app }) => {
   await toastsOverOpenQuickAdd(app);
 });
 
