@@ -12,7 +12,9 @@
   - `fix(TST-003): keep month when closing quick add`
   - `docs(BBB-058): add bank csv formats analysis`
   - Work without a ticket (rare): `chore: ...`, `docs: ...`.
-- Optional branch name: `BBB-030-assets-management` / `TST-003-quick-add-month`.
+- No branches for now (single developer); commit directly to main.
+- Work is done by subagents coordinated by the main session ("mother process"): one subagent per phase task or bug.
+- After editing this file run `python -I scripts/backlog_board.py` to refresh `docs/backlog.html`.
 - A phase ends with a version bump, an entry in `docs/version-history.txt` (Polish) and a manual test by the owner. Bugs found get `TST` keys in the Bugs section below.
 - New ideas go to the Ideas section first; they get a `BBB` key when planned into a phase.
 
@@ -61,6 +63,8 @@ The order puts the client's needs (properties, bills, vehicles) before the nice-
 
 ## Phase 2: Everyday use, v0.0.2 (In test)
 
+Committed in `a8030b8`; waiting for the owner's manual test.
+
 | Key | Title | Size | Status |
 |---|---|---|---|
 | BBB-016 | Recurring transactions (auto or confirmed, list in Settings) | L | In test |
@@ -83,6 +87,8 @@ The order puts the client's needs (properties, bills, vehicles) before the nice-
 | BBB-028 | Account safeguards | S | Archiving an account with a non-zero balance warns; an account without transactions can be deleted |
 | BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) |
 | BBB-030 | Fixes from the v0.0.2 manual test | - | All TST items found in v0.0.2 are fixed or moved |
+| BBB-068 | Profiles | L | At start a Netflix-style picker shows profile tiles (avatar + name) and "Add profile"; each profile is a separate SQLite file (app data dir `profiles/<id>/budget.db`, registry `profiles.json` with id, name, avatar, created); the existing `budget.db` is migrated into the first profile; switch profile from the sidebar; option "show the picker on start" (default on; off = open the last profile); backups per profile (ADR-0019) |
+| BBB-069 | Profile export, import and delete | M | Export a profile to a single file (`.bbb`, a SQLite copy); import such a file as a new profile (name editable); delete a profile only after a confirmation dialog in which the user types the profile name; deletion removes the profile file (a last backup is kept in the backups folder) |
 
 ## Phase 4: Assets and properties, v0.1.0
 
@@ -126,6 +132,7 @@ The order puts the client's needs (properties, bills, vehicles) before the nice-
 | BBB-051 | Net worth panel | M | Accounts + assets - liabilities, structure by type, history at month ends |
 | BBB-052 | Net worth change breakdown | M | Monthly change split into result, capex and valuation changes (assets, FX, investments) |
 | BBB-053 | Investment account valuations | S | Market value updates for brokerage/IKE accounts; contributions vs unrealised gain |
+| BBB-070 | Valuation history and capital gains/losses | M | Extends BBB-033 and BBB-053. Any asset (property, vehicle, gold, other) and any investment account (e.g. total value of shares) can get a value on a chosen date; value-over-time chart; unrealised gain/loss = latest value - cost basis (purchase price + capital outlays, or contributions for investment accounts); realised gain/loss when an asset is sold (sale price recorded); totals on the net worth panel |
 
 ## Phase 8: Goals and reporting, v0.5.0
 

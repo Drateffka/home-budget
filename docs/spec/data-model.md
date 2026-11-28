@@ -307,3 +307,18 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
 - **Left in budget** = planned expenses - expenses in the month.
 - **Left to allocate** = planned income - planned expenses - planned goal contributions.
 - **Monthly average of a category** = sum / number of months with a non-zero value (Excel mode) or / number of months in the period.
+
+## Profiles (ADR-0019)
+
+Each profile is a separate SQLite file with the full schema above: `<app data dir>/profiles/<id>/budget.db`. The list of profiles lives outside the databases in `<app data dir>/profiles.json`:
+
+| field | notes |
+|---|---|
+| `profiles[].id` | folder name, generated |
+| `profiles[].name` | editable display name |
+| `profiles[].avatar` | built-in avatar key or initials |
+| `profiles[].created` | ISO date-time |
+| `last_profile` | id of the profile opened last |
+| `show_picker` | `true` (default) = show the picker on start |
+
+Settings inside each database (`settings` table) stay per profile.

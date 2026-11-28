@@ -120,3 +120,10 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - **Next:** manual test of milestone 2 by the owner; then modules (Properties, Vehicles, Loans and leasing, Goals) and bill control.
 - **Versioning.** Milestone 1 = version 0.0.1, milestone 2 = version 0.0.2 (owner's decision). The version is kept in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` (bump all three) and shown under the logo in the sidebar. A user-facing version history is kept in Polish in `docs/version-history.txt` (an explicit exception to the English-docs rule, requested by the owner); update it with every version.
 - **Backlog and commit keys.** Development plan with phases and tickets in `docs/backlog.md`: features and tasks `BBB-NNN`, bugs found in testing `TST-NNN`; completed work numbered retroactively (BBB-001 to BBB-022, TST-001, TST-002). Commits use Conventional Commits with the key as scope, e.g. `feat(BBB-030): ...`, `fix(TST-003): ...`. Phase order agreed as proposed: stabilisation (0.0.3), assets and properties (0.1.0), bills control (0.2.0), vehicles (0.3.0), loans/leasing/net worth (0.4.0), goals and reporting (0.5.0), imports (0.6.0), release (1.0.0).
+- **v0.0.2 committed** as `a8030b8` (owner's approval); BBB-016 to BBB-022 stay "In test" until the owner's manual test.
+- **No branches** for now (single developer); commits go directly to main.
+- **Working mode:** the main session acts as the "mother process" and delegates each phase task or bug to a subagent.
+- **Phase order confirmed** as in `backlog.md`.
+- **New backlog items:** BBB-068 Profiles and BBB-069 Profile export, import and delete (phase 3); BBB-070 Valuation history and capital gains/losses (phase 7, extends BBB-033 and BBB-053).
+- **Profiles storage:** one SQLite file per profile with a JSON registry outside the databases ([ADR-0019](decisions/ADR-0019-profiles.md)).
+- **Backlog board:** `docs/backlog.html` generated from `docs/backlog.md` by `scripts/backlog_board.py` (Kanban by status, phases roadmap, filters); regenerate after every backlog edit.
