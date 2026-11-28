@@ -817,15 +817,30 @@ pub fn set_budget(state: State<Db>, month: String, category_id: i64, planned: Op
 
 #[tauri::command]
 pub fn copy_budget(state: State<Db>, from_month: String, to_month: String) -> Res<()> {
-    with_db(&state, |conn| {
-        conn.execute("DELETE FROM budgets WHERE month = ?1 AND category_id IS NOT NULL", params![to_month])?;
-        conn.execute(
-            "INSERT INTO budgets (month, category_id, planned) SELECT ?2, category_id, planned FROM budgets
-             WHERE month = ?1 AND category_id IS NOT NULL",
-            params![from_month, to_month],
-        )?;
-        Ok(())
-    })
+    let mut conn = state.conn.lock().map_err(err)?;
+    copy_budget_plan(&mut conn, &from_month, &to_month)
+}
+
+fn copy_budget_plan(conn: &mut Connection, from_month: &str, to_month: &str) -> Res<()> {
+    let source: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM budgets WHERE month = ?1 AND category_id IS NOT NULL",
+            params![from_month],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    if source == 0 {
+        return Err("nothing_to_copy".into());
+    }
+    let tx = conn.transaction().map_err(err)?;
+    tx.execute("DELETE FROM budgets WHERE month = ?1 AND category_id IS NOT NULL", params![to_month]).map_err(err)?;
+    tx.execute(
+        "INSERT INTO budgets (month, category_id, planned) SELECT ?2, category_id, planned FROM budgets
+         WHERE month = ?1 AND category_id IS NOT NULL",
+        params![from_month, to_month],
+    )
+    .map_err(err)?;
+    tx.commit().map_err(err)
 }
 
 #[cfg(test)]
@@ -1037,6 +1052,23 @@ mod tests {
         input.date = "2026-02-11".into();
         assert_eq!(write_transaction(&mut conn, Some(id), &input).unwrap_err(), "missing_rate");
         assert_eq!(stored_rate(&conn, id), 4.0);
+    }
+
+    #[test]
+    fn copy_budget_refuses_empty_source_and_copies_otherwise() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        conn.execute("INSERT INTO budgets (month, category_id, planned) VALUES ('2026-03', ?1, 50000)", params![food]).unwrap();
+        assert_eq!(copy_budget_plan(&mut conn, "2026-02", "2026-03").unwrap_err(), "nothing_to_copy");
+        let planned = |conn: &Connection, month: &str| -> Option<i64> {
+            conn.query_row("SELECT planned FROM budgets WHERE month = ?1 AND category_id = ?2", params![month, food], |r| r.get(0))
+                .optional()
+                .unwrap()
+        };
+        assert_eq!(planned(&conn, "2026-03"), Some(50000));
+        conn.execute("INSERT INTO budgets (month, category_id, planned) VALUES ('2026-02', ?1, 30000)", params![food]).unwrap();
+        copy_budget_plan(&mut conn, "2026-02", "2026-03").unwrap();
+        assert_eq!(planned(&conn, "2026-03"), Some(30000));
     }
 
     #[test]

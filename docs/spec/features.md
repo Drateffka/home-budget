@@ -103,7 +103,8 @@ Acceptance criteria:
 
 Acceptance criteria:
 
-- [ ] "Copy from previous month" (with overwrite confirmation).
+- [ ] "Copy from previous month": when the previous month has no plan, nothing changes and the message "Previous month has no plan" is shown; when the current month already has a plan, it is replaced only after confirmation; otherwise it is copied at once.
+- [ ] "Set from averages" asks for confirmation when the current month already has a plan.
 - [ ] Consistent signs: expenses "left" = plan - real, income "missing" = plan - real. Colour depends on whether the result is favourable.
 
 ### Accounts and rates

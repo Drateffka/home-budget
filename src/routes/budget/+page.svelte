@@ -31,12 +31,27 @@
     }
   }
 
+  const hasPlan = (list: BudgetRow[]) => list.some((r) => r.planned !== null);
+
   async function copyPrevious() {
-    await api.copyBudget(shiftMonth(app.month, -1), app.month);
-    refresh();
+    error = '';
+    const previous = shiftMonth(app.month, -1);
+    try {
+      if (!hasPlan(await api.budget(previous))) {
+        error = errorText('nothing_to_copy');
+        return;
+      }
+      if (hasPlan(rows) && !confirm(t('budget.copy_confirm', { month: monthLabel(app.month), previous: monthLabel(previous) }))) return;
+      await api.copyBudget(previous, app.month);
+      refresh();
+    } catch (e) {
+      error = errorText(e);
+    }
   }
 
   async function useAverages() {
+    error = '';
+    if (hasPlan(rows) && !confirm(t('budget.average_confirm', { month: monthLabel(app.month) }))) return;
     for (const row of rows) {
       if (row.average > 0) await api.setBudget(app.month, row.category_id, Math.round(row.average / 1000) * 1000);
     }
