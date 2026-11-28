@@ -1,0 +1,113 @@
+# Log of agreements
+
+## 2026-11-27 (session 1)
+
+- **Excel analysis.** Analysed `szablon_budzet_v3.xlsx`: sheets, formulas, charts, bugs. Result: [analysis/excel-v3.md](analysis/excel-v3.md).
+- **Technology.** Chose Tauri 2 + Svelte/TypeScript + SQLite ([ADR-0001](decisions/ADR-0001-stack.md)).
+- **Data model.** One transactions table instead of monthly sheets; opening and closing balances are computed ([ADR-0002](decisions/ADR-0002-single-transactions-table.md)). Exchange rates kept with history and stored on each transaction ([ADR-0003](decisions/ADR-0003-exchange-rate-history.md)).
+- **v1 scope.** All proposed features go into the first version:
+  - quick add with suggestions,
+  - recurring transactions,
+  - copying the budget from the previous month,
+  - CSV import with categorisation rules,
+  - NBP exchange rates,
+  - subcategories and tags,
+  - search and filters,
+  - savings goals,
+  - net-worth chart and year-over-year comparison,
+  - backups,
+  - CSV/Excel export,
+  - import of the existing Excel file.
+- **No password and no encryption** ([ADR-0004](decisions/ADR-0004-no-encryption.md)).
+- **UI.**
+  - Charts and analyses live in a separate view: the analytics Dashboard.
+  - A bar with the key values (KPI) is always visible on every screen.
+- **Spender tracking removed.** The feature was dropped in later fixes to the Excel file ([ADR-0005](decisions/ADR-0005-no-spender-tracking.md)).
+- **Excel import.** The owner will provide a real, anonymised file. Her version contains fixes compared with template v3, so the importer will be designed from that file.
+- **Repository.** Created the `home-budget` repository on GitHub. Documentation is kept in `docs/`.
+- **Mockups.** Started the mockups: 3 visual directions, screens and an app diagram ([design/mockups.md](design/mockups.md)).
+
+## 2026-11-27 (session 2)
+
+- **Project language.** English for file and directory names, code, commits and all documentation. Polish only for UI strings, kept in a single locale file. Docs translated and renamed accordingly.
+- **Visual direction.** Direction A "Sage" (Szałwia) chosen. Front-end mockups accepted without changes ([design/mockups.md](design/mockups.md)).
+- **Tooling.** Node.js LTS, Rust (rustup) and MSVC Build Tools are being installed on the dev machine. End users need nothing besides the app installer.
+- **Excel import postponed.** The real anonymised Excel will not be delivered in this phase. "Import old Excel" stays in the UI as a disabled button with the tooltip "Do dorobienia" ("Coming soon").
+- **App name.** To be decided; candidates under discussion.
+- **Project CLAUDE.md.** Added locally and excluded from git via `.gitignore`.
+- **New requirements from the client** (persona: a client who owns 5 properties and 2 cars):
+  - per-property and per-vehicle control of bills (gas, electricity, rent, internet, insurance, fuel) and of income from each property;
+  - a single kind of transfer between own accounts instead of the "Savings" and "Investment" transfer types, and a special treatment for outlays such as buying a TV for a rented flat (not consumption, not a transferable asset);
+  - an equity panel with valuable possessions (house, flat, vehicle, gold) that are part of net worth;
+  - categories, accounts and assets must be renamable at any time; income categories must be editable in Settings.
+- **Proposals for the above** recorded as `Proposed` ADRs, awaiting approval: [ADR-0006](decisions/ADR-0006-transaction-kinds-and-expense-classes.md), [ADR-0007](decisions/ADR-0007-transaction-splits.md), [ADR-0008](decisions/ADR-0008-tracked-assets.md), [ADR-0009](decisions/ADR-0009-savings-as-outcome-and-goals.md), [ADR-0010](decisions/ADR-0010-net-worth.md), [ADR-0011](decisions/ADR-0011-editable-names.md).
+
+## 2026-11-27 (session 3)
+
+- **Languages.** UI in Polish by default with a switch to English in Settings. Every UI string is written in both languages from day one; user data is not translated ([ADR-0012](decisions/ADR-0012-i18n.md)). This replaces the earlier "Polish UI strings in a single locale file" note.
+- **Platforms.** Windows (the owner, the client) and macOS (3 family members on MacBooks). Release builds on GitHub Actions: `.msi`/`.exe` and a universal `.dmg`. Unsigned for now; first-launch warning on both systems. Each computer keeps its own database, no sync ([ADR-0013](decisions/ADR-0013-platforms-and-distribution.md)).
+- **ADR-0006 to ADR-0011 accepted**, with the owner's two concerns addressed: the app must not get harder for users without properties, and savings/goals must stay user-friendly.
+- **Simple by default** ([ADR-0014](decisions/ADR-0014-simple-by-default.md)):
+  - asset tracking is a Settings toggle, off by default; the asset field appears only after the first asset exists;
+  - asset roles: `own_use` (home you live in, bills are ordinary operating costs for comparison), `rental`, `vehicle`;
+  - expense class set once on the category, never per transaction;
+  - splitting hidden behind a "Split" link;
+  - goals and bill schedules optional; the savings rate works without goals.
+- **Tooling.** Node.js LTS and Rust installed on the dev machine; MSVC Build Tools installation in progress.
+
+## 2026-11-27 (session 4)
+
+- **Tooling ready.** Node.js 26.13, npm 11.20, Rust 1.100 and Visual Studio 2022 Build Tools (MSVC) installed; a test Rust program compiled and ran.
+- **Liabilities in v1** (open question resolved):
+  - bank credits and mortgages: **not needed**;
+  - leasing: **needed**;
+  - personal loans in **both directions**: needed. The owner used to model money lent to someone as a separate account and record repayments as transfers. Money she owes is not recorded anywhere today.
+  
+  Proposal: [ADR-0015](decisions/ADR-0015-loans-and-leasing.md) (Proposed).
+- **Vehicles module** wanted: monitoring costs per vehicle, including fuel. This is monitoring, not investment. Proposal: [ADR-0016](decisions/ADR-0016-vehicles-module.md) (Proposed).
+- **Modules.** Advanced features grouped into Settings modules, all off by default: Properties, Vehicles, Loans and leasing, Goals ([ADR-0014](decisions/ADR-0014-simple-by-default.md) amended).
+- **App name.** The candidate list below was re-sent to the owner in chat, unchanged. Still open.
+
+### Open: app name
+
+None of the first candidates were accepted. New candidates based on the owner's Jack Russell terrier Odi (Odyseusz):
+
+- **Odi**: works in both languages (recommended);
+- **Aport** (PL): the "fetch!" command;
+- **Odyseja** (PL): the journey with your money;
+- **Odi's Den** (EN);
+- **Good Boy Budget** (EN);
+- **Fetch** (EN): note that a "Fetch Rewards" app already exists.
+
+## 2026-11-27 (session 5)
+
+- **App name decided: "Bad Boy Budget"** (resolves "Open: app name" above). Written without an apostrophe: the compound noun works as a modifier and keeps the alliteration. The possessive "Bad Boy's Budget" was considered and rejected. The repository stays `home-budget` ([ADR-0017](decisions/ADR-0017-app-name-and-logo.md)).
+- **Logo.** Odi, the owner's Jack Russell terrier, in black sunglasses: a flat vector in a sage circle. Files in `assets/logo/` (`odi-mark.svg`, `odi-mark-1024.png`); app icons generated from it with `tauri icon`.
+- **Liabilities are in v1:** borrowed loans and leasing. [ADR-0015](decisions/ADR-0015-loans-and-leasing.md) and [ADR-0016](decisions/ADR-0016-vehicles-module.md) accepted.
+- **Milestone 1 (foundation) implemented** ([ADR-0018](decisions/ADR-0018-implementation-architecture.md)):
+  - stack: Tauri 2 + SvelteKit (Svelte 5, static adapter) + `rusqlite` with bundled SQLite;
+  - full v1 schema in `src-tauri/migrations/0001_initial.sql`, versioned with `PRAGMA user_version`;
+  - calculation logic in the SQL views `account_movements` and `line_values`; commands in `src-tauri/src/commands.rs`;
+  - Rust unit tests (5 passing): balances, FX transfer with the historical rate, transfer neutrality and validation, leasing in net worth, month helpers;
+  - screens:
+    - welcome: the language choice seeds the default categories in that language;
+    - dashboard;
+    - month: list, filters, search, budget sidebar, account opening and closing balances;
+    - budget: plan per category, copy the previous month, set from averages;
+    - accounts and rates: manual rates; loan accounts when the Loans module is on;
+    - import: placeholder, "coming soon";
+    - settings: language, theme, modules, categories (rename, class operating/capital, archive, delete unused, merge);
+  - quick-add dialog: `N` shortcut, Enter / Ctrl+Enter, suggestions from past descriptions, remembers the last account;
+  - KPI bar on every screen; light, dark and system theme;
+  - Manrope bundled locally (`@fontsource-variable/manrope`), so the app works offline.
+- **Not built yet (next milestones):**
+  - NBP rates fetch;
+  - CSV import;
+  - backups and export;
+  - recurring transactions;
+  - splits UI;
+  - Properties, Vehicles and Goals modules UI;
+  - leasing contracts UI;
+  - bill schedules;
+  - Excel import (disabled, tooltip "Do dorobienia" / "Coming soon");
+  - GitHub Actions release builds.

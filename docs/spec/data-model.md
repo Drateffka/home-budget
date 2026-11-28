@@ -1,0 +1,309 @@
+# Data model
+
+- **Last change:** 2026-11-27 (session 4)
+- **Status:** Draft
+- **Based on:**
+  - accepted: [ADR-0002](../decisions/ADR-0002-single-transactions-table.md), [ADR-0003](../decisions/ADR-0003-exchange-rate-history.md), [ADR-0006](../decisions/ADR-0006-transaction-kinds-and-expense-classes.md) to [ADR-0014](../decisions/ADR-0014-simple-by-default.md);
+  - proposed: [ADR-0015](../decisions/ADR-0015-loans-and-leasing.md) (loans, leasing), [ADR-0016](../decisions/ADR-0016-vehicles-module.md) (vehicles).
+
+## Conventions
+
+- **Amounts:** `INTEGER` in minor units (1/100 of the currency), to avoid rounding errors. Rates: `REAL`.
+- **Dates:** `TEXT` ISO `YYYY-MM-DD`. Months: `YYYY-MM`.
+- **References by id**, never by name (ADR-0011).
+- **Deleting:** dictionaries used by transactions are archived (`archived_at`), not deleted.
+
+## Tables
+
+### currencies
+
+| column | type | notes |
+|---|---|---|
+| code | TEXT PK | ISO 4217, e.g. `PLN`, `EUR` |
+| name | TEXT | |
+| is_base | INTEGER | exactly one = 1 (base currency) |
+
+### exchange_rates
+
+| column | type | notes |
+|---|---|---|
+| currency | TEXT FK -> currencies | |
+| date | TEXT | effective date |
+| rate | REAL | base-currency units per 1 unit of the currency |
+| source | TEXT | `manual` / `nbp` |
+| | | PK (currency, date) |
+
+### accounts
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK | |
+| name | TEXT UNIQUE | editable |
+| type | TEXT | `current`, `savings`, `cash`, `investment`, `loan` (ADR-0015) |
+| loan_direction | TEXT NULL | `loan` only: `lent` (receivable, someone owes me) / `borrowed` (payable, I owe someone) |
+| counterparty | TEXT NULL | `loan` only: who the loan is with |
+| due_date | TEXT NULL | `loan` only, optional |
+| currency | TEXT FK -> currencies | |
+| opening_balance | INTEGER | initial balance (minor units); for an existing loan = the amount still owed, positive for `lent`, negative for `borrowed` |
+| opening_date | TEXT | balances are computed from this date |
+| notes | TEXT | |
+| sort_order | INTEGER | |
+| archived_at | TEXT NULL | |
+
+### categories
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK | |
+| kind | TEXT | `income` / `expense` |
+| expense_class | TEXT NULL | `operating` (default) / `capital`; expense only, set once per category (ADR-0014) |
+| name | TEXT | editable |
+| parent_id | INTEGER NULL FK -> categories | one level |
+| sort_order | INTEGER | |
+| archived_at | TEXT NULL | |
+
+### assets (ADR-0008, ADR-0014)
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK | |
+| kind | TEXT | `real_estate`, `vehicle`, `precious_metal`, `securities`, `other` |
+| role | TEXT | `own_use` (home you live in: bills are operating costs, no yield), `rental` (income, costs, capex, yield), `vehicle` (running costs); default `own_use`, `vehicle` for kind `vehicle` |
+| name | TEXT | editable |
+| purchase_date | TEXT NULL | |
+| purchase_price | INTEGER NULL | |
+| currency | TEXT FK -> currencies | |
+| notes | TEXT | |
+| archived_at | TEXT NULL | |
+
+### asset_valuations (ADR-0008, ADR-0010)
+
+| column | type | notes |
+|---|---|---|
+| asset_id | INTEGER FK -> assets | |
+| date | TEXT | |
+| value | INTEGER | in the asset currency |
+| source | TEXT | `manual` / `capitalised` (from a capital expense line) |
+| | | PK (asset_id, date, source) |
+
+Investment accounts get market-value updates in `account_valuations(account_id, date, value)`, which has the same shape.
+
+### transactions
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK | |
+| kind | TEXT | `income` / `expense` / `transfer` (one transfer kind, ADR-0006) |
+| date | TEXT | |
+| description | TEXT | |
+| account_id | INTEGER FK | source account (expense, transfer) or target account (income) |
+| to_account_id | INTEGER NULL FK | transfer only |
+| amount | INTEGER > 0 | total, in the `account_id` currency |
+| amount_to | INTEGER NULL | transfer only: amount in the `to_account_id` currency (= amount for the same currency) |
+| rate_to_base | REAL | rate of the `account_id` currency to base on `date` |
+| recurring_id | INTEGER NULL FK -> recurring_rules | |
+| import_batch_id | INTEGER NULL | to undo an import |
+| created_at, updated_at | TEXT | |
+
+### transaction_lines (ADR-0007)
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK | |
+| transaction_id | INTEGER FK -> transactions | |
+| amount | INTEGER > 0 | lines sum to the transaction amount |
+| category_id | INTEGER NULL FK | required for income/expense lines |
+| asset_id | INTEGER NULL FK -> assets | optional second dimension (ADR-0008) |
+| to_account_id | INTEGER NULL FK | set when the line is a transfer part, e.g. loan principal |
+| increases_asset_value | INTEGER | 0/1, capital lines of `rental` assets only (ADR-0006); never for `own_use` |
+| goal_id | INTEGER NULL FK -> goals | "paid from goal" (ADR-0009) |
+| fuel_litres | REAL NULL | fuel lines of a vehicle only, optional (ADR-0016) |
+| odometer_km | INTEGER NULL | optional; any vehicle line, typically fuel |
+| full_tank | INTEGER NULL | 0/1, fuel lines only; consumption is computed between full-tank fills |
+
+Indexes: `transactions(date)`, `transactions(account_id, date)`, `transactions(to_account_id, date)`, `transaction_lines(category_id)`, `transaction_lines(asset_id)`.
+
+### tags, transaction_tags
+
+- `tags(id PK, name UNIQUE)`
+- `transaction_tags(transaction_id FK, tag_id FK, PK(transaction_id, tag_id))`
+
+### budgets
+
+| column | type | notes |
+|---|---|---|
+| month | TEXT | `YYYY-MM` |
+| category_id | INTEGER NULL FK | planned income/expense per category |
+| goal_id | INTEGER NULL FK | planned goal contribution, only when goals exist (ADR-0009, ADR-0014) |
+| planned | INTEGER | in base currency |
+| | | UNIQUE (month, category_id, goal_id); exactly one of them set |
+
+### goals and goal_allocations (ADR-0009, optional)
+
+- `goals(id PK, name, target_amount INTEGER, due_date TEXT NULL, account_id NULL FK, archived_at)`
+- `goal_allocations(id PK, goal_id FK, date, amount INTEGER)`: positive = earmark, negative = release.
+
+### bill_schedules (ADR-0008, optional, created from an asset page)
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK | |
+| asset_id | INTEGER FK -> assets | |
+| category_id | INTEGER FK -> categories | |
+| frequency | TEXT | `monthly`, `bimonthly`, `quarterly`, `yearly` |
+| due_day | INTEGER | day of month |
+| expected_amount | INTEGER NULL | NULL = use the 12-month average |
+| grace_days | INTEGER | default 7 |
+| active_from, active_to | TEXT | |
+
+### leasing_contracts (ADR-0015, module Loans and leasing)
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK | |
+| asset_id | INTEGER FK -> assets | role `vehicle` |
+| instalment | INTEGER | monthly instalment |
+| instalments_total | INTEGER | number of instalments |
+| start_date | TEXT | first instalment |
+| buyout_amount | INTEGER | 0 when there is no buyout |
+| currency | TEXT FK -> currencies | |
+| recurring_id | INTEGER NULL FK -> recurring_rules | instalments generated as "Leasing" expenses |
+| notes | TEXT | |
+| ended_at | TEXT NULL | |
+
+### vehicle_reminders (ADR-0016, module Vehicles)
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK | |
+| asset_id | INTEGER FK -> assets | role `vehicle` |
+| kind | TEXT | `insurance`, `inspection`, `oil_service`, `tyres`, `other` |
+| title | TEXT | editable label, e.g. "OC/AC renewal" |
+| due_date | TEXT NULL | date trigger |
+| due_odometer_km | INTEGER NULL | mileage trigger; at least one trigger is set |
+| repeat_months | INTEGER NULL | next due date after completion |
+| repeat_km | INTEGER NULL | next due mileage after completion |
+| done_at | TEXT NULL | |
+
+### recurring_rules
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK | |
+| template | JSON | transaction header and lines |
+| frequency | TEXT | `monthly` / `weekly` / `yearly` |
+| interval | INTEGER | every N periods |
+| day | INTEGER | day of month / week |
+| start_date, end_date | TEXT | end_date NULL = no end |
+| auto_confirm | INTEGER | 0 = needs confirmation |
+| last_generated | TEXT | |
+
+### import_rules
+
+`id PK, pattern TEXT, match_type TEXT (contains/regex), account_id NULL FK, category_id FK, asset_id NULL FK, tag_ids TEXT NULL, priority INTEGER`
+
+### import_profiles
+
+`id PK, name, account_id FK, delimiter, encoding, date_format, column_map TEXT (JSON)`
+
+### settings
+
+`key TEXT PK, value TEXT`. Keys:
+
+- `locale`: `pl` (default) / `en` (ADR-0012);
+- module toggles, all `0` by default (ADR-0014): `module_properties`, `module_vehicles`, `module_loans`, `module_goals`;
+- `theme`: `light` / `dark` / `system`;
+- `nbp_enabled`, `backup_dir`, `backup_keep`.
+
+## Diagram
+
+```mermaid
+erDiagram
+    currencies ||--o{ exchange_rates : "has rates"
+    currencies ||--o{ accounts : "currency"
+    accounts ||--o{ transactions : "account_id"
+    accounts ||--o{ transactions : "to_account_id"
+    transactions ||--|{ transaction_lines : "lines"
+    categories ||--o{ categories : "parent_id"
+    categories ||--o{ transaction_lines : "category"
+    assets ||--o{ transaction_lines : "asset"
+    assets ||--o{ asset_valuations : "valuations"
+    assets {
+        int id PK
+        text kind
+        text role
+        text name
+    }
+    settings {
+        text key PK
+        text value
+    }
+    accounts ||--o{ account_valuations : "market value"
+    assets ||--o{ bill_schedules : "expected bills"
+    categories ||--o{ bill_schedules : "bill type"
+    categories ||--o{ budgets : "plan"
+    goals ||--o{ budgets : "planned contribution"
+    goals ||--o{ goal_allocations : "allocations"
+    goals ||--o{ transaction_lines : "paid from goal"
+    accounts ||--o{ goals : "linked account"
+    categories ||--o{ import_rules : "assigns"
+    assets ||--o{ import_rules : "assigns"
+    transactions ||--o{ transaction_tags : ""
+    tags ||--o{ transaction_tags : ""
+    recurring_rules ||--o{ transactions : "generates"
+    accounts ||--o{ import_profiles : ""
+    assets ||--o{ leasing_contracts : "leased vehicle"
+    recurring_rules ||--o| leasing_contracts : "instalments"
+    assets ||--o{ vehicle_reminders : "reminders"
+    accounts {
+        int id PK
+        text type
+        text loan_direction
+        text counterparty
+    }
+```
+
+## Computed values
+
+Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c, d)` = the latest rate of currency `c` dated on or before `d` (1 for the base currency).
+
+- **Net movement of account A in [d1, d2]**, all in the currency of A:
+  `+ income amounts (account_id = A)`
+  `- expense amounts (account_id = A)`
+  `- transfer amounts (account_id = A)`
+  `+ transfer amount_to (to_account_id = A)`
+  plus transfer lines with `to_account_id = A` (split principal parts).
+- **Opening balance of A for month M** = `opening_balance` + net movement from `opening_date` to the day before the 1st of M.
+- **Closing balance of A for month M** = opening balance(M) + net movement in M.
+- **Base value of a transaction** = `amount x rate_to_base`. Stored once; never changes when rates are updated.
+- **Base valuation of a balance on day d** = balance x `rate(account currency, d)`.
+- **Income / operating expenses / capital expenses of a period** = sum of `base(line amount)` of lines by category kind and class, dated in the period. Transfers are excluded.
+- **Monthly result** = income - operating expenses (ADR-0009).
+- **Cash flow** = monthly result - capital expenses.
+- **Savings rate** = cash flow / income (empty when income = 0).
+- **Loan balance** = the ordinary account balance:
+  - `lent`: lending is a transfer into the loan account and a repayment is a transfer out of it, so the balance is positive;
+  - `borrowed`: borrowing is a transfer out of the loan account and a repayment is a transfer into it, so the balance is negative.
+  
+  The amount still owed is the absolute value; the UI shows it as a positive number. The loan is archived automatically when the balance reaches 0.
+- **Net worth on day d**, in base currency (ADR-0010, ADR-0015):
+  - `+` base valuations of all non-archived account balances, loans included (`lent` positive, `borrowed` negative);
+  - `+` the latest asset valuations dated on or before d;
+  - `-` remaining leasing obligations.
+- **Remaining leasing obligation on day d** = (instalments_total - instalments due by d) x instalment + buyout_amount; 0 after `ended_at`.
+- **Vehicle fuel consumption** (l/100 km) = litres of all fuel lines after a full-tank fill up to and including the next full-tank fill / km between their odometer readings x 100; average over the selected period.
+- **Price per litre** = line amount / fuel_litres.
+- **Vehicle cost per km** = operating expense lines of the vehicle in the period / km driven in the period (max - min odometer reading).
+- **Reminder status:** `overdue` when due_date < today or the latest odometer >= due_odometer_km; `upcoming` within 30 days or 1 000 km.
+- **Net-worth change decomposition** = monthly result - capital expenses + valuation changes (assets, FX, investment accounts). Capitalised capital lines count as valuation changes instead of capital expenses.
+- **Asset P&L for a period** (`rental`) = income lines with that asset - operating expense lines with that asset; capital lines shown separately.
+- **Asset yield** (`rental` only) = annual P&L / latest valuation.
+- **Monthly cost per place** (`own_use`, `vehicle`) = operating expense lines with that asset in the month; for comparison only, no yield.
+- **Bill status for (schedule, period)**:
+  - `paid` when a matching line (asset, category) is dated in the period;
+  - `missing` when there is none by the due day + `grace_days`;
+  - `unusual` when the paid amount differs by more than 20% from the 12-month average.
+- **Goal progress** = sum of `goal_allocations` for the goal.
+- **Left in budget** = planned expenses - expenses in the month.
+- **Left to allocate** = planned income - planned expenses - planned goal contributions.
+- **Monthly average of a category** = sum / number of months with a non-zero value (Excel mode) or / number of months in the period.

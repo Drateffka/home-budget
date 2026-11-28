@@ -1,0 +1,279 @@
+# Functional specification v1
+
+- **Last change:** 2026-11-27 (session 5)
+- **Status:** Draft
+
+v1 covers all features agreed on 2026-11-27 except password and encryption (ADR-0004) and spender tracking (ADR-0005). ADR-0006 to ADR-0018 are accepted. The product name is "Bad Boy Budget" (ADR-0017). Liabilities in v1 are borrowed loans and leasing (ADR-0015).
+
+## Modules
+
+Advanced features are grouped into modules, switched on in Settings. All are off by default (ADR-0014). The core is always on.
+
+| Module | Views and fields it adds |
+|---|---|
+| Properties | Assets panel, Asset detail, Bills control, asset field on transactions |
+| Vehicles | Vehicle page, fuel fields, reminders on the Dashboard, vehicle comparison |
+| Loans and leasing | Loans view, `loan` accounts, leasing contracts on vehicles |
+| Goals | Goals view, goal contributions in the budget, goal progress on the Dashboard |
+
+## General principles
+
+- **Simple by default, powerful on demand** (ADR-0014). Advanced features (assets, splits, goals, bill schedules) stay hidden until turned on or first used. Every view has an empty state that explains what it is for and offers one clear first action.
+- **Two languages** (ADR-0012). Polish by default, English via a switch in Settings. Every string exists in `pl` and `en`; formatting follows the selected locale. User data is not translated.
+- **Platforms** (ADR-0013). Windows and macOS installers; keyboard shortcuts use Ctrl on Windows and Cmd on macOS.
+
+## Persistent UI elements
+
+### KPI bar (always visible)
+
+Shown on every screen, for the selected month. Values:
+
+- net worth (+ month-over-month change),
+- income,
+- expenses,
+- monthly result (income - operating expenses, ADR-0009),
+- left in budget (planned expenses - expenses, with the planned amount),
+- savings rate (cash flow / income), shown automatically, no goals needed.
+
+Acceptance criteria:
+
+- [ ] Values update immediately after a transaction is added, edited or deleted.
+- [ ] The month switcher in the bar changes the context of the whole app.
+- [ ] An over-budget state is marked with colour and text, not colour alone.
+
+### Sidebar navigation
+
+Items:
+
+- always: Dashboard, Month, Budget, Accounts, Import, Settings, and an "Add" button (shortcut `N`);
+- with the matching module on: Assets (Properties), Vehicles, Loans, Goals.
+
+## Views
+
+### Dashboard (analytics)
+
+- KPIs for the selected period (year or last 12 months): net worth, income, expenses, average savings rate.
+- Charts:
+  - monthly income and expenses,
+  - net worth over time, with the change decomposition (ADR-0010),
+  - expenses by category,
+  - category x month heat map,
+  - goal progress (only when goals exist),
+  - year-over-year comparison.
+
+Acceptance criteria:
+
+- [ ] Period selection: year, last 12 months, custom range.
+- [ ] Clicking a chart element (category, month) opens the filtered transaction list.
+- [ ] Monthly average computed over months with data (as in Excel), switchable to all months.
+
+### Month (transactions)
+
+- Month transactions grouped by day: kind, description, category, asset (only when the Properties or Vehicles module is on), account, amount, base amount.
+- Filters: kind, category, asset, account, tag. Full-text search on description.
+- Side panel:
+  - category budget (plan / real / left),
+  - goal contributions (only when goals exist),
+  - account balances (opening -> closing).
+
+Acceptance criteria:
+
+- [ ] In-place or dialog editing; delete with confirmation and undo.
+- [ ] Search also works globally (all months).
+
+### Quick-add dialog
+
+- Switch: Expense / Income / Transfer.
+- Default fields: amount, category (recent first), account, date (default today), description. Tags are optional.
+- Asset field: shown only when the Properties or Vehicles module is on and at least one asset exists. Prefilled from the last transaction with the same description; if only one vehicle exists, fuel defaults to it.
+- Transfer: source and target account. With different currencies, a second amount or a rate.
+- A small "Split" link (ADR-0007) adds lines with their own amount, category and asset. Most transactions never use it.
+
+Acceptance criteria:
+
+- [ ] A transaction can be added with the keyboard only (Tab/Enter). "Save and add another" button.
+- [ ] Description suggestions from history. Picking a suggestion fills in category, asset and account.
+- [ ] Validation: amount > 0, account required, different accounts for a transfer, lines sum to the total.
+
+### Budget
+
+- Monthly plan per income and expense category. Planned goal contributions appear only when goals exist; there are no mandatory savings or investment rows.
+- Shown: real, left, % used, "left to allocate" (planned income - planned expenses - planned goal contributions).
+
+Acceptance criteria:
+
+- [ ] "Copy from previous month" (with overwrite confirmation).
+- [ ] Consistent signs: expenses "left" = plan - real, income "missing" = plan - real. Colour depends on whether the result is favourable.
+
+### Accounts and rates
+
+- Accounts grouped by type: currency, balance in account currency and in base currency, mini trend.
+- Net-worth total. Archive account.
+- Liabilities in v1 are only `borrowed` loans and leasing (ADR-0015). There are no bank credits or mortgages.
+- Market-value updates for investment accounts.
+- Rates: current and history, manual edit, "Fetch from NBP" button (when enabled).
+
+Acceptance criteria:
+
+- [ ] An account with transactions cannot be deleted, only archived.
+- [ ] Changing a rate does not change historical transaction amounts (ADR-0003).
+
+### Assets panel (equity) (ADR-0008, ADR-0010)
+
+Visible only when the Properties module is on (Settings > Modules). Empty state: short explanation and "Add your first asset".
+
+
+- Assets grouped by kind (real estate, vehicles, precious metals, securities, other): latest value, change since purchase and over the last 12 months, share of net worth.
+- Net-worth composition: accounts, assets, liabilities.
+- Add asset; add valuation.
+
+Acceptance criteria:
+
+- [ ] The net-worth figure in the KPI bar includes the latest asset valuations.
+- [ ] Archived assets are excluded from net worth from the archive date on.
+
+### Asset detail (ADR-0008)
+
+Content depends on the asset role (ADR-0014):
+
+- `own_use`: monthly cost of living for this place by category, for comparison. No P&L, no yield.
+- `rental`: P&L for the selected period: income (e.g. rent) - operating costs, capital outlays shown separately, yield.
+- `vehicle`: running costs by category (fuel, insurance, service).
+
+For all roles:
+
+- Category x month matrix for this asset (gas, electricity, rent, internet, insurance, fuel ...).
+- Bills status for the current and previous periods (paid / missing / unusual), when bill schedules exist. "Expect this bill every N months" creates a schedule.
+- Valuation history chart, list of capital outlays.
+
+Acceptance criteria:
+
+- [ ] Every number links to the underlying transaction lines.
+- [ ] A capital line flagged "increases asset value" appears in the valuation history.
+
+### Bills control (ADR-0008)
+
+Visible once at least one bill schedule exists.
+
+- One table across all assets: asset x expected bill (category) with the status of the last periods.
+- Filters: missing only, unusual only.
+- Schedule editor per asset: category, frequency, due day, expected amount (or 12-month average), grace days.
+
+Acceptance criteria:
+
+- [ ] Missing and unusual bills are also counted in a badge on the sidebar item.
+- [ ] Marking a bill as "not applicable this period" removes the alert.
+
+### Loans (ADR-0015, module Loans and leasing)
+
+Empty state: short explanation and "Add a loan".
+
+- Two lists: "Lent" (someone owes me) and "Borrowed" (I owe someone).
+- Per loan: counterparty, remaining amount, last repayment, due date (overdue marked with text and colour).
+- Actions:
+  - "Lend" / "Borrow": creates the loan account and the first transfer;
+  - "Record repayment": a transfer to or from a chosen bank account;
+  - "Write off": an expense in category "Loan write-off".
+- Settled loans (balance 0) are archived automatically and listed under "Settled".
+
+Acceptance criteria:
+
+- [ ] `lent` balances add to net worth, `borrowed` balances subtract from it.
+- [ ] An existing loan can be entered with its current remaining amount (opening balance).
+
+### Vehicle page (ADR-0016, module Vehicles)
+
+- Costs by category per month and per year: fuel, insurance, service, tyres, leasing, parking, tolls, other.
+- Cost per km (when odometer readings exist).
+- Fuel log:
+  - optional fields on a fuel expense: litres, odometer, full tank;
+  - average consumption (l/100 km) and the price-per-litre trend.
+  
+  Until there are two full-tank fills with odometer readings, the page explains what is missing.
+- Reminders by date and/or mileage (OC/AC renewal, technical inspection, oil service, tyre change), with repeat. Upcoming and overdue reminders also appear on the Dashboard.
+- Leasing contract (when the Loans and leasing module is on):
+  - instalment, instalments paid / total, buyout;
+  - remaining obligation.
+  
+  Instalments are ordinary "Leasing" expenses and can be generated by a recurring transaction.
+- Comparison of vehicles side by side: cost per month, cost per km, consumption.
+
+Acceptance criteria:
+
+- [ ] Fuel fields appear only on lines with category "Fuel" and a vehicle selected. All are optional.
+- [ ] With exactly one vehicle, fuel lines default to it.
+- [ ] The remaining leasing obligation is included in net worth as a liability.
+
+### CSV import
+
+Wizard in 3 steps:
+
+1. choose file and account,
+2. map columns (date, description, amount, separator, encoding, date format),
+3. preview with auto-assigned categories (and assets, when the Properties or Vehicles module is on) and flagged duplicates.
+
+Acceptance criteria:
+
+- [ ] Mapping remembered per bank or account.
+- [ ] Rules: "description contains X" (optionally per account) -> category Y, asset Z, tags. Rules can be created from the preview.
+- [ ] Duplicate detection (date + amount + description + account), skipped by default.
+
+### Excel import
+
+- One-off import of the owner's budget file (accounts, categories, rates, transactions, plans).
+- **Not in the current phase.** The button is visible but disabled, with the tooltip "Do dorobienia" ("Coming soon"). Details after the anonymised file arrives.
+
+### Settings
+
+- **Categories:** separate lists for income and expense categories (ADR-0011): add, rename, reorder, subcategories, expense class (operating by default; set once per category), archive, merge.
+- **Accounts and assets:** rename, reorder, archive.
+- **Currencies and rates:** base currency, currency list, NBP download toggle.
+- **Recurring transactions:** a transaction template and a schedule (e.g. monthly on the 10th). Created as "to confirm" by default, with an auto-save option.
+- **Modules:** Properties, Vehicles, Loans and leasing, Goals. One toggle each, all off by default (ADR-0014). Turning a module off hides its views; it does not delete data.
+- **Language:** Polski / English (ADR-0012).
+- **Import rules.**
+- **Backups:** automatic backup on start or daily (keep last N), manual backup and restore, folder choice.
+- **Export:** CSV and Excel (transactions, summaries).
+- **Appearance:** light / dark / system. Visual direction fixed to A "Sage".
+
+### Goals (ADR-0009, optional)
+
+Empty state when there are no goals; nothing about goals is shown elsewhere until the first goal exists.
+
+- Name, target amount, optional date, optional linked account.
+- Progress from allocations. Expense lines can be "paid from goal", which releases the amount.
+
+### Tags
+
+- Free labels on transactions; filtering and reports by tag.
+
+## Implementation status
+
+Milestone 1 (foundation), 2026-11-27:
+
+- [x] Database schema for all of v1, with migrations; calculation views `account_movements` and `line_values`; Rust unit tests.
+- [x] Welcome screen with language choice (seeds the default categories in that language).
+- [x] KPI bar on every screen; sidebar; light, dark and system theme; Polish/English switch.
+- [x] Dashboard: year KPIs, monthly income vs expenses, net worth trend, expenses by category, category x month map.
+- [x] Month: transaction list grouped by day, kind filters, search, budget sidebar, account opening and closing balances.
+- [x] Quick-add dialog: income, expense, transfer (including currency exchange), `N` shortcut, Enter / Ctrl+Enter, description suggestions, remembers the last account; edit and delete.
+- [x] Budget: plan per category, copy the previous month, set from averages, left to allocate.
+- [x] Accounts and rates: accounts by type, archive, manual exchange rates, loan accounts (when the Loans module is on).
+- [x] Settings: language, theme, module toggles, categories (income/expense tabs, rename, class, archive, delete unused, merge).
+- [ ] NBP rates fetch.
+- [ ] CSV import (the screen is a placeholder).
+- [ ] Backups and export.
+- [ ] Recurring transactions.
+- [ ] Splits UI.
+- [ ] Properties, Vehicles and Goals modules UI; leasing contracts UI; bill schedules.
+- [ ] Excel import (disabled, tooltip "Do dorobienia" / "Coming soon").
+- [ ] GitHub Actions release builds for Windows and macOS.
+
+## Open questions
+
+1. Bill-schedule granularity: is monthly/bimonthly/quarterly/yearly with a due day enough, or are meter readings and settlement periods (e.g. yearly gas settlement) needed?
+2. Which banks will CSV files come from (formats)?
+3. Subcategories: one level or any depth? Proposal: one level.
+4. Should budgets also work per subcategory or per asset?
+5. Is a calendar view or a balance forecast (future recurring transactions) needed?
+6. Structure of the real Excel file (later phase).
