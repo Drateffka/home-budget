@@ -196,7 +196,18 @@ Indexes: `transactions(date)`, `transactions(account_id, date)`, `transactions(t
 | day | INTEGER | day of month / week |
 | start_date, end_date | TEXT | end_date NULL = no end |
 | auto_confirm | INTEGER | 0 = needs confirmation |
-| last_generated | TEXT | |
+| last_generated | TEXT | watermark: every occurrence up to this date is handled |
+
+### recurring_occurrences (TST-003)
+
+| column | type | notes |
+|---|---|---|
+| rule_id | INTEGER FK -> recurring_rules | ON DELETE CASCADE |
+| date | TEXT | occurrence date; PK (rule_id, date) |
+| status | TEXT | `created` / `skipped` |
+| transaction_id | INTEGER NULL FK -> transactions | generated transaction; ON DELETE SET NULL |
+
+Pending occurrences of a rule = due dates (from start_date, up to today and end_date) later than `last_generated` and not in `recurring_occurrences`. Confirming or skipping records one row; `last_generated` then advances only over the contiguous run of handled dates, so handling a later item never drops older ones. Automatic rules record a `created` row for each generated date.
 
 ### import_rules
 

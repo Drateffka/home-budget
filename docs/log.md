@@ -138,3 +138,8 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - **Result:** 33 E2E tests, 27 passed; 6 bugs confirmed and logged as TST-003 to TST-008 (each has a failing E2E test).
 - **Statuses:** phase 0 confirmed Done. Phase 1 back to In test (BBB-010, BBB-011, BBB-012, BBB-014 have bugs). Phase 2: BBB-017, BBB-018, BBB-022 Done; BBB-016 In test (TST-003, TST-004); BBB-019, BBB-020 wait for manual checks; BBB-021 waits for the first push.
 - **Tester skill** `.claude/skills/test-ticket` describes how to test one ticket, one bug or a whole phase and record the result.
+
+
+## 2026-11-28 (TST-003)
+
+- **Recurring occurrences fix:** confirming or skipping a pending recurring item no longer drops older ones. New table `recurring_occurrences` (migration 0002) records each handled date (`created` / `skipped`, with the generated transaction). Pending = due dates after `recurring_rules.last_generated` and not recorded; `last_generated` stays as the watermark and advances only over a contiguous run of handled dates. Automatic rules record their generated dates the same way.

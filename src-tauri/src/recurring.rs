@@ -1,7 +1,8 @@
 use crate::commands::{Db, LineInput, Res, TransactionInput, err, with_db, write_transaction};
 use crate::dates;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+use std::collections::HashSet;
 use tauri::State;
 
 struct Rule {
@@ -14,6 +15,7 @@ struct Rule {
     end_date: Option<String>,
     auto_confirm: bool,
     last_generated: Option<String>,
+    handled: HashSet<String>,
 }
 
 fn occurrence(rule: &Rule, k: i64) -> String {
@@ -34,19 +36,22 @@ fn due_dates(rule: &Rule, today: &str) -> Vec<String> {
         if date.as_str() > today || rule.end_date.as_deref().is_some_and(|end| date.as_str() > end) {
             break;
         }
-        if rule.last_generated.as_deref().is_none_or(|last| date.as_str() > last) {
+        if is_open(rule, &date) {
             result.push(date);
         }
     }
     result
 }
 
+fn is_open(rule: &Rule, date: &str) -> bool {
+    rule.last_generated.as_deref().is_none_or(|last| date > last) && !rule.handled.contains(date)
+}
+
 fn next_date(rule: &Rule) -> Option<String> {
-    let after = rule.last_generated.clone().unwrap_or_default();
     (0..1000)
         .map(|k| occurrence(rule, k))
         .filter(|d| d.as_str() >= rule.start_date.as_str())
-        .find(|d| d.as_str() > after.as_str())
+        .find(|d| is_open(rule, d))
         .filter(|d| rule.end_date.as_deref().is_none_or(|end| d.as_str() <= end))
 }
 
@@ -66,21 +71,49 @@ fn load_rules(conn: &Connection) -> rusqlite::Result<Vec<Rule>> {
             end_date: r.get(6)?,
             auto_confirm: r.get(7)?,
             last_generated: r.get(8)?,
+            handled: HashSet::new(),
         })
     })?;
-    rows.collect()
+    let mut rules: Vec<Rule> = rows.collect::<rusqlite::Result<_>>()?;
+    let mut stmt = conn.prepare("SELECT date FROM recurring_occurrences WHERE rule_id = ?1")?;
+    for rule in rules.iter_mut() {
+        rule.handled = stmt.query_map(params![rule.id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    }
+    Ok(rules)
 }
 
-fn generate(conn: &mut Connection, rule: &Rule, date: &str) -> Res<i64> {
+fn watermark(rule: &Rule) -> Option<String> {
+    let mut mark = rule.last_generated.clone();
+    for k in 0..1000 {
+        let date = occurrence(rule, k);
+        if date.as_str() < rule.start_date.as_str() || mark.as_deref().is_some_and(|m| date.as_str() <= m) {
+            continue;
+        }
+        if !rule.handled.contains(&date) {
+            break;
+        }
+        mark = Some(date);
+    }
+    mark
+}
+
+fn record(conn: &Connection, rule: &mut Rule, date: &str, status: &str, transaction_id: Option<i64>) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO recurring_occurrences (rule_id, date, status, transaction_id) VALUES (?1, ?2, ?3, ?4)",
+        params![rule.id, date, status, transaction_id],
+    )?;
+    rule.handled.insert(date.to_string());
+    rule.last_generated = watermark(rule);
+    conn.execute("UPDATE recurring_rules SET last_generated = ?2 WHERE id = ?1", params![rule.id, rule.last_generated])?;
+    Ok(())
+}
+
+fn generate(conn: &mut Connection, rule: &mut Rule, date: &str) -> Res<i64> {
     let mut input = rule.template.clone();
     input.date = date.to_string();
     let id = write_transaction(conn, None, &input)?;
     conn.execute("UPDATE transactions SET recurring_id = ?1 WHERE id = ?2", params![rule.id, id]).map_err(err)?;
-    conn.execute(
-        "UPDATE recurring_rules SET last_generated = ?2 WHERE id = ?1 AND (last_generated IS NULL OR last_generated < ?2)",
-        params![rule.id, date],
-    )
-    .map_err(err)?;
+    record(conn, rule, date, "created", Some(id)).map_err(err)?;
     Ok(id)
 }
 
@@ -175,11 +208,15 @@ pub fn pending_recurring(state: State<Db>, today: String) -> Res<Vec<PendingRow>
 #[tauri::command]
 pub fn run_auto_recurring(state: State<Db>, today: String) -> Res<i64> {
     let mut conn = state.conn.lock().map_err(err)?;
-    let rules = load_rules(&conn).map_err(err)?;
+    run_auto(&mut conn, &today)
+}
+
+fn run_auto(conn: &mut Connection, today: &str) -> Res<i64> {
+    let rules = load_rules(conn).map_err(err)?;
     let mut created = 0;
-    for rule in rules.iter().filter(|r| r.auto_confirm) {
-        for date in due_dates(rule, &today) {
-            generate(&mut conn, rule, &date)?;
+    for mut rule in rules.into_iter().filter(|r| r.auto_confirm) {
+        for date in due_dates(&rule, today) {
+            generate(conn, &mut rule, &date)?;
             created += 1;
         }
     }
@@ -189,19 +226,39 @@ pub fn run_auto_recurring(state: State<Db>, today: String) -> Res<i64> {
 #[tauri::command]
 pub fn confirm_recurring(state: State<Db>, rule_id: i64, date: String) -> Res<i64> {
     let mut conn = state.conn.lock().map_err(err)?;
-    let rule = load_rules(&conn).map_err(err)?.into_iter().find(|r| r.id == rule_id).ok_or("not_found")?;
-    generate(&mut conn, &rule, &date)
+    confirm(&mut conn, rule_id, &date)
+}
+
+fn confirm(conn: &mut Connection, rule_id: i64, date: &str) -> Res<i64> {
+    if let Some(existing) = handled(conn, rule_id, date)? {
+        return existing.ok_or_else(|| "already_handled".into());
+    }
+    let mut rule = find_rule(conn, rule_id)?;
+    generate(conn, &mut rule, date)
+}
+
+fn handled(conn: &Connection, rule_id: i64, date: &str) -> Res<Option<Option<i64>>> {
+    conn.query_row(
+        "SELECT transaction_id FROM recurring_occurrences WHERE rule_id = ?1 AND date = ?2",
+        params![rule_id, date],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(err)
 }
 
 #[tauri::command]
 pub fn skip_recurring(state: State<Db>, rule_id: i64, date: String) -> Res<()> {
-    with_db(&state, |conn| {
-        conn.execute(
-            "UPDATE recurring_rules SET last_generated = ?2 WHERE id = ?1 AND (last_generated IS NULL OR last_generated < ?2)",
-            params![rule_id, date],
-        )?;
-        Ok(())
-    })
+    let conn = state.conn.lock().map_err(err)?;
+    if handled(&conn, rule_id, &date)?.is_some() {
+        return Err("already_handled".into());
+    }
+    let mut rule = find_rule(&conn, rule_id)?;
+    record(&conn, &mut rule, &date, "skipped", None).map_err(err)
+}
+
+fn find_rule(conn: &Connection, rule_id: i64) -> Res<Rule> {
+    Ok(load_rules(conn).map_err(err)?.into_iter().find(|r| r.id == rule_id).ok_or("not_found")?)
 }
 
 #[tauri::command]
@@ -287,7 +344,97 @@ mod tests {
             end_date: None,
             auto_confirm: false,
             last_generated: last.map(String::from),
+            handled: HashSet::new(),
         }
+    }
+
+    fn setup(auto_confirm: bool) -> Connection {
+        let conn = crate::db::open(std::path::Path::new(":memory:")).unwrap();
+        crate::db::seed_categories(&conn, "pl").unwrap();
+        let category: i64 = conn.query_row("SELECT id FROM categories WHERE name = 'Rachunki'", [], |r| r.get(0)).unwrap();
+        let mut template = rule("monthly", 1, "2026-08-01", None).template;
+        template.lines = vec![LineInput { amount: 100, category_id: Some(category), asset_id: None }];
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, type, currency, opening_balance, opening_date) VALUES (1, 'PKO', 'current', 'PLN', 0, '2026-01-01');",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO recurring_rules (id, template, frequency, interval, day, start_date, auto_confirm, last_generated)
+             VALUES (1, ?1, 'monthly', 1, 1, '2026-08-01', ?2, '2026-08-01')",
+            params![serde_json::to_string(&template).unwrap(), auto_confirm],
+        )
+        .unwrap();
+        conn
+    }
+
+    fn load(conn: &Connection) -> Rule {
+        find_rule(conn, 1).unwrap()
+    }
+
+    const TODAY: &str = "2026-11-15";
+
+    #[test]
+    fn skipping_newest_keeps_older_pending() {
+        let conn = setup(false);
+        assert_eq!(due_dates(&load(&conn), TODAY), vec!["2026-09-01", "2026-10-01", "2026-11-01"]);
+        record(&conn, &mut load(&conn), "2026-11-01", "skipped", None).unwrap();
+        let r = load(&conn);
+        assert_eq!(due_dates(&r, TODAY), vec!["2026-09-01", "2026-10-01"]);
+        assert_eq!(r.last_generated.as_deref(), Some("2026-08-01"));
+    }
+
+    #[test]
+    fn confirming_middle_keeps_others() {
+        let mut conn = setup(false);
+        let mut r = load(&conn);
+        let id = generate(&mut conn, &mut r, "2026-10-01").unwrap();
+        assert_eq!(due_dates(&load(&conn), TODAY), vec!["2026-09-01", "2026-11-01"]);
+        let (date, recurring_id): (String, i64) =
+            conn.query_row("SELECT date, recurring_id FROM transactions WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((date.as_str(), recurring_id), ("2026-10-01", 1));
+    }
+
+    #[test]
+    fn confirming_same_date_twice_creates_one_transaction() {
+        let mut conn = setup(false);
+        let first = confirm(&mut conn, 1, "2026-10-01").unwrap();
+        assert_eq!(confirm(&mut conn, 1, "2026-10-01").unwrap(), first);
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM transactions WHERE recurring_id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 1);
+        record(&conn, &mut load(&conn), "2026-11-01", "skipped", None).unwrap();
+        assert_eq!(confirm(&mut conn, 1, "2026-11-01").unwrap_err(), "already_handled");
+    }
+
+    #[test]
+    fn watermark_advances_over_contiguous_handled_dates() {
+        let mut conn = setup(false);
+        record(&conn, &mut load(&conn), "2026-10-01", "skipped", None).unwrap();
+        assert_eq!(load(&conn).last_generated.as_deref(), Some("2026-08-01"));
+        let mut r = load(&conn);
+        generate(&mut conn, &mut r, "2026-09-01").unwrap();
+        let r = load(&conn);
+        assert_eq!(r.last_generated.as_deref(), Some("2026-10-01"));
+        assert_eq!(due_dates(&r, TODAY), vec!["2026-11-01"]);
+        assert_eq!(next_date(&r).as_deref(), Some("2026-11-01"));
+    }
+
+    #[test]
+    fn auto_rule_generates_each_missed_date_once() {
+        let mut conn = setup(true);
+        assert_eq!(run_auto(&mut conn, TODAY).unwrap(), 3);
+        assert_eq!(run_auto(&mut conn, TODAY).unwrap(), 0);
+        assert_eq!(load(&conn).last_generated.as_deref(), Some("2026-11-01"));
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM transactions WHERE recurring_id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn deleting_rule_removes_its_occurrences() {
+        let conn = setup(false);
+        record(&conn, &mut load(&conn), "2026-10-01", "skipped", None).unwrap();
+        conn.execute("DELETE FROM recurring_rules WHERE id = 1", []).unwrap();
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM recurring_occurrences", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 0);
     }
 
     #[test]

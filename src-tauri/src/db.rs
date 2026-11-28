@@ -1,7 +1,10 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_initial.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_initial.sql"),
+    include_str!("../migrations/0002_recurring_occurrences.sql"),
+];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[
     ("locale", "pl"),

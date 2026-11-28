@@ -18,19 +18,25 @@
     api.pendingRecurring(today()).then((p) => (pending = p));
   });
 
-  async function confirmPending(item: PendingOccurrence) {
+  let busy = $state<string[]>([]);
+
+  function pendingKey(item: PendingOccurrence) {
+    return `${item.rule_id}-${item.date}`;
+  }
+
+  async function handlePending(item: PendingOccurrence, action: (ruleId: number, date: string) => Promise<unknown>) {
+    const key = pendingKey(item);
+    if (busy.includes(key)) return;
+    busy = [...busy, key];
     pendingError = '';
     try {
-      await api.confirmRecurring(item.rule_id, item.date);
+      await action(item.rule_id, item.date);
       refresh();
     } catch (e) {
       pendingError = errorText(e);
+    } finally {
+      busy = busy.filter((k) => k !== key);
     }
-  }
-
-  async function skipPending(item: PendingOccurrence) {
-    await api.skipRecurring(item.rule_id, item.date);
-    refresh();
   }
 
   $effect(() => {
@@ -130,15 +136,15 @@
         <span class="muted small">{t('month.pending_hint')}</span>
       </div>
       {#if pendingError}<p class="error" role="alert">{pendingError}</p>{/if}
-      {#each pending as item (`${item.rule_id}-${item.date}`)}
+      {#each pending as item (pendingKey(item))}
         <div class="pending-row">
           <span class="num muted">{item.date}</span>
           <strong>{item.description || item.category_name}</strong>
           <span class="muted">{item.category_name ?? t('kind.transfer')} · {item.account_name}</span>
           <strong class="num" class:income={item.kind === 'income'} class:expense={item.kind === 'expense'}>{money(item.amount, item.currency)}</strong>
           <div class="pending-actions">
-            <button class="btn primary" type="button" onclick={() => confirmPending(item)}>{t('month.confirm')}</button>
-            <button class="btn" type="button" onclick={() => skipPending(item)}>{t('month.skip')}</button>
+            <button class="btn primary" type="button" disabled={busy.includes(pendingKey(item))} onclick={() => handlePending(item, api.confirmRecurring)}>{t('month.confirm')}</button>
+            <button class="btn" type="button" disabled={busy.includes(pendingKey(item))} onclick={() => handlePending(item, api.skipRecurring)}>{t('month.skip')}</button>
           </div>
         </div>
       {/each}

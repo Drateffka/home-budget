@@ -211,6 +211,7 @@
   "repeat.yearly.1": "Every year",
   "error.invalid_frequency": "Invalid frequency.",
   "error.not_found": "Not found.",
+  "error.already_handled": "This item has already been added or skipped.",
   "error.nbp_unavailable": "Could not fetch NBP rates. Check your internet connection.",
   "error.nbp_requires_pln": "NBP rates work only with PLN as the base currency.",
   "month.pending": "To confirm ({count})",

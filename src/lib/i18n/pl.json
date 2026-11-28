@@ -211,6 +211,7 @@
   "repeat.yearly.1": "Co rok",
   "error.invalid_frequency": "Nieprawidłowa częstotliwość.",
   "error.not_found": "Nie znaleziono.",
+  "error.already_handled": "Ta pozycja została już dodana lub pominięta.",
   "error.nbp_unavailable": "Nie udało się pobrać kursów z NBP. Sprawdź połączenie z internetem.",
   "error.nbp_requires_pln": "Kursy NBP działają tylko przy walucie głównej PLN.",
   "month.pending": "Do potwierdzenia ({count})",
