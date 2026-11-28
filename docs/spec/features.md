@@ -48,6 +48,12 @@ Items:
 - always: Dashboard, Month, Budget, Accounts, Import, Settings, and an "Add" button (shortcut `N`);
 - with the matching module on: Assets (Properties), Vehicles, Loans, Goals.
 
+### Notifications (toasts)
+
+- One shared toast stack in the bottom-right corner, above everything, newest on top, at most 3 at a time.
+- Success (backup made, backup restored, CSV exported with the file path, NBP rates fetched with their date, settings saved, plan copied, account saved) and info ("Previous month has no plan") toasts disappear after about 4 seconds; errors from these actions stay until closed with the close button.
+- A toast can carry one action button (used by undo, BBB-026). Inline validation errors inside dialogs stay where they are.
+
 ## Views
 
 ### Dashboard (analytics)

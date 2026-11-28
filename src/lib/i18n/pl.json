@@ -107,6 +107,7 @@
   "budget.use_average": "Ustaw według średniej",
   "budget.copy_confirm": "Zastąpić plan ({month}) planem z poprzedniego miesiąca ({previous})?",
   "budget.average_confirm": "Zastąpić plan ({month}) wartościami ze średnich?",
+  "budget.copied": "Skopiowano plan z poprzedniego miesiąca ({previous}).",
   "budget.planned_income": "Planowane przychody",
   "budget.planned_expenses": "Planowane wydatki",
   "budget.left_to_allocate": "Do rozdysponowania",
@@ -234,6 +235,7 @@
   "settings.nbp_auto": "Pobieraj kursy NBP automatycznie przy uruchomieniu",
   "settings.nbp_auto_hint": "Jedyne połączenie z internetem w aplikacji: publiczne API Narodowego Banku Polskiego, bez żadnych Twoich danych.",
   "accounts.nbp_done": "Pobrano kursy NBP z dnia {date}.",
+  "accounts.saved": "Zapisano konto.",
   "settings.backups": "Kopie zapasowe",
   "settings.backups_hint": "Kopia robi się sama raz dziennie przy uruchomieniu. Trzymamy 30 ostatnich w folderze Dokumenty/Bad Boy Budget/backups.",
   "settings.open_folder": "Otwórz folder",
@@ -247,5 +249,6 @@
   "settings.export_year": "Rok {year}",
   "settings.export_all": "Wszystkie lata",
   "settings.export_done": "Zapisano plik: {path}",
+  "settings.saved": "Zapisano ustawienia",
   "app.version": "wersja {version}"
 }

@@ -4,9 +4,9 @@
   import { amountInput, monthLabel, moneyShort, parseAmount, shiftMonth, signedMoney } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
+  import { toast } from '$lib/toast.svelte';
 
   let rows = $state<BudgetRow[]>([]);
-  let error = $state('');
 
   $effect(() => {
     const month = app.month;
@@ -27,35 +27,38 @@
       await api.setBudget(app.month, row.category_id, value);
       refresh();
     } catch (e) {
-      error = errorText(e);
+      toast.error(errorText(e));
     }
   }
 
   const hasPlan = (list: BudgetRow[]) => list.some((r) => r.planned !== null);
 
   async function copyPrevious() {
-    error = '';
     const previous = shiftMonth(app.month, -1);
     try {
       if (!hasPlan(await api.budget(previous))) {
-        error = errorText('nothing_to_copy');
+        toast.info(errorText('nothing_to_copy'));
         return;
       }
       if (hasPlan(rows) && !confirm(t('budget.copy_confirm', { month: monthLabel(app.month), previous: monthLabel(previous) }))) return;
       await api.copyBudget(previous, app.month);
+      toast.success(t('budget.copied', { previous: monthLabel(previous) }));
       refresh();
     } catch (e) {
-      error = errorText(e);
+      toast.error(errorText(e));
     }
   }
 
   async function useAverages() {
-    error = '';
     if (hasPlan(rows) && !confirm(t('budget.average_confirm', { month: monthLabel(app.month) }))) return;
-    for (const row of rows) {
-      if (row.average > 0) await api.setBudget(app.month, row.category_id, Math.round(row.average / 1000) * 1000);
+    try {
+      for (const row of rows) {
+        if (row.average > 0) await api.setBudget(app.month, row.category_id, Math.round(row.average / 1000) * 1000);
+      }
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
     }
-    refresh();
   }
 </script>
 
@@ -105,8 +108,6 @@
       <button class="btn" type="button" onclick={useAverages}>{t('budget.use_average')}</button>
     </div>
   </div>
-
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
 
   <div class="cards">
     <div class="card stat">

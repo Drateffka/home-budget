@@ -6,6 +6,7 @@
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from '$lib/components/Icon.svelte';
+  import { toast } from '$lib/toast.svelte';
 
   let accounts = $state<Account[]>([]);
   let currencies = $state<Currency[]>([]);
@@ -88,6 +89,7 @@
       if (editor.id === null) await api.createAccount(form);
       else await api.updateAccount(editor.id, form);
       editor = null;
+      toast.success(t('accounts.saved'));
       refresh();
     } catch (e) {
       error = errorText(e);
@@ -104,27 +106,22 @@
     const rate = Number(input.rate.replace(',', '.'));
     try {
       await api.setRate(code, input.date, rate);
-      error = '';
       refresh();
     } catch (e) {
-      error = errorText(e);
+      toast.error(errorText(e));
     }
   }
 
   let fetching = $state(false);
-  let nbpMessage = $state('');
-  let nbpFailed = $state(false);
 
   async function fetchNbp() {
     fetching = true;
     try {
       const date = await api.fetchNbpRates();
-      nbpMessage = t('accounts.nbp_done', { date });
-      nbpFailed = false;
+      toast.success(t('accounts.nbp_done', { date }));
       refresh();
     } catch (e) {
-      nbpMessage = errorText(e);
-      nbpFailed = true;
+      toast.error(errorText(e));
     } finally {
       fetching = false;
     }
@@ -147,8 +144,6 @@
       <button class="btn primary" type="button" onclick={() => openEditor(null)}><Icon name="plus" size={18} stroke={2} />{t('accounts.new')}</button>
     </div>
   </div>
-
-  {#if error && !editor}<p class="error" role="alert">{error}</p>{/if}
 
   <div class="layout">
     <div class="groups">
@@ -195,7 +190,6 @@
         <button class="btn small-btn" type="button" onclick={fetchNbp} disabled={fetching}><Icon name="refresh" size={14} stroke={2} />{t('accounts.nbp')}</button>
       </div>
       <span class="muted small">{t('accounts.base', { code: app.baseCurrency })}</span>
-      {#if nbpMessage}<span class="small" class:error={nbpFailed}>{nbpMessage}</span>{/if}
       {#each rateCurrencies as currency (currency.code)}
         {#if rateInputs[currency.code]}
           <div class="rate-row">

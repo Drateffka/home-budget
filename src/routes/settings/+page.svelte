@@ -4,19 +4,17 @@
   import { money } from '$lib/format';
   import { errorText, getLocale, locales, t } from '$lib/i18n/index.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import { toast } from '$lib/toast.svelte';
 
   let categories = $state<Category[]>([]);
   let kind = $state<'expense' | 'income'>('expense');
   let newName = $state('');
   let renaming = $state<{ id: number; name: string } | null>(null);
-  let error = $state('');
 
   let recurring = $state<RecurringRule[]>([]);
   let recurringError = $state('');
   let backups = $state<BackupFile[]>([]);
   let showAllBackups = $state(false);
-  let dataMessage = $state('');
-  let exportMessage = $state('');
   const thisYear = new Date().getFullYear();
   const years = [thisYear, thisYear - 1, thisYear - 2];
   let exportYear = $state(thisYear);
@@ -42,10 +40,10 @@
 
   async function backupNow() {
     try {
-      dataMessage = t('settings.backup_done', { path: await api.backupNow() });
+      toast.success(t('settings.backup_done', { path: await api.backupNow() }));
       refresh();
     } catch (e) {
-      dataMessage = errorText(e);
+      toast.error(errorText(e));
     }
   }
 
@@ -54,18 +52,27 @@
     try {
       await api.restoreBackup(name);
       await loadAppState();
-      dataMessage = t('settings.restored', { name });
+      toast.success(t('settings.restored', { name }));
       refresh();
     } catch (e) {
-      dataMessage = errorText(e);
+      toast.error(errorText(e));
     }
   }
 
   async function exportCsv() {
     try {
-      exportMessage = t('settings.export_done', { path: await api.exportCsv(exportYear || null) });
+      toast.success(t('settings.export_done', { path: await api.exportCsv(exportYear || null) }));
     } catch (e) {
-      exportMessage = errorText(e);
+      toast.error(errorText(e));
+    }
+  }
+
+  async function saveSetting(key: string, value: string) {
+    try {
+      await updateSetting(key, value);
+      toast.success(t('settings.saved'));
+    } catch (e) {
+      toast.error(errorText(e));
     }
   }
 
@@ -74,13 +81,13 @@
 
   const modules = ['properties', 'vehicles', 'loans', 'goals'];
 
-  async function run(action: () => Promise<unknown>) {
-    error = '';
+  async function run(action: () => Promise<unknown>, success = '') {
     try {
       await action();
+      if (success) toast.success(success);
       refresh();
     } catch (e) {
-      error = errorText(e);
+      toast.error(errorText(e));
     }
   }
 
@@ -98,7 +105,7 @@
     const target = categories.find((c) => c.id === renaming!.id);
     const { id, name } = renaming;
     renaming = null;
-    run(() => api.updateCategory(id, name, target?.expense_class ?? null));
+    run(() => api.updateCategory(id, name, target?.expense_class ?? null), t('settings.saved'));
   }
 
   function merge(from: Category, intoId: string) {
@@ -120,20 +127,18 @@
     <h1>{t('settings.title')}</h1>
   </div>
 
-  {#if error}<p class="error" role="alert">{error}</p>{/if}
-
   <div class="two">
     <section class="card block">
       <h2>{t('settings.general')}</h2>
       <label class="field">{t('settings.language')}
-        <select class="input" value={getLocale()} onchange={(e) => updateSetting('locale', e.currentTarget.value)}>
+        <select class="input" value={getLocale()} onchange={(e) => saveSetting('locale', e.currentTarget.value)}>
           {#each locales as option (option.code)}<option value={option.code}>{option.label}</option>{/each}
         </select>
       </label>
       <div class="field">{t('settings.theme')}
         <div class="segmented" role="radiogroup" aria-label={t('settings.theme')}>
           {#each ['light', 'dark', 'system'] as theme (theme)}
-            <button type="button" role="radio" aria-checked={(app.settings.theme ?? 'system') === theme} onclick={() => updateSetting('theme', theme)}>{t(`theme.${theme}`)}</button>
+            <button type="button" role="radio" aria-checked={(app.settings.theme ?? 'system') === theme} onclick={() => saveSetting('theme', theme)}>{t(`theme.${theme}`)}</button>
           {/each}
         </div>
       </div>
@@ -148,7 +153,7 @@
             <strong>{t(`module.${module}`)}</strong>
             <small class="muted">{t(`module.${module}.hint`)}{module !== 'loans' ? ` · ${t('settings.module_soon')}` : ''}</small>
           </span>
-          <input type="checkbox" checked={app.settings[`module_${module}`] === '1'} onchange={(e) => updateSetting(`module_${module}`, e.currentTarget.checked ? '1' : '0')} />
+          <input type="checkbox" checked={app.settings[`module_${module}`] === '1'} onchange={(e) => saveSetting(`module_${module}`, e.currentTarget.checked ? '1' : '0')} />
         </label>
       {/each}
     </section>
@@ -181,7 +186,7 @@
           {:else}
             <span class="name">{category.name}</span>
             {#if kind === 'expense'}
-              <select class="input class-select" aria-label={category.name} value={category.expense_class ?? 'operating'} onchange={(e) => run(() => api.updateCategory(category.id, category.name, e.currentTarget.value))}>
+              <select class="input class-select" aria-label={category.name} value={category.expense_class ?? 'operating'} onchange={(e) => run(() => api.updateCategory(category.id, category.name, e.currentTarget.value), t('settings.saved'))}>
                 <option value="operating">{t('settings.class_operating')}</option>
                 <option value="capital">{t('settings.class_capital')}</option>
               </select>
@@ -252,7 +257,6 @@
         <button class="btn primary" type="button" onclick={backupNow}>{t('settings.backup_now')}</button>
         <button class="btn" type="button" onclick={() => api.openFolder('backups')}>{t('settings.open_folder')}</button>
       </div>
-      {#if dataMessage}<p class="hint">{dataMessage}</p>{/if}
       {#if backups.length === 0}
         <p class="muted hint">{t('settings.no_backups')}</p>
       {:else}
@@ -282,14 +286,13 @@
         <button class="btn primary" type="button" onclick={exportCsv}><Icon name="export" size={16} />{t('settings.export')}</button>
         <button class="btn" type="button" onclick={() => api.openFolder('export')}>{t('settings.open_folder')}</button>
       </div>
-      {#if exportMessage}<p class="hint">{exportMessage}</p>{/if}
       <h2 class="sub">{t('settings.rates')}</h2>
       <label class="toggle">
         <span>
           <strong>{t('settings.nbp_auto')}</strong>
           <small class="muted">{t('settings.nbp_auto_hint')}</small>
         </span>
-        <input type="checkbox" checked={app.settings.nbp_enabled === '1'} onchange={(e) => updateSetting('nbp_enabled', e.currentTarget.checked ? '1' : '0')} />
+        <input type="checkbox" checked={app.settings.nbp_enabled === '1'} onchange={(e) => saveSetting('nbp_enabled', e.currentTarget.checked ? '1' : '0')} />
       </label>
       <div class="row">
         <span data-tooltip={t('common.coming_soon')}><button class="btn" type="button" disabled>{t('settings.import_excel')}</button></span>

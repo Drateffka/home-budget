@@ -107,6 +107,7 @@
   "budget.use_average": "Set from averages",
   "budget.copy_confirm": "Replace the plan for {month} with the plan from {previous}?",
   "budget.average_confirm": "Replace the plan for {month} with values from the averages?",
+  "budget.copied": "Plan copied from the previous month ({previous}).",
   "budget.planned_income": "Planned income",
   "budget.planned_expenses": "Planned expenses",
   "budget.left_to_allocate": "Left to allocate",
@@ -234,6 +235,7 @@
   "settings.nbp_auto": "Fetch NBP rates automatically on start",
   "settings.nbp_auto_hint": "The only internet connection in the app: the public National Bank of Poland API, sending none of your data.",
   "accounts.nbp_done": "NBP rates from {date} fetched.",
+  "accounts.saved": "Account saved.",
   "settings.backups": "Backups",
   "settings.backups_hint": "A backup is made automatically once a day on start. The last 30 are kept in Documents/Bad Boy Budget/backups.",
   "settings.open_folder": "Open folder",
@@ -247,5 +249,6 @@
   "settings.export_year": "Year {year}",
   "settings.export_all": "All years",
   "settings.export_done": "File saved: {path}",
+  "settings.saved": "Settings saved",
   "app.version": "version {version}"
 }

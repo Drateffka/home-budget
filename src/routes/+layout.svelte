@@ -10,6 +10,7 @@
   import Logo from '$lib/components/Logo.svelte';
   import QuickAdd from '$lib/components/QuickAdd.svelte';
   import Sidebar from '$lib/components/Sidebar.svelte';
+  import Toasts from '$lib/components/Toasts.svelte';
 
   let { children } = $props();
   let chosen = $state<Locale>('pl');
@@ -64,6 +65,8 @@
     {/key}
   {/if}
 {/if}
+
+<Toasts />
 
 <style>
   .shell {
