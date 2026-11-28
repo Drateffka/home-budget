@@ -12,6 +12,9 @@ Poprawki po testach wersji 0.0.2:
 - "Kopiuj plan z poprzedniego miesiąca" i "Ustaw według średniej" pytają o potwierdzenie, zanim nadpiszą istniejący plan. Gdy poprzedni miesiąc nie ma planu, pojawia się komunikat, a bieżący plan zostaje bez zmian.
 - Okno szybkiego dodawania jest niższe i mieści się w oknie aplikacji; przy małym oknie przewija się tylko środek, a przycisk "Zapisz" jest zawsze widoczny.
 - Okno aplikacji przy starcie mieści się na ekranie i nie chowa się pod paskiem zadań; na małych ekranach otwiera się zmaksymalizowane.
+- Okno szybkiego dodawania: zamiast podpowiedzi pod spodem skróty są na przyciskach: "Zapisz (Enter)" i "Dodaj kolejną (Ctrl+Enter)".
+- Ustawienia: "Kursy walut" (NBP) są teraz w sekcji Moduły, a nie w eksporcie CSV.
+- Górny pasek z kluczowymi wartościami zostaje w jednym wierszu także przy długim majątku netto; wartości zmniejszają się, zanim pasek się zawinie.
 
 Nowe funkcje:
 - Profile: przy starcie wybór profilu (kafelki z awatarem i nazwą, jak w Netflixie) i "Dodaj profil". Każdy profil ma osobne dane, kopie zapasowe i eksporty. Przełączanie profilu z paska bocznego; w Ustawieniach można wyłączyć wybór profilu przy starcie (wtedy otwiera się ostatni profil).

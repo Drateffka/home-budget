@@ -294,7 +294,7 @@ Milestone 1 (foundation), 2026-11-27:
 - [x] KPI bar on every screen; sidebar; light, dark and system theme; Polish/English switch.
 - [x] Dashboard: year KPIs, monthly income vs expenses, net worth trend, expenses by category, category x month map.
 - [x] Month: transaction list grouped by day, kind filters, search, budget sidebar, account opening and closing balances.
-- [x] Quick-add dialog: income, expense, transfer (including currency exchange), `N` shortcut, Enter / Ctrl+Enter, description suggestions, remembers the last account; edit and delete.
+- [x] Quick-add dialog: income, expense, transfer (including currency exchange), `N` shortcut, Enter / Ctrl+Enter (shown on the buttons: "Save (Enter)", "Add another (Ctrl+Enter)"), description suggestions, remembers the last account; edit and delete.
 - [x] Budget: plan per category, copy the previous month, set from averages, left to allocate.
 - [x] Accounts and rates: accounts by type, archive, manual exchange rates, loan accounts (when the Loans module is on).
 - [x] Settings: language, theme, module toggles, categories (income/expense tabs, rename, class, archive, delete unused, merge). A category used by transaction lines, a budget plan or a recurring transaction rule counts as used: it can be archived or merged (merging moves lines and rules to the target category and drops its plans), not deleted; the usage label adds "plan" / "recurring" when the category has no lines but is used by a plan or a rule.
