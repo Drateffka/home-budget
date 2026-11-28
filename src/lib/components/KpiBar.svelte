@@ -2,10 +2,11 @@
   import { api, type MonthSummary } from '$lib/api';
   import { app } from '$lib/app.svelte';
   import { monthLabel, moneyShort, percent, shiftMonth, signedMoney } from '$lib/format';
-  import { t } from '$lib/i18n/index.svelte';
+  import { getLocale, t } from '$lib/i18n/index.svelte';
   import Icon from './Icon.svelte';
 
   let summary = $state<MonthSummary | null>(null);
+  let values = $state<HTMLDivElement>();
 
   $effect(() => {
     const month = app.month;
@@ -18,6 +19,41 @@
       ? Math.min(100, Math.round(((summary.operating_expenses + summary.capital_expenses) / summary.planned_expenses) * 100))
       : 0,
   );
+
+  function wraps(row: HTMLElement) {
+    const boxes = [...row.children].map((child) => (child as HTMLElement).getBoundingClientRect());
+    const firstBottom = Math.min(...boxes.map((box) => box.bottom));
+    return boxes.some((box) => box.top >= firstBottom - 1);
+  }
+
+  function fit() {
+    if (!values) return;
+    let scale = 1;
+    values.style.setProperty('--fit', '1');
+    while (scale > 0.7 && wraps(values)) {
+      scale = Math.round((scale - 0.05) * 100) / 100;
+      values.style.setProperty('--fit', String(scale));
+    }
+  }
+
+  $effect(() => {
+    void summary;
+    void app.baseCurrency;
+    void getLocale();
+    fit();
+  });
+
+  $effect(() => {
+    if (!values) return;
+    let width = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      if (Math.abs(entry.contentRect.width - width) < 1) return;
+      width = entry.contentRect.width;
+      fit();
+    });
+    observer.observe(values);
+    return () => observer.disconnect();
+  });
 </script>
 
 <header>
@@ -32,15 +68,15 @@
   </div>
 
   {#if summary}
-    <div class="values">
+    <div class="values" bind:this={values}>
       <div class="kpi">
-        <span class="name">{t('kpi.net_worth')}</span>
-        <span class="value num">
-          {moneyShort(summary.net_worth, app.baseCurrency)}
-          <small class:income={summary.net_worth_change >= 0} class:expense={summary.net_worth_change < 0}>
+        <span class="name">
+          {t('kpi.net_worth')}
+          <small class="num" class:income={summary.net_worth_change >= 0} class:expense={summary.net_worth_change < 0}>
             {signedMoney(summary.net_worth_change, app.baseCurrency)}
           </small>
         </span>
+        <span class="value num">{moneyShort(summary.net_worth, app.baseCurrency)}</span>
         {#if summary.missing_rate}
           <span class="warn">{t('kpi.missing_rate')}</span>
         {/if}
@@ -81,37 +117,41 @@
 
 <style>
   header {
-    padding: 14px 32px;
+    padding: 14px clamp(16px, 2.5vw, 32px);
     background: var(--surface);
     border-bottom: 1px solid var(--line);
     display: flex;
     align-items: center;
-    gap: 28px;
-    flex-wrap: wrap;
+    gap: clamp(12px, 2vw, 28px);
     position: sticky;
     top: 0;
     z-index: 5;
   }
 
   .month {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 4px;
   }
 
   .label {
-    min-width: 160px;
+    min-width: 7.5em;
+    padding: 0 4px;
     text-align: center;
     font-size: 18px;
     font-weight: 700;
+    white-space: nowrap;
   }
 
   .values {
+    --fit: 1;
     display: flex;
-    gap: 26px;
+    gap: 8px calc(26px * var(--fit));
     flex-wrap: wrap;
     align-items: center;
     flex: 1;
+    min-width: 0;
     justify-content: flex-end;
   }
 
@@ -119,10 +159,11 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
+    white-space: nowrap;
   }
 
   .kpi.wide {
-    min-width: 150px;
+    min-width: calc(120px * var(--fit));
   }
 
   .name {
@@ -131,7 +172,7 @@
   }
 
   .value {
-    font-size: 18px;
+    font-size: calc(18px * var(--fit));
     font-weight: 700;
   }
 
@@ -149,6 +190,7 @@
     font-size: 11px;
     color: var(--expense);
     max-width: 200px;
+    white-space: normal;
   }
 
   .sep {
