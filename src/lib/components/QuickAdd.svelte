@@ -23,6 +23,8 @@
   let saving = $state(false);
   let loaded = $state(false);
   let amountField: HTMLInputElement | undefined = $state();
+  let descriptionField: HTMLInputElement | undefined = $state();
+  let suggestionsStyle = $state('');
   let splitLines = $state<{ categoryId: number | null; amountText: string }[]>(
     editing && editing.lines.length > 1 ? editing.lines.map((l) => ({ categoryId: l.category_id, amountText: amountInput(l.amount) })) : [],
   );
@@ -91,7 +93,18 @@
     }
     suggestTimer = setTimeout(async () => {
       suggestions = (await api.suggest(prefix)).filter((s) => s.description !== description);
+      placeSuggestions();
     }, 150);
+  }
+
+  function placeSuggestions() {
+    if (!descriptionField || suggestions.length === 0) return;
+    const box = descriptionField.getBoundingClientRect();
+    const below = window.innerHeight - box.bottom - 12;
+    const above = box.top - 12;
+    const vertical =
+      below >= 200 || below >= above ? `top: ${box.bottom + 4}px; max-height: ${below}px;` : `bottom: ${window.innerHeight - box.top + 4}px; max-height: ${above}px;`;
+    suggestionsStyle = `${vertical} left: ${box.left}px; width: ${box.width}px;`;
   }
 
   function applySuggestion(s: Suggestion) {
@@ -183,149 +196,158 @@
   }
 </script>
 
+<svelte:window onresize={placeSuggestions} />
+
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeQuickAdd()}>
   <div class="dialog" role="dialog" aria-modal="true" aria-label={editing ? t('tx.edit') : t('tx.new')} tabindex="-1" onkeydown={onKeydown}>
     <div class="head">
       <h2>{editing ? t('tx.edit') : t('tx.new')}</h2>
-      <button class="btn icon ghost" type="button" aria-label={t('common.close')} onclick={closeQuickAdd}><Icon name="close" size={18} stroke={2} /></button>
+      <button class="btn icon ghost" type="button" aria-label={t('common.close')} title="Esc" onclick={closeQuickAdd}><Icon name="close" size={18} stroke={2} /></button>
     </div>
 
-    {#if loaded && usable.length === 0}
-      <p class="error">{t('tx.no_accounts')}</p>
-    {/if}
+    <div class="body" onscroll={placeSuggestions}>
+      {#if loaded && usable.length === 0}
+        <p class="error">{t('tx.no_accounts')}</p>
+      {/if}
 
-    <div class="segmented" role="tablist" aria-label={t('tx.kind')}>
-      {#each ['expense', 'income', 'transfer'] as const as option (option)}
-        <button type="button" role="tab" aria-selected={kind === option} onclick={() => setKind(option)}>{t(`kind.${option}`)}</button>
-      {/each}
-    </div>
-
-    <label class="amount" class:income={kind === 'income'} class:expense={kind === 'expense'}>
-      <span class="sr">{t('tx.amount')}</span>
-      <input bind:this={amountField} bind:value={amountText} use:amountMask inputmode="decimal" placeholder="0,00" autocomplete="off" />
-      <span class="currency">{fromAccount?.currency ?? app.baseCurrency}</span>
-    </label>
-
-    {#if kind !== 'transfer' && splitting}
-      <div class="field">
-        <div class="field-head">
-          {t('tx.category')}
-          <button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>
-        </div>
-        {#each splitLines as line, i (i)}
-          <div class="split-row">
-            <select class="input" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
-              <option value={null}>–</option>
-              {#each kindCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
-            </select>
-            <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask inputmode="decimal" autocomplete="off" />
-            <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} disabled={splitLines.length <= 2} onclick={() => splitLines.splice(i, 1)}><Icon name="close" size={16} /></button>
-          </div>
+      <div class="segmented" role="tablist" aria-label={t('tx.kind')}>
+        {#each ['expense', 'income', 'transfer'] as const as option (option)}
+          <button type="button" role="tab" aria-selected={kind === option} onclick={() => setKind(option)}>{t(`kind.${option}`)}</button>
         {/each}
-        <div class="field-head">
-          <button class="link" type="button" onclick={() => splitLines.push({ categoryId: null, amountText: remaining > 0 ? amountInput(remaining) : '' })}>+ {t('tx.add_line')}</button>
-          <span class="num" class:expense={remaining !== 0}>{t('tx.remaining', { amount: amountInput(remaining) })}</span>
-        </div>
       </div>
-    {:else if kind !== 'transfer'}
-      <div class="field">
-        <div class="field-head">
-          {t('tx.recent_categories')}
-          <button class="link" type="button" onclick={startSplit}>{t('tx.split_link')}</button>
-        </div>
-        <div class="chips">
-          {#each frequent as category (category.id)}
-            <button class="chip" type="button" aria-pressed={categoryId === category.id} onclick={() => (categoryId = category.id)}>{category.name}</button>
-          {/each}
-        </div>
-        {#if others.length > 0}
-          <select class="input" aria-label={t('tx.more_categories')} value={others.some((c) => c.id === categoryId) ? categoryId : ''} onchange={(e) => (categoryId = Number(e.currentTarget.value) || null)}>
-            <option value="">{t('tx.more_categories')}</option>
-            {#each others as category (category.id)}
-              <option value={category.id}>{category.name}</option>
-            {/each}
-          </select>
-        {/if}
-      </div>
-    {/if}
 
-    <div class="grid">
-      <label class="field">
-        {kind === 'income' ? t('tx.to_account') : t('tx.from_account')}
-        <select class="input" bind:value={accountId}>
-          {#each usable as account (account.id)}
-            <option value={account.id}>{account.name} · {account.currency}</option>
-          {/each}
-        </select>
+      <label class="amount" class:income={kind === 'income'} class:expense={kind === 'expense'}>
+        <span class="sr">{t('tx.amount')}</span>
+        <input bind:this={amountField} bind:value={amountText} use:amountMask inputmode="decimal" placeholder="0,00" autocomplete="off" />
+        <span class="currency">{fromAccount?.currency ?? app.baseCurrency}</span>
       </label>
-      {#if kind === 'transfer'}
+
+      {#if kind !== 'transfer' && splitting}
+        <div class="field">
+          <div class="field-head">
+            {t('tx.category')}
+            <button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>
+          </div>
+          {#each splitLines as line, i (i)}
+            <div class="split-row">
+              <select class="input" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
+                <option value={null}>–</option>
+                {#each kindCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
+              </select>
+              <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask inputmode="decimal" autocomplete="off" />
+              <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} disabled={splitLines.length <= 2} onclick={() => splitLines.splice(i, 1)}><Icon name="close" size={16} /></button>
+            </div>
+          {/each}
+          <div class="field-head">
+            <button class="link" type="button" onclick={() => splitLines.push({ categoryId: null, amountText: remaining > 0 ? amountInput(remaining) : '' })}>+ {t('tx.add_line')}</button>
+            <span class="num" class:expense={remaining !== 0}>{t('tx.remaining', { amount: amountInput(remaining) })}</span>
+          </div>
+        </div>
+      {:else if kind !== 'transfer'}
+        <div class="field">
+          <div class="field-head">
+            {t('tx.recent_categories')}
+            <button class="link" type="button" onclick={startSplit}>{t('tx.split_link')}</button>
+          </div>
+          <div class="chips">
+            {#each frequent as category (category.id)}
+              <button class="chip" type="button" aria-pressed={categoryId === category.id} onclick={() => (categoryId = category.id)}>{category.name}</button>
+            {/each}
+            {#if others.length > 0}
+              <select
+                class="input more"
+                class:chosen={others.some((c) => c.id === categoryId)}
+                aria-label={t('tx.more_categories')}
+                value={others.some((c) => c.id === categoryId) ? categoryId : ''}
+                onchange={(e) => (categoryId = Number(e.currentTarget.value) || null)}
+              >
+                <option value="">{t('tx.more_categories')}</option>
+                {#each others as category (category.id)}
+                  <option value={category.id}>{category.name}</option>
+                {/each}
+              </select>
+            {/if}
+          </div>
+        </div>
+      {/if}
+
+      <div class="row">
         <label class="field">
-          {t('tx.to_account')}
-          <select class="input" bind:value={toAccountId}>
-            <option value={null}>–</option>
-            {#each usable.filter((a) => a.id !== accountId) as account (account.id)}
+          {kind === 'income' ? t('tx.to_account') : t('tx.from_account')}
+          <select class="input" bind:value={accountId}>
+            {#each usable as account (account.id)}
               <option value={account.id}>{account.name} · {account.currency}</option>
             {/each}
           </select>
         </label>
-      {:else}
-        <label class="field">
-          {t('tx.date')}
-          <input class="input" type="date" bind:value={date} />
-        </label>
-      {/if}
-    </div>
-
-    {#if kind === 'transfer'}
-      <div class="grid">
-        <label class="field">
-          {t('tx.date')}
-          <input class="input" type="date" bind:value={date} />
-        </label>
-        {#if needsAmountTo}
+        {#if kind === 'transfer'}
           <label class="field">
-            {t('tx.amount_to', { currency: toAccount?.currency ?? '' })}
-            <input class="input" bind:value={amountToText} use:amountMask inputmode="decimal" autocomplete="off" />
+            {t('tx.to_account')}
+            <select class="input" bind:value={toAccountId}>
+              <option value={null}>–</option>
+              {#each usable.filter((a) => a.id !== accountId) as account (account.id)}
+                <option value={account.id}>{account.name} · {account.currency}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        <label class="field">
+          {t('tx.date')}
+          <input class="input" type="date" bind:value={date} />
+        </label>
+        {#if kind !== 'transfer' && !editing?.recurring_id}
+          <label class="field">
+            {t('tx.repeat')}
+            <select class="input" bind:value={repeat}>
+              {#each repeatOptions as option (option)}<option value={option}>{t(`repeat.${option}`)}</option>{/each}
+            </select>
           </label>
         {/if}
       </div>
-      {#if needsAmountTo && impliedRate}
-        <p class="hint num">{t('tx.implied_rate', { rate: impliedRate })}</p>
-      {/if}
-    {/if}
 
-    <label class="field desc">
-      {t('tx.description')}
-      <input class="input" bind:value={description} oninput={onDescription} autocomplete="off" />
+      {#if kind === 'transfer' && (needsAmountTo || !editing?.recurring_id)}
+        <div class="row">
+          {#if needsAmountTo}
+            <label class="field">
+              {t('tx.amount_to', { currency: toAccount?.currency ?? '' })}
+              <input class="input" bind:value={amountToText} use:amountMask inputmode="decimal" autocomplete="off" />
+              {#if impliedRate}<span class="hint num">{t('tx.implied_rate', { rate: impliedRate })}</span>{/if}
+            </label>
+          {/if}
+          {#if !editing?.recurring_id}
+            <label class="field">
+              {t('tx.repeat')}
+              <select class="input" bind:value={repeat}>
+                {#each repeatOptions as option (option)}<option value={option}>{t(`repeat.${option}`)}</option>{/each}
+              </select>
+            </label>
+          {/if}
+        </div>
+      {/if}
+
+      {#if editing?.recurring_id}
+        <p class="hint">{t('tx.recurring_note')}</p>
+      {:else if repeat !== 'none'}
+        <label class="check" title={t('tx.repeat_auto_hint')}>
+          <input type="checkbox" bind:checked={repeatAuto} />
+          <span>{t('tx.repeat_auto')} <small class="hint">{t('tx.repeat_auto_hint')}</small></span>
+        </label>
+      {/if}
+
+      <label class="field">
+        {t('tx.description')}
+        <input class="input" bind:this={descriptionField} bind:value={description} oninput={onDescription} autocomplete="off" />
+      </label>
       {#if suggestions.length > 0}
-        <div class="suggestions">
+        <div class="suggestions" style={suggestionsStyle}>
           {#each suggestions as s (s.description)}
             <button type="button" onclick={() => applySuggestion(s)}>{s.description}</button>
           {/each}
         </div>
       {/if}
-    </label>
 
-    {#if editing?.recurring_id}
-      <p class="hint">{t('tx.recurring_note')}</p>
-    {:else}
-      <div class="grid">
-        <label class="field">
-          {t('tx.repeat')}
-          <select class="input" bind:value={repeat}>
-            {#each repeatOptions as option (option)}<option value={option}>{t(`repeat.${option}`)}</option>{/each}
-          </select>
-        </label>
-        {#if repeat !== 'none'}
-          <label class="check" title={t('tx.repeat_auto_hint')}>
-            <input type="checkbox" bind:checked={repeatAuto} />
-            <span>{t('tx.repeat_auto')}<small class="hint">{t('tx.repeat_auto_hint')}</small></span>
-          </label>
-        {/if}
-      </div>
-    {/if}
-
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+    </div>
 
     <div class="foot">
       <span class="hint">{t('tx.shortcut')}</span>
@@ -333,9 +355,9 @@
         {#if editing}
           <button class="btn danger" type="button" onclick={removeTransaction}><Icon name="trash" size={16} />{t('common.delete')}</button>
         {:else}
-          <button class="btn" type="button" onclick={() => save(true)}>{t('tx.save_next')}</button>
+          <button class="btn" type="button" title="Ctrl+Enter" onclick={() => save(true)}>{t('tx.save_next')}</button>
         {/if}
-        <button class="btn primary" type="button" onclick={() => save(false)} disabled={saving}>{t('common.save')}</button>
+        <button class="btn primary" type="button" title="Enter" onclick={() => save(false)} disabled={saving}>{t('common.save')}</button>
       </div>
     </div>
   </div>
@@ -350,32 +372,63 @@
     align-items: center;
     justify-content: center;
     z-index: 50;
-    padding: 24px;
+    padding: 16px;
   }
 
   .dialog {
     width: 560px;
     max-width: 100%;
     max-height: 100%;
-    overflow-y: auto;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius);
-    padding: 24px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    overflow: hidden;
   }
 
   .head {
+    flex: none;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    padding: 14px 16px 6px 24px;
   }
 
   .head h2 {
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 700;
+  }
+
+  .body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 6px 24px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .foot {
+    flex: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 24px 18px;
+    border-top: 1px solid var(--line);
+  }
+
+  .foot .hint {
+    min-width: 0;
+    text-wrap: balance;
+  }
+
+  .actions {
+    flex: none;
+    display: flex;
+    gap: 8px;
   }
 
   .amount {
@@ -383,7 +436,7 @@
     align-items: baseline;
     justify-content: center;
     gap: 8px;
-    padding: 6px 0;
+    padding: 0 0 2px;
     border-bottom: 2px solid var(--line);
   }
 
@@ -396,12 +449,12 @@
   }
 
   .amount input {
-    width: 260px;
+    width: 240px;
     border: 0;
     outline: 0;
     background: transparent;
     text-align: right;
-    font-size: 40px;
+    font-size: 32px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
@@ -415,7 +468,7 @@
   }
 
   .currency {
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 600;
     color: var(--muted);
   }
@@ -431,17 +484,39 @@
   .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
   }
 
-  .grid {
+  .chips .chip {
+    height: 32px;
+  }
+
+  .more {
+    width: auto;
+    max-width: 100%;
+    height: 32px;
+    border-radius: 999px;
+    font-size: 13px;
+    padding: 0 10px 0 14px;
+  }
+
+  .more.chosen {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+  }
+
+  .more option {
+    background: var(--surface);
+    color: var(--ink);
+  }
+
+  .row {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 12px;
-  }
-
-  .desc {
-    position: relative;
   }
 
   .field-head {
@@ -470,41 +545,33 @@
 
   .check {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 10px;
-    padding-top: 22px;
     font-size: 13px;
     font-weight: 600;
   }
 
-  .check span {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
   .check input {
+    flex: none;
     width: 18px;
     height: 18px;
+    margin: 0;
     accent-color: var(--accent);
   }
 
   .suggestions {
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    margin-top: 4px;
+    position: fixed;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius-s);
     display: flex;
     flex-direction: column;
-    z-index: 2;
-    overflow: hidden;
+    z-index: 60;
+    overflow-y: auto;
   }
 
   .suggestions button {
+    flex: none;
     text-align: left;
     padding: 10px 12px;
     border: 0;
@@ -522,18 +589,5 @@
     font-size: 12px;
     color: var(--muted);
     font-weight: 500;
-  }
-
-  .foot {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-
-  .actions {
-    display: flex;
-    gap: 8px;
   }
 </style>

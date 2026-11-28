@@ -50,7 +50,7 @@
   "tx.amount_to": "Kwota na koncie docelowym ({currency})",
   "tx.implied_rate": "Kurs wymiany: {rate}",
   "tx.save_next": "Zapisz i kolejna",
-  "tx.shortcut": "Enter zapisuje · Ctrl+Enter zapisuje i dodaje kolejną · Esc zamyka",
+  "tx.shortcut": "Enter zapisuje · Ctrl+Enter dodaje kolejną · Esc zamyka",
   "tx.split": "{count} pozycje",
   "tx.no_accounts": "Najpierw dodaj konto w zakładce Konta i kursy.",
   "error.missing_rate": "Brak kursu dla waluty tego konta. Dodaj kurs w zakładce Konta i kursy.",

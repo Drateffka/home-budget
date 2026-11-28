@@ -50,7 +50,7 @@
   "tx.amount_to": "Amount on the target account ({currency})",
   "tx.implied_rate": "Exchange rate: {rate}",
   "tx.save_next": "Save and add another",
-  "tx.shortcut": "Enter saves · Ctrl+Enter saves and adds another · Esc closes",
+  "tx.shortcut": "Enter saves · Ctrl+Enter adds another · Esc closes",
   "tx.split": "{count} lines",
   "tx.no_accounts": "Add an account under Accounts & rates first.",
   "error.missing_rate": "This account's currency has no exchange rate. Add one under Accounts & rates.",

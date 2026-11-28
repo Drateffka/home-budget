@@ -153,3 +153,8 @@ None of the first candidates were accepted. New candidates based on the owner's 
 ## 2026-11-28 (TST-005)
 
 - **Rate kept on edit:** updating a transaction keeps its stored `rate_to_base` unless the date or the account (and therefore its currency) changed. Changing only the description, category, amount, lines or transfer target keeps the original rate; changing the date or account recaptures the rate for the new date and currency, failing with `missing_rate` if none exists. Creating a transaction is unchanged ([ADR-0003](decisions/ADR-0003-exchange-rate-history.md), amendment 2026-11-28).
+
+
+## 2026-11-28 (TST-009)
+
+- **Compact quick-add dialog:** the dialog is a flex column limited to the window height (16 px margin) with a fixed header (title, close) and footer (shortcut hint, buttons) and a scrolling middle; only the middle scrolls when the window is too low (e.g. 3+ split lines at 960x640). Amount field 32 px, gaps 12 px, account (or from/to accounts), date and Repeat in one row; for a transfer between currencies the target amount and the implied rate sit next to Repeat. "Other categories" is a pill-shaped select in the chip row (up to 8 most used categories as chips). The "Add automatically" hint sits next to the checkbox. Keyboard hint shortened (pl/en) and repeated as button tooltips. The description suggestions list is positioned over the dialog (fixed), opening upwards when there is no room below, so it is never clipped. Measured dialog height: expense 509 px (was 712), transfer between currencies 501 px (was 662) at both 1360x880 and 960x640; expense with 3 split lines and Repeat 641 px at 1360x880 (was 756), and at 960x640 the dialog takes 608 px with only the middle scrolling (474 of 507 px visible), Save always visible.

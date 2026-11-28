@@ -88,6 +88,7 @@ Acceptance criteria:
 - Asset field: shown only when the Properties or Vehicles module is on and at least one asset exists. Prefilled from the last transaction with the same description; if only one vehicle exists, fuel defaults to it.
 - Transfer: source and target account. With different currencies, a second amount or a rate.
 - A small "Split" link (ADR-0007) adds lines with their own amount, category and asset. Most transactions never use it.
+- Fits the window without scrolling at the default size (1360x880); at the minimum size (960x640) the header and the Save buttons stay visible and only the middle part scrolls when needed (TST-009).
 
 Acceptance criteria:
 
