@@ -96,7 +96,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
-| BBB-065 | In-app help | M | Opened only on demand from a question-mark icon in the corner (never pops up by itself). Two tabs in Polish and English: "What's new" with the changes of the current version (from the version history, latest first) and a short tour of a few steps with screenshots or mockups showing what the app can do (quick add, month view, budget, dashboard, accounts, settings and backups); steps can be browsed forwards and back and closed at any time. A small dot on the icon after an update until "What's new" is opened | In test |
+| BBB-065 | In-app help | M | Opened only on demand from a question-mark icon in the corner (never pops up by itself). Two tabs in Polish and English: "What's new" with the changes of the current version (from the version history, latest first) and a short tour of a few steps with screenshots or mockups showing what the app can do (quick add, month view, budget, dashboard, accounts, settings and backups); steps can be browsed forwards and back and closed at any time. A small dot on the icon after an update until "What's new" is opened | Done |
 | BBB-073 | Profile photo | S | Besides the Odi avatars and initials, a profile can use the user's own picture (choose an image file, crop to a circle, stored inside the profile so export/import keeps it); shown in the picker and the sidebar | Done |
 | BBB-031 | Mockups: Properties, Asset detail, Bills control | M | Screens drawn on the design canvas in "Sage" and accepted | To do |
 | BBB-032 | Assets management | M | With the Properties module on: add/edit/archive properties with kind, role (own use / rental), purchase date and price, notes | To do |
@@ -191,7 +191,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-018 | Quick-add shortcut hint wraps in the middle of "Ctrl+Enter adds another" | 0.0.3 | 0.0.3 | Done |
 | TST-019 | "Exchange rates" sits inside the CSV export section of Settings | 0.0.3 | 0.0.3 | Done |
 | TST-020 | KPI bar wraps into two rows when the net worth value is long | 0.0.3 | 0.0.3 | Done |
-| TST-021 | Help tour footer sometimes ends below the dialog in Polish at 960x640 | 0.0.3 | | In test |
+| TST-021 | Help tour footer sometimes ends below the dialog in Polish at 960x640 | 0.0.3 | 0.1.0 | Done |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
@@ -324,6 +324,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** E2E `HELP-08b`: Polish, window 960x640, open Help, Tour tab, browse the 6 steps.
 - **Expected:** the footer (Back, step counter, Next/Close) is always inside the dialog.
 - **Actual:** in some runs a footer control ends at y=588.5 while the dialog ends at 575 (`expectInside`, help.spec.ts:187 via :446). Either a real overflow that depends on timing (e.g. the language-saved toast docking above the dialog, or the drawing size settling) or a test race; find out which and fix the cause, not only the test.
+- **Resolution:** a test race (two separate `boundingBox()` reads while a docked toast disappeared and the dialog re-centred); the test now reads both boxes in one evaluate. Retest: help.spec x2 22/22, HELP-08b x6 6/6.
 
 ## Ideas (not planned yet)
 
