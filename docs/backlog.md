@@ -80,7 +80,6 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
-| BBB-023 | First push and tagged release | S | `v0.0.3` tag builds both installers in CI; the macOS app is installed on a family MacBook following the Gatekeeper steps | To do |
 | BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first | To do |
 | BBB-025 | Search across all months | S | Search in the Month view can switch to "all months" and shows the month of each result | To do |
 | BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds | To do |
@@ -159,6 +158,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
+| BBB-023 | First push and tagged release | S | `v0.0.3` tag builds both installers in CI; the macOS app is installed on a family MacBook following the Gatekeeper steps | To do |
 | BBB-063 | Performance check | S | 10 years of generated data: every screen opens in under a second | To do |
 | BBB-064 | Accessibility and keyboard pass | S | All actions reachable by keyboard; contrast checked in both themes | To do |
 | BBB-065 | In-app help | M | Short guide in Polish and English (first steps, modules, backups) | To do |
@@ -178,7 +178,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-007 | Duplicate account name shows a raw database error | 0.0.2 | 0.0.3 | Done |
 | TST-008 | Copy budget from previous month overwrites without confirmation | 0.0.2 | 0.0.3 | Done |
 | TST-009 | Quick-add dialog is taller than the window and needs scrolling | 0.0.2 | 0.0.3 | Done |
-| TST-010 | First window is bigger than the screen and its bottom hides under the taskbar | 0.0.2 | | To do |
+| TST-010 | First window is bigger than the screen and its bottom hides under the taskbar | 0.0.2 | 0.0.3 | In test |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 

@@ -6,7 +6,47 @@ mod recurring;
 
 use commands::Db;
 use std::sync::Mutex;
-use tauri::Manager;
+use tauri::{LogicalSize, Manager, PhysicalPosition};
+
+const WINDOW_MARGIN: f64 = 16.0;
+
+fn fit_main_window(app: &tauri::App) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window("main") else {
+        return Ok(());
+    };
+    let Some(config) = app.config().app.windows.first() else {
+        return window.show();
+    };
+    let monitor = match window.current_monitor()? {
+        Some(monitor) => Some(monitor),
+        None => window.primary_monitor()?,
+    };
+    if let Some(monitor) = monitor {
+        let scale = monitor.scale_factor();
+        let area = monitor.work_area();
+        let outer = window.outer_size()?;
+        let inner = window.inner_size()?;
+        let frame_width = outer.width.saturating_sub(inner.width) as f64 / scale;
+        let frame_height = outer.height.saturating_sub(inner.height) as f64 / scale;
+        let max_width = area.size.width as f64 / scale - frame_width;
+        let max_height = area.size.height as f64 / scale - frame_height;
+        let min_width = config.min_width.unwrap_or(0.0);
+        let min_height = config.min_height.unwrap_or(0.0);
+        let width = config.width.min((max_width - WINDOW_MARGIN).max(min_width));
+        let height = config.height.min((max_height - WINDOW_MARGIN).max(min_height));
+        window.set_size(LogicalSize::new(width, height))?;
+        let outer_width = (width + frame_width) * scale;
+        let outer_height = (height + frame_height) * scale;
+        let x = area.position.x as f64 + (area.size.width as f64 - outer_width) / 2.0;
+        let y = area.position.y as f64 + (area.size.height as f64 - outer_height) / 2.0;
+        let top = y.round().max(area.position.y as f64);
+        window.set_position(PhysicalPosition::new(x.round() as i32, top as i32))?;
+        if max_width < min_width || max_height < min_height {
+            window.maximize()?;
+        }
+    }
+    window.show()
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -22,6 +62,7 @@ pub fn run() {
             let conn = db::open(&path)?;
             let _ = maintenance::daily_backup(app.handle(), &conn);
             app.manage(Db { conn: Mutex::new(conn), path });
+            fit_main_window(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
