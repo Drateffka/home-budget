@@ -44,22 +44,50 @@ test('REC-06 automatic rule fills missed months once on start', async ({ app }) 
   await expect(app.page.locator('.rule', { hasText: 'Phone' })).toBeVisible();
 });
 
-test('CAT-09 deleting a category used only by a recurring template keeps the rule list working (TST-004)', async ({ page }) => {
+async function gymRuleMovedToEntertainment(page: import('@playwright/test').Page) {
   await startWithAccount(page);
   await goTo(page, 'Settings');
   await page.getByLabel('Category name').fill('Gym');
   await page.getByRole('button', { name: 'New category' }).click();
   await expect(page.locator('.cat .name', { hasText: /^Gym$/ })).toBeVisible();
-  await addTransaction(page, { amount: '99', category: 'Gym', description: 'Gym pass', repeat: 'Every month' });
+  await addTransaction(page, { amount: '99', category: 'Gym', description: 'Gym pass', date: firstOfMonth(1), repeat: 'Every month' });
   await goTo(page, 'Month');
+  await page.getByRole('button', { name: 'Previous month' }).click();
   await page.getByRole('button', { name: /Gym pass/ }).click();
   await quickAdd(page).getByRole('button', { name: 'Entertainment', exact: true }).click();
   await quickAdd(page).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(quickAdd(page)).toBeHidden();
   await goTo(page, 'Settings');
-  await page.getByRole('button', { name: 'Delete: Gym', exact: true }).click();
-  await expect(page.locator('.cat .name', { hasText: /^Gym$/ })).toBeHidden();
-  await goTo(page, 'Month');
-  await goTo(page, 'Settings');
+  await expect(page.locator('.cat', { has: page.locator('.name', { hasText: /^Gym$/ }) })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete: Gym', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Archive: Gym', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Merge into… Gym', { exact: true })).toBeVisible();
+}
+
+test('CAT-09 a category used only by a recurring template cannot be deleted; archiving keeps the rule working (TST-004)', async ({ page }) => {
+  await gymRuleMovedToEntertainment(page);
+  await page.getByRole('button', { name: 'Archive: Gym', exact: true }).click();
+  await expect(page.locator('.cat.archived', { hasText: 'Gym' })).toBeVisible();
   await expect(page.locator('.rule', { hasText: 'Gym pass' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await goTo(page, 'Month');
+  const row = pendingBox(page).locator('.pending-row', { hasText: 'Gym pass' });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText(firstOfMonth(0));
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('CAT-09 merging a category used only by a recurring template moves the rule to the target (TST-004)', async ({ page }) => {
+  await gymRuleMovedToEntertainment(page);
+  page.once('dialog', (d) => d.accept());
+  await page.getByLabel('Merge into… Gym', { exact: true }).selectOption({ label: 'Other' });
+  await expect(page.locator('.cat.archived', { hasText: 'Gym' })).toBeVisible();
+  await expect(page.locator('.rule', { hasText: 'Gym pass' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await goTo(page, 'Month');
+  const row = pendingBox(page).locator('.pending-row', { hasText: 'Gym pass' });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText(firstOfMonth(0));
+  await expect(row).toContainText('Other');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });
