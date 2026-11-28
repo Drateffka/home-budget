@@ -22,7 +22,7 @@
    - reads the code only second, and only to find selectors, wire the test, or understand a failure. The code must not decide what is "correct";
    - follows the conventions and tooling the tester set up in `docs/testing/` (test plan, Playwright setup in `e2e/`);
    - reports any mismatch between documentation and behaviour as a finding instead of adjusting the test to the code.
-4. **Run and fix.** If an end-to-end test fails, the mother process decides whether the cause is a code bug (back to a developer) or a documentation gap (fix the docs, confirm with the owner when the behaviour itself is in question).
+4. **Run and fix.** Scope of the run (owner's standing rule, 2026-11-28): in a fix round or for a single ticket, run only the end-to-end specs or tests related to the change, plus `npm run check` and `cargo test`; run the full end-to-end suite only at the end of a phase. Only one session builds or runs end-to-end tests at a time. The "E2E done" handover to the tester lists the tests that were run. If an end-to-end test fails, the mother process decides whether the cause is a code bug (back to a developer) or a documentation gap (fix the docs, confirm with the owner when the behaviour itself is in question).
 5. **Commit.** The mother process commits per ticket, staging explicit paths (never `git add -A`). Commit messages follow `feat(BBB-NNN): ...` or `fix(TST-NNN): ...`. It sets the ticket to "In test" and regenerates the board with `python -I scripts/backlog_board.py`.
 6. **Accept.** After the owner's manual test, the ticket becomes "Done". Bugs found get new `TST` keys.
 
