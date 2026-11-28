@@ -1,8 +1,15 @@
 <script lang="ts">
-  import type { Avatar } from '$lib/api';
+  import { photoAvatar, type Avatar } from '$lib/api';
   import Logo from './Logo.svelte';
 
-  let { avatar, name, size = 36, label = '', decorative = false }: { avatar: Avatar | string; name: string; size?: number; label?: string; decorative?: boolean } = $props();
+  let {
+    avatar,
+    name,
+    photo = null,
+    size = 36,
+    label = '',
+    decorative = false,
+  }: { avatar: Avatar | string; name: string; photo?: string | null; size?: number; label?: string; decorative?: boolean } = $props();
 
   const badges: Record<string, string> = {
     'odi-sage': '#2F6B4F',
@@ -25,7 +32,9 @@
 </script>
 
 <span class="avatar" aria-hidden={decorative ? 'true' : undefined}>
-  {#if badges[avatar]}
+  {#if avatar === photoAvatar && photo}
+    <img class="photo" src={photo} alt={decorative ? '' : label || name} width={size} height={size} />
+  {:else if badges[avatar]}
     <Logo {size} badge={badges[avatar]} label={label || name} />
   {:else}
     <span class="initials" role="img" aria-label={label || name} style:width="{size}px" style:height="{size}px" style:font-size="{Math.round(size * 0.38)}px">{initials}</span>
@@ -36,6 +45,13 @@
   .avatar {
     display: inline-flex;
     flex: none;
+  }
+
+  .photo {
+    flex: none;
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--accent-soft);
   }
 
   .initials {

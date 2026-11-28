@@ -12,7 +12,9 @@ export interface AppState {
 
 export const avatars = ['odi-sage', 'odi-blue', 'odi-plum', 'odi-terracotta', 'odi-graphite', 'odi-mustard', 'initials'] as const;
 
-export type Avatar = (typeof avatars)[number];
+export const photoAvatar = 'photo';
+
+export type Avatar = (typeof avatars)[number] | typeof photoAvatar;
 
 export interface Profile {
   id: string;
@@ -27,12 +29,14 @@ export interface ProfilesState {
   show_picker: boolean;
   active: string | null;
   last_locale: string | null;
+  photos: Record<string, string>;
 }
 
 export interface ImportCandidate {
   path: string;
   name: string;
   avatar: Avatar;
+  photo: string | null;
 }
 
 export interface Currency {
@@ -198,13 +202,13 @@ export type DailyBackup = { status: 'ok' } | { status: 'fallback'; custom: strin
 export const api = {
   appState: () => invoke<AppState>('app_state'),
   listProfiles: () => invoke<ProfilesState>('list_profiles'),
-  createProfile: (name: string, avatar: Avatar, locale: string) => invoke<Profile>('create_profile', { name, avatar, locale }),
+  createProfile: (name: string, avatar: Avatar, locale: string, photo: number[] | null) => invoke<Profile>('create_profile', { name, avatar, locale, photo }),
   openProfile: (id: string) => invoke<DailyBackup>('open_profile', { id }),
-  renameProfile: (id: string, name: string, avatar: Avatar) => invoke<Profile>('rename_profile', { id, name, avatar }),
+  renameProfile: (id: string, name: string, avatar: Avatar, photo: number[] | null) => invoke<Profile>('rename_profile', { id, name, avatar, photo }),
   setShowPicker: (show: boolean) => invoke<void>('set_show_picker', { show }),
   exportProfile: (id: string) => invoke<string | null>('export_profile', { id }),
   pickImportFile: () => invoke<ImportCandidate | null>('pick_import_file'),
-  importProfile: (path: string, name: string, avatar: Avatar) => invoke<Profile>('import_profile', { path, name, avatar }),
+  importProfile: (path: string, name: string, avatar: Avatar, photo: number[] | null) => invoke<Profile>('import_profile', { path, name, avatar, photo }),
   deleteProfile: (id: string) => invoke<string | null>('delete_profile', { id }),
   closeProfile: () => invoke<void>('close_profile'),
   setSetting: (key: string, value: string) => invoke<void>('set_setting', { key, value }),

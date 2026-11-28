@@ -45,7 +45,7 @@
     }
     busy = true;
     try {
-      await importProfile(candidate.path, name, candidate.avatar);
+      await importProfile(candidate.path, name, candidate.avatar, candidate.photo);
       close();
       toast.success(t('profile.imported', { name }));
     } catch (e) {
@@ -70,7 +70,7 @@
       <h2>{t('profile.import_title')}</h2>
       <p class="muted hint">{t('profile.import_hint')}</p>
       <label class="field">{t('profile.name')}<input class="input" bind:value={candidate.name} bind:this={nameInput} maxlength="40" /></label>
-      <AvatarPicker bind:value={candidate.avatar} name={candidate.name} />
+      <AvatarPicker bind:value={candidate.avatar} bind:photo={candidate.photo} name={candidate.name} />
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="dialog-actions">
         <button class="btn" type="button" onclick={close}>{t('common.cancel')}</button>

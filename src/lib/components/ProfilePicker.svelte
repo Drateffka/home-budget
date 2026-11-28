@@ -11,7 +11,7 @@
   import ImportProfile from './ImportProfile.svelte';
   import Logo from './Logo.svelte';
 
-  let adding = $state<{ name: string; avatar: AvatarKey; locale: Locale } | null>(null);
+  let adding = $state<{ name: string; avatar: AvatarKey; photo: string | null; locale: Locale } | null>(null);
   let error = $state('');
   let busy = $state(false);
   let nameInput = $state<HTMLInputElement | null>(null);
@@ -38,7 +38,7 @@
 
   function startAdding() {
     error = '';
-    adding = { name: '', avatar: 'odi-sage', locale: getLocale() };
+    adding = { name: '', avatar: 'odi-sage', photo: null, locale: getLocale() };
   }
 
   async function save() {
@@ -50,7 +50,7 @@
     }
     busy = true;
     try {
-      await createAndOpenProfile(name, adding.avatar, adding.locale);
+      await createAndOpenProfile(name, adding.avatar, adding.locale, adding.photo);
       adding = null;
       goto('/');
     } catch (e) {
@@ -98,7 +98,7 @@
     {#each app.profiles as profile (profile.id)}
       <div class="tile-wrap">
         <button class="tile" type="button" disabled={busy} onclick={() => choose(profile.id)}>
-          <Avatar avatar={profile.avatar} name={profile.name} size={120} decorative />
+          <Avatar avatar={profile.avatar} name={profile.name} photo={app.photos[profile.id]} size={120} decorative />
           <span class="name">{profile.name}</span>
         </button>
         <button
@@ -136,7 +136,7 @@
       <p class="step muted">{t('onboarding.step', { current: 1, total: 4 })}</p>
       <h2>{t('profile.new')}</h2>
       <label class="field">{t('profile.name')}<input class="input" bind:value={adding.name} bind:this={nameInput} maxlength="40" /></label>
-      <AvatarPicker bind:value={adding.avatar} name={adding.name} />
+      <AvatarPicker bind:value={adding.avatar} bind:photo={adding.photo} name={adding.name} />
       <div class="field">
         <span id="profile-language">{t('settings.language')}</span>
         <div class="segmented" role="radiogroup" aria-labelledby="profile-language">

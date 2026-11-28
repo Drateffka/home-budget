@@ -2,6 +2,7 @@ use crate::commands::{Active, Db, ONBOARDING_KEY, Res, err, read_settings};
 use crate::{db, maintenance};
 use rusqlite::{Connection, OpenFlags, params};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -16,6 +17,8 @@ const EXPORT_EXTENSION: &str = "bbb";
 const EXPECTED_TABLES: &[&str] = &["settings", "currencies", "accounts", "categories", "transactions", "transaction_lines"];
 const STORED_NAME: &str = "profile_name";
 const STORED_AVATAR: &str = "profile_avatar";
+pub const PHOTO_AVATAR: &str = "photo";
+const PHOTO_MAX_BYTES: usize = 512 * 1024;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Profile {
@@ -128,15 +131,82 @@ fn default_name(locale: &str) -> &'static str {
     if locale == "en" { "My budget" } else { "Mój budżet" }
 }
 
-fn check(name: &str, avatar: &str) -> Res<String> {
+fn check(name: &str, avatar: &str, photo: Option<&[u8]>) -> Res<String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("name_required".into());
     }
-    if !AVATARS.contains(&avatar) {
+    if let Some(data) = photo {
+        photo_mime(data)?;
+    }
+    if !valid_avatar(avatar, photo.is_some()) {
         return Err("invalid_avatar".into());
     }
     Ok(name.to_string())
+}
+
+fn shown_photo<'a>(avatar: &str, photo: Option<&'a [u8]>) -> Option<&'a [u8]> {
+    photo.filter(|_| avatar == PHOTO_AVATAR)
+}
+
+fn valid_avatar(avatar: &str, has_photo: bool) -> bool {
+    AVATARS.contains(&avatar) || (avatar == PHOTO_AVATAR && has_photo)
+}
+
+pub fn photo_mime(data: &[u8]) -> Res<&'static str> {
+    if data.len() > PHOTO_MAX_BYTES {
+        return Err("photo_too_large".into());
+    }
+    if data.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Ok("image/png")
+    } else if data.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Ok("image/jpeg")
+    } else if data.len() >= 12 && data.starts_with(b"RIFF") && &data[8..12] == b"WEBP" {
+        Ok("image/webp")
+    } else {
+        Err("photo_invalid".into())
+    }
+}
+
+pub fn write_photo(conn: &Connection, photo: Option<&[u8]>) -> Res<()> {
+    match photo {
+        Some(data) => {
+            let mime = photo_mime(data)?;
+            conn.execute("INSERT OR REPLACE INTO profile_photo (id, mime, data) VALUES (1, ?1, ?2)", params![mime, data]).map_err(err)?;
+        }
+        None => {
+            conn.execute("DELETE FROM profile_photo", []).map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn read_photo(conn: &Connection) -> Option<String> {
+    let data: Vec<u8> = conn.query_row("SELECT data FROM profile_photo WHERE id = 1", [], |r| r.get(0)).ok()?;
+    let mime = photo_mime(&data).ok()?;
+    Some(format!("data:{mime};base64,{}", base64(&data)))
+}
+
+fn stored_photo(base: &Path, id: &str) -> Option<String> {
+    let conn = Connection::open_with_flags(profile_db_path(base, id), OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+    read_photo(&conn)
+}
+
+fn base64(data: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let bytes = [chunk[0], chunk.get(1).copied().unwrap_or(0), chunk.get(2).copied().unwrap_or(0)];
+        let triple = (bytes[0] as u32) << 16 | (bytes[1] as u32) << 8 | bytes[2] as u32;
+        for position in 0..4 {
+            if position <= chunk.len() {
+                out.push(ALPHABET[(triple >> (18 - 6 * position) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 fn move_legacy_backups(root: &Path, id: &str) {
@@ -191,8 +261,9 @@ pub fn migrate_legacy(base: &Path, root: &Path) -> Res<Option<String>> {
     Ok(Some(id))
 }
 
-pub fn create(base: &Path, name: &str, avatar: &str, locale: &str) -> Res<Profile> {
-    let name = check(name, avatar)?;
+pub fn create(base: &Path, name: &str, avatar: &str, locale: &str, photo: Option<&[u8]>) -> Res<Profile> {
+    let photo = shown_photo(avatar, photo);
+    let name = check(name, avatar, photo)?;
     let locale = if locale == "en" { "en" } else { "pl" };
     let mut registry = load_registry(base)?;
     let id = new_id(base, &registry, &name);
@@ -202,6 +273,7 @@ pub fn create(base: &Path, name: &str, avatar: &str, locale: &str) -> Res<Profil
     conn.execute("UPDATE settings SET value = ?1 WHERE key = 'locale'", params![locale]).map_err(err)?;
     conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, '0')", params![ONBOARDING_KEY]).map_err(err)?;
     db::seed_categories(&conn, locale).map_err(err)?;
+    write_photo(&conn, photo)?;
     let profile = Profile { id, name, avatar: avatar.into(), created: now(&conn).map_err(err)? };
     registry.profiles.push(profile.clone());
     save_registry(base, &registry)?;
@@ -223,10 +295,21 @@ pub fn open(base: &Path, id: &str) -> Res<Active> {
     Ok(Active { id: id.to_string(), path, conn })
 }
 
-pub fn rename(base: &Path, id: &str, name: &str, avatar: &str) -> Res<Profile> {
-    let name = check(name, avatar)?;
+pub fn rename(base: &Path, id: &str, name: &str, avatar: &str, photo: Option<&[u8]>, active: Option<&Active>) -> Res<Profile> {
+    let photo = shown_photo(avatar, photo);
+    let name = check(name, avatar, photo)?;
     let mut registry = load_registry(base)?;
     let profile = registry.profiles.iter_mut().find(|p| p.id == id).ok_or("not_found")?;
+    match active.filter(|a| a.id == id) {
+        Some(active) => write_photo(&active.conn, photo)?,
+        None => {
+            let path = profile_db_path(base, id);
+            if !path.is_file() {
+                return Err("profile_missing".into());
+            }
+            write_photo(&db::open(&path).map_err(err)?, photo)?;
+        }
+    }
     profile.name = name;
     profile.avatar = avatar.into();
     let updated = profile.clone();
@@ -288,6 +371,7 @@ pub struct ImportCandidate {
     path: String,
     name: String,
     avatar: String,
+    photo: Option<String>,
 }
 
 pub fn inspect(path: &Path) -> Res<ImportCandidate> {
@@ -312,11 +396,12 @@ pub fn inspect(path: &Path) -> Res<ImportCandidate> {
     let settings = read_settings(&conn).map_err(|_| invalid_file())?;
     let stem = path.file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
     let name = settings.get(STORED_NAME).map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or(stem);
-    let avatar = settings.get(STORED_AVATAR).filter(|a| AVATARS.contains(&a.as_str())).cloned().unwrap_or_else(|| "odi-sage".into());
-    Ok(ImportCandidate { path: path.to_string_lossy().into_owned(), name: name.chars().take(40).collect(), avatar })
+    let photo = read_photo(&conn);
+    let avatar = settings.get(STORED_AVATAR).filter(|a| valid_avatar(a, photo.is_some())).cloned().unwrap_or_else(|| "odi-sage".into());
+    Ok(ImportCandidate { path: path.to_string_lossy().into_owned(), name: name.chars().take(40).collect(), avatar, photo })
 }
 
-fn copy_into(source: &Path, target: &Path) -> Res<String> {
+fn copy_into(source: &Path, target: &Path, photo: Option<&[u8]>) -> Res<String> {
     read_only(source)?.execute("VACUUM INTO ?1", params![target.to_string_lossy()]).map_err(err)?;
     let conn = db::open(target).map_err(err)?;
     conn.execute(
@@ -326,18 +411,20 @@ fn copy_into(source: &Path, target: &Path) -> Res<String> {
     .map_err(err)?;
     let locale = read_settings(&conn).map_err(err)?.get("locale").cloned().unwrap_or_else(|| "pl".into());
     db::seed_categories(&conn, &locale).map_err(err)?;
+    write_photo(&conn, photo)?;
     now(&conn).map_err(err)
 }
 
-pub fn import(base: &Path, source: &Path, name: &str, avatar: &str) -> Res<Profile> {
-    let name = check(name, avatar)?;
+pub fn import(base: &Path, source: &Path, name: &str, avatar: &str, photo: Option<&[u8]>) -> Res<Profile> {
+    let photo = shown_photo(avatar, photo);
+    let name = check(name, avatar, photo)?;
     inspect(source)?;
     let mut registry = load_registry(base)?;
     let id = new_id(base, &registry, &name);
     let target = profile_db_path(base, &id);
     let folder = target.parent().ok_or("not_found")?.to_path_buf();
     fs::create_dir_all(&folder).map_err(err)?;
-    let created = match copy_into(source, &target) {
+    let created = match copy_into(source, &target, photo) {
         Ok(created) => created,
         Err(e) => {
             let _ = fs::remove_dir_all(&folder);
@@ -449,6 +536,11 @@ pub struct ProfilesState {
     show_picker: bool,
     active: Option<String>,
     last_locale: Option<String>,
+    photos: HashMap<String, String>,
+}
+
+fn photos(base: &Path, profiles: &[Profile]) -> HashMap<String, String> {
+    profiles.iter().filter_map(|p| stored_photo(base, &p.id).map(|photo| (p.id.clone(), photo))).collect()
 }
 
 #[tauri::command]
@@ -457,12 +549,13 @@ pub fn list_profiles(state: State<Db>) -> Res<ProfilesState> {
     let last_profile = registry.last_profile.filter(|id| registry.profiles.iter().any(|p| &p.id == id));
     let active = state.active.lock().map_err(err)?.as_ref().map(|a| a.id.clone());
     let last_locale = last_profile.as_deref().and_then(|id| profile_locale(&state.base, id));
-    Ok(ProfilesState { profiles: registry.profiles, last_profile, show_picker: registry.show_picker, active, last_locale })
+    let photos = photos(&state.base, &registry.profiles);
+    Ok(ProfilesState { profiles: registry.profiles, last_profile, show_picker: registry.show_picker, active, last_locale, photos })
 }
 
 #[tauri::command]
-pub fn create_profile(state: State<Db>, name: String, avatar: String, locale: String) -> Res<Profile> {
-    create(&state.base, &name, &avatar, &locale)
+pub fn create_profile(state: State<Db>, name: String, avatar: String, locale: String, photo: Option<Vec<u8>>) -> Res<Profile> {
+    create(&state.base, &name, &avatar, &locale, photo.as_deref())
 }
 
 #[tauri::command]
@@ -477,8 +570,9 @@ pub fn open_profile(app: AppHandle, state: State<Db>, id: String) -> Res<mainten
 }
 
 #[tauri::command]
-pub fn rename_profile(state: State<Db>, id: String, name: String, avatar: String) -> Res<Profile> {
-    rename(&state.base, &id, &name, &avatar)
+pub fn rename_profile(state: State<Db>, id: String, name: String, avatar: String, photo: Option<Vec<u8>>) -> Res<Profile> {
+    let active = state.active.lock().map_err(err)?;
+    rename(&state.base, &id, &name, &avatar, photo.as_deref(), active.as_ref())
 }
 
 #[tauri::command]
@@ -525,8 +619,8 @@ pub async fn pick_import_file(app: AppHandle) -> Res<Option<ImportCandidate>> {
 }
 
 #[tauri::command]
-pub fn import_profile(state: State<Db>, path: String, name: String, avatar: String) -> Res<Profile> {
-    import(&state.base, Path::new(&path), &name, &avatar)
+pub fn import_profile(state: State<Db>, path: String, name: String, avatar: String, photo: Option<Vec<u8>>) -> Res<Profile> {
+    import(&state.base, Path::new(&path), &name, &avatar, photo.as_deref())
 }
 
 #[tauri::command]
@@ -637,8 +731,8 @@ mod tests {
     #[test]
     fn profiles_keep_data_separate() {
         let base = temp_base("separate");
-        let anna = create(&base, " Anna ", "odi-blue", "en").unwrap();
-        let jan = create(&base, "Jan", "initials", "pl").unwrap();
+        let anna = create(&base, " Anna ", "odi-blue", "en", None).unwrap();
+        let jan = create(&base, "Jan", "initials", "pl", None).unwrap();
         assert_eq!(anna.name, "Anna");
         assert_ne!(anna.id, jan.id);
         {
@@ -668,14 +762,14 @@ mod tests {
     #[test]
     fn only_new_profiles_need_onboarding() {
         let base = temp_base("onboarding");
-        let anna = create(&base, "Anna", "odi-sage", "pl").unwrap();
+        let anna = create(&base, "Anna", "odi-sage", "pl", None).unwrap();
         let file = base.join("anna.bbb");
         {
             let active = open(&base, &anna.id).unwrap();
             assert!(needs_onboarding(&active.conn).unwrap());
             export(&base, &anna.id, Some(&active), &file).unwrap();
         }
-        let copy = import(&base, &file, "Anna copy", "odi-sage").unwrap();
+        let copy = import(&base, &file, "Anna copy", "odi-sage", None).unwrap();
         assert!(!needs_onboarding(&open(&base, &copy.id).unwrap().conn).unwrap());
         let legacy = temp_base("onboarding-legacy");
         db::open(&legacy.join(DB_FILE)).unwrap();
@@ -688,10 +782,10 @@ mod tests {
     #[test]
     fn rename_and_validation() {
         let base = temp_base("rename");
-        assert_eq!(create(&base, "  ", "odi-sage", "pl").err().as_deref(), Some("name_required"));
-        assert_eq!(create(&base, "Ola", "photo", "pl").err().as_deref(), Some("invalid_avatar"));
-        let ola = create(&base, "Ola", "odi-sage", "pl").unwrap();
-        let renamed = rename(&base, &ola.id, "Aleksandra", "odi-mustard").unwrap();
+        assert_eq!(create(&base, "  ", "odi-sage", "pl", None).err().as_deref(), Some("name_required"));
+        assert_eq!(create(&base, "Ola", "photo", "pl", None).err().as_deref(), Some("invalid_avatar"));
+        let ola = create(&base, "Ola", "odi-sage", "pl", None).unwrap();
+        let renamed = rename(&base, &ola.id, "Aleksandra", "odi-mustard", None, None).unwrap();
         assert_eq!(renamed.id, ola.id);
         assert_eq!(load_registry(&base).unwrap().profiles[0].name, "Aleksandra");
         assert_eq!(load_registry(&base).unwrap().profiles[0].avatar, "odi-mustard");
@@ -701,7 +795,7 @@ mod tests {
     #[test]
     fn all_paths_stay_under_the_base_dir() {
         let base = temp_base("override");
-        let profile = create(&base, "Anna", "odi-sage", "pl").unwrap();
+        let profile = create(&base, "Anna", "odi-sage", "pl", None).unwrap();
         assert!(registry_path(&base).starts_with(&base));
         assert!(profile_db_path(&base, &profile.id).starts_with(&base));
         assert!(profile_db_path(&base, &profile.id).is_file());
@@ -726,7 +820,7 @@ mod tests {
     #[test]
     fn export_writes_a_consistent_copy_of_an_open_or_closed_profile() {
         let base = temp_base("export");
-        let anna = create(&base, "Anna", "odi-plum", "en").unwrap();
+        let anna = create(&base, "Anna", "odi-plum", "en", None).unwrap();
         let active = open(&base, &anna.id).unwrap();
         add_account(&active.conn, "PKO", 1234);
         let target = base.join("Anna.bbb");
@@ -757,15 +851,15 @@ mod tests {
     #[test]
     fn import_creates_a_new_profile_from_an_export() {
         let base = temp_base("import");
-        let anna = create(&base, "Anna", "odi-blue", "en").unwrap();
+        let anna = create(&base, "Anna", "odi-blue", "en", None).unwrap();
         let file = base.join("Anna 2026.bbb");
         {
             let active = open(&base, &anna.id).unwrap();
             add_account(&active.conn, "PKO", 500);
             export(&base, &anna.id, Some(&active), &file).unwrap();
         }
-        assert_eq!(import(&base, &file, " ", "odi-blue").err().as_deref(), Some("name_required"));
-        let copy = import(&base, &file, "Anna copy", "odi-mustard").unwrap();
+        assert_eq!(import(&base, &file, " ", "odi-blue", None).err().as_deref(), Some("name_required"));
+        let copy = import(&base, &file, "Anna copy", "odi-mustard", None).unwrap();
         assert_ne!(copy.id, anna.id);
         let registry = load_registry(&base).unwrap();
         assert_eq!(registry.profiles.len(), 2);
@@ -792,7 +886,7 @@ mod tests {
         let candidate = inspect(&file).unwrap();
         assert_eq!(candidate.name, "Old budget");
         assert_eq!(candidate.avatar, "odi-sage");
-        let profile = import(&base, &file, &candidate.name, &candidate.avatar).unwrap();
+        let profile = import(&base, &file, &candidate.name, &candidate.avatar, None).unwrap();
         let conn = Connection::open(profile_db_path(&base, &profile.id)).unwrap();
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(version, db::schema_version());
@@ -821,7 +915,7 @@ mod tests {
             conn.execute_batch(&format!("PRAGMA user_version = {};", db::schema_version() + 1)).unwrap();
         }
         assert_eq!(inspect(&newer).err().as_deref(), Some("profile_file_too_new"));
-        assert_eq!(import(&base, &other, "Other", "odi-sage").err().as_deref(), Some("invalid_profile_file"));
+        assert_eq!(import(&base, &other, "Other", "odi-sage", None).err().as_deref(), Some("invalid_profile_file"));
         assert!(load_registry(&base).unwrap().profiles.is_empty());
         assert!(!base.join("profiles").exists());
         fs::remove_dir_all(base).unwrap();
@@ -831,8 +925,8 @@ mod tests {
     fn delete_keeps_a_last_backup_and_removes_the_folder() {
         let base = temp_base("delete");
         let root = base.join("documents");
-        let anna = create(&base, "Anna", "odi-sage", "pl").unwrap();
-        let jan = create(&base, "Jan", "odi-blue", "pl").unwrap();
+        let anna = create(&base, "Anna", "odi-sage", "pl", None).unwrap();
+        let jan = create(&base, "Jan", "odi-blue", "pl", None).unwrap();
         let mut active = Some(open(&base, &anna.id).unwrap());
         add_account(&active.as_ref().unwrap().conn, "PKO", 700);
         let backup = delete(&base, &root, &anna.id, &mut active).unwrap().unwrap();
@@ -847,7 +941,7 @@ mod tests {
         let registry = load_registry(&base).unwrap();
         assert_eq!(registry.profiles.len(), 1);
         assert_eq!(registry.last_profile, None);
-        let ola = create(&base, "Ola", "odi-plum", "pl").unwrap();
+        let ola = create(&base, "Ola", "odi-plum", "pl", None).unwrap();
         let mut jan_open = Some(open(&base, &jan.id).unwrap());
         assert_eq!(delete(&base, &root, &anna.id, &mut jan_open).err().as_deref(), Some("not_found"));
         assert!(delete(&base, &root, &ola.id, &mut jan_open).unwrap().is_some());
@@ -865,8 +959,8 @@ mod tests {
         let base = temp_base("delete-shared");
         let root = base.join("documents");
         let shared = base.join("OneDrive");
-        let anna = create(&base, "Anna", "odi-sage", "pl").unwrap();
-        let jan = create(&base, "Jan", "odi-blue", "pl").unwrap();
+        let anna = create(&base, "Anna", "odi-sage", "pl", None).unwrap();
+        let jan = create(&base, "Jan", "odi-blue", "pl", None).unwrap();
         let jan_open = open(&base, &jan.id).unwrap();
         maintenance::change_backup_folder(&jan_open.conn, &root, &jan.id, Some(&shared), false).unwrap();
         let mut active = Some(open(&base, &anna.id).unwrap());
@@ -904,5 +998,148 @@ mod tests {
         assert_eq!(file_name_for(" .. "), "profile.bbb");
         assert_eq!(with_extension(PathBuf::from("x")), PathBuf::from("x.bbb"));
         assert_eq!(with_extension(PathBuf::from("x.BBB")), PathBuf::from("x.BBB"));
+    }
+
+    fn jpeg(size: usize) -> Vec<u8> {
+        let mut data = vec![0xFF, 0xD8, 0xFF, 0xE0];
+        data.resize(size, 7);
+        data
+    }
+
+    fn png() -> Vec<u8> {
+        let mut data = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        data.extend_from_slice(&[1, 2, 3, 4]);
+        data
+    }
+
+    fn data_url(data: &[u8], mime: &str) -> String {
+        format!("data:{mime};base64,{}", base64(data))
+    }
+
+    #[test]
+    fn base64_matches_the_standard_alphabet_and_padding() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64(&[0xFB, 0xFF]), "+/8=");
+    }
+
+    #[test]
+    fn photo_accepts_only_small_png_jpeg_or_webp() {
+        assert_eq!(photo_mime(&png()), Ok("image/png"));
+        assert_eq!(photo_mime(&jpeg(100)), Ok("image/jpeg"));
+        assert_eq!(photo_mime(b"RIFF\x10\x00\x00\x00WEBPVP8 "), Ok("image/webp"));
+        assert_eq!(photo_mime(b"RIFF\x10\x00\x00\x00WAVEfmt ").err().as_deref(), Some("photo_invalid"));
+        assert_eq!(photo_mime(b"GIF89a....").err().as_deref(), Some("photo_invalid"));
+        assert_eq!(photo_mime(b"<svg xmlns='http://www.w3.org/2000/svg'/>").err().as_deref(), Some("photo_invalid"));
+        assert_eq!(photo_mime(&[]).err().as_deref(), Some("photo_invalid"));
+        assert_eq!(photo_mime(&jpeg(PHOTO_MAX_BYTES)), Ok("image/jpeg"));
+        assert_eq!(photo_mime(&jpeg(PHOTO_MAX_BYTES + 1)).err().as_deref(), Some("photo_too_large"));
+        let base = temp_base("photo-reject");
+        assert_eq!(create(&base, "Ola", "photo", "pl", Some(b"not an image")).err().as_deref(), Some("photo_invalid"));
+        assert_eq!(create(&base, "Ola", "photo", "pl", Some(&jpeg(PHOTO_MAX_BYTES + 1))).err().as_deref(), Some("photo_too_large"));
+        assert!(!base.join("profiles").exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn photo_is_stored_read_and_removed() {
+        let base = temp_base("photo");
+        let photo = jpeg(2000);
+        let anna = create(&base, "Anna", "photo", "pl", Some(&photo)).unwrap();
+        assert_eq!(anna.avatar, PHOTO_AVATAR);
+        let jan = create(&base, "Jan", "odi-blue", "pl", None).unwrap();
+        let registry = load_registry(&base).unwrap();
+        let listed = photos(&base, &registry.profiles);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed.get(&anna.id), Some(&data_url(&photo, "image/jpeg")));
+        assert_eq!(rename(&base, &anna.id, "Anna", "photo", None, None).err().as_deref(), Some("invalid_avatar"));
+        assert_eq!(rename(&base, &anna.id, "Anna", "photo", Some(b"text"), None).err().as_deref(), Some("photo_invalid"));
+        assert_eq!(stored_photo(&base, &anna.id), Some(data_url(&photo, "image/jpeg")));
+        let odi = rename(&base, &anna.id, "Anna", "odi-plum", Some(&photo), None).unwrap();
+        assert_eq!(odi.avatar, "odi-plum");
+        assert_eq!(stored_photo(&base, &anna.id), None);
+        rename(&base, &anna.id, "Anna", "photo", Some(&photo), None).unwrap();
+        assert!(stored_photo(&base, &anna.id).is_some());
+        rename(&base, &anna.id, "Anna", "initials", None, None).unwrap();
+        assert_eq!(stored_photo(&base, &anna.id), None);
+        let plain = create(&base, "Ola", "odi-sage", "pl", Some(&photo)).unwrap();
+        assert_eq!(stored_photo(&base, &plain.id), None);
+        let active = open(&base, &jan.id).unwrap();
+        let renamed = rename(&base, &jan.id, "Jan", "photo", Some(&png()), Some(&active)).unwrap();
+        assert_eq!(renamed.avatar, PHOTO_AVATAR);
+        assert_eq!(read_photo(&active.conn), Some(data_url(&png(), "image/png")));
+        assert_eq!(stored_photo(&base, &jan.id), Some(data_url(&png(), "image/png")));
+        assert_eq!(load_registry(&base).unwrap().profiles[1].avatar, PHOTO_AVATAR);
+        drop(active);
+        assert_eq!(rename(&base, "nobody", "X", "odi-sage", None, None).err().as_deref(), Some("not_found"));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn picker_reads_no_photo_from_an_unmigrated_profile_and_leaves_it_alone() {
+        let base = temp_base("photo-old");
+        let id = "old-profile";
+        let path = profile_db_path(&base, id);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(include_str!("../migrations/0001_initial.sql")).unwrap();
+            conn.execute_batch(include_str!("../migrations/0002_recurring_occurrences.sql")).unwrap();
+            conn.execute_batch("PRAGMA user_version = 2;").unwrap();
+        }
+        let profiles = vec![
+            Profile { id: id.into(), name: "Old".into(), avatar: "odi-sage".into(), created: String::new() },
+            Profile { id: "missing".into(), name: "Missing".into(), avatar: "photo".into(), created: String::new() },
+        ];
+        assert!(photos(&base, &profiles).is_empty());
+        let version: i64 = Connection::open(&path).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 2);
+        assert!(!profile_db_path(&base, "missing").exists());
+        let upgraded = db::open(&path).unwrap();
+        let version: i64 = upgraded.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, db::schema_version());
+        assert_eq!(read_photo(&upgraded), None);
+        write_photo(&upgraded, Some(&png())).unwrap();
+        drop(upgraded);
+        assert!(stored_photo(&base, id).is_some());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn export_and_import_keep_the_photo() {
+        let base = temp_base("photo-export");
+        let photo = jpeg(3000);
+        let anna = create(&base, "Anna", "photo", "en", Some(&photo)).unwrap();
+        let file = base.join("Anna.bbb");
+        {
+            let active = open(&base, &anna.id).unwrap();
+            export(&base, &anna.id, Some(&active), &file).unwrap();
+        }
+        let candidate = inspect(&file).unwrap();
+        assert_eq!(candidate.avatar, PHOTO_AVATAR);
+        assert_eq!(candidate.photo, Some(data_url(&photo, "image/jpeg")));
+        let copy = import(&base, &file, "Anna copy", "photo", Some(&photo)).unwrap();
+        assert_eq!(copy.avatar, PHOTO_AVATAR);
+        assert_eq!(stored_photo(&base, &copy.id), Some(data_url(&photo, "image/jpeg")));
+        let replaced = import(&base, &file, "Anna png", "photo", Some(&png())).unwrap();
+        assert_eq!(stored_photo(&base, &replaced.id), Some(data_url(&png(), "image/png")));
+        let without = import(&base, &file, "Anna odi", "odi-sage", None).unwrap();
+        assert_eq!(stored_photo(&base, &without.id), None);
+        let dropped = import(&base, &file, "Anna dropped", "odi-sage", Some(&photo)).unwrap();
+        assert_eq!(stored_photo(&base, &dropped.id), None);
+        assert_eq!(import(&base, &file, "Anna none", "photo", None).err().as_deref(), Some("invalid_avatar"));
+        let old = base.join("Old.bbb");
+        {
+            let conn = Connection::open(&old).unwrap();
+            conn.execute_batch(include_str!("../migrations/0001_initial.sql")).unwrap();
+            conn.execute_batch("PRAGMA user_version = 1; INSERT INTO settings (key, value) VALUES ('profile_avatar', 'photo');").unwrap();
+        }
+        let candidate = inspect(&old).unwrap();
+        assert_eq!(candidate.photo, None);
+        assert_eq!(candidate.avatar, "odi-sage");
+        fs::remove_dir_all(base).unwrap();
     }
 }

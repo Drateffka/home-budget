@@ -1,5 +1,6 @@
-import { api, type AccountInput, type DailyBackup, type Profile, type Transaction } from './api';
+import { api, photoAvatar, type AccountInput, type DailyBackup, type Profile, type Transaction } from './api';
 import { currentMonth, today } from './format';
+import { photoBytes } from './photo';
 import { errorText, setLocale, t, type Locale } from './i18n/index.svelte';
 import { clearToasts, toast } from './toast.svelte';
 import { version as appVersion } from '../../package.json';
@@ -10,6 +11,7 @@ export const app = $state({
   phase: 'loading' as Phase,
   profiles: [] as Profile[],
   profile: null as Profile | null,
+  photos: {} as Record<string, string>,
   showPicker: true,
   initialized: false,
   settings: {} as Record<string, string>,
@@ -54,6 +56,7 @@ export function applyTheme(theme: string) {
 export async function loadProfiles() {
   const state = await api.listProfiles();
   app.profiles = state.profiles;
+  app.photos = state.photos;
   app.showPicker = state.show_picker;
   app.profile = state.profiles.find((p) => p.id === state.active) ?? null;
   return state;
@@ -98,9 +101,20 @@ function toastDailyBackup(backup: DailyBackup) {
   if (backup.status === 'error') toast.error(t('backup.daily_failed', { error: backup.code }));
 }
 
-export async function createAndOpenProfile(name: string, avatar: Profile['avatar'], locale: Locale) {
-  const profile = await api.createProfile(name, avatar, locale);
+function shownPhoto(avatar: Profile['avatar'], photo: string | null) {
+  return avatar === photoAvatar ? photo : null;
+}
+
+function rememberPhoto(id: string, photo: string | null) {
+  const others = Object.fromEntries(Object.entries(app.photos).filter(([key]) => key !== id));
+  app.photos = photo ? { ...others, [id]: photo } : others;
+}
+
+export async function createAndOpenProfile(name: string, avatar: Profile['avatar'], locale: Locale, photo: string | null) {
+  photo = shownPhoto(avatar, photo);
+  const profile = await api.createProfile(name, avatar, locale, photoBytes(photo));
   app.profiles = [...app.profiles, profile];
+  rememberPhoto(profile.id, photo);
   await openProfile(profile.id);
   await markHelpSeen();
 }
@@ -130,9 +144,11 @@ export async function switchProfile() {
   app.phase = 'picker';
 }
 
-export async function importProfile(path: string, name: string, avatar: Profile['avatar']) {
-  const profile = await api.importProfile(path, name, avatar);
+export async function importProfile(path: string, name: string, avatar: Profile['avatar'], photo: string | null) {
+  photo = shownPhoto(avatar, photo);
+  const profile = await api.importProfile(path, name, avatar, photoBytes(photo));
   app.profiles = [...app.profiles, profile];
+  rememberPhoto(profile.id, photo);
   app.phase = 'picker';
   return profile;
 }
@@ -150,9 +166,11 @@ export async function deleteProfile(id: string) {
   return backup;
 }
 
-export async function updateProfile(name: string, avatar: Profile['avatar']) {
+export async function updateProfile(name: string, avatar: Profile['avatar'], photo: string | null) {
   if (!app.profile) return;
-  const updated = await api.renameProfile(app.profile.id, name, avatar);
+  photo = shownPhoto(avatar, photo);
+  const updated = await api.renameProfile(app.profile.id, name, avatar, photoBytes(photo));
+  rememberPhoto(updated.id, photo);
   app.profile = updated;
   app.profiles = app.profiles.map((p) => (p.id === updated.id ? updated : p));
 }

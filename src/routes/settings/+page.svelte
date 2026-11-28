@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { api, type Avatar, type BackupFile, type BackupFolder, type Category, type RecurringRule } from '$lib/api';
-  import { app, loadAppState, refresh, toastDeleted, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
+  import { api, photoAvatar, type Avatar, type BackupFile, type BackupFolder, type Category, type RecurringRule } from '$lib/api';
+  import { app, loadAppState, loadProfiles, refresh, toastDeleted, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
   import { money } from '$lib/format';
   import { errorText, getLocale, locales, t } from '$lib/i18n/index.svelte';
   import AvatarPicker from '$lib/components/AvatarPicker.svelte';
@@ -23,8 +23,20 @@
   const years = [thisYear, thisYear - 1, thisYear - 2];
   let exportYear = $state(thisYear);
   let profileName = $state(app.profile?.name ?? '');
-  let profileAvatar = $state<Avatar>(app.profile?.avatar ?? 'odi-sage');
-  const profileChanged = $derived(!!app.profile && (profileName.trim() !== app.profile.name || profileAvatar !== app.profile.avatar));
+  let profilePhoto = $state<string | null>(currentPhoto());
+  let profileAvatar = $state<Avatar>(currentAvatar());
+  const profileChanged = $derived(
+    !!app.profile && (profileName.trim() !== app.profile.name || profileAvatar !== app.profile.avatar || profilePhoto !== currentPhoto()),
+  );
+
+  function currentPhoto() {
+    return app.profile ? (app.photos[app.profile.id] ?? null) : null;
+  }
+
+  function currentAvatar(): Avatar {
+    const avatar = app.profile?.avatar ?? 'odi-sage';
+    return avatar === photoAvatar && !currentPhoto() ? 'initials' : avatar;
+  }
 
   async function saveProfile() {
     const name = profileName.trim();
@@ -33,8 +45,9 @@
       return;
     }
     try {
-      await updateProfile(name, profileAvatar);
+      await updateProfile(name, profileAvatar, profilePhoto);
       profileName = name;
+      profilePhoto = currentPhoto();
       toast.success(t('settings.saved'));
     } catch (e) {
       toast.error(errorText(e));
@@ -109,6 +122,9 @@
     try {
       await api.restoreBackup(name);
       await loadAppState();
+      await loadProfiles();
+      profilePhoto = currentPhoto();
+      profileAvatar = currentAvatar();
       toast.success(t('settings.restored', { name }));
       refresh();
     } catch (e) {
@@ -210,7 +226,7 @@
         <form class="profile" aria-label={t('settings.profile')} onsubmit={(e) => { e.preventDefault(); saveProfile(); }}>
           <h2 class="sub">{t('settings.profile')}</h2>
           <label class="field">{t('profile.name')}<input class="input" bind:value={profileName} maxlength="40" /></label>
-          <AvatarPicker bind:value={profileAvatar} name={profileName} />
+          <AvatarPicker bind:value={profileAvatar} bind:photo={profilePhoto} name={profileName} />
           <div class="row">
             <button class="btn primary" type="submit" disabled={!profileChanged}>{t('common.save')}</button>
             <button class="btn" type="button" onclick={exportProfile}><Icon name="export" size={16} />{t('profile.export')}</button>

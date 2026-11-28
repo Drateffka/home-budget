@@ -31,7 +31,7 @@
 
   {#if app.profile}
     <div class="profile">
-      <Avatar avatar={app.profile.avatar} name={app.profile.name} size={32} decorative />
+      <Avatar avatar={app.profile.avatar} name={app.profile.name} photo={app.photos[app.profile.id]} size={32} decorative />
       <span class="who">
         <strong>{app.profile.name}</strong>
         <button class="switch" type="button" onclick={switchProfile}>{t('profile.switch')}</button>

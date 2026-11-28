@@ -21,6 +21,7 @@
   let chosen = $state<Locale>('pl');
   let customName = $state<string | null>(null);
   let avatar = $state<Avatar>('odi-sage');
+  let photo = $state<string | null>(null);
   let startError = $state('');
   let busy = $state(false);
   const profileName = $derived(customName ?? t('profile.default_name'));
@@ -40,7 +41,7 @@
     if (busy) return;
     busy = true;
     try {
-      await createAndOpenProfile(name, avatar, chosen);
+      await createAndOpenProfile(name, avatar, chosen, photo);
       goto('/');
     } catch (e) {
       startError = errorText(e);
@@ -78,7 +79,7 @@
       <label class="field">{t('profile.name')}
         <input class="input" value={profileName} oninput={(e) => { customName = e.currentTarget.value; startError = ''; }} onkeydown={(e) => e.key === 'Enter' && start()} maxlength="40" />
       </label>
-      <AvatarPicker bind:value={avatar} name={profileName} />
+      <AvatarPicker bind:value={avatar} bind:photo name={profileName} />
       {#if startError}<p class="error" role="alert">{startError}</p>{/if}
       <button class="btn primary big" type="button" onclick={start}>{t('welcome.start')}</button>
       <ImportProfile />

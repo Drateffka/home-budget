@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_initial.sql"),
     include_str!("../migrations/0002_recurring_occurrences.sql"),
+    include_str!("../migrations/0003_profile_photo.sql"),
 ];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[
