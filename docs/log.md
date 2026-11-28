@@ -328,3 +328,9 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - **No new dependencies:** bytes are sent from the front end as a JSON number array (small at 256x256) and returned as a base64 data URL built by a small encoder in `profiles.rs`, instead of adding a base64 crate.
 - Tester retest of phase 4 group 1 at `81be495`: check clean, cargo 72/72, targeted E2E search 7, help 11 (HELP-08b intermittent, TST-021), photo 12, profiles 20, smoke 6. Upgrade of a copy of the owner's 0.0.3 data: the opened profile migrated to `user_version` 3 with its data and a daily backup. TST-016 and BBB-073 Done; BBB-065 stays In test (TST-021).
 - Tester retest of TST-021 at `3cd40a2`: cause was a test race, not an overflow; help.spec x2 22/22 and HELP-08b x6 6/6. TST-021 and BBB-065 Done.
+
+## 2026-11-28 (owner acceptance, BBB-065 and BBB-073)
+
+- The owner accepted BBB-065 as built: the "?" help button sits next to Settings at the bottom of the sidebar (the "Done when" wording changed from "in the corner" to "next to Settings in the sidebar").
+- The owner accepted BBB-073 as built: circle crop with always-JPEG 256x256 output, and the stored photo is deleted when another avatar is chosen.
+- BBB-031: the owner approved publishing the phase 4 mockups to the design canvas.
