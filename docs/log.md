@@ -349,3 +349,7 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - **Archiving** keeps the first archive timestamp if called twice and is confirmed with a native confirm dialog, like accounts. Archived assets already drop out of net worth (`archived_at IS NULL` in `net_worth`).
 - Coordinator defaults for the developer's open questions (owner away): the "Module in progress" note on the Properties toggle stays until the end of phase 4; sub-kinds and area (e.g. "flat, 54 m2") go into the notes for now, no new columns; asset names stay unique including archived ones (BBB-034 picks assets by name); dialogs keep the existing behaviour of the Accounts dialog (no focus trap, N still opens Quick add).
 - E2E for BBB-032: PROP-01..12 and 05b in `e2e/properties.spec.ts`, 13/13 after the 960x640 overflow fix (long names and notes now wrap); smoke and layout specs 14/14.
+
+## 2026-11-28 - Retest of BBB-032 (tester)
+
+BBB-032 (properties management, 01d5f16) retested: `npm run check` 0 errors, `cargo test` 75/75, E2E `properties.spec.ts` 13/13 and `layout.spec.ts` 8/8. Error codes from `assets.rs` all have `error.*` keys in both languages. Status Done; PROP-13 (dark theme) stays in the owner's manual checks.
