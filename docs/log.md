@@ -396,3 +396,7 @@ BBB-034 (property field on transactions, c79e26e) retested: `npm run check` 0 er
 - New command `property_month(month)`; no schema change.
 - Coordinator defaults for the developer's open questions (owner away): yield, the 12-month average for own-use homes, bill status and a "property value" card wait for BBB-036 and BBB-039; income on an own-use home does not reduce its cost of living; archived properties are left out of past months as well.
 - E2E for BBB-035: PMON-01..15 in `e2e/property-month.spec.ts` 15/15 after two layout fix rounds at 960x640 (amounts of 1 000 000 or more may wrap before the currency; the value button margin in narrow tables); properties 26/26 (updated for the new columns), asset-field and layout 21/21.
+
+## 2026-11-29 - Retest of BBB-035 (tester)
+
+BBB-035 (properties view with this month's figures, 73a88e6) retested: `npm run check` 0 errors, `cargo test` 86/86, E2E `property-month.spec.ts` 15/15 and `properties.spec.ts` 26/26. A code read of `query_property_month` matches the agreed rules: operating costs in the result, capex separate, transfers excluded, amounts in the base currency at the stored rate. Status Done; PMON-16 (dark theme) goes to the owner's manual checks. To confirm with the owner later: an archived property disappears from past months too, so totals for a past month change after archiving.
