@@ -90,7 +90,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-068 | Profiles | L | At start a Netflix-style picker shows profile tiles (avatar + name) and "Add profile"; each profile is a separate SQLite file (app data dir `profiles/<id>/budget.db`, registry `profiles.json` with id, name, avatar, created); the existing `budget.db` is migrated into the first profile; switch profile from the sidebar; option "show the picker on start" (default on; off = open the last profile); backups per profile (ADR-0019) | Done |
 | BBB-071 | Success toasts | S | Successful actions (backup made, backup restored, CSV exported, NBP rates fetched, settings saved) show a visible toast for a few seconds, not only a small text line; errors stay visible until closed; one shared toast component, later reused by BBB-026 (undo) | Done |
 | BBB-069 | Profile export, import and delete | M | Export a profile to a single file (`.bbb`, a SQLite copy); import such a file as a new profile (name editable); delete a profile only after a confirmation dialog in which the user types the profile name; deletion removes the profile file (a last backup is kept in the backups folder) | Done |
-| BBB-072 | README split: installation and project | S | `README.md` starts with installation instructions in Polish and English, separate for Windows (download the setup from GitHub Releases, SmartScreen "More info > Run anyway" for the unsigned app, upgrade keeps the data) and macOS (`.dmg`, Gatekeeper "Open anyway"), plus where the data and backups live and how to uninstall; the technical part (stack, development commands, releases, project layout) moves to `docs/development.md`, linked from the README | To do |
+| BBB-072 | README split: installation and project | S | `README.md` starts with installation instructions in Polish and English, separate for Windows (download the setup from GitHub Releases, SmartScreen "More info > Run anyway" for the unsigned app, upgrade keeps the data) and macOS (`.dmg`, Gatekeeper "Open anyway"), plus where the data and backups live and how to uninstall; the technical part (stack, development commands, releases, project layout) moves to `docs/development.md`, linked from the README | In progress |
 
 ## Phase 4: Assets and properties, v0.1.0
 
@@ -184,7 +184,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-012 | Daily backup is silently skipped when the custom backup folder is unavailable | 0.0.3 | 0.0.3 | In test |
 | TST-013 | A failed undo drops the undo entry, so the deleted transaction is lost for good | 0.0.3 | 0.0.3 | In test |
 | TST-014 | Undo of a deleted account bypasses the case-insensitive unique name rule | 0.0.3 | 0.0.3 | In test |
-| TST-015 | All-months search hangs without a message when the search command fails | 0.0.3 | | In progress |
+| TST-015 | All-months search hangs without a message when the search command fails | 0.0.3 | 0.0.3 | In test |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 

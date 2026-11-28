@@ -4,6 +4,7 @@
   import { dayLabel, money, monthLabel, moneyShort, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import { toast } from '$lib/toast.svelte';
 
   let transactions = $state<Transaction[]>([]);
   let budget = $state<BudgetRow[]>([]);
@@ -56,11 +57,13 @@
   $effect(() => {
     const month = app.month;
     void app.version;
-    Promise.all([api.listTransactions(month), api.budget(month), api.listAccounts(month)]).then(([tx, b, a]) => {
-      transactions = tx;
-      budget = b;
-      accounts = a;
-    });
+    Promise.all([api.listTransactions(month), api.budget(month), api.listAccounts(month)])
+      .then(([tx, b, a]) => {
+        transactions = tx;
+        budget = b;
+        accounts = a;
+      })
+      .catch((e) => toast.error(errorText(e)));
   });
 
   const query = $derived(search.trim());
@@ -76,11 +79,18 @@
     }
     let cancelled = false;
     const timer = setTimeout(() => {
-      api.searchTransactions(text, searchLimit).then((found) => {
-        if (cancelled) return;
-        results = found;
-        resultsQuery = text;
-      });
+      api.searchTransactions(text, searchLimit).then(
+        (found) => {
+          if (cancelled) return;
+          results = found;
+          resultsQuery = text;
+        },
+        (e) => {
+          if (cancelled) return;
+          resultsQuery = text;
+          toast.error(errorText(e));
+        },
+      );
     }, 200);
     return () => {
       cancelled = true;
