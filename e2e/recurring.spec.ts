@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { addTransaction, firstOfMonth, goTo, quickAdd, startWithAccount } from './helpers';
+import { addTransaction, firstOfMonth, goTo, openProfileAfterRestart, quickAdd, startWithAccount } from './helpers';
 
 function pendingBox(page: import('@playwright/test').Page) {
   return page.locator('section.pending');
@@ -35,9 +35,11 @@ test('REC-06 automatic rule fills missed months once on start', async ({ app }) 
   await startWithAccount(app.page);
   await addTransaction(app.page, { amount: '20', category: 'Bills', description: 'Phone', date: firstOfMonth(2), repeat: 'Every month', auto: true });
   await app.restart();
+  await openProfileAfterRestart(app);
   await goTo(app.page, 'Month');
   await expect(app.page.getByRole('button', { name: /Phone/ })).toHaveCount(1);
   await app.restart();
+  await openProfileAfterRestart(app);
   await goTo(app.page, 'Month');
   await expect(app.page.getByRole('button', { name: /Phone/ })).toHaveCount(1);
   await goTo(app.page, 'Settings');

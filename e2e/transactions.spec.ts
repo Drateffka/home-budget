@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { addTransaction, createAccount, fillTransaction, goTo, kpi, quickAdd, startApp, startWithAccount } from './helpers';
+import { addTransaction, createAccount, fillTransaction, goTo, kpi, openProfileAfterRestart, quickAdd, startApp, startWithAccount } from './helpers';
 
 test('ACC-01 account with opening balance counts into net worth', async ({ page }) => {
   await startWithAccount(page, { name: 'PKO', balance: '1000' });
@@ -189,6 +189,7 @@ test('ACC-17 automatic NBP fetch on start (needs internet)', async ({ app }) => 
   await goTo(app.page, 'Settings');
   await app.page.getByLabel(/Fetch NBP rates automatically/).check();
   await app.restart();
+  await openProfileAfterRestart(app);
   await goTo(app.page, 'Accounts & rates');
   await expect(app.page.locator('.rates')).toContainText(/\d{4}-\d{2}-\d{2}: 4\.\d+/);
 });

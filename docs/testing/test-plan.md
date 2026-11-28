@@ -67,6 +67,7 @@ Test data sets:
 | GEN-14 | P2 | E2E | Real window after start, no viewport emulation (TST-010) | `screenY + outerHeight` <= `availTop + availHeight` (+1 px rounding), `screenX` >= `availLeft` and `screenX + outerWidth` <= `availLeft + availWidth` (1 px tolerance); KPI bar and the sidebar's Settings link fully inside the viewport; quick-add Save inside the viewport and not covered without scrolling |
 | GEN-15 | P2 | E2E | Quick add open, 3 error toasts raised meanwhile (restore of a deleted backup, triggered behind the dialog) (BBB-071) | Toasts docked above the dialog; Close, "Save and add another" and Save inside the viewport, not covered (`elementFromPoint`) and not overlapped by a toast; both saves and Close work while the toasts stay |
 | GEN-16 | P2 | E2E | As GEN-15 at 960x640 (viewport emulation) (BBB-071) | Same as GEN-15 |
+| GEN-17 | P1 | E2E | Isolation guard: every E2E run (worker fixture in `e2e/fixtures.ts`) snapshots `%APPDATA%\com.badboybudget.app` and `Documents\Bad Boy Budget` (existence, file list, sizes, mtimes; read only) before and after | Both snapshots equal; any difference fails the run and lists the changed paths |
 
 ### 5.2 Accounts and exchange rates (BBB-010, BBB-018)
 
@@ -271,6 +272,22 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | DAT-03 | P1 | M | Kill the app (Task Manager) during save | Database opens on next start, no partial transaction |
 | DAT-04 | P2 | M | Two app windows / two instances at once | Decide expected behaviour (single instance or not) |
 | DAT-05 | P2 | E2E | Edit an old EUR transaction after its day's rate changed | Decide expected behaviour (see D-03) |
+
+### 5.15 Profiles (BBB-068, ADR-0019)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| PRF-01 | P1 | E2E | First start: language PL then EN, name "Anna", avatar plum, "Let's go" | Name prefilled "Mój budżet" / "My budget" by language, sage preselected; profile created and opened with the new account form; sidebar shows "Anna" and "Switch profile"; `profiles.json` has one profile (`anna-` + 8 chars, `odi-plum`) as `last_profile`; `profiles/<id>/budget.db` exists, no root `budget.db`; English categories |
+| PRF-01b | P2 | E2E | First start with a blank profile name | "Enter a name."; no profile opened |
+| PRF-02 | P1 | E2E | Restart with one profile | Picker "Who is budgeting today?" with a tile (120 px Odi avatar in its colour, name) and "Add profile"; tile is keyboard focusable; Enter opens the profile on the Dashboard |
+| PRF-03 | P1 | E2E | Picker: Add profile with empty name, Esc, then "Kuba", blue, Polski | "Enter a name."; Esc closes without a profile; created and opened with the account form in Polish and Polish categories; registry has 2 profiles; after a restart the picker is in Polish ("Kto dziś budżetuje?") with both tiles |
+| PRF-04 | P1 | E2E | Two profiles with their own accounts and transactions; Back up now and Export in each; switch from the sidebar | Each profile shows only its own accounts and transactions; backups and exports land only in `Bad Boy Budget/backups/<id>/` and `.../export/<id>/` of the active profile; none in `backups/` itself; switching back sets `last_profile` |
+| PRF-05 | P1 | E2E | Restart and open a profile with data, twice the same day | One daily backup in `backups/<id>/` after the first open; none added by the second |
+| PRF-06 | P1 | E2E | "Show profile picker on start" off, restart; on again, restart | Off: `show_picker` false, the last profile opens directly with its data, toggle shown off; on: picker shown again |
+| PRF-07 | P2 | E2E | Settings > Current profile: rename to "Anna Nowak", avatar Initials | Save disabled until changed; sidebar shows the new name and "AN"; registry name and avatar updated, id and created unchanged; picker tile renamed after restart; data kept |
+| PRF-08 | P1 | E2E | Legacy migration: an app-made database copied to `<BBB_DATA_DIR>/budget.db` (with `-wal`/`-shm`), no `profiles.json`, EN locale | One profile "My budget", `odi-sage`, `last_profile`; file moved to `profiles/<id>/budget.db` (root `budget.db` and `-wal` gone); picker in English; account and balance kept |
+| PRF-08b | P1 | E2E | As PRF-08 with a PL database | Profile "Mój budżet"; picker in Polish; data kept |
+| PRF-09 | P2 | E2E | Profile A dark theme EN, profile B light theme PL; switch both ways | Each profile keeps its own language and theme |
 
 ## 6. Exploratory sessions (60 min each)
 

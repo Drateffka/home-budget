@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
-import { addTransaction, createAccount, firstOfMonth, goTo, kpi, quickAdd, startApp, startWithAccount } from './helpers';
+import { addTransaction, createAccount, firstOfMonth, goTo, kpi, openProfileAfterRestart, profileFolder, quickAdd, startApp, startWithAccount } from './helpers';
 
 async function setPlan(page: Page, category: string, value: string) {
   const field = page.getByLabel(`Plan: ${category}`, { exact: true });
@@ -167,10 +167,12 @@ test('DAT-05 editing only the description keeps the stored rate (TST-005)', asyn
 test('BAK-01 BAK-03 BAK-04 daily backup, manual backup and restore', async ({ app }) => {
   await startWithAccount(app.page);
   await app.restart();
+  await openProfileAfterRestart(app);
   const page = app.page;
   await goTo(page, 'Settings');
   await expect(page.locator('.backup')).toHaveCount(1);
   await app.restart();
+  await openProfileAfterRestart(app);
   await goTo(app.page, 'Settings');
   await expect(app.page.locator('.backup')).toHaveCount(1);
   await addTransaction(app.page, { amount: '77', category: 'Food', description: 'After backup' });
@@ -204,7 +206,7 @@ test('EXP-01 EXP-04 EXP-06 CSV export in English', async ({ app }) => {
   await goTo(page, 'Settings');
   await page.getByRole('button', { name: 'Export to CSV', exact: true }).click();
   await expect(page.getByText(/File saved/)).toBeVisible();
-  const folder = app.file('Bad Boy Budget', 'export');
+  const folder = profileFolder(app, 'export');
   const file = readdirSync(folder).find((name) => name.endsWith('.csv'))!;
   const text = readFileSync(`${folder}/${file}`, 'utf-8');
   expect(text.charCodeAt(0)).toBe(0xfeff);

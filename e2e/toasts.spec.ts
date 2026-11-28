@@ -1,6 +1,6 @@
 import { readdirSync, rmSync } from 'node:fs';
 import { test, expect } from './fixtures';
-import { goTo, quickAdd, startWithAccount } from './helpers';
+import { goTo, profileFolder, quickAdd, startWithAccount } from './helpers';
 import type { App } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
@@ -32,7 +32,7 @@ test('GEN-13 error toast stays until it is closed (BBB-071)', async ({ app }) =>
   await goTo(page, 'Settings');
   await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(page.locator('.backup')).toHaveCount(1);
-  const folder = app.file('Bad Boy Budget', 'backups');
+  const folder = profileFolder(app, 'backups');
   for (const name of readdirSync(folder)) rmSync(`${folder}/${name}`);
   page.once('dialog', (d) => d.accept());
   await page.locator('.backup').first().getByRole('button', { name: 'Restore' }).click();
@@ -72,7 +72,7 @@ async function toastsOverOpenQuickAdd(app: App, size?: { width: number; height: 
   await page.getByRole('button', { name: 'Back up now' }).click();
   await expect(page.locator('.backup')).toHaveCount(1);
   await expect(page.getByRole('status')).toHaveCount(0);
-  const folder = app.file('Bad Boy Budget', 'backups');
+  const folder = profileFolder(app, 'backups');
   for (const name of readdirSync(folder)) rmSync(`${folder}/${name}`);
   page.on('dialog', (d) => d.accept());
   if (size) await page.setViewportSize(size);

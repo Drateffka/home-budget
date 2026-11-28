@@ -1,7 +1,7 @@
 import { test as base, chromium, type Browser, type Page } from '@playwright/test';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, lstatSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const executable = resolve('src-tauri/target/debug/bad-boy-budget.exe');
@@ -90,7 +90,68 @@ async function removeDataDir(dir: string) {
   }
 }
 
-export const test = base.extend<{ app: App; page: Page }>({
+function documentsDir() {
+  const result = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', "[Environment]::GetFolderPath('MyDocuments')"], { encoding: 'utf-8' });
+  const dir = result.status === 0 ? result.stdout.trim() : '';
+  return dir || join(homedir(), 'Documents');
+}
+
+export function realDataDirs() {
+  return [join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'com.badboybudget.app'), join(documentsDir(), 'Bad Boy Budget')];
+}
+
+export function snapshotDir(dir: string): Record<string, string> {
+  const entries: Record<string, string> = {};
+  if (!existsSync(dir)) return entries;
+  entries['.'] = `dir ${lstatSync(dir).mtimeMs}`;
+  const walk = (relative: string) => {
+    let names: string[];
+    try {
+      names = readdirSync(join(dir, relative));
+    } catch (error) {
+      entries[relative || '.'] += ` unreadable ${(error as NodeJS.ErrnoException).code}`;
+      return;
+    }
+    for (const name of names) {
+      const path = relative ? join(relative, name) : name;
+      try {
+        const stat = lstatSync(join(dir, path));
+        entries[path] = stat.isDirectory() ? `dir ${stat.mtimeMs}` : `${stat.size} ${stat.mtimeMs}`;
+        if (stat.isDirectory()) walk(path);
+      } catch (error) {
+        entries[path] = `unreadable ${(error as NodeJS.ErrnoException).code}`;
+      }
+    }
+  };
+  walk('');
+  return entries;
+}
+
+export function snapshotDiff(before: Record<string, string>, after: Record<string, string>) {
+  const changes: string[] = [];
+  for (const path of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (!(path in after)) changes.push(`removed ${path}`);
+    else if (!(path in before)) changes.push(`added ${path}`);
+    else if (before[path] !== after[path]) changes.push(`changed ${path} (${before[path]} -> ${after[path]})`);
+  }
+  return changes;
+}
+
+export const test = base.extend<{ app: App; page: Page }, { realDataGuard: void }>({
+  realDataGuard: [
+    async ({}, use) => {
+      const dirs = realDataDirs();
+      const before = dirs.map((dir) => ({ dir, exists: existsSync(dir), entries: snapshotDir(dir) }));
+      await use();
+      const problems = before.flatMap(({ dir, exists, entries }) => {
+        const nowExists = existsSync(dir);
+        if (exists !== nowExists) return [`${dir}: ${exists ? 'removed' : 'created'} during the E2E run`];
+        return snapshotDiff(entries, snapshotDir(dir)).map((change) => `${dir}: ${change}`);
+      });
+      if (problems.length) throw new Error(`E2E touched the real data folders:\n${problems.join('\n')}`);
+    },
+    { scope: 'worker', auto: true },
+  ],
   app: async ({}, use, testInfo) => {
     if (!existsSync(executable)) throw new Error('Build the app first: npm run build:e2e');
     const app = new App(mkdtempSync(join(tmpdir(), 'bbb-e2e-')));

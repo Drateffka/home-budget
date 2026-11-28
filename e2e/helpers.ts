@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Page } from '@playwright/test';
+import type { App } from './fixtures';
 
 export function isoDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -70,6 +72,8 @@ export async function fillTransaction(page: Page, tx: TransactionData) {
   await dialog.getByLabel('Amount').fill(tx.amount);
   if (tx.category) {
     const chip = dialog.getByRole('button', { name: tx.category, exact: true });
+    const option = dialog.getByLabel('Other categories').locator('option').filter({ hasText: new RegExp(`^${escapeRegExp(tx.category)}$`) });
+    await expect(chip.or(option).first()).toBeAttached();
     if (await chip.count()) await chip.click();
     else await dialog.getByLabel('Other categories').selectOption({ label: tx.category });
   }
@@ -81,4 +85,55 @@ export async function fillTransaction(page: Page, tx: TransactionData) {
 
 export function kpi(page: Page, name: string) {
   return page.locator('header .kpi').filter({ has: page.locator('.name', { hasText: name }) }).locator('.value');
+}
+
+function escapeRegExp(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export interface ProfileEntry {
+  id: string;
+  name: string;
+  avatar: string;
+  created: string;
+}
+
+export interface Registry {
+  profiles: ProfileEntry[];
+  last_profile: string | null;
+  show_picker?: boolean;
+}
+
+export function readRegistry(app: App): Registry {
+  return JSON.parse(readFileSync(app.file('profiles.json'), 'utf-8'));
+}
+
+export function lastProfile(app: App): ProfileEntry {
+  const registry = readRegistry(app);
+  const profile = registry.profiles.find((p) => p.id === registry.last_profile);
+  if (!profile) throw new Error('profiles.json has no last_profile');
+  return profile;
+}
+
+export function profileFolder(app: App, name: 'backups' | 'export', id: string = lastProfile(app).id) {
+  return app.file('Bad Boy Budget', name, id);
+}
+
+export function pickerHeading(page: Page) {
+  return page.getByRole('heading', { level: 1, name: /^(Who is budgeting today\?|Kto dziś budżetuje\?)$/ });
+}
+
+export function profileTile(page: Page, name: string) {
+  return page.getByRole('button', { name, exact: true });
+}
+
+export async function openProfile(page: Page, name: string) {
+  await expect(pickerHeading(page)).toBeVisible();
+  await profileTile(page, name).click();
+  await expect(page.getByRole('navigation')).toBeVisible();
+  await expect(pickerHeading(page)).toHaveCount(0);
+}
+
+export async function openProfileAfterRestart(app: App, name: string = lastProfile(app).name) {
+  await openProfile(app.page, name);
 }

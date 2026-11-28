@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from './fixtures';
-import { goTo, startApp } from './helpers';
+import { goTo, openProfileAfterRestart, startApp } from './helpers';
 
 const version = JSON.parse(readFileSync('package.json', 'utf-8')).version;
 
@@ -29,6 +29,7 @@ test('GEN-03 Polish start seeds Polish categories', async ({ page }) => {
 test('GEN-05 language survives a restart', async ({ app }) => {
   await startApp(app.page);
   await app.restart();
+  await openProfileAfterRestart(app);
   await expect(app.page.getByRole('navigation').getByRole('link', { name: 'Settings' })).toBeVisible();
 });
 
