@@ -298,6 +298,26 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | PRF-15 | P1 | E2E | BBB-069. Export, then delete the only profile from Settings; on the first-start screen "Import profile" with that export | First-start screen (language, "Let's go", "Import profile"); toast with the backup path; registry empty; import adds the profile (new id) and shows the picker with its tile; data restored |
 | PRF-16 | P1 | E2E | BBB-069. Legacy migration with `Bad Boy Budget/backups/` holding three `*.db` files, `notes.txt` and a subfolder `older/` with a `.db` | The three `.db` files move (same size) into `backups/<migrated id>/`; `notes.txt` and `older/` stay untouched; after opening, Settings lists the two moved `backup-*` files plus the daily backup |
 
+### 5.16 Onboarding wizard (BBB-024)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| ONB-01 | P1 | E2E | First start EN, "Let's go"; step 2; Next; Back | "Step 2 of 4", heading "Base currency", radios PLN, EUR, USD, GBP, CHF with PLN checked; only Next (no Back, no Skip, no sidebar); step 3 "Your accounts" with Back and "Skip for now"; Back returns to step 2 with PLN kept |
+| ONB-01b | P2 | E2E | First start PL through all steps | "Krok N z 4", "Waluta bazowa", "Dalej", "Twoje konta", "Wstecz", "Pomiń na razie", "Dodaj co najmniej jedno konto.", "Zakończ" opens the Dashboard ("Panel") |
+| ONB-02 | P1 | E2E | Step 2: choose EUR, account "Revolut" 50, Finish | Account row currency defaults to EUR; Accounts shows "Base currency: EUR"; the EUR account has no base conversion line |
+| ONB-03 | P1 | E2E | Step 3 Next with no account; balance without name; duplicate names (case-insensitive); empty extra row | "Add at least one account.", "Enter a name.", "An account with this name already exists.", each staying on step 3; a completely empty row is ignored and Next goes to step 4 |
+| ONB-04 | P2 | E2E | Suggestion chips Personal account, Cash, (Add another account), Savings; remove account 2 | Chips in that order; first chip fills row 1 (Current account), Cash adds row 2 (Cash), Savings fills the empty row 3 (Savings); focus moves to the row's Opening balance; no remove button with one row; after "Remove account 2" rows renumber |
+| ONB-05 | P2 | E2E | Type "1a2b,3.456x" into Opening balance | "12,34" |
+| ONB-06 | P1 | E2E | Step 4: remove Gifts and Refunds, add "Pets" (Add button) and "Side gig" as Income (Enter); Add with empty name; Finish | Default EN expense and income chips in order; removed chips disappear, new ones appear in their group; "Enter a name."; Settings > Categories: Pets and Side gig present, Gifts and Refunds gone, other defaults kept |
+| ONB-07 | P1 | E2E | Accounts PKO 1000 and Wallet (Cash) 200,50 plus an empty row; Enter in a name field; Finish | Enter submits step 3; Finish lands on the Dashboard (`/`, Dashboard current) with net worth PLN 1,201; Accounts lists exactly the two accounts (1,000.00 and 200.50), no New account form |
+| ONB-08 | P1 | E2E | Account PKO 300 on step 3, Next, "Skip for now" on step 4 | Lands on Accounts (`/accounts`) with PKO 300.00 saved, no New account form |
+| ONB-08b | P1 | E2E | Fill a row on step 3, then "Skip for now" | Nothing saved; Accounts with the New account form open |
+| ONB-09 | P1 | E2E | Choose EUR, Next, fill a row, restart, open the profile from the picker | Wizard again at step 2 (no sidebar), EUR still selected; step 3 starts empty with EUR as row currency |
+| ONB-10 | P1 | E2E | Finish, restart, open the profile | Dashboard, no wizard |
+| ONB-10b | P2 | E2E | Skip on step 3 (no accounts), restart, open the profile | No wizard |
+| ONB-11 | P1 | E2E | Profile left at step 2; restart; export it from the tile menu and import it as "Imported"; open both; then Add profile "Second" | Imported profile opens without the wizard; the original still shows it; Add profile dialog shows "Step 1 of 4" and Create profile opens the wizard at step 2 |
+| ONB-12 | P2 | E2E | Viewport 960x640: steps 2, 3 (five account rows) and 4 | Card, heading and footer buttons (Back, Skip for now, Next / Finish) inside the viewport; the body scrolls inside the card |
+
 ## 6. Exploratory sessions (60 min each)
 
 1. "One month of the client": 5 properties and 2 cars, without modules; enter a realistic month of bills and rents; note friction.

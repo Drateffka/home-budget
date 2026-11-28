@@ -14,7 +14,20 @@ export function firstOfMonth(monthsAgo: number): string {
 export async function startApp(page: Page, language: 'English' | 'Polski' = 'English') {
   await page.getByRole('radio', { name: language }).click();
   await page.getByRole('button', { name: language === 'English' ? "Let's go" : 'Zaczynamy' }).click();
-  await expect(page.getByRole('form')).toBeVisible();
+  await skipOnboarding(page, language);
+}
+
+export function wizard(page: Page) {
+  return page.locator('form.wizard');
+}
+
+export async function skipOnboarding(page: Page, language: 'English' | 'Polski' = 'English') {
+  const english = language === 'English';
+  await expect(wizard(page).getByText(english ? 'Step 2 of 4' : 'Krok 2 z 4')).toBeVisible();
+  await wizard(page).getByRole('button', { name: english ? 'Next' : 'Dalej' }).click();
+  await expect(wizard(page).getByText(english ? 'Step 3 of 4' : 'Krok 3 z 4')).toBeVisible();
+  await wizard(page).getByRole('button', { name: english ? 'Skip for now' : 'Pomiń na razie' }).click();
+  await expect(page.getByRole('form', { name: english ? 'New account' : 'Nowe konto' })).toBeVisible();
 }
 
 export async function goTo(page: Page, name: string) {

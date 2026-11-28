@@ -14,6 +14,7 @@ import {
   profileFolder,
   profileTile,
   readRegistry,
+  skipOnboarding,
   startWithAccount,
 } from './helpers';
 
@@ -35,7 +36,7 @@ async function addProfile(page: Page, profile: { name: string; avatar: string; l
   await dialog.getByRole('radio', { name: profile.language, exact: true }).click();
   await dialog.getByRole('button', { name: /^(Create profile|Utwórz profil)$/ }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('form', { name: profile.language === 'English' ? 'New account' : 'Nowe konto' })).toBeVisible();
+  await skipOnboarding(page, profile.language);
 }
 
 function files(folder: string) {
@@ -53,7 +54,7 @@ test('PRF-01 first start creates the first profile with name, avatar and languag
   await page.getByLabel('Profile name').fill('Anna');
   await page.getByRole('radio', { name: 'Odi, plum' }).click();
   await page.getByRole('button', { name: "Let's go" }).click();
-  await expect(page.getByRole('form', { name: 'New account' })).toBeVisible();
+  await skipOnboarding(page);
   await expect(sidebar(page).getByText('Anna', { exact: true })).toBeVisible();
   await expect(sidebar(page).getByRole('button', { name: 'Switch profile' })).toBeVisible();
   const registry = readRegistry(app);
@@ -251,6 +252,7 @@ async function legacyDatabaseMigrates(app: App, language: 'English' | 'Polski', 
   await page.getByRole('radio', { name: language }).click();
   await page.getByLabel(language === 'English' ? 'Profile name' : 'Nazwa profilu').fill('Source');
   await page.getByRole('button', { name: language === 'English' ? "Let's go" : 'Zaczynamy' }).click();
+  await skipOnboarding(page, language);
   const accountForm = page.getByRole('form', { name: language === 'English' ? 'New account' : 'Nowe konto' });
   await expect(accountForm).toBeVisible();
   await accountForm.getByLabel(language === 'English' ? 'Name' : 'Nazwa', { exact: true }).fill('Legacy bank');
