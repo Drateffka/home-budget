@@ -71,6 +71,11 @@ pub fn change_backup_folder(conn: &Connection, root: &Path, profile: &str, folde
     }
     ensure_writable(&target)?;
     let copied = if copy_existing { copy_backups(&current, &target)? } else { 0 };
+    store_backup_dir(conn, folder)?;
+    Ok(copied)
+}
+
+fn store_backup_dir(conn: &Connection, folder: Option<&Path>) -> Res<()> {
     match folder {
         Some(path) => conn.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -79,7 +84,7 @@ pub fn change_backup_folder(conn: &Connection, root: &Path, profile: &str, folde
         None => conn.execute("DELETE FROM settings WHERE key = ?1", params![BACKUP_DIR_KEY]),
     }
     .map_err(err)?;
-    Ok(copied)
+    Ok(())
 }
 
 fn active_backup_folder(app: &AppHandle, state: &State<Db>) -> Res<PathBuf> {
@@ -180,15 +185,21 @@ pub fn restore_backup(app: AppHandle, state: State<Db>, name: String) -> Res<()>
     if name.contains(['/', '\\']) || !is_backup_name(&name) || !source.is_file() {
         return Err("not_found".into());
     }
-    write_backup(&active.conn, &dir, "-before-restore")?;
-    active.conn = Connection::open_in_memory().map_err(err)?;
-    for suffix in ["-wal", "-shm"] {
-        let _ = fs::remove_file(PathBuf::from(format!("{}{suffix}", active.path.to_string_lossy())));
-    }
-    fs::copy(&source, &active.path).map_err(err)?;
-    active.conn = db::open(&active.path).map_err(err)?;
+    restore_file(&mut active.conn, &active.path, &source, &dir)?;
     state.undo.lock().map_err(err)?.clear();
     Ok(())
+}
+
+pub fn restore_file(conn: &mut Connection, path: &Path, source: &Path, dir: &Path) -> Res<()> {
+    write_backup(conn, dir, "-before-restore")?;
+    let folder = custom_backup_dir(conn);
+    *conn = Connection::open_in_memory().map_err(err)?;
+    for suffix in ["-wal", "-shm"] {
+        let _ = fs::remove_file(PathBuf::from(format!("{}{suffix}", path.to_string_lossy())));
+    }
+    fs::copy(source, path).map_err(err)?;
+    *conn = db::open(path).map_err(err)?;
+    store_backup_dir(conn, folder.as_deref())
 }
 
 #[tauri::command]
@@ -457,6 +468,31 @@ mod tests {
         let other = root.join("Other");
         assert_eq!(change_backup_folder(&conn, &root, "anna-1", Some(&other), false).unwrap(), 0);
         assert!(names(&other).is_empty());
+        drop(conn);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn restore_keeps_the_current_backup_folder() {
+        let root = temp_root("restore");
+        let path = root.join("budget.db");
+        let mut conn = profile_conn(&root);
+        let default = backup_folder_in(&root, "anna-1", &conn).unwrap();
+        let old = write_backup(&conn, &default, "").unwrap();
+        let custom = root.join("OneDrive");
+        change_backup_folder(&conn, &root, "anna-1", Some(&custom), true).unwrap();
+        let source = custom.join(old.file_name().unwrap());
+        restore_file(&mut conn, &path, &source, &custom).unwrap();
+        assert_eq!(custom_backup_dir(&conn), Some(custom.clone()));
+        assert!(names(&custom).iter().any(|n| n.ends_with("-before-restore.db")));
+        let later = write_backup(&conn, &backup_folder_in(&root, "anna-1", &conn).unwrap(), "-later").unwrap();
+        assert_eq!(later.parent().unwrap(), custom.as_path());
+        let other = root.join("Other");
+        change_backup_folder(&conn, &root, "anna-1", Some(&other), false).unwrap();
+        let newer = write_backup(&conn, &other, "-x").unwrap();
+        change_backup_folder(&conn, &root, "anna-1", None, false).unwrap();
+        restore_file(&mut conn, &path, &newer, &default).unwrap();
+        assert_eq!(custom_backup_dir(&conn), None);
         drop(conn);
         fs::remove_dir_all(root).unwrap();
     }

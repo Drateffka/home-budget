@@ -225,7 +225,7 @@ Pending occurrences of a rule = due dates (from start_date, up to today and end_
 - module toggles, all `0` by default (ADR-0014): `module_properties`, `module_vehicles`, `module_loans`, `module_goals`;
 - `theme`: `light` / `dark` / `system`;
 - `nbp_enabled`, `backup_keep` (number of app backups kept in the backup folder, default 30);
-- `backup_dir` (BBB-029): absolute path of a custom backup folder for this profile; missing or empty means the default `<root>/Bad Boy Budget/backups/<profile id>/`. Backups go directly into the chosen folder. Removed on profile import (machine-specific).
+- `backup_dir` (BBB-029): absolute path of a custom backup folder for this profile; missing or empty means the default `<root>/Bad Boy Budget/backups/<profile id>/`. Backups go directly into the chosen folder. Removed on profile import (machine-specific); `restore_backup` keeps the current value (written back into the restored database, or removed if none was set).
 
 ## Diagram
 
