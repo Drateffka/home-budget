@@ -129,7 +129,7 @@ pub struct RecurringRow {
     description: String,
     amount: i64,
     currency: String,
-    account_name: String,
+    account_name: Option<String>,
     category_name: Option<String>,
 }
 
@@ -141,18 +141,22 @@ pub struct PendingRow {
     description: String,
     amount: i64,
     currency: String,
-    account_name: String,
+    account_name: Option<String>,
     category_name: Option<String>,
 }
 
-fn describe(conn: &Connection, template: &TransactionInput) -> rusqlite::Result<(String, String, Option<String>)> {
-    let (name, currency): (String, String) =
-        conn.query_row("SELECT name, currency FROM accounts WHERE id = ?1", params![template.account_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+fn describe(conn: &Connection, template: &TransactionInput) -> rusqlite::Result<(Option<String>, String, Option<String>)> {
+    let account: Option<(String, String)> = conn
+        .query_row("SELECT name, currency FROM accounts WHERE id = ?1", params![template.account_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
     let category = match template.lines.first().and_then(|l| l.category_id) {
-        Some(id) => Some(conn.query_row("SELECT name FROM categories WHERE id = ?1", params![id], |r| r.get(0))?),
+        Some(id) => conn.query_row("SELECT name FROM categories WHERE id = ?1", params![id], |r| r.get(0)).optional()?,
         None => None,
     };
-    Ok((name, currency, category))
+    match account {
+        Some((name, currency)) => Ok((Some(name), currency, category)),
+        None => Ok((None, crate::db::base_currency(conn)?, category)),
+    }
 }
 
 #[tauri::command]
@@ -435,6 +439,15 @@ mod tests {
         conn.execute("DELETE FROM recurring_rules WHERE id = 1", []).unwrap();
         let count: i64 = conn.query_row("SELECT COUNT(*) FROM recurring_occurrences", [], |r| r.get(0)).unwrap();
         assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn rules_survive_missing_category_and_account() {
+        let conn = setup(false);
+        conn.execute_batch("PRAGMA foreign_keys = OFF; DELETE FROM categories WHERE name = 'Rachunki'; DELETE FROM accounts;").unwrap();
+        let rule = load(&conn);
+        assert_eq!(describe(&conn, &rule.template).unwrap(), (None, "PLN".to_string(), None));
+        assert_eq!(due_dates(&rule, TODAY).len(), 3);
     }
 
     #[test]

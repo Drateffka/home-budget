@@ -264,16 +264,20 @@ pub struct Category {
     sort_order: i64,
     archived: bool,
     usage: i64,
+    rules: i64,
 }
+
+const RULES_USING_CATEGORY: &str =
+    "(SELECT COUNT(DISTINCT r.id) FROM recurring_rules r, json_each(r.template, '$.lines') j WHERE json_extract(j.value, '$.category_id') = c.id)";
 
 #[tauri::command]
 pub fn list_categories(state: State<Db>) -> Res<Vec<Category>> {
     with_db(&state, |conn| {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.archived_at IS NOT NULL,
-                    (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id)
-             FROM categories c ORDER BY c.kind, c.archived_at IS NOT NULL, c.sort_order, c.name",
-        )?;
+                    (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id), {RULES_USING_CATEGORY}
+             FROM categories c ORDER BY c.kind, c.archived_at IS NOT NULL, c.sort_order, c.name"
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok(Category {
                 id: r.get(0)?,
@@ -284,6 +288,7 @@ pub fn list_categories(state: State<Db>) -> Res<Vec<Category>> {
                 sort_order: r.get(5)?,
                 archived: r.get(6)?,
                 usage: r.get(7)?,
+                rules: r.get(8)?,
             })
         })?;
         rows.collect()
@@ -333,28 +338,52 @@ pub fn set_category_archived(state: State<Db>, id: i64, archived: bool) -> Res<(
 
 #[tauri::command]
 pub fn delete_category(state: State<Db>, id: i64) -> Res<()> {
-    let used: i64 = with_db(&state, |conn| {
-        conn.query_row(
-            "SELECT (SELECT COUNT(*) FROM transaction_lines WHERE category_id = ?1) + (SELECT COUNT(*) FROM budgets WHERE category_id = ?1)",
+    let mut conn = state.conn.lock().map_err(err)?;
+    remove_category(&mut conn, id)
+}
+
+fn remove_category(conn: &mut Connection, id: i64) -> Res<()> {
+    let used: i64 = conn
+        .query_row(
+            &format!(
+                "SELECT (SELECT COUNT(*) FROM transaction_lines WHERE category_id = c.id) + (SELECT COUNT(*) FROM budgets WHERE category_id = c.id) + {RULES_USING_CATEGORY}
+                 FROM categories c WHERE c.id = ?1"
+            ),
             params![id],
             |r| r.get(0),
         )
-    })?;
+        .map_err(err)?;
     if used > 0 {
         return Err("category_in_use".into());
     }
-    with_db(&state, |conn| conn.execute("DELETE FROM categories WHERE id = ?1", params![id]).map(|_| ()))
+    conn.execute("DELETE FROM categories WHERE id = ?1", params![id]).map_err(err)?;
+    Ok(())
 }
 
 #[tauri::command]
 pub fn merge_category(state: State<Db>, from_id: i64, into_id: i64) -> Res<()> {
-    with_db(&state, |conn| {
-        let tx = conn.transaction()?;
-        tx.execute("UPDATE transaction_lines SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
-        tx.execute("DELETE FROM budgets WHERE category_id = ?1", params![from_id])?;
-        tx.execute("UPDATE categories SET archived_at = datetime('now') WHERE id = ?1", params![from_id])?;
-        tx.commit()
-    })
+    with_db(&state, |conn| merge(conn, from_id, into_id))
+}
+
+fn merge(conn: &mut Connection, from_id: i64, into_id: i64) -> rusqlite::Result<()> {
+    let tx = conn.transaction()?;
+    tx.execute("UPDATE transaction_lines SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
+    tx.execute("DELETE FROM budgets WHERE category_id = ?1", params![from_id])?;
+    let rules: Vec<(i64, String)> =
+        tx.prepare("SELECT id, template FROM recurring_rules")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    for (rule_id, json) in rules {
+        let mut template: TransactionInput = serde_json::from_str(&json).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        if !template.lines.iter().any(|l| l.category_id == Some(from_id)) {
+            continue;
+        }
+        for line in template.lines.iter_mut().filter(|l| l.category_id == Some(from_id)) {
+            line.category_id = Some(into_id);
+        }
+        let json = serde_json::to_string(&template).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        tx.execute("UPDATE recurring_rules SET template = ?2 WHERE id = ?1", params![rule_id, json])?;
+    }
+    tx.execute("UPDATE categories SET archived_at = datetime('now') WHERE id = ?1", params![from_id])?;
+    tx.commit()
 }
 
 #[derive(Serialize)]
@@ -881,6 +910,54 @@ mod tests {
         .unwrap();
         let (worth, _) = net_worth(&conn, "2026-03-31").unwrap();
         assert_eq!(worth, 100000 - (24 - 3) * 100000 - 500000);
+    }
+
+    fn add_rule(conn: &Connection, category_id: i64) {
+        let template = TransactionInput {
+            kind: "expense".into(),
+            date: "2026-02-01".into(),
+            description: "Gym pass".into(),
+            account_id: 1,
+            to_account_id: None,
+            amount: 100,
+            amount_to: None,
+            lines: vec![LineInput { amount: 100, category_id: Some(category_id), asset_id: None }],
+        };
+        conn.execute(
+            "INSERT INTO recurring_rules (template, frequency, interval, day, start_date, auto_confirm, last_generated)
+             VALUES (?1, 'monthly', 1, 1, '2026-02-01', 0, '2026-02-01')",
+            params![serde_json::to_string(&template).unwrap()],
+        )
+        .unwrap();
+    }
+
+    fn rule_categories(conn: &Connection) -> Vec<Option<i64>> {
+        let json: String = conn.query_row("SELECT template FROM recurring_rules", [], |r| r.get(0)).unwrap();
+        let template: TransactionInput = serde_json::from_str(&json).unwrap();
+        template.lines.iter().map(|l| l.category_id).collect()
+    }
+
+    #[test]
+    fn category_used_only_by_rule_template_cannot_be_deleted() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        add_rule(&conn, food);
+        let rules: i64 = conn.query_row(&format!("SELECT {RULES_USING_CATEGORY} FROM categories c WHERE c.id = ?1"), params![food], |r| r.get(0)).unwrap();
+        assert_eq!(rules, 1);
+        assert_eq!(remove_category(&mut conn, food).unwrap_err(), "category_in_use");
+        let unused = category(&conn, "Nieregularne");
+        remove_category(&mut conn, unused).unwrap();
+    }
+
+    #[test]
+    fn merge_rewrites_rule_templates() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        let irregular = category(&conn, "Nieregularne");
+        add_rule(&conn, food);
+        merge(&mut conn, food, irregular).unwrap();
+        assert_eq!(rule_categories(&conn), vec![Some(irregular)]);
+        remove_category(&mut conn, food).unwrap();
     }
 
     #[test]

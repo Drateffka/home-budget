@@ -1,6 +1,6 @@
 import { api, type Transaction } from './api';
 import { currentMonth, today } from './format';
-import { setLocale, type Locale } from './i18n/index.svelte';
+import { errorText, setLocale, type Locale } from './i18n/index.svelte';
 
 export const app = $state({
   ready: false,
@@ -10,6 +10,7 @@ export const app = $state({
   month: currentMonth(),
   version: 0,
   quickAdd: { open: false, editing: null as Transaction | null },
+  startupError: '',
 });
 
 export function refresh() {
@@ -34,7 +35,10 @@ export async function loadAppState() {
 
 async function runStartupTasks(settings: Record<string, string>) {
   const day = today();
-  const created = await api.runAutoRecurring(day).catch(() => 0);
+  const created = await api.runAutoRecurring(day).catch((e) => {
+    app.startupError = errorText(e);
+    return 0;
+  });
   const fetchRates = settings.nbp_enabled === '1' && settings.nbp_last_fetch !== day;
   if (fetchRates) await api.fetchNbpRates().catch(() => null);
   if (created > 0 || fetchRates) refresh();

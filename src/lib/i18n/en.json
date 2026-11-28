@@ -63,7 +63,7 @@
   "error.lines_sum_mismatch": "The lines do not add up to the amount.",
   "error.category_kind_mismatch": "The category does not match the transaction kind.",
   "error.name_required": "Enter a name.",
-  "error.category_in_use": "This category has transactions or a plan. You can archive it or merge it into another one.",
+  "error.category_in_use": "This category has transactions, a plan or a recurring transaction. You can archive it or merge it into another one.",
   "error.loan_direction_required": "Choose the loan direction.",
   "error.invalid_rate": "The rate must be greater than zero.",
   "error.generic": "Something went wrong: {error}",

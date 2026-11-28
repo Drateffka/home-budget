@@ -259,7 +259,7 @@ Milestone 1 (foundation), 2026-11-27:
 - [x] Quick-add dialog: income, expense, transfer (including currency exchange), `N` shortcut, Enter / Ctrl+Enter, description suggestions, remembers the last account; edit and delete.
 - [x] Budget: plan per category, copy the previous month, set from averages, left to allocate.
 - [x] Accounts and rates: accounts by type, archive, manual exchange rates, loan accounts (when the Loans module is on).
-- [x] Settings: language, theme, module toggles, categories (income/expense tabs, rename, class, archive, delete unused, merge).
+- [x] Settings: language, theme, module toggles, categories (income/expense tabs, rename, class, archive, delete unused, merge). A category used by a recurring transaction rule counts as used: it can be archived or merged (merging moves the rule to the target category), not deleted.
 - [x] Amount inputs accept only digits and one decimal separator (fix after the first manual test, 2026-11-28).
 
 Milestone 2 (everyday use), 2026-11-28:

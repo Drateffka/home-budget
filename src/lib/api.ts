@@ -45,6 +45,7 @@ export interface Category {
   sort_order: number;
   archived: boolean;
   usage: number;
+  rules: number;
 }
 
 export interface Line {
@@ -137,7 +138,7 @@ export interface RecurringRule {
   description: string;
   amount: number;
   currency: string;
-  account_name: string;
+  account_name: string | null;
   category_name: string | null;
 }
 
@@ -148,7 +149,7 @@ export interface PendingOccurrence {
   description: string;
   amount: number;
   currency: string;
-  account_name: string;
+  account_name: string | null;
   category_name: string | null;
 }
 

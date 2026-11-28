@@ -12,6 +12,7 @@ In Excel, the drop-down lists stored category and account names as text in each 
 - Categories, accounts and assets are referenced by **id**, never by name. Renaming takes effect immediately in all history and reports.
 - Deletion is allowed only for unused items. Used items are archived: hidden from pickers, kept in history and reports.
 - **Merge category:** move all lines to the target category, then archive the source. Budgets and import rules are moved too.
+- Recurring transaction rules count as use (2026-11-28, TST-004): a category referenced by a rule template cannot be deleted, and merging rewrites the rule templates to the target category.
 - Settings has editable lists for both **income and expense categories** (add, rename, reorder, set parent, set expense class, archive, merge), plus accounts and assets.
 
 ## Consequences

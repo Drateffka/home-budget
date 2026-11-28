@@ -12,10 +12,20 @@
   let search = $state('');
   let pending = $state<PendingOccurrence[]>([]);
   let pendingError = $state('');
+  let pendingLoadError = $state('');
 
   $effect(() => {
     void app.version;
-    api.pendingRecurring(today()).then((p) => (pending = p));
+    api.pendingRecurring(today()).then(
+      (p) => {
+        pending = p;
+        pendingLoadError = '';
+      },
+      (e) => {
+        pending = [];
+        pendingLoadError = errorText(e);
+      },
+    );
   });
 
   let busy = $state<string[]>([]);
@@ -129,18 +139,20 @@
     </div>
   </div>
 
-  {#if pending.length > 0}
+  {#if pending.length > 0 || pendingLoadError || app.startupError}
     <section class="card pending">
       <div>
         <h2>{t('month.pending', { count: pending.length })}</h2>
         <span class="muted small">{t('month.pending_hint')}</span>
       </div>
       {#if pendingError}<p class="error" role="alert">{pendingError}</p>{/if}
+      {#if pendingLoadError}<p class="error" role="alert">{pendingLoadError}</p>{/if}
+      {#if app.startupError}<p class="error" role="alert">{app.startupError}</p>{/if}
       {#each pending as item (pendingKey(item))}
         <div class="pending-row">
           <span class="num muted">{item.date}</span>
           <strong>{item.description || item.category_name}</strong>
-          <span class="muted">{item.category_name ?? t('kind.transfer')} · {item.account_name}</span>
+          <span class="muted">{item.category_name ?? t('kind.transfer')} · {item.account_name ?? '?'}</span>
           <strong class="num" class:income={item.kind === 'income'} class:expense={item.kind === 'expense'}>{money(item.amount, item.currency)}</strong>
           <div class="pending-actions">
             <button class="btn primary" type="button" disabled={busy.includes(pendingKey(item))} onclick={() => handlePending(item, api.confirmRecurring)}>{t('month.confirm')}</button>

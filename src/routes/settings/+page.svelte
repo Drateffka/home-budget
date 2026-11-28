@@ -12,6 +12,7 @@
   let error = $state('');
 
   let recurring = $state<RecurringRule[]>([]);
+  let recurringError = $state('');
   let backups = $state<BackupFile[]>([]);
   let showAllBackups = $state(false);
   let dataMessage = $state('');
@@ -23,7 +24,13 @@
   $effect(() => {
     void app.version;
     api.listCategories().then((c) => (categories = c));
-    api.listRecurring().then((r) => (recurring = r));
+    api.listRecurring().then(
+      (r) => {
+        recurring = r;
+        recurringError = '';
+      },
+      (e) => (recurringError = errorText(e)),
+    );
     api.listBackups().then((b) => (backups = b));
   });
 
@@ -174,7 +181,7 @@
             {/if}
             <span class="muted num usage">{t('settings.usage', { count: category.usage })}</span>
             <button class="btn icon ghost" type="button" aria-label="{t('common.rename')}: {category.name}" data-tooltip={t('common.rename')} onclick={() => (renaming = { id: category.id, name: category.name })}><Icon name="edit" size={16} /></button>
-            {#if category.usage > 0}
+            {#if category.usage > 0 || category.rules > 0}
               <select class="input merge" aria-label="{t('settings.merge')} {category.name}" value="" onchange={(e) => merge(category, e.currentTarget.value)}>
                 <option value="">{t('settings.merge')}</option>
                 {#each activeList.filter((c) => c.id !== category.id) as other (other.id)}<option value={other.id}>{other.name}</option>{/each}
@@ -205,7 +212,9 @@
 
   <section class="card block">
     <h2>{t('settings.recurring')}</h2>
-    {#if recurring.length === 0}
+    {#if recurringError}
+      <p class="error" role="alert">{recurringError}</p>
+    {:else if recurring.length === 0}
       <p class="muted hint">{t('settings.recurring_empty')}</p>
     {:else}
       <div class="recurring">
@@ -213,7 +222,7 @@
           <div class="rule">
             <span class="rule-name">
               <strong>{rule.description || rule.category_name || t(`kind.${rule.kind}`)}</strong>
-              <small class="muted">{repeatLabel(rule)} · {rule.account_name} · {rule.next_date ? t('settings.next', { date: rule.next_date }) : t('settings.ended')}</small>
+              <small class="muted">{repeatLabel(rule)} · {rule.account_name ?? '?'} · {rule.next_date ? t('settings.next', { date: rule.next_date }) : t('settings.ended')}</small>
             </span>
             <strong class="num" class:income={rule.kind === 'income'} class:expense={rule.kind === 'expense'}>{money(rule.amount, rule.currency)}</strong>
             <label class="inline">
