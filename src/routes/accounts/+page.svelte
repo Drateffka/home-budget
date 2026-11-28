@@ -98,8 +98,27 @@
   }
 
   async function toggleArchive(account: Account) {
-    await api.setAccountArchived(account.id, !account.archived);
-    refresh();
+    const archive = !account.archived;
+    const amount = money(account.type === 'loan' ? Math.abs(account.current_balance) : account.current_balance, account.currency);
+    if (archive && account.current_balance !== 0 && !confirm(t('accounts.archive_confirm', { name: account.name, amount }))) return;
+    try {
+      await api.setAccountArchived(account.id, archive);
+      toast.success(t(archive ? 'accounts.archived_done' : 'accounts.restored_done', { name: account.name }));
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  }
+
+  async function deleteAccount(account: Account) {
+    if (!confirm(t('accounts.delete_confirm', { name: account.name }))) return;
+    try {
+      await api.deleteAccount(account.id);
+      toast.success(t('accounts.deleted_done', { name: account.name }));
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    }
   }
 
   async function saveRate(code: string) {
@@ -176,7 +195,12 @@
                 </span>
                 <div class="actions">
                   <button class="btn ghost small-btn" type="button" onclick={() => openEditor(account)}><Icon name="edit" size={16} />{t('common.edit')}</button>
-                  <button class="btn ghost small-btn" type="button" onclick={() => toggleArchive(account)}><Icon name="archive" size={16} />{account.archived ? t('common.restore') : t('common.archive')}</button>
+                  {#if account.archived || account.in_use}
+                    <button class="btn ghost small-btn" type="button" onclick={() => toggleArchive(account)}><Icon name="archive" size={16} />{account.archived ? t('common.restore') : t('common.archive')}</button>
+                  {/if}
+                  {#if !account.in_use}
+                    <button class="btn ghost small-btn" type="button" onclick={() => deleteAccount(account)}><Icon name="trash" size={16} />{t('common.delete')}</button>
+                  {/if}
                 </div>
               </div>
             {/each}

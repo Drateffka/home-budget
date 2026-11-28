@@ -56,11 +56,13 @@ export interface Account {
   notes: string;
   archived: boolean;
   balance: number;
+  current_balance: number;
   base_balance: number | null;
   month_change: number;
+  in_use: boolean;
 }
 
-export type AccountInput = Omit<Account, 'id' | 'archived' | 'balance' | 'base_balance' | 'month_change'>;
+export type AccountInput = Omit<Account, 'id' | 'archived' | 'balance' | 'current_balance' | 'base_balance' | 'month_change' | 'in_use'>;
 
 export interface Category {
   id: number;
@@ -206,6 +208,7 @@ export const api = {
   createAccount: (input: AccountInput) => invoke<number>('create_account', { input }),
   updateAccount: (id: number, input: AccountInput) => invoke<void>('update_account', { id, input }),
   setAccountArchived: (id: number, archived: boolean) => invoke<void>('set_account_archived', { id, archived }),
+  deleteAccount: (id: number) => invoke<void>('delete_account', { id }),
   listCategories: () => invoke<Category[]>('list_categories'),
   createCategory: (kind: string, name: string, expenseClass: string | null) =>
     invoke<number>('create_category', { kind, name, expenseClass }),

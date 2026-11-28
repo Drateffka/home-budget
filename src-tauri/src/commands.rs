@@ -201,8 +201,10 @@ pub struct Account {
     notes: String,
     archived: bool,
     balance: i64,
+    current_balance: i64,
     base_balance: Option<i64>,
     month_change: i64,
+    in_use: bool,
 }
 
 #[derive(Deserialize)]
@@ -228,15 +230,23 @@ fn account_balance(conn: &Connection, id: i64, until: &str) -> rusqlite::Result<
     )
 }
 
+const ACCOUNT_USES: &str = "(SELECT COUNT(*) FROM transactions WHERE account_id = a.id OR to_account_id = a.id)
+     + (SELECT COUNT(*) FROM transaction_lines WHERE to_account_id = a.id)
+     + (SELECT COUNT(*) FROM goals WHERE account_id = a.id)
+     + (SELECT COUNT(*) FROM import_profiles WHERE account_id = a.id)
+     + (SELECT COUNT(*) FROM import_rules WHERE account_id = a.id)
+     + (SELECT COUNT(*) FROM recurring_rules r WHERE json_extract(r.template, '$.account_id') = a.id OR json_extract(r.template, '$.to_account_id') = a.id)";
+
 #[tauri::command]
 pub fn list_accounts(state: State<Db>, month: String) -> Res<Vec<Account>> {
     let end = month_end(&month);
     let prev_end = month_end(&shift_month(&month, -1));
     with_db(&state, |conn| {
-        let mut stmt = conn.prepare(
-            "SELECT id, name, type, loan_direction, counterparty, due_date, currency, opening_balance, opening_date, notes, archived_at IS NOT NULL
-             FROM accounts ORDER BY archived_at IS NOT NULL, sort_order, name",
-        )?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id, name, type, loan_direction, counterparty, due_date, currency, opening_balance, opening_date, notes, archived_at IS NOT NULL,
+                    {ACCOUNT_USES} > 0
+             FROM accounts a ORDER BY archived_at IS NOT NULL, sort_order, name"
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok(Account {
                 id: r.get(0)?,
@@ -251,14 +261,17 @@ pub fn list_accounts(state: State<Db>, month: String) -> Res<Vec<Account>> {
                 notes: r.get(9)?,
                 archived: r.get(10)?,
                 balance: 0,
+                current_balance: 0,
                 base_balance: None,
                 month_change: 0,
+                in_use: r.get(11)?,
             })
         })?;
         let mut accounts: Vec<Account> = rows.collect::<rusqlite::Result<_>>()?;
         for account in accounts.iter_mut() {
             account.balance = account_balance(conn, account.id, &end)?;
             account.month_change = account.balance - account_balance(conn, account.id, &prev_end)?;
+            account.current_balance = account_balance(conn, account.id, "9999-12-31")?;
             account.base_balance = db::rate_to_base(conn, &account.currency, &end)?
                 .map(|rate| (account.balance as f64 * rate).round() as i64);
         }
@@ -344,6 +357,24 @@ pub fn set_account_archived(state: State<Db>, id: i64, archived: bool) -> Res<()
         )?;
         Ok(())
     })
+}
+
+#[tauri::command]
+pub fn delete_account(state: State<Db>, id: i64) -> Res<()> {
+    with_conn(&state, |conn| remove_account(conn, id))
+}
+
+fn remove_account(conn: &mut Connection, id: i64) -> Res<()> {
+    let used: i64 = conn
+        .query_row(&format!("SELECT {ACCOUNT_USES} FROM accounts a WHERE a.id = ?1"), params![id], |r| r.get(0))
+        .map_err(err)?;
+    if used > 0 {
+        return Err("account_in_use".into());
+    }
+    let tx = conn.transaction().map_err(err)?;
+    tx.execute("DELETE FROM account_valuations WHERE account_id = ?1", params![id]).map_err(err)?;
+    tx.execute("DELETE FROM accounts WHERE id = ?1", params![id]).map_err(err)?;
+    tx.commit().map_err(err)
 }
 
 #[derive(Serialize)]
@@ -1057,6 +1088,35 @@ mod tests {
         let json: String = conn.query_row("SELECT template FROM recurring_rules", [], |r| r.get(0)).unwrap();
         let template: TransactionInput = serde_json::from_str(&json).unwrap();
         template.lines.iter().map(|l| l.category_id).collect()
+    }
+
+    #[test]
+    fn unused_account_can_be_deleted() {
+        let mut conn = setup();
+        conn.execute("INSERT INTO account_valuations (account_id, date, value) VALUES (2, '2026-02-01', 500)", []).unwrap();
+        remove_account(&mut conn, 2).unwrap();
+        let left: i64 = conn.query_row("SELECT COUNT(*) FROM accounts WHERE id = 2", [], |r| r.get(0)).unwrap();
+        let valuations: i64 = conn.query_row("SELECT COUNT(*) FROM account_valuations", [], |r| r.get(0)).unwrap();
+        assert_eq!((left, valuations), (0, 0));
+    }
+
+    #[test]
+    fn account_used_by_transaction_cannot_be_deleted() {
+        let mut conn = setup();
+        add(&mut conn, "transfer", "2026-02-01", 1, Some(3), 100, None, None).unwrap();
+        assert_eq!(remove_account(&mut conn, 1).unwrap_err(), "account_in_use");
+        assert_eq!(remove_account(&mut conn, 3).unwrap_err(), "account_in_use");
+        remove_account(&mut conn, 2).unwrap();
+    }
+
+    #[test]
+    fn account_used_by_recurring_template_cannot_be_deleted() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        add_rule(&conn, food);
+        assert_eq!(remove_account(&mut conn, 1).unwrap_err(), "account_in_use");
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM accounts WHERE id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 1);
     }
 
     #[test]

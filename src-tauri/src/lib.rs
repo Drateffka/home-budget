@@ -85,6 +85,7 @@ pub fn run() {
             commands::create_account,
             commands::update_account,
             commands::set_account_archived,
+            commands::delete_account,
             commands::list_categories,
             commands::create_category,
             commands::update_category,
