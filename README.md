@@ -1,78 +1,137 @@
 # Bad Boy Budget
 
-A lightweight desktop app for running a household budget: multi-currency accounts, income, expenses, transfers, budget planning, loans and leasing, tracked properties and vehicles, and an analytics dashboard. All data is stored locally in a single SQLite file, with no cloud and no user accounts. The interface is available in Polish and English.
+<img src="assets/logo/odi-mark.svg" alt="Odi" width="96">
 
-The logo is Odi, a Jack Russell terrier in sunglasses (`assets/logo/`).
+A desktop app for a household budget: accounts in several currencies, income, expenses, transfers, budget plans, loans and leasing, properties and vehicles, and a dashboard. All data stays on your computer. There is no cloud and no user account. The app is in Polish and English. The logo is Odi, a Jack Russell terrier in sunglasses.
 
-## Stack
+Aplikacja do budżetu domowego: konta w wielu walutach, przychody, wydatki, przelewy, plan budżetu, kredyty i leasingi, nieruchomości i pojazdy oraz pulpit z analizami. Dane zostają na Twoim komputerze. Nie ma chmury ani konta użytkownika. Aplikacja działa po polsku i po angielsku.
 
-- **Tauri 2**: desktop shell (Rust), installers for Windows (`.msi`/`.exe`) and macOS (`.dmg`)
-- **Svelte 5 + SvelteKit + TypeScript**: user interface
-- **SQLite** via `rusqlite`: local database (`budget.db` in the app data folder)
+- [Instalacja (PL)](#instalacja-pl)
+- [Installation (EN)](#installation-en)
+- [Dla deweloperów / For developers](#dla-deweloperów--for-developers)
 
-## Status
+---
 
-- Milestone 1 (foundation): database schema, accounts and exchange rates, categories, transactions with quick add, month view, budget, dashboard, settings, Polish/English switch.
-- Milestone 2 (everyday use): recurring transactions, split lines, NBP exchange rates, daily backups with restore, CSV export, release workflow for Windows and macOS.
+## Instalacja (PL)
 
-See [docs/spec/features.md](docs/spec/features.md#implementation-status) for the detailed status and [docs/log.md](docs/log.md) for what is next.
+Pliki instalacyjne są na stronie **Releases** tego repozytorium: https://github.com/Drateffka/home-budget/releases. Otwórz najnowszą wersję i w sekcji "Assets" pobierz plik dla swojego systemu.
 
-## Releases
+### Windows
 
-Push a version tag (for example `git tag v0.2.0 && git push origin v0.2.0`) and GitHub Actions builds the Windows and macOS installers into a draft release.
+1. Pobierz **`Bad Boy Budget_<wersja>_x64-setup.exe`** (zalecany; np. `Bad Boy Budget_0.0.3_x64-setup.exe`).
+   - Dla administratorów są też pliki MSI, po jednym na język: `Bad Boy Budget_<wersja>_x64_pl-PL.msi` i `Bad Boy Budget_<wersja>_x64_en-US.msi`.
+2. Uruchom pobrany plik. Wybierz język instalatora (polski lub angielski) i przejdź przez kolejne kroki.
+3. Aplikacja nie jest podpisana cyfrowo, więc Windows może pokazać okno "System Windows ochronił ten komputer" (SmartScreen). Kliknij **"Więcej informacji"**, a potem **"Uruchom mimo to"**. Trzeba to zrobić tylko raz.
+4. Uruchom Bad Boy Budget z menu Start.
 
-## Development
+Nic więcej nie trzeba instalować. Silnik okna (WebView2) jest w Windows 10/11, a gdy go brakuje, instalator go pobierze.
 
-```
-npm install
-npm run tauri dev
-```
+### macOS (jeszcze nie sprawdzone)
 
-| Command | Purpose |
-|---|---|
-| `npm run tauri dev` | run the app with hot reload |
-| `npm run check` | type-check the front end |
-| `cargo test` (in `src-tauri/`) | run back-end tests |
-| `npm run tauri build` | build the installers into `src-tauri/target/release/bundle/` |
+Wersja na Maca jest budowana automatycznie, ale nie była jeszcze testowana na prawdziwym Macu. Jeśli coś nie zadziała, daj znać.
 
-## Project layout
+1. Pobierz plik **`.dmg`** (np. `Bad Boy Budget_<wersja>_universal.dmg`; dokładna nazwa może się różnić). Działa na Macach z procesorem Apple i Intel.
+2. Otwórz plik `.dmg` i przeciągnij Bad Boy Budget do folderu **Programy** (Applications).
+3. Uruchom aplikację z folderu Programy. Aplikacja nie jest podpisana, więc macOS (Gatekeeper) za pierwszym razem ją zablokuje.
+4. Otwórz **Ustawienia systemowe > Prywatność i ochrona**, przewiń w dół i kliknij **"Otwórz mimo to"**, potem potwierdź. Na starszych wersjach macOS działa też: prawy przycisk myszy na aplikacji > **Otwórz** > **Otwórz**. Trzeba to zrobić tylko raz.
+5. macOS może zapytać, czy aplikacja może korzystać z folderu Dokumenty. Zgódź się, bo tam trafiają kopie zapasowe i eksporty.
 
-| Path | Contents |
-|---|---|
-| `src/routes/` | screens: dashboard, month, budget, accounts, import, settings |
-| `src/lib/components/` | shared UI: sidebar, KPI bar, quick add dialog, logo |
-| `src/lib/i18n/` | `pl.json` and `en.json` UI strings |
-| `src-tauri/migrations/` | SQL schema migrations |
-| `src-tauri/src/commands.rs` | commands called by the UI, with the calculations |
-| `docs/` | log, decisions, specification, design |
+### Aktualizacja do nowej wersji
 
-## Documentation
+1. Pobierz nową wersję tak jak przy instalacji.
+2. Zainstaluj ją na starej wersji, bez odinstalowywania. Dane, profile i kopie zapasowe zostają.
+3. Na Windows użyj tego samego typu instalatora co wcześniej (`.exe` albo `.msi`), inaczej Windows pokaże dwie instalacje. Na Macu zastąp aplikację w folderze Programy nową.
 
-| Document | Contents |
-|---|---|
-| [docs/README.md](docs/README.md) | Documentation layout and conventions |
-| [docs/backlog.md](docs/backlog.md) | Development plan: phases, BBB/TST tickets |
-| [docs/backlog.html](docs/backlog.html) | Backlog board (open in a browser; generated by `scripts/backlog_board.py`) |
-| [docs/version-history.txt](docs/version-history.txt) | Version history (in Polish) |
-| [docs/log.md](docs/log.md) | Chronological log of agreements |
-| [docs/decisions/](docs/decisions/) | Architecture decision records (ADR) |
-| [docs/analysis/excel-v3.md](docs/analysis/excel-v3.md) | Analysis of the original Excel template |
-| [docs/spec/features.md](docs/spec/features.md) | Functional specification v1 |
-| [docs/spec/data-model.md](docs/spec/data-model.md) | Data model |
-| [docs/design/mockups.md](docs/design/mockups.md) | Mockups and visual direction |
+Przy przejściu z wersji 0.0.2 dotychczasowe dane i kopie zapasowe przenoszą się automatycznie do pierwszego profilu. Przed każdą aktualizacją warto zrobić kopię zapasową (Ustawienia > Kopie zapasowe > "Zrób kopię teraz").
 
-## Build requirements
+### Gdzie są dane i kopie zapasowe
 
-| Tool | Purpose |
-|---|---|
-| Git | version control |
-| Node.js LTS (with npm) | front end, Tauri CLI |
-| Rust (`rustup`, stable MSVC toolchain on Windows) | Tauri back end |
-| Microsoft C++ Build Tools ("Desktop development with C++") | compiling Rust on Windows |
-| WebView2 Runtime | app window engine, preinstalled on Windows 10/11 |
+| Co | Windows | macOS |
+|---|---|---|
+| Dane aplikacji (lista profili `profiles.json`, baza każdego profilu `profiles\<id profilu>\budget.db`) | `%APPDATA%\com.badboybudget.app\` | `~/Library/Application Support/com.badboybudget.app/` |
+| Kopie zapasowe (domyślnie) | `Dokumenty\Bad Boy Budget\backups\<id profilu>\` | `~/Documents/Bad Boy Budget/backups/<id profilu>/` |
+| Eksporty CSV i domyślny folder eksportu profilu | `Dokumenty\Bad Boy Budget\export\<id profilu>\` | `~/Documents/Bad Boy Budget/export/<id profilu>/` |
 
-Guide: https://v2.tauri.app/start/prerequisites/
+- Folder kopii można zmienić w Ustawieniach (np. na OneDrive). Kopie trafiają wtedy do podfolderu z id profilu w wybranym folderze. Aplikacja trzyma 30 najnowszych kopii.
+- Eksport profilu to jeden plik `.bbb`. Zapisujesz go tam, gdzie wybierzesz, a na innym komputerze importujesz go jako nowy profil.
+- Dane nie są szyfrowane. Chroni je konto użytkownika w systemie i szyfrowanie dysku (np. BitLocker, FileVault).
 
-## End users
+### Odinstalowanie
 
-End users install nothing besides the app itself. On Windows, WebView2 ships with the system (the installer downloads it if missing). On macOS the system WebKit is used. Unsigned builds show a one-time warning: Windows SmartScreen ("More info", "Run anyway") or macOS Gatekeeper (System Settings, Privacy & Security, "Open anyway").
+Windows:
+
+1. Otwórz **Ustawienia > Aplikacje > Zainstalowane aplikacje**, znajdź Bad Boy Budget i wybierz **Odinstaluj** (albo uruchom deinstalator z folderu aplikacji).
+2. Instalator `.exe` ma w deinstalatorze pole **"Usuń dane aplikacji"**. Zaznacz je tylko wtedy, gdy chcesz trwale usunąć profile i bazy danych. Bez zaznaczenia dane zostają i wrócą po ponownej instalacji. Deinstalator MSI nie ma tej opcji; dane możesz wtedy usunąć ręcznie z `%APPDATA%\com.badboybudget.app\`.
+
+macOS:
+
+1. Zamknij aplikację i przeciągnij Bad Boy Budget z folderu Programy do Kosza.
+2. Jeśli chcesz usunąć także dane, usuń folder `~/Library/Application Support/com.badboybudget.app/` (w Finderze: Idź > Idź do folderu).
+
+Kopie zapasowe i eksporty w folderze `Dokumenty\Bad Boy Budget` (lub w folderze wybranym w Ustawieniach) **nie są usuwane** automatycznie. Usuń je ręcznie, jeśli nie są już potrzebne.
+
+---
+
+## Installation (EN)
+
+The installers are on the **Releases** page of this repository: https://github.com/Drateffka/home-budget/releases. Open the latest version and download the file for your system from "Assets".
+
+### Windows
+
+1. Download **`Bad Boy Budget_<version>_x64-setup.exe`** (recommended; for example `Bad Boy Budget_0.0.3_x64-setup.exe`).
+   - For administrators there are also MSI files, one per language: `Bad Boy Budget_<version>_x64_pl-PL.msi` and `Bad Boy Budget_<version>_x64_en-US.msi`.
+2. Run the downloaded file. Choose the installer language (Polish or English) and follow the steps.
+3. The app is not code-signed, so Windows may show "Windows protected your PC" (SmartScreen). Click **"More info"**, then **"Run anyway"**. This is needed only once.
+4. Start Bad Boy Budget from the Start menu.
+
+Nothing else needs to be installed. The window engine (WebView2) is part of Windows 10/11, and the installer downloads it if it is missing.
+
+### macOS (not yet verified)
+
+The Mac version is built automatically, but it has not been tested on a real Mac yet. If something does not work, please report it.
+
+1. Download the **`.dmg`** file (for example `Bad Boy Budget_<version>_universal.dmg`; the exact name may differ). It runs on Apple silicon and Intel Macs.
+2. Open the `.dmg` and drag Bad Boy Budget into the **Applications** folder.
+3. Start the app from Applications. The app is not signed, so macOS (Gatekeeper) blocks it the first time.
+4. Open **System Settings > Privacy & Security**, scroll down and click **"Open Anyway"**, then confirm. On older macOS versions you can also right-click the app > **Open** > **Open**. This is needed only once.
+5. macOS may ask whether the app can access the Documents folder. Allow it, because backups and exports are saved there.
+
+### Upgrading to a new version
+
+1. Download the new version as for a first install.
+2. Install it over the old version, without uninstalling. Your data, profiles and backups are kept.
+3. On Windows, use the same installer type as before (`.exe` or `.msi`), otherwise Windows lists two installations. On a Mac, replace the app in Applications with the new one.
+
+When upgrading from version 0.0.2, the existing data and backups move automatically into the first profile. Making a backup before each upgrade is a good idea (Settings > Backups > "Back up now").
+
+### Where the data and backups are
+
+| What | Windows | macOS |
+|---|---|---|
+| App data (profile list `profiles.json`, one database per profile `profiles\<profile id>\budget.db`) | `%APPDATA%\com.badboybudget.app\` | `~/Library/Application Support/com.badboybudget.app/` |
+| Backups (default) | `Documents\Bad Boy Budget\backups\<profile id>\` | `~/Documents/Bad Boy Budget/backups/<profile id>/` |
+| CSV exports and the default folder for profile export | `Documents\Bad Boy Budget\export\<profile id>\` | `~/Documents/Bad Boy Budget/export/<profile id>/` |
+
+- You can choose another backup folder in Settings (for example OneDrive). Backups then go into a subfolder named after the profile id inside the chosen folder. The app keeps the 30 newest backups.
+- A profile export is a single `.bbb` file. You save it where you like, and on another computer you import it as a new profile.
+- The data is not encrypted. It is protected by your operating-system account and disk encryption (for example BitLocker or FileVault).
+
+### Uninstalling
+
+Windows:
+
+1. Open **Settings > Apps > Installed apps**, find Bad Boy Budget and choose **Uninstall** (or run the uninstaller from the app folder).
+2. The `.exe` installer's uninstaller has a **"Delete the application data"** checkbox. Tick it only if you want to remove the profiles and databases for good. Without it the data stays and comes back after a reinstall. The MSI uninstaller has no such option; you can delete `%APPDATA%\com.badboybudget.app\` by hand.
+
+macOS:
+
+1. Quit the app and drag Bad Boy Budget from Applications to the Trash.
+2. To remove the data as well, delete `~/Library/Application Support/com.badboybudget.app/` (in Finder: Go > Go to Folder).
+
+Backups and exports in `Documents\Bad Boy Budget` (or in the folder chosen in Settings) are **not removed** automatically. Delete them by hand when you no longer need them.
+
+---
+
+## Dla deweloperów / For developers
+
+Stack, development commands, project layout, releases, build requirements and the documentation index: [docs/development.md](docs/development.md).

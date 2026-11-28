@@ -3,6 +3,8 @@
 ```
 docs/
 ├── backlog.md     development plan: phases and BBB/TST tickets
+├── development.md stack, development commands, project layout, releases
+├── release/       release notes and owner checklists
 ├── process/       how agents work on the repository (roles, ticket lifecycle)
 ├── version-history.txt  version history for users (in Polish)
 ├── log.md         chronological log of agreements (newest at the bottom)
