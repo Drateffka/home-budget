@@ -102,6 +102,14 @@ fn undo_error(error: rusqlite::Error) -> String {
 
 fn restore(conn: &mut Connection, deleted: &Deleted) -> Res<&'static str> {
     let tx = conn.transaction().map_err(err)?;
+    for rows in deleted.rows.iter().filter(|r| r.table == "accounts") {
+        let name = rows.columns.iter().position(|c| c == "name").ok_or("undo_expired")?;
+        for values in &rows.values {
+            if let Value::Text(text) = &values[name] {
+                ensure_account_name_free(&tx, None, text).map_err(|_| "undo_expired")?;
+            }
+        }
+    }
     for rows in &deleted.rows {
         let columns: Vec<String> = rows.columns.iter().map(|c| format!("\"{c}\"")).collect();
         let sql = format!("INSERT INTO {} ({}) VALUES ({})", rows.table, columns.join(", "), vec!["?"; columns.len()].join(", "));
@@ -479,7 +487,9 @@ pub fn delete_account(state: State<Db>, id: i64) -> Res<u64> {
 fn remove_account(conn: &mut Connection, id: i64) -> Res<Deleted> {
     let used: i64 = conn
         .query_row(&format!("SELECT {ACCOUNT_USES} FROM accounts a WHERE a.id = ?1"), params![id], |r| r.get(0))
-        .map_err(err)?;
+        .optional()
+        .map_err(err)?
+        .ok_or("not_found")?;
     if used > 0 {
         return Err("account_in_use".into());
     }
@@ -593,7 +603,9 @@ fn remove_category(conn: &mut Connection, id: i64) -> Res<Deleted> {
             params![id],
             |r| r.get(0),
         )
-        .map_err(err)?;
+        .optional()
+        .map_err(err)?
+        .ok_or("not_found")?;
     if used > 0 {
         return Err("category_in_use".into());
     }
@@ -877,6 +889,9 @@ fn remove_transaction(conn: &mut Connection, id: i64) -> Res<Deleted> {
         rows_of(&tx, "transaction_lines", "transaction_id", id)?,
         rows_of(&tx, "transaction_tags", "transaction_id", id)?,
     ];
+    if rows[0].values.is_empty() {
+        return Err("not_found".into());
+    }
     let occurrences = tx
         .prepare("SELECT rule_id, date, transaction_id FROM recurring_occurrences WHERE transaction_id = ?1")
         .and_then(|mut stmt| stmt.query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>())
@@ -1646,6 +1661,31 @@ mod tests {
         conn.execute("INSERT INTO accounts (id, name, type, currency, opening_date) VALUES (2, 'Other', 'cash', 'PLN', '2026-01-01')", []).unwrap();
         assert_eq!(undo(&mut conn, &mut log, "anna", token).unwrap_err(), "undo_expired");
         assert_eq!(dump(&conn, "SELECT name FROM accounts WHERE id = 2")[0][0], Value::Text("Other".into()));
+    }
+
+    #[test]
+    fn undo_of_an_account_respects_the_case_insensitive_name() {
+        let mut conn = setup();
+        let mut log = UndoLog::default();
+        let token = log.push("anna", remove_account(&mut conn, 2).unwrap());
+        conn.execute("INSERT INTO accounts (name, type, currency, opening_date) VALUES ('REVOLUT', 'cash', 'PLN', '2026-01-01')", []).unwrap();
+        assert_eq!(undo(&mut conn, &mut log, "anna", token).unwrap_err(), "undo_expired");
+        assert_eq!(dump(&conn, "SELECT COUNT(*) FROM accounts WHERE lower(name) = 'revolut'")[0][0], Value::Integer(1));
+        assert!(dump(&conn, "SELECT * FROM accounts WHERE id = 2").is_empty());
+        assert_eq!(log.position("anna", token).unwrap_err(), "undo_expired");
+
+        conn.execute("INSERT INTO accounts (id, name, type, currency, opening_date) VALUES (5, 'Łódź', 'cash', 'PLN', '2026-01-01')", []).unwrap();
+        let token = log.push("anna", remove_account(&mut conn, 5).unwrap());
+        conn.execute("INSERT INTO accounts (name, type, currency, opening_date) VALUES ('ŁÓDŹ', 'cash', 'PLN', '2026-01-01')", []).unwrap();
+        assert_eq!(undo(&mut conn, &mut log, "anna", token).unwrap_err(), "undo_expired");
+    }
+
+    #[test]
+    fn deleting_a_missing_row_is_not_found_and_records_nothing() {
+        let mut conn = setup();
+        assert_eq!(remove_transaction(&mut conn, 999).unwrap_err(), "not_found");
+        assert_eq!(remove_account(&mut conn, 999).unwrap_err(), "not_found");
+        assert_eq!(remove_category(&mut conn, 999).unwrap_err(), "not_found");
     }
 
     #[test]
