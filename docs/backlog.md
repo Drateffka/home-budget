@@ -1,0 +1,173 @@
+# Backlog and development plan
+
+- **Last change:** 2026-11-28
+- **Keys:** `BBB-NNN` = feature or task (Bad Boy Budget), `TST-NNN` = bug found in testing. Numbers are never reused.
+- **Sizes:** S = up to half a day, M = 1-2 days, L = 3+ days (rough, for ordering only).
+- **Statuses:** To do, In progress, In test (built, waiting for the owner's manual test), Done.
+
+## Workflow
+
+- Every commit references a key, in Conventional Commits form with the key as scope:
+  - `feat(BBB-030): add assets management`
+  - `fix(TST-003): keep month when closing quick add`
+  - `docs(BBB-058): add bank csv formats analysis`
+  - Work without a ticket (rare): `chore: ...`, `docs: ...`.
+- Optional branch name: `BBB-030-assets-management` / `TST-003-quick-add-month`.
+- A phase ends with a version bump, an entry in `docs/version-history.txt` (Polish) and a manual test by the owner. Bugs found get `TST` keys in the Bugs section below.
+- New ideas go to the Ideas section first; they get a `BBB` key when planned into a phase.
+
+## Roadmap
+
+| Phase | Version | Goal | Status |
+|---|---|---|---|
+| 0 | - | Analysis and design | Done |
+| 1 | 0.0.1 | Foundation | Done |
+| 2 | 0.0.2 | Everyday use | In test |
+| 3 | 0.0.3 | Stabilisation and distribution | To do |
+| 4 | 0.1.0 | Assets and properties | To do |
+| 5 | 0.2.0 | Bills control | To do |
+| 6 | 0.3.0 | Vehicles | To do |
+| 7 | 0.4.0 | Loans, leasing and net worth | To do |
+| 8 | 0.5.0 | Goals and reporting | To do |
+| 9 | 0.6.0 | Imports (bank CSV, old Excel) | To do |
+| 10 | 1.0.0 | Release | To do |
+
+The order puts the client's needs (properties, bills, vehicles) before the nice-to-haves. Imports wait for the owner's sample bank files.
+
+## Phase 0: Analysis and design (Done)
+
+| Key | Title | Size | Status |
+|---|---|---|---|
+| BBB-001 | Analyse Excel template v3 (logic, formulas, bugs) | M | Done |
+| BBB-002 | Choose the stack: Tauri 2 + Svelte + SQLite (ADR-0001) | S | Done |
+| BBB-003 | Data model and decisions ADR-0002 to ADR-0018 | L | Done |
+| BBB-004 | Mockups and visual direction A "Sage" | L | Done |
+| BBB-005 | App name "Bad Boy Budget" and Odi logo | S | Done |
+
+## Phase 1: Foundation, v0.0.1 (Done)
+
+| Key | Title | Size | Status |
+|---|---|---|---|
+| BBB-006 | Project scaffold, app icons, installers build | S | Done |
+| BBB-007 | Database schema, migrations, calculation views, unit tests | L | Done |
+| BBB-008 | Polish/English UI and welcome screen with language choice | M | Done |
+| BBB-009 | App shell: sidebar, KPI bar, light/dark/system theme | M | Done |
+| BBB-010 | Accounts and manual exchange rates | M | Done |
+| BBB-011 | Categories: rename, class, archive, delete, merge | M | Done |
+| BBB-012 | Transactions and quick-add dialog | L | Done |
+| BBB-013 | Month view | M | Done |
+| BBB-014 | Budget planning | M | Done |
+| BBB-015 | Analytics dashboard | M | Done |
+
+## Phase 2: Everyday use, v0.0.2 (In test)
+
+| Key | Title | Size | Status |
+|---|---|---|---|
+| BBB-016 | Recurring transactions (auto or confirmed, list in Settings) | L | In test |
+| BBB-017 | Split lines in the quick-add dialog | M | In test |
+| BBB-018 | NBP exchange rates (button and automatic on start) | S | In test |
+| BBB-019 | Daily backups, manual backup, restore | M | In test |
+| BBB-020 | CSV export of transactions | S | In test |
+| BBB-021 | GitHub Actions release workflow (Windows, macOS) | S | In test |
+| BBB-022 | Version under the logo and Polish version history | S | In test |
+
+## Phase 3: Stabilisation and distribution, v0.0.3
+
+| Key | Title | Size | Done when |
+|---|---|---|---|
+| BBB-023 | First push and tagged release | S | `v0.0.3` tag builds both installers in CI; the macOS app is installed on a family MacBook following the Gatekeeper steps |
+| BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first |
+| BBB-025 | Search across all months | S | Search in the Month view can switch to "all months" and shows the month of each result |
+| BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds |
+| BBB-027 | Polish installer | S | The Windows installer and uninstaller speak Polish (English selectable) |
+| BBB-028 | Account safeguards | S | Archiving an account with a non-zero balance warns; an account without transactions can be deleted |
+| BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) |
+| BBB-030 | Fixes from the v0.0.2 manual test | - | All TST items found in v0.0.2 are fixed or moved |
+
+## Phase 4: Assets and properties, v0.1.0
+
+| Key | Title | Size | Done when |
+|---|---|---|---|
+| BBB-031 | Mockups: Properties, Asset detail, Bills control | M | Screens drawn on the design canvas in "Sage" and accepted |
+| BBB-032 | Assets management | M | With the Properties module on: add/edit/archive properties with kind, role (own use / rental), purchase date and price, notes |
+| BBB-033 | Asset valuations | S | Valuation history per asset; latest value counts into net worth |
+| BBB-034 | Asset field on transactions | M | Quick add and split lines get an optional "Property" field, visible only when the module is on and at least one asset exists; suggested from the last transaction with the same description |
+| BBB-035 | Properties view | M | List of properties with this month's costs, income and result; own-use homes show monthly cost of living |
+| BBB-036 | Asset detail page | L | Per property: category x month matrix, monthly P&L (rental), capex shown separately, yield (rental), cost comparison between properties |
+| BBB-037 | Capitalised capex | S | A capital expense on a rental property can be marked "increases value" and is added to its valuation |
+| BBB-038 | Filter by asset | S | Month view and dashboard can be filtered to one property |
+
+## Phase 5: Bills control, v0.2.0
+
+| Key | Title | Size | Done when |
+|---|---|---|---|
+| BBB-039 | Bill schedules | M | From a property page: "expect this bill" with category, frequency (monthly, every 2 months, quarterly, yearly), due day, expected amount or 12-month average |
+| BBB-040 | Bills board | M | Per property and period: paid / missing / unusual amount (over 20% from average); widget on the dashboard with what is missing this month |
+| BBB-041 | Bills from recurring transactions | S | A recurring transaction can be linked to a bill schedule so confirming it marks the bill as paid |
+| BBB-042 | Bill price trends | S | Chart of a bill over time per property (e.g. gas in flat 2 vs flat 3) |
+
+## Phase 6: Vehicles, v0.3.0
+
+| Key | Title | Size | Done when |
+|---|---|---|---|
+| BBB-043 | Vehicles module | M | With the module on: vehicles as assets (role vehicle), vehicle field on transactions; fuel defaults to the only vehicle |
+| BBB-044 | Fuel log | M | Fuel expenses get optional litres, odometer and "full tank"; consumption l/100 km and price per litre are computed |
+| BBB-045 | Vehicle page | M | Costs by category per month and year, cost per km, fuel charts |
+| BBB-046 | Vehicle reminders | M | Insurance, inspection, oil service, tyres by date and/or mileage; overdue and upcoming shown on the dashboard |
+| BBB-047 | Vehicle comparison | S | Two or more vehicles side by side: monthly cost, cost per km, consumption |
+
+## Phase 7: Loans, leasing and net worth, v0.4.0
+
+| Key | Title | Size | Done when |
+|---|---|---|---|
+| BBB-048 | Loans view | M | Open loans in both directions with counterparty, remaining amount, last repayment, due date; settled loans archive themselves |
+| BBB-049 | Loan actions | S | "Repayment" shortcut (transfer pre-filled), interest as income/expense, "Write off" turns the rest into an expense |
+| BBB-050 | Leasing contracts | M | Contract on a vehicle (instalment, count, start, buyout); instalments as a recurring expense; remaining obligation on the vehicle page and in net worth |
+| BBB-051 | Net worth panel | M | Accounts + assets - liabilities, structure by type, history at month ends |
+| BBB-052 | Net worth change breakdown | M | Monthly change split into result, capex and valuation changes (assets, FX, investments) |
+| BBB-053 | Investment account valuations | S | Market value updates for brokerage/IKE accounts; contributions vs unrealised gain |
+
+## Phase 8: Goals and reporting, v0.5.0
+
+| Key | Title | Size | Done when |
+|---|---|---|---|
+| BBB-054 | Goals | M | With the module on: goals with target, optional date and account; allocations; progress and "at this pace: done by" |
+| BBB-055 | Goal contributions in the budget | S | Planned monthly contributions per goal in the Budget view |
+| BBB-056 | Tags | S | Free tags on transactions (e.g. "holiday 2027"), filter and totals by tag |
+| BBB-057 | Reports | M | Year over year, category drill-down (click a chart to see transactions), custom date range |
+| BBB-058 | Forecast | M | Expected balance for the coming months from recurring transactions and bill schedules (open question 5) |
+
+## Phase 9: Imports, v0.6.0
+
+| Key | Title | Size | Done when |
+|---|---|---|---|
+| BBB-059 | Bank CSV formats analysis | S | The owner's sample files analysed; one import profile per bank documented |
+| BBB-060 | CSV import wizard | L | File, column mapping (saved profile), preview, duplicates detection, import as a batch that can be undone |
+| BBB-061 | Import rules | M | Auto-category (and property/vehicle) by description; offered after a manual choice; managed in Settings |
+| BBB-062 | Import of the old Excel file | M | The owner's real anonymised Excel imports accounts, categories, transactions and plans |
+
+## Phase 10: Release, v1.0.0
+
+| Key | Title | Size | Done when |
+|---|---|---|---|
+| BBB-063 | Performance check | S | 10 years of generated data: every screen opens in under a second |
+| BBB-064 | Accessibility and keyboard pass | S | All actions reachable by keyboard; contrast checked in both themes |
+| BBB-065 | In-app help | M | Short guide in Polish and English (first steps, modules, backups) |
+| BBB-066 | Updates | M | Decide and implement how family members get new versions (Tauri updater from GitHub Releases or manual) |
+| BBB-067 | Code signing decision | S | Decision recorded (stay unsigned or buy certificates) |
+
+## Bugs
+
+| Key | Title | Found in | Fixed in | Status |
+|---|---|---|---|---|
+| TST-001 | Broken characters in the module hints in Settings | 0.0.1 | 0.0.2 | Done |
+| TST-002 | Amount fields accept letters | 0.0.1 | 0.0.2 | Done |
+
+Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
+
+## Ideas (not planned yet)
+
+- Sync between family members' computers.
+- Shared household budget across several people.
+- Attachments (receipt photos, invoices) on transactions.
+- Meter readings for utilities (open question 1).

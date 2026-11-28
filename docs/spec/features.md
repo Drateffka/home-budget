@@ -260,19 +260,27 @@ Milestone 1 (foundation), 2026-11-27:
 - [x] Budget: plan per category, copy the previous month, set from averages, left to allocate.
 - [x] Accounts and rates: accounts by type, archive, manual exchange rates, loan accounts (when the Loans module is on).
 - [x] Settings: language, theme, module toggles, categories (income/expense tabs, rename, class, archive, delete unused, merge).
-- [ ] NBP rates fetch.
-- [ ] CSV import (the screen is a placeholder).
-- [ ] Backups and export.
-- [ ] Recurring transactions.
-- [ ] Splits UI.
+- [x] Amount inputs accept only digits and one decimal separator (fix after the first manual test, 2026-11-28).
+
+Milestone 2 (everyday use), 2026-11-28:
+
+- [x] Recurring transactions: "Repeat" in the quick-add dialog (weekly, every 2 weeks, monthly, every 2/3/6 months, yearly), automatic or confirmed; due items shown in the Month view with Add/Skip; list in Settings with auto toggle, end date and delete.
+- [x] Splits: "Split into lines" in the quick-add dialog, with the amount left to assign.
+- [x] NBP rates: button in Accounts and rates, optional automatic fetch on start (table A, PLN base only); all table A currencies become available.
+- [x] Backups: automatic once a day on start, manual backup, list, restore (current data saved first), keep 30, folder Documents/Bad Boy Budget/backups.
+- [x] CSV export of transactions (per year or all), Excel-friendly (UTF-8 BOM, `;` and decimal comma for Polish), folder Documents/Bad Boy Budget/export.
+- [x] GitHub Actions workflow building Windows and macOS (universal) installers on a `v*` tag (not run yet; needs a push).
+
+Pending:
+
+- [ ] CSV import from banks (on hold until the owner provides sample bank formats).
 - [ ] Properties, Vehicles and Goals modules UI; leasing contracts UI; bill schedules.
 - [ ] Excel import (disabled, tooltip "Do dorobienia" / "Coming soon").
-- [ ] GitHub Actions release builds for Windows and macOS.
 
 ## Open questions
 
 1. Bill-schedule granularity: is monthly/bimonthly/quarterly/yearly with a due day enough, or are meter readings and settlement periods (e.g. yearly gas settlement) needed?
-2. Which banks will CSV files come from (formats)?
+2. Which banks will CSV files come from (formats)? The owner will provide samples before the CSV import milestone.
 3. Subcategories: one level or any depth? Proposal: one level.
 4. Should budgets also work per subcategory or per asset?
 5. Is a calendar view or a balance forecast (future recurring transactions) needed?

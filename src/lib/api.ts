@@ -68,6 +68,7 @@ export interface Transaction {
   amount: number;
   amount_to: number | null;
   base_amount: number;
+  recurring_id: number | null;
   lines: Line[];
 }
 
@@ -123,6 +124,39 @@ export interface BudgetRow {
   average: number;
 }
 
+export type Frequency = 'weekly' | 'monthly' | 'yearly';
+
+export interface RecurringRule {
+  id: number;
+  frequency: Frequency;
+  interval: number;
+  auto_confirm: boolean;
+  end_date: string | null;
+  next_date: string | null;
+  kind: Kind;
+  description: string;
+  amount: number;
+  currency: string;
+  account_name: string;
+  category_name: string | null;
+}
+
+export interface PendingOccurrence {
+  rule_id: number;
+  date: string;
+  kind: Kind;
+  description: string;
+  amount: number;
+  currency: string;
+  account_name: string;
+  category_name: string | null;
+}
+
+export interface BackupFile {
+  name: string;
+  size: number;
+}
+
 export const api = {
   appState: () => invoke<AppState>('app_state'),
   initialize: (locale: string) => invoke<void>('initialize', { locale }),
@@ -153,4 +187,20 @@ export const api = {
   setBudget: (month: string, categoryId: number, planned: number | null) =>
     invoke<void>('set_budget', { month, categoryId, planned }),
   copyBudget: (fromMonth: string, toMonth: string) => invoke<void>('copy_budget', { fromMonth, toMonth }),
+  listRecurring: () => invoke<RecurringRule[]>('list_recurring'),
+  pendingRecurring: (today: string) => invoke<PendingOccurrence[]>('pending_recurring', { today }),
+  runAutoRecurring: (today: string) => invoke<number>('run_auto_recurring', { today }),
+  confirmRecurring: (ruleId: number, date: string) => invoke<number>('confirm_recurring', { ruleId, date }),
+  skipRecurring: (ruleId: number, date: string) => invoke<void>('skip_recurring', { ruleId, date }),
+  createRecurring: (transactionId: number, frequency: Frequency, interval: number, autoConfirm: boolean) =>
+    invoke<number>('create_recurring', { transactionId, frequency, interval, autoConfirm }),
+  updateRecurring: (id: number, autoConfirm: boolean, endDate: string | null) =>
+    invoke<void>('update_recurring', { id, autoConfirm, endDate }),
+  deleteRecurring: (id: number) => invoke<void>('delete_recurring', { id }),
+  backupNow: () => invoke<string>('backup_now'),
+  listBackups: () => invoke<BackupFile[]>('list_backups'),
+  restoreBackup: (name: string) => invoke<void>('restore_backup', { name }),
+  openFolder: (name: 'backups' | 'export') => invoke<void>('open_folder', { name }),
+  exportCsv: (year: number | null) => invoke<string>('export_csv', { year }),
+  fetchNbpRates: () => invoke<string>('fetch_nbp_rates'),
 };

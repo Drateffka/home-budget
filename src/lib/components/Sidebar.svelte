@@ -4,6 +4,7 @@
   import { openQuickAdd } from '$lib/app.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
+  import { version } from '../../../package.json';
 
   const items = [
     { href: '/', key: 'nav.dashboard', icon: 'dashboard' },
@@ -21,7 +22,10 @@
 <nav aria-label={t('nav.main')}>
   <div class="brand">
     <Logo size={36} />
-    <span>{t('app.name')}</span>
+    <span class="name">
+      {t('app.name')}
+      <small>{t('app.version', { version })}</small>
+    </span>
   </div>
 
   <button class="btn primary add" type="button" onclick={() => openQuickAdd()}>
@@ -71,6 +75,19 @@
     font-weight: 800;
     font-size: 16px;
     letter-spacing: -0.01em;
+  }
+
+  .name {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .name small {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    letter-spacing: 0;
   }
 
   .add {

@@ -111,3 +111,12 @@ None of the first candidates were accepted. New candidates based on the owner's 
   - bill schedules;
   - Excel import (disabled, tooltip "Do dorobienia" / "Coming soon");
   - GitHub Actions release builds.
+
+## 2026-11-28 (session 6)
+
+- **First manual test (owner).** Two bugs reported and fixed: broken characters in the module hints in Settings (a file had been re-encoded by a PowerShell edit; only one string was affected) and amount fields accepting letters (now an input mask: digits and one decimal separator, 2 decimals for amounts, 6 for rates). Committed locally as milestone 1 (`docs: ...`, `feat: ...`), not pushed.
+- **CSV import on hold.** The owner will provide sample formats from the banks that matter before this module is built.
+- **Milestone 2 (everyday use) implemented:** recurring transactions (rules stored as a transaction template; due dates computed from start date, frequency and interval, clamped to month end; automatic or confirmed in the Month view), split lines in the quick-add dialog, NBP table A rates (button and optional automatic fetch on start), daily automatic backups with restore (`VACUUM INTO`, files in Documents/Bad Boy Budget/backups, keep 30), CSV export of transactions, GitHub Actions release workflow for Windows and macOS. New Rust modules: `dates.rs`, `recurring.rs`, `maintenance.rs`; 8 unit tests.
+- **Next:** manual test of milestone 2 by the owner; then modules (Properties, Vehicles, Loans and leasing, Goals) and bill control.
+- **Versioning.** Milestone 1 = version 0.0.1, milestone 2 = version 0.0.2 (owner's decision). The version is kept in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` (bump all three) and shown under the logo in the sidebar. A user-facing version history is kept in Polish in `docs/version-history.txt` (an explicit exception to the English-docs rule, requested by the owner); update it with every version.
+- **Backlog and commit keys.** Development plan with phases and tickets in `docs/backlog.md`: features and tasks `BBB-NNN`, bugs found in testing `TST-NNN`; completed work numbered retroactively (BBB-001 to BBB-022, TST-001, TST-002). Commits use Conventional Commits with the key as scope, e.g. `feat(BBB-030): ...`, `fix(TST-003): ...`. Phase order agreed as proposed: stabilisation (0.0.3), assets and properties (0.1.0), bills control (0.2.0), vehicles (0.3.0), loans/leasing/net worth (0.4.0), goals and reporting (0.5.0), imports (0.6.0), release (1.0.0).

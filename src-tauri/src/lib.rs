@@ -1,5 +1,8 @@
 mod commands;
+mod dates;
 mod db;
+mod maintenance;
+mod recurring;
 
 use commands::Db;
 use std::sync::Mutex;
@@ -12,8 +15,10 @@ pub fn run() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let conn = db::open(&dir.join("budget.db"))?;
-            app.manage(Db(Mutex::new(conn)));
+            let path = dir.join("budget.db");
+            let conn = db::open(&path)?;
+            let _ = maintenance::daily_backup(app.handle(), &conn);
+            app.manage(Db { conn: Mutex::new(conn), path });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -43,6 +48,20 @@ pub fn run() {
             commands::budget,
             commands::set_budget,
             commands::copy_budget,
+            recurring::list_recurring,
+            recurring::pending_recurring,
+            recurring::run_auto_recurring,
+            recurring::confirm_recurring,
+            recurring::skip_recurring,
+            recurring::create_recurring,
+            recurring::update_recurring,
+            recurring::delete_recurring,
+            maintenance::backup_now,
+            maintenance::list_backups,
+            maintenance::restore_backup,
+            maintenance::open_folder,
+            maintenance::export_csv,
+            maintenance::fetch_nbp_rates,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

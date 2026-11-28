@@ -1,0 +1,300 @@
+# Test plan: Bad Boy Budget v0.0.2
+
+- **Last change:** 2026-11-28
+- **Scope:** phase 2 "Everyday use" (BBB-016 to BBB-022, status In test) plus a regression pass over phase 1 (BBB-006 to BBB-015).
+- **Sources:** `docs/spec/features.md`, `docs/spec/data-model.md`, ADR-0003, ADR-0006, ADR-0007, ADR-0012, ADR-0014, ADR-0018, `docs/version-history.txt`, and a read-through of the code (white-box).
+- **Baseline (2026-11-28):** `cargo test` 8 passed, `npm run check` 0 errors, 0 warnings.
+
+## 1. Approach
+
+| Level | Tool | What it covers | Who runs it |
+|---|---|---|---|
+| Unit | `cargo test` (`commands.rs`, `recurring.rs`, `dates.rs`) | SQL views, balances, FX, date math, due dates | developer, on every change |
+| Type check | `npm run check` | front end types | developer, on every change |
+| E2E | Playwright connected to the real app (WebView2 over CDP) | user flows through the UI against the real Rust backend and SQLite | tester, before each version |
+| Manual | checklist below (method `M`) | installers, OS integration, visuals, Excel, network, macOS | owner / helper |
+| Exploratory | timeboxed sessions (section 6) | what the scripts miss | tester + owner |
+
+Principles:
+
+- Risk first: money calculations and data loss (P1) before visuals (P3).
+- Every test runs on a fresh, isolated data folder. Never against the owner's real `budget.db`.
+- A found bug gets a `TST-NNN` key in `docs/backlog.md` (template there).
+
+## 2. Environments
+
+| Env | Purpose | Notes |
+|---|---|---|
+| Windows 11, dev build (`tauri build --debug --no-bundle`) | E2E and most manual tests | PL and EN locale, light and dark theme |
+| Windows 11, installer (`.msi` / `.exe`) | install, upgrade, uninstall | clean user profile if possible |
+| macOS (family MacBook), `.dmg` from CI | smoke test, Cmd shortcuts, Gatekeeper | only after BBB-023 (first push) |
+
+Test data sets:
+
+- **Empty**: no data folder, first start.
+- **Basic**: PLN current account (opening 1 000,00), PLN savings, EUR account, cash; EUR rate 4,30; a few transactions in the current and previous month.
+- **Year**: 12 months of income and expenses in several categories, budgets for 3 months (for dashboard, averages, copy budget).
+
+## 3. Entry and exit criteria
+
+- **Entry:** build compiles, `cargo test` and `npm run check` green, version bumped in all three files.
+- **Exit for v0.0.2:** all P1 cases passed; no open P1 bug; P2 bugs fixed or moved to BBB-030 with the owner's consent; version history entry matches what was tested.
+
+## 4. Priorities and methods
+
+- **P1**: money, balances, data loss, start of the app. **P2**: main flows and validation. **P3**: cosmetics, texts, edge cases.
+- **Method:** `E2E` = Playwright, `M` = manual, `U` = unit test exists or should be added.
+
+## 5. Test cases
+
+### 5.1 First start, language, theme, shell (BBB-008, BBB-009, BBB-022)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| GEN-01 | P1 | E2E | First start with no data | Welcome screen with logo, PL/EN choice, "Start" |
+| GEN-02 | P1 | E2E | Choose EN on welcome, start | UI in English; default categories in English (Housing ... Other income); redirected to Accounts with the new-account form open |
+| GEN-03 | P2 | E2E | Choose PL, start | Polish UI and Polish categories (Mieszkanie ... Inne przychody) |
+| GEN-04 | P2 | E2E | Change language in Settings | Whole UI switches at once, number and date format follow (1 234,56 zł vs PLN 1,234.56); user data (category names) not translated |
+| GEN-05 | P2 | E2E | Restart after language change | Language kept |
+| GEN-06 | P2 | E2E + M | Theme light / dark / system | Applied at once and kept after restart; "system" follows the OS setting (M: change Windows theme while the app runs) |
+| GEN-07 | P2 | E2E | Version under the logo | Shows 0.0.2, equal to `package.json`, `tauri.conf.json`, `Cargo.toml` |
+| GEN-08 | P2 | E2E | Sidebar items with all modules off | Dashboard, Month, Budget, Accounts, Import, Settings, Add; no module views |
+| GEN-09 | P3 | M | Window resize to the minimum 960x640 | No overlapping or cut-off controls |
+| GEN-10 | P3 | M | Work offline (network off) | App starts, font (Manrope) renders, no errors |
+| GEN-11 | P2 | E2E | Every string in both languages | No visible raw keys like `tx.repeat` on any screen in PL and EN |
+
+### 5.2 Accounts and exchange rates (BBB-010, BBB-018)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| ACC-01 | P1 | E2E | Create a PLN current account with opening balance 1 000,00 | Listed under its type; balance 1 000,00 zł; net worth in KPI 1 000 zł |
+| ACC-02 | P2 | E2E | Empty account name | Error "name required"; nothing saved |
+| ACC-03 | P2 | E2E | Duplicate account name | Translated error message, not a raw SQLite text (see D-05) |
+| ACC-04 | P1 | E2E | EUR account without any EUR rate | Balance in PLN missing or flagged; KPI shows the missing-rate state; adding a transaction gives "missing rate" |
+| ACC-05 | P1 | E2E | Set EUR rate 4,30 for today | Base balance = balance x 4,30; net worth updated |
+| ACC-06 | P1 | E2E + U | Change the rate after transactions exist | Historical income/expenses in base currency unchanged (ADR-0003); only balance valuation changes |
+| ACC-07 | P2 | E2E | Rate field input | Accepts up to 6 decimals, comma or dot; rejects letters; 0 or empty gives "invalid rate" |
+| ACC-08 | P2 | E2E | Edit an account (rename, opening balance) | Changes visible in lists, quick-add selects and transaction rows |
+| ACC-09 | P1 | E2E | Archive an account with balance | Hidden by default, visible with "show archived"; not offered in quick add; question: still in net worth? (see Q-03) |
+| ACC-10 | P2 | E2E | Restore an archived account | Back in the list and in quick add |
+| ACC-11 | P2 | E2E | Loan module on: create a "borrowed" loan of 5 000 | Stored as a liability; net worth decreases by 5 000 |
+| ACC-12 | P2 | E2E | "Lent" loan of 2 000 | Net worth includes +2 000 |
+| ACC-13 | P2 | E2E | Repayment of a borrowed loan as a transfer from the bank to the loan account | Loan balance moves towards 0; net worth unchanged |
+| ACC-14 | P2 | E2E | Loan module off with existing loan accounts | Loan type not offered for new accounts; existing loan accounts still visible and editable; no data lost |
+| ACC-15 | P2 | M | "Fetch from NBP" online | Message with the table date; EUR/USD/GBP/CHF and other table A currencies get rates dated with the NBP date |
+| ACC-16 | P2 | M | "Fetch from NBP" offline | Translated "NBP unavailable" message; existing rates untouched |
+| ACC-17 | P2 | M | Automatic NBP fetch on start enabled | First start of the day fetches once (`nbp_last_fetch`); second start the same day does not |
+| ACC-18 | P3 | E2E | Add a currency from the "other currencies" list | Currency appears in the rates table and can get a rate |
+| ACC-19 | P2 | E2E | Month change in the KPI bar | Balances show the state at the end of the selected month; month change column correct |
+
+### 5.3 Categories (BBB-011)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| CAT-01 | P2 | E2E | Add expense and income categories | Appear in the right tab and in quick add for the matching kind only |
+| CAT-02 | P2 | E2E | Rename a used category | New name everywhere, including past transactions |
+| CAT-03 | P1 | E2E | Change class operating -> capital on a used category | Month result and KPI move the amount from operating to capital; savings rate recomputed |
+| CAT-04 | P2 | E2E | Archive a used category | Not offered in quick add; past transactions keep it; restore brings it back |
+| CAT-05 | P2 | E2E | Delete an unused category | Removed |
+| CAT-06 | P2 | E2E | Delete a category that has a budget plan but no transactions | Clear message "category in use" (the delete button is shown because usage counts only transactions, see D-04) |
+| CAT-07 | P1 | E2E | Merge A into B (confirm) | All transactions of A now in B; A archived; A's budget plans removed; totals preserved |
+| CAT-08 | P2 | E2E | Merge, cancel the confirm dialog | Nothing changes |
+| CAT-09 | P1 | E2E | Delete a category used only by a recurring rule template | Recurring list and pending items still work (see D-02) |
+| CAT-10 | P3 | E2E | Very long name (100+ chars), Polish diacritics, emoji, `"`/`;` | Saved and displayed without breaking layout; CSV export quotes it correctly |
+
+### 5.4 Quick add and transactions (BBB-012, TST-002)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| TX-01 | P1 | E2E | Expense 12,50 zł in Food, today | Row in Month under today; balance -12,50; KPI expenses +12,50 |
+| TX-02 | P1 | E2E | Income 5 000 in Salary | KPI income, result, savings rate updated without reload |
+| TX-03 | P1 | E2E | PLN -> PLN transfer | Both balances change; income/expense KPIs unchanged; net worth unchanged |
+| TX-04 | P1 | E2E | PLN -> EUR transfer 430 zł / 100 EUR | Second amount required; implied rate 4,3000 shown; EUR balance +100 |
+| TX-05 | P2 | E2E | Transfer without target account / same account | "target account required"; same account not selectable |
+| TX-06 | P2 | E2E | Amount 0, empty, letters, `1,2,3`, `12.345` | Mask: digits and one separator, max 2 decimals; save gives "amount must be positive" for 0 / empty |
+| TX-07 | P2 | E2E | Expense without category | "category required" |
+| TX-08 | P1 | E2E | Keyboard only: N, type amount, Tab to fields, Enter | Saved and closed; Ctrl+Enter saves and keeps the dialog open, cleared, focus on amount |
+| TX-09 | P2 | E2E | N while typing in an input (e.g. Month search) | Dialog does not open, letter typed |
+| TX-10 | P2 | E2E | Esc and click outside | Dialog closes, nothing saved |
+| TX-11 | P2 | E2E | "Save and add another" button | Same as Ctrl+Enter |
+| TX-12 | P2 | E2E | Description suggestions: type 2+ letters of an earlier description, pick it | Kind, category and account filled; amount filled only if empty |
+| TX-13 | P2 | E2E | Last used account remembered | Next quick add preselects it; an archived last account falls back to the first usable one |
+| TX-14 | P2 | E2E | Default date when another month is selected | 1st day of the selected month; current month gives today |
+| TX-15 | P1 | E2E | Edit a transaction: amount, category, account, date to another month | Moves to the other month; both months' totals and balances correct |
+| TX-16 | P1 | E2E | Delete a transaction (confirm) | Removed; balances and KPI restored; cancel keeps it |
+| TX-17 | P2 | E2E | Switch kind after choosing a category | Category reset; categories of the new kind shown |
+| TX-18 | P2 | E2E | Expense in EUR account | Month row shows EUR amount and "≈ PLN"; KPI uses the rate of the day |
+| TX-19 | P2 | E2E | Expense dated before the account opening date | Decide expected behaviour (see Q-04) |
+| TX-20 | P3 | E2E | Large amount 9 999 999,99 | Saved and shown exactly, no rounding |
+| TX-21 | P2 | E2E | No accounts at all, press N | Message "no accounts"; save not possible |
+| TX-22 | P2 | E2E | Double-click Save | Exactly one transaction created |
+
+### 5.5 Split lines (BBB-017, ADR-0007)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| SPL-01 | P1 | E2E | Total 100, split 60 Food + 40 Household | Saved; Month shows "split (2)"; budget and category totals get 60 and 40 |
+| SPL-02 | P1 | E2E | Lines do not sum to total | "Remaining" shown in red; save blocked with "lines must sum to total" |
+| SPL-03 | P2 | E2E | Add a third line | New line prefilled with the remaining amount |
+| SPL-04 | P2 | E2E | Remove a line | Not possible below 2 lines |
+| SPL-05 | P2 | E2E | Line without category | "category required" |
+| SPL-06 | P2 | E2E | "Unsplit" | Back to one category (the first line's); total kept |
+| SPL-07 | P1 | E2E | Edit a split transaction | Lines loaded correctly; changing one line keeps the sum rule |
+| SPL-08 | P2 | E2E | Split + Repeat monthly | Generated occurrences keep all lines |
+| SPL-09 | P3 | E2E | Split, then switch kind | Lines cleared |
+| SPL-10 | P2 | E2E | Search in Month by the category of the 2nd line | Decide expected behaviour (today only "split (n)" is searchable) |
+
+### 5.6 Recurring transactions (BBB-016)
+
+Recurring tests control "today" in the UI (Playwright clock), because due dates are computed from the date sent by the front end.
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| REC-01 | P1 | E2E | Expense today with "Repeat: monthly", not automatic | Rule in Settings with next date = same day next month; no pending item today |
+| REC-02 | P1 | E2E | Expense dated 3 months ago, monthly, not automatic | 3 pending items in Month "To confirm", oldest first |
+| REC-03 | P1 | E2E | Confirm pending items oldest first | Each becomes a transaction on its own date; list shrinks; balances correct |
+| REC-04 | P1 | E2E | Confirm or skip the newest pending item first | Older pending items stay in the list (see D-01) |
+| REC-05 | P1 | E2E | Skip | No transaction; item gone; does not come back after restart |
+| REC-06 | P1 | E2E | Automatic rule, start date 2 months ago, restart the app | Missed occurrences created once on start; second restart creates nothing more |
+| REC-07 | P1 | U + E2E | 31st of the month, monthly | Feb 28/29, Mar 31, Apr 30 (clamped, day kept) |
+| REC-08 | P2 | U + E2E | Weekly, every 2 weeks, every 2/3/6 months, yearly from Feb 29 | Correct dates for each option |
+| REC-09 | P2 | E2E | Set end date in Settings | No occurrences after it; next date empty after the end |
+| REC-10 | P2 | E2E | Toggle automatic in Settings | Pending items of that rule disappear from Month and are created on next start |
+| REC-11 | P1 | E2E | Delete a rule | Rule gone; already generated transactions stay (unlinked) |
+| REC-12 | P2 | E2E | Edit a generated transaction | Note "part of a recurring series"; Repeat field hidden; rule template unchanged (question Q-05) |
+| REC-13 | P2 | E2E | Add "Repeat" while editing an existing non-recurring transaction | Rule created from the edited transaction |
+| REC-14 | P2 | E2E | Recurring transfer between currencies | Occurrences carry both amounts |
+| REC-15 | P2 | E2E | Rule whose account was archived | Decide expected behaviour (today it keeps generating into the archived account, Q-06) |
+| REC-16 | P2 | E2E | Delete a recurring transaction's source transaction | Rule still works (template is a copy) |
+| REC-17 | P3 | M | Rule older than 1 000 periods (weekly since 2006) | Not realistic; note only |
+
+### 5.7 Month view (BBB-013)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| MON-01 | P1 | E2E | Transactions grouped by day, newest first | Day header with day total (income - expenses, base currency) |
+| MON-02 | P2 | E2E | Kind filters with counts | Counts match; filter shows only that kind |
+| MON-03 | P2 | E2E | Search by description, category, account, amount (`12,50` and `12.50`) | Matching rows only; case-insensitive; Polish diacritics work |
+| MON-04 | P2 | E2E | Budget side panel | Plan / real / left per planned expense category; over budget marked by text and colour |
+| MON-05 | P1 | E2E | Account balances opening -> closing | Opening = closing of the previous month; closing = opening + month movements |
+| MON-06 | P2 | E2E | Archived account with movement in the month | Still listed for that month |
+| MON-07 | P2 | E2E | Empty month | Empty state with one clear action |
+| MON-08 | P2 | E2E | Click a row | Opens edit dialog for that transaction |
+
+### 5.8 Budget (BBB-014)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| BUD-01 | P1 | E2E | Plan per category, real, left, % used | Expense left = plan - real; income missing = plan - real; colours by favourable result |
+| BUD-02 | P2 | E2E | Clear a plan | Plan removed (not 0) |
+| BUD-03 | P1 | E2E | Copy from previous month with overwrite confirmation | Previous plans copied; existing plans replaced only after confirmation |
+| BUD-04 | P2 | E2E | Set from average | Average over the last 6 months with data (as in Excel) |
+| BUD-05 | P2 | E2E | "Left to allocate" | Planned income - planned expenses |
+| BUD-06 | P2 | E2E | KPI "left in budget" | Planned expenses - all expenses (operating + capital) |
+| BUD-07 | P3 | E2E | Archived category | Not in the budget list |
+
+### 5.9 Dashboard and KPI bar (BBB-009, BBB-015)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| KPI-01 | P1 | E2E | All KPI values against the "Basic" set computed by hand | Net worth, change, income, expenses, result, left in budget, savings rate match |
+| KPI-02 | P1 | E2E | Add / edit / delete a transaction | KPI bar updates without navigation |
+| KPI-03 | P2 | E2E | Month switcher | Changes Month, Budget, Accounts and KPI together |
+| KPI-04 | P2 | E2E | Income 0 | Savings rate shown as "–", no division error |
+| KPI-05 | P2 | E2E | Capital expense | Not in result; reduces cash flow and savings rate |
+| DSH-01 | P2 | E2E | Year summary on the "Year" set | Totals equal the sum of the 12 months |
+| DSH-02 | P2 | M | Charts: income vs expenses, net worth trend, expenses by category, heat map | Readable in both themes and both languages; values match the Month view |
+| DSH-03 | P3 | M | Year with no data | Empty state, no broken charts |
+
+### 5.10 Backups and restore (BBB-019)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| BAK-01 | P1 | E2E | First start of the day with data | One automatic backup in `Documents\Bad Boy Budget\backups`; a second start the same day adds none |
+| BAK-02 | P2 | E2E | First start with no accounts | No backup created |
+| BAK-03 | P1 | E2E | "Back up now" | New file in the list with size; message with the path |
+| BAK-04 | P1 | E2E | Restore an older backup | Confirm dialog; current data saved as `...-before-restore.db`; data equals the backup; UI refreshed without restart |
+| BAK-05 | P1 | E2E | Restore the "before-restore" file | Returns to the state before the restore |
+| BAK-06 | P2 | E2E | Keep 30 | 31st backup removes the oldest |
+| BAK-07 | P2 | M | "Open folder" | Explorer opens the right folder |
+| BAK-08 | P2 | M | Backup opened in DB Browser for SQLite | Valid database, same row counts |
+| BAK-09 | P3 | E2E | Restore when a backup file was deleted meanwhile | Translated "not found" |
+
+### 5.11 CSV export (BBB-020)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| EXP-01 | P1 | E2E | Export the current year in PL | File in `Documents\Bad Boy Budget\export`; UTF-8 BOM, `;`, decimal comma, Polish header |
+| EXP-02 | P2 | E2E | Export all years | Every transaction present |
+| EXP-03 | P2 | E2E | Export in EN | `,` separator, decimal dot, English header |
+| EXP-04 | P1 | E2E | Split transaction | One row per line; line amounts sum to the total |
+| EXP-05 | P2 | E2E | Signs | Expenses negative, income and transfers positive; base amount uses the stored rate |
+| EXP-06 | P2 | E2E | Description with `;`, `"`, newline | Field quoted, quotes doubled |
+| EXP-07 | P1 | M | Open the PL file in Polish Excel by double-click | Columns split correctly, amounts are numbers, diacritics correct |
+| EXP-08 | P3 | M | Data older than 2 years | Only available via "all years" (year list has 3 entries) |
+
+### 5.12 Modules (ADR-0014)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| MOD-01 | P2 | E2E | All modules off by default | No asset field, no module views |
+| MOD-02 | P2 | E2E | Turn Loans on and off | Loan account type appears/disappears; data kept |
+| MOD-03 | P3 | E2E | Properties, Vehicles, Goals toggles | Hint "coming soon"; no broken views; texts without broken characters (TST-001 regression) |
+
+### 5.13 Installers and CI (BBB-006, BBB-021)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| INS-01 | P1 | M | Install from `.exe` on Windows | Installs, starts from the Start menu, icon is Odi |
+| INS-02 | P1 | M | Upgrade 0.0.1 -> 0.0.2 over existing data | Data kept; migrations applied; daily backup made |
+| INS-03 | P2 | M | Uninstall | App removed; data folder and backups kept (confirm expected behaviour) |
+| INS-04 | P2 | M | macOS `.dmg` (after BBB-023) | Gatekeeper steps work; Cmd+Enter in quick add |
+| INS-05 | P2 | M | CI workflow on a `v*` tag | Both installers attached to the release (after BBB-023) |
+
+### 5.14 Data integrity and calculations (cross-cutting)
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| DAT-01 | P1 | E2E | After a mixed scenario, compare UI totals with SQL run on a copy of `budget.db` | Equal to the minor unit |
+| DAT-02 | P1 | U | Base amounts rounding: many EUR lines at 4,3271 | Sum of rounded lines vs rounded sum documented; no drift above 1 grosz per line |
+| DAT-03 | P1 | M | Kill the app (Task Manager) during save | Database opens on next start, no partial transaction |
+| DAT-04 | P2 | M | Two app windows / two instances at once | Decide expected behaviour (single instance or not) |
+| DAT-05 | P2 | E2E | Edit an old EUR transaction after its day's rate changed | Decide expected behaviour (see D-03) |
+
+## 6. Exploratory sessions (60 min each)
+
+1. "One month of the client": 5 properties and 2 cars, without modules; enter a realistic month of bills and rents; note friction.
+2. "Owner's Excel habits": reproduce a month from `szablon_budzet_v3.xlsx` and compare totals with Excel.
+3. "Keyboard only": a week of transactions without the mouse.
+4. "Breaking it": odd inputs, fast clicking, month switching during saves, restore in the middle of work.
+
+## 7. Suspected defects from the code review (to confirm)
+
+Found by reading the code; each needs a reproduction before it gets a `TST` key.
+
+| ID | Area | Suspicion | How to reproduce | Case |
+|---|---|---|---|---|
+| D-01 | Recurring | Confirming or skipping a later pending item silently drops all older pending items of the same rule (`last_generated` jumps forward). | Expense dated 3 months ago, monthly, not automatic. In Month click "Skip" (or "Add") on the newest item. | REC-04 |
+| D-02 | Recurring | Deleting a category referenced only by a recurring template breaks the whole recurring list, the pending box and automatic generation, silently. `delete_category` does not check templates. | Expense with Repeat monthly in new category X; edit the transaction to category Y; delete X in Settings; open Settings > Recurring and Month. | CAT-09 |
+| D-03 | Transactions | Saving an edit recomputes `rate_to_base` from today's rate table, so editing only the description of an old EUR transaction can change its historical base value (conflicts with ADR-0003 intent). | EUR expense on day D with rate 4,30; add a manual rate 5,00 for day D; edit the description; check KPI for that month. | DAT-05 |
+| D-04 | Categories | Settings counts usage only from transactions, so a category with budget plans shows a delete button that then fails with "category in use". | Plan 100 for a new category, no transactions, delete it. | CAT-06 |
+| D-05 | Accounts | Duplicate account name hits the `UNIQUE` constraint and the UI shows the raw SQLite message inside "error.generic". | Create two accounts named "PKO". | ACC-03 |
+| D-06 | Backups | A `-before-restore` file made today counts as today's daily backup, so no regular daily backup is made that day. | Restore something, restart. | BAK-01 |
+| D-07 | Settings | Load errors of recurring rules and backups are not caught; the lists just stay empty with no message. | Follows from D-02. | CAT-09 |
+
+## 8. Open questions for the owner
+
+| ID | Question |
+|---|---|
+| Q-01 | Undo after delete is an acceptance criterion of the Month view but planned only for BBB-026. Test as "not in v0.0.2"? |
+| Q-02 | Global search (all months) and "account without transactions can be deleted" are planned for BBB-025 and BBB-028. Same as above? |
+| Q-03 | Should an archived account with a non-zero balance still count into net worth? Today it does. |
+| Q-04 | Should transactions dated before an account's opening date be allowed? |
+| Q-05 | When a generated recurring transaction is edited (e.g. new rent amount), should the rule change for the future? Today only the original template is used. |
+| Q-06 | Should a rule stop generating when its account or category is archived? |
+| Q-07 | Uninstall: keep or remove the data folder and backups? |
+
+## 9. Reporting
+
+- Each run: date, version, environment, passed / failed / blocked per area; failed cases link to `TST` keys.
+- Playwright HTML report and traces kept locally in `e2e/report/` (not committed).

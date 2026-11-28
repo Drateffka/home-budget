@@ -1,0 +1,41 @@
+BAD BOY BUDGET - HISTORIA WERSJI
+================================
+
+Wersja 0.0.2 (28.11.2026)
+-------------------------
+Poprawki po pierwszych testach:
+- Naprawione dziwne znaki w opisach modułów w Ustawieniach.
+- Pola kwot przyjmują tylko cyfry i jeden separator dziesiętny (przecinek lub kropka), maksymalnie 2 miejsca po przecinku; pole kursu waluty do 6 miejsc.
+- Skrót klawiszowy N działa niezawodnie.
+
+Nowe funkcje:
+- Transakcje cykliczne: pole "Powtarzaj" przy dodawaniu i edycji transakcji (co tydzień, co 2 tygodnie, co miesiąc, co 2 miesiące, co kwartał, co pół roku, co rok).
+  - Opcja "Dodawaj automatycznie" dopisuje transakcję sama przy uruchomieniu aplikacji.
+  - Bez tej opcji zaległe terminy pojawiają się w widoku Miesiąc w ramce "Do potwierdzenia" (Dodaj / Pomiń).
+  - Lista transakcji cyklicznych w Ustawieniach: włączanie automatu, data końca, usuwanie.
+- Podział transakcji na pozycje: jedna płatność rozbita na kilka kategorii, z podpowiedzią ile zostało do przypisania.
+- Kursy walut z NBP: przycisk "Pobierz z NBP" w zakładce Konta i kursy oraz opcja automatycznego pobierania przy starcie.
+- Kopie zapasowe: automatycznie raz dziennie, ręcznie na żądanie, lista kopii i przywracanie (przed przywróceniem bieżące dane zapisują się jako osobna kopia). Folder: Dokumenty\Bad Boy Budget\backups.
+- Eksport transakcji do pliku CSV (za wybrany rok lub wszystkie lata), czytelny w polskim Excelu. Folder: Dokumenty\Bad Boy Budget\export.
+- Numer wersji aplikacji widoczny pod logo.
+- Automatyczne budowanie instalatorów na Windows i macOS na GitHubie.
+
+Wersja 0.0.1 (27.11.2026)
+-------------------------
+Pierwsza wersja aplikacji (fundament):
+- Ekran powitalny z wyborem języka (polski / angielski); domyślne kategorie tworzą się w wybranym języku.
+- Pasek kluczowych wartości na każdym ekranie: majątek netto, przychody, wydatki, bilans, ile zostało w budżecie, stopa oszczędności; przełączanie miesięcy.
+- Panel analityczny: podsumowanie roku, przychody i wydatki w miesiącach, majątek w czasie, wydatki według kategorii, mapa wydatków kategoria x miesiąc.
+- Widok Miesiąc: lista transakcji pogrupowana po dniach, filtry, wyszukiwarka, budżet z boku, salda kont na początek i koniec miesiąca.
+- Okno szybkiego dodawania: wydatek, przychód, transfer (także przewalutowanie), skrót N, Enter / Ctrl+Enter, podpowiedzi z wcześniejszych opisów, edycja i usuwanie.
+- Budżet: plan dla każdej kategorii, kopiowanie planu z poprzedniego miesiąca, ustawianie według średniej.
+- Konta i kursy: konta według typów, archiwizacja, ręczne kursy walut, konta pożyczek (po włączeniu modułu Pożyczki).
+- Ustawienia: język, motyw (jasny / ciemny / jak system), moduły, kategorie przychodów i wydatków (zmiana nazwy, wydatek bieżący lub nakład inwestycyjny, archiwizacja, scalanie, usuwanie nieużywanych).
+- Każda transakcja zapamiętuje kurs waluty z dnia zapisu, więc zmiana kursu nie zmienia historii.
+- Logo: Odi w okularach.
+
+W planach
+---------
+- Import plików CSV z banków (po otrzymaniu przykładowych formatów).
+- Moduły: Nieruchomości, Pojazdy, Pożyczki i leasing, Cele; kontrola rachunków.
+- Import starego pliku Excel.

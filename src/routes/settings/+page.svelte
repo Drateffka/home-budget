@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { api, type Category } from '$lib/api';
-  import { app, refresh, updateSetting } from '$lib/app.svelte';
+  import { api, type BackupFile, type Category, type RecurringRule } from '$lib/api';
+  import { app, loadAppState, refresh, updateSetting } from '$lib/app.svelte';
+  import { money } from '$lib/format';
   import { errorText, getLocale, locales, t } from '$lib/i18n/index.svelte';
   import Icon from '$lib/components/Icon.svelte';
 
@@ -10,10 +11,56 @@
   let renaming = $state<{ id: number; name: string } | null>(null);
   let error = $state('');
 
+  let recurring = $state<RecurringRule[]>([]);
+  let backups = $state<BackupFile[]>([]);
+  let showAllBackups = $state(false);
+  let dataMessage = $state('');
+  let exportMessage = $state('');
+  const thisYear = new Date().getFullYear();
+  const years = [thisYear, thisYear - 1, thisYear - 2];
+  let exportYear = $state(thisYear);
+
   $effect(() => {
     void app.version;
     api.listCategories().then((c) => (categories = c));
+    api.listRecurring().then((r) => (recurring = r));
+    api.listBackups().then((b) => (backups = b));
   });
+
+  function repeatLabel(rule: RecurringRule): string {
+    const key = `repeat.${rule.frequency}.${rule.interval}`;
+    const label = t(key);
+    return label === key ? `${rule.interval} × ${t(`repeat.${rule.frequency}.1`)}` : label;
+  }
+
+  async function backupNow() {
+    try {
+      dataMessage = t('settings.backup_done', { path: await api.backupNow() });
+      refresh();
+    } catch (e) {
+      dataMessage = errorText(e);
+    }
+  }
+
+  async function restore(name: string) {
+    if (!confirm(t('settings.restore_confirm', { name }))) return;
+    try {
+      await api.restoreBackup(name);
+      await loadAppState();
+      dataMessage = t('settings.restored', { name });
+      refresh();
+    } catch (e) {
+      dataMessage = errorText(e);
+    }
+  }
+
+  async function exportCsv() {
+    try {
+      exportMessage = t('settings.export_done', { path: await api.exportCsv(exportYear || null) });
+    } catch (e) {
+      exportMessage = errorText(e);
+    }
+  }
 
   const activeList = $derived(categories.filter((c) => c.kind === kind && !c.archived));
   const archivedList = $derived(categories.filter((c) => c.kind === kind && c.archived));
@@ -157,13 +204,82 @@
   </section>
 
   <section class="card block">
-    <h2>{t('settings.data')}</h2>
-    <div class="soon-row">
-      {#each ['settings.backup_now', 'settings.export', 'settings.import_excel'] as key (key)}
-        <span data-tooltip={t('common.coming_soon')}><button class="btn" type="button" disabled>{t(key)}</button></span>
-      {/each}
-    </div>
+    <h2>{t('settings.recurring')}</h2>
+    {#if recurring.length === 0}
+      <p class="muted hint">{t('settings.recurring_empty')}</p>
+    {:else}
+      <div class="recurring">
+        {#each recurring as rule (rule.id)}
+          <div class="rule">
+            <span class="rule-name">
+              <strong>{rule.description || rule.category_name || t(`kind.${rule.kind}`)}</strong>
+              <small class="muted">{repeatLabel(rule)} · {rule.account_name} · {rule.next_date ? t('settings.next', { date: rule.next_date }) : t('settings.ended')}</small>
+            </span>
+            <strong class="num" class:income={rule.kind === 'income'} class:expense={rule.kind === 'expense'}>{money(rule.amount, rule.currency)}</strong>
+            <label class="inline">
+              <input type="checkbox" checked={rule.auto_confirm} onchange={(e) => run(() => api.updateRecurring(rule.id, e.currentTarget.checked, rule.end_date))} />
+              {t('settings.auto')}
+            </label>
+            <input class="input end" type="date" aria-label={t('settings.end_date')} title={t('settings.end_date')} value={rule.end_date ?? ''} onchange={(e) => run(() => api.updateRecurring(rule.id, rule.auto_confirm, e.currentTarget.value || null))} />
+            <button class="btn icon ghost" type="button" aria-label="{t('common.delete')}: {rule.description}" data-tooltip={t('common.delete')} onclick={() => confirm(t('common.confirm_delete')) && run(() => api.deleteRecurring(rule.id))}><Icon name="trash" size={16} /></button>
+          </div>
+        {/each}
+      </div>
+    {/if}
   </section>
+
+  <div class="two">
+    <section class="card block">
+      <h2>{t('settings.backups')}</h2>
+      <p class="muted hint">{t('settings.backups_hint')}</p>
+      <div class="row">
+        <button class="btn primary" type="button" onclick={backupNow}>{t('settings.backup_now')}</button>
+        <button class="btn" type="button" onclick={() => api.openFolder('backups')}>{t('settings.open_folder')}</button>
+      </div>
+      {#if dataMessage}<p class="hint">{dataMessage}</p>{/if}
+      {#if backups.length === 0}
+        <p class="muted hint">{t('settings.no_backups')}</p>
+      {:else}
+        <div class="backups">
+          {#each showAllBackups ? backups : backups.slice(0, 5) as file (file.name)}
+            <div class="backup">
+              <span class="num">{file.name}</span>
+              <span class="muted num small">{Math.max(1, Math.round(file.size / 1024))} KB</span>
+              <button class="btn small-btn" type="button" onclick={() => restore(file.name)}>{t('settings.restore')}</button>
+            </div>
+          {/each}
+        </div>
+        {#if backups.length > 5 && !showAllBackups}
+          <button class="btn ghost" type="button" onclick={() => (showAllBackups = true)}>{t('settings.show_all', { count: backups.length })}</button>
+        {/if}
+      {/if}
+    </section>
+
+    <section class="card block">
+      <h2>{t('settings.export')}</h2>
+      <p class="muted hint">{t('settings.export_hint')}</p>
+      <div class="row">
+        <select class="input narrow" bind:value={exportYear} aria-label={t('settings.export')}>
+          <option value={0}>{t('settings.export_all')}</option>
+          {#each years as year (year)}<option value={year}>{t('settings.export_year', { year })}</option>{/each}
+        </select>
+        <button class="btn primary" type="button" onclick={exportCsv}><Icon name="export" size={16} />{t('settings.export')}</button>
+        <button class="btn" type="button" onclick={() => api.openFolder('export')}>{t('settings.open_folder')}</button>
+      </div>
+      {#if exportMessage}<p class="hint">{exportMessage}</p>{/if}
+      <h2 class="sub">{t('settings.rates')}</h2>
+      <label class="toggle">
+        <span>
+          <strong>{t('settings.nbp_auto')}</strong>
+          <small class="muted">{t('settings.nbp_auto_hint')}</small>
+        </span>
+        <input type="checkbox" checked={app.settings.nbp_enabled === '1'} onchange={(e) => updateSetting('nbp_enabled', e.currentTarget.checked ? '1' : '0')} />
+      </label>
+      <div class="row">
+        <span data-tooltip={t('common.coming_soon')}><button class="btn" type="button" disabled>{t('settings.import_excel')}</button></span>
+      </div>
+    </section>
+  </div>
 </div>
 
 <style>
@@ -276,9 +392,77 @@
     margin: 8px 0 0;
   }
 
-  .soon-row {
+  .row {
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .narrow {
+    width: 160px;
+  }
+
+  .sub {
+    margin-top: 8px;
+  }
+
+  .recurring,
+  .backups {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rule {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 130px auto 150px 40px;
+    gap: 12px;
+    align-items: center;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .rule-name {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .rule .num {
+    text-align: right;
+  }
+
+  .inline {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  .inline input {
+    accent-color: var(--accent);
+  }
+
+  .backup {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 0;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+  }
+
+  .backup span:first-child {
+    flex: 1;
+  }
+
+  .small {
+    font-size: 12px;
+  }
+
+  .small-btn {
+    height: 32px;
+    font-size: 12px;
   }
 </style>

@@ -45,7 +45,8 @@
       .filter((g) => g.items.length > 0),
   );
   const usedCurrencies = $derived(new Set(accounts.filter((a) => !a.archived).map((a) => a.currency)));
-  const rateCurrencies = $derived(currencies.filter((c) => !c.is_base && (usedCurrencies.has(c.code) || c.rate !== null)));
+  let added = $state<string[]>([]);
+  const rateCurrencies = $derived(currencies.filter((c) => !c.is_base && (usedCurrencies.has(c.code) || added.includes(c.code))));
   const otherCurrencies = $derived(currencies.filter((c) => !c.is_base && !rateCurrencies.includes(c)));
 
   function openEditor(account: Account | null) {
@@ -110,9 +111,27 @@
     }
   }
 
+  let fetching = $state(false);
+  let nbpMessage = $state('');
+  let nbpFailed = $state(false);
+
+  async function fetchNbp() {
+    fetching = true;
+    try {
+      const date = await api.fetchNbpRates();
+      nbpMessage = t('accounts.nbp_done', { date });
+      nbpFailed = false;
+      refresh();
+    } catch (e) {
+      nbpMessage = errorText(e);
+      nbpFailed = true;
+    } finally {
+      fetching = false;
+    }
+  }
+
   function addCurrency(code: string) {
-    if (!code) return;
-    currencies = currencies.map((c) => (c.code === code ? { ...c, rate: c.rate ?? 0 } : c));
+    if (code) added = [...added, code];
   }
 </script>
 
@@ -173,11 +192,10 @@
     <aside class="card rates">
       <div class="rates-head">
         <h2>{t('accounts.rates')}</h2>
-        <span class="tip" data-tooltip={t('common.coming_soon')}>
-          <button class="btn small-btn" type="button" disabled><Icon name="refresh" size={14} stroke={2} />{t('accounts.nbp')}</button>
-        </span>
+        <button class="btn small-btn" type="button" onclick={fetchNbp} disabled={fetching}><Icon name="refresh" size={14} stroke={2} />{t('accounts.nbp')}</button>
       </div>
       <span class="muted small">{t('accounts.base', { code: app.baseCurrency })}</span>
+      {#if nbpMessage}<span class="small" class:error={nbpFailed}>{nbpMessage}</span>{/if}
       {#each rateCurrencies as currency (currency.code)}
         {#if rateInputs[currency.code]}
           <div class="rate-row">
@@ -352,10 +370,6 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-  }
-
-  .tip {
-    display: inline-flex;
   }
 
   .rate-row {

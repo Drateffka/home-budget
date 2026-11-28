@@ -5,16 +5,19 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::State;
 
-pub struct Db(pub Mutex<Connection>);
+pub struct Db {
+    pub conn: Mutex<Connection>,
+    pub path: std::path::PathBuf,
+}
 
-type Res<T> = Result<T, String>;
+pub type Res<T> = Result<T, String>;
 
-fn err<E: ToString>(error: E) -> String {
+pub fn err<E: ToString>(error: E) -> String {
     error.to_string()
 }
 
-fn with_db<T>(state: &State<Db>, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> Res<T> {
-    let mut conn = state.0.lock().map_err(err)?;
+pub fn with_db<T>(state: &State<Db>, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> Res<T> {
+    let mut conn = state.conn.lock().map_err(err)?;
     f(&mut conn).map_err(err)
 }
 
@@ -45,7 +48,7 @@ pub struct AppState {
     base_currency: String,
 }
 
-fn read_settings(conn: &Connection) -> rusqlite::Result<HashMap<String, String>> {
+pub fn read_settings(conn: &Connection) -> rusqlite::Result<HashMap<String, String>> {
     let mut stmt = conn.prepare("SELECT key, value FROM settings")?;
     let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
     rows.collect()
@@ -369,6 +372,7 @@ pub struct TransactionRow {
     amount: i64,
     amount_to: Option<i64>,
     base_amount: i64,
+    recurring_id: Option<i64>,
     lines: Vec<LineRow>,
 }
 
@@ -380,23 +384,23 @@ pub struct LineRow {
     asset_id: Option<i64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct LineInput {
-    amount: i64,
-    category_id: Option<i64>,
-    asset_id: Option<i64>,
+    pub amount: i64,
+    pub category_id: Option<i64>,
+    pub asset_id: Option<i64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct TransactionInput {
-    kind: String,
-    date: String,
-    description: String,
-    account_id: i64,
-    to_account_id: Option<i64>,
-    amount: i64,
-    amount_to: Option<i64>,
-    lines: Vec<LineInput>,
+    pub kind: String,
+    pub date: String,
+    pub description: String,
+    pub account_id: i64,
+    pub to_account_id: Option<i64>,
+    pub amount: i64,
+    pub amount_to: Option<i64>,
+    pub lines: Vec<LineInput>,
 }
 
 #[tauri::command]
@@ -404,7 +408,7 @@ pub fn list_transactions(state: State<Db>, month: String) -> Res<Vec<Transaction
     with_db(&state, |conn| {
         let mut stmt = conn.prepare(
             "SELECT t.id, t.kind, t.date, t.description, t.account_id, a.name, a.currency, t.to_account_id, b.name, b.currency,
-                    t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER)
+                    t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER), t.recurring_id
              FROM transactions t
              JOIN accounts a ON a.id = t.account_id
              LEFT JOIN accounts b ON b.id = t.to_account_id
@@ -426,6 +430,7 @@ pub fn list_transactions(state: State<Db>, month: String) -> Res<Vec<Transaction
                 amount: r.get(10)?,
                 amount_to: r.get(11)?,
                 base_amount: r.get(12)?,
+                recurring_id: r.get(13)?,
                 lines: Vec::new(),
             })
         })?;
@@ -490,7 +495,7 @@ fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Res<(f64
     }
 }
 
-fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
+pub fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
     let (rate, amount_to) = validate_transaction(conn, input)?;
     let tx = conn.transaction().map_err(err)?;
     let to_account = if input.kind == "transfer" { input.to_account_id } else { None };
@@ -530,13 +535,13 @@ fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &Transaction
 
 #[tauri::command]
 pub fn create_transaction(state: State<Db>, input: TransactionInput) -> Res<i64> {
-    let mut conn = state.0.lock().map_err(err)?;
+    let mut conn = state.conn.lock().map_err(err)?;
     write_transaction(&mut conn, None, &input)
 }
 
 #[tauri::command]
 pub fn update_transaction(state: State<Db>, id: i64, input: TransactionInput) -> Res<i64> {
-    let mut conn = state.0.lock().map_err(err)?;
+    let mut conn = state.conn.lock().map_err(err)?;
     write_transaction(&mut conn, Some(id), &input)
 }
 

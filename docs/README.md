@@ -2,10 +2,13 @@
 
 ```
 docs/
+├── backlog.md     development plan: phases and BBB/TST tickets
+├── version-history.txt  version history for users (in Polish)
 ├── log.md         chronological log of agreements (newest at the bottom)
 ├── decisions/     architecture decision records (ADR), one decision per file
 ├── analysis/      analyses of input material (Excel etc.)
 ├── spec/          what the app must do: features, data model
+├── testing/       test plan, test runs
 └── design/        mockups, visual direction, UI
 ```
 

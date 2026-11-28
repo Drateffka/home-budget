@@ -23,8 +23,8 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    const target = event.target as HTMLElement;
-    const typing = target.closest('input, textarea, select, [contenteditable]');
+    const target = event.target instanceof Element ? event.target : null;
+    const typing = target?.closest('input, textarea, select, [contenteditable]');
     if (!typing && !app.quickAdd.open && app.initialized && (event.key === 'n' || event.key === 'N') && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       openQuickAdd();

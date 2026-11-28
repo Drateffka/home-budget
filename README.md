@@ -12,7 +12,14 @@ The logo is Odi, a Jack Russell terrier in sunglasses (`assets/logo/`).
 
 ## Status
 
-Milestone 1 (foundation) implemented: database schema, accounts and exchange rates, categories, transactions with quick add, month view, budget, dashboard, settings, Polish/English switch. See [docs/log.md](docs/log.md) for what is next.
+- Milestone 1 (foundation): database schema, accounts and exchange rates, categories, transactions with quick add, month view, budget, dashboard, settings, Polish/English switch.
+- Milestone 2 (everyday use): recurring transactions, split lines, NBP exchange rates, daily backups with restore, CSV export, release workflow for Windows and macOS.
+
+See [docs/spec/features.md](docs/spec/features.md#implementation-status) for the detailed status and [docs/log.md](docs/log.md) for what is next.
+
+## Releases
+
+Push a version tag (for example `git tag v0.2.0 && git push origin v0.2.0`) and GitHub Actions builds the Windows and macOS installers into a draft release.
 
 ## Development
 
@@ -44,6 +51,8 @@ npm run tauri dev
 | Document | Contents |
 |---|---|
 | [docs/README.md](docs/README.md) | Documentation layout and conventions |
+| [docs/backlog.md](docs/backlog.md) | Development plan: phases, BBB/TST tickets |
+| [docs/version-history.txt](docs/version-history.txt) | Version history (in Polish) |
 | [docs/log.md](docs/log.md) | Chronological log of agreements |
 | [docs/decisions/](docs/decisions/) | Architecture decision records (ADR) |
 | [docs/analysis/excel-v3.md](docs/analysis/excel-v3.md) | Analysis of the original Excel template |

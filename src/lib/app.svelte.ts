@@ -1,5 +1,5 @@
 import { api, type Transaction } from './api';
-import { currentMonth } from './format';
+import { currentMonth, today } from './format';
 import { setLocale, type Locale } from './i18n/index.svelte';
 
 export const app = $state({
@@ -29,6 +29,15 @@ export async function loadAppState() {
   setLocale((state.settings.locale as Locale) ?? 'pl');
   applyTheme(state.settings.theme ?? 'system');
   app.ready = true;
+  if (state.initialized) runStartupTasks(state.settings);
+}
+
+async function runStartupTasks(settings: Record<string, string>) {
+  const day = today();
+  const created = await api.runAutoRecurring(day).catch(() => 0);
+  const fetchRates = settings.nbp_enabled === '1' && settings.nbp_last_fetch !== day;
+  if (fetchRates) await api.fetchNbpRates().catch(() => null);
+  if (created > 0 || fetchRates) refresh();
 }
 
 export async function updateSetting(key: string, value: string) {

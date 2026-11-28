@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { api, type Account, type BudgetRow, type Kind, type Transaction } from '$lib/api';
-  import { app, openQuickAdd } from '$lib/app.svelte';
-  import { dayLabel, money, monthLabel, moneyShort, signedMoney } from '$lib/format';
-  import { t } from '$lib/i18n/index.svelte';
+  import { api, type Account, type BudgetRow, type Kind, type PendingOccurrence, type Transaction } from '$lib/api';
+  import { app, openQuickAdd, refresh } from '$lib/app.svelte';
+  import { dayLabel, money, monthLabel, moneyShort, signedMoney, today } from '$lib/format';
+  import { errorText, t } from '$lib/i18n/index.svelte';
   import Icon from '$lib/components/Icon.svelte';
 
   let transactions = $state<Transaction[]>([]);
@@ -10,6 +10,28 @@
   let accounts = $state<Account[]>([]);
   let filter = $state<Kind | 'all'>('all');
   let search = $state('');
+  let pending = $state<PendingOccurrence[]>([]);
+  let pendingError = $state('');
+
+  $effect(() => {
+    void app.version;
+    api.pendingRecurring(today()).then((p) => (pending = p));
+  });
+
+  async function confirmPending(item: PendingOccurrence) {
+    pendingError = '';
+    try {
+      await api.confirmRecurring(item.rule_id, item.date);
+      refresh();
+    } catch (e) {
+      pendingError = errorText(e);
+    }
+  }
+
+  async function skipPending(item: PendingOccurrence) {
+    await api.skipRecurring(item.rule_id, item.date);
+    refresh();
+  }
 
   $effect(() => {
     const month = app.month;
@@ -101,6 +123,28 @@
     </div>
   </div>
 
+  {#if pending.length > 0}
+    <section class="card pending">
+      <div>
+        <h2>{t('month.pending', { count: pending.length })}</h2>
+        <span class="muted small">{t('month.pending_hint')}</span>
+      </div>
+      {#if pendingError}<p class="error" role="alert">{pendingError}</p>{/if}
+      {#each pending as item (`${item.rule_id}-${item.date}`)}
+        <div class="pending-row">
+          <span class="num muted">{item.date}</span>
+          <strong>{item.description || item.category_name}</strong>
+          <span class="muted">{item.category_name ?? t('kind.transfer')} · {item.account_name}</span>
+          <strong class="num" class:income={item.kind === 'income'} class:expense={item.kind === 'expense'}>{money(item.amount, item.currency)}</strong>
+          <div class="pending-actions">
+            <button class="btn primary" type="button" onclick={() => confirmPending(item)}>{t('month.confirm')}</button>
+            <button class="btn" type="button" onclick={() => skipPending(item)}>{t('month.skip')}</button>
+          </div>
+        </div>
+      {/each}
+    </section>
+  {/if}
+
   <div class="filters" role="group" aria-label={t('month.filter')}>
     {#each filters as f (f.value)}
       <button class="chip" type="button" aria-pressed={filter === f.value} onclick={() => (filter = f.value)}>{t(f.key)} · {counts[f.value]}</button>
@@ -124,7 +168,7 @@
               <span class="icon {tx.kind}"><Icon name={tx.kind} size={18} stroke={2} /></span>
               <span class="what">
                 <strong>{tx.description || categoryLabel(tx)}</strong>
-                <small class="muted">{categoryLabel(tx)}</small>
+                <small class="muted">{categoryLabel(tx)}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
               </span>
               <span class="acc muted">{accountLabel(tx)}</span>
               <span class="amt">
@@ -175,6 +219,39 @@
 </div>
 
 <style>
+  .pending {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border: 2px solid var(--accent);
+  }
+
+  .pending-row {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1.2fr) 130px auto;
+    gap: 12px;
+    align-items: center;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+
+  .pending-actions {
+    display: flex;
+    gap: 8px;
+  }
+
+  .small {
+    font-size: 12px;
+  }
+
+  .badge {
+    margin-left: 8px;
+    padding: 1px 8px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: 11px;
+  }
+
   .tools {
     display: flex;
     gap: 12px;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Account, type Category, type Kind, type Suggestion } from '$lib/api';
+  import { api, type Account, type Category, type Frequency, type Kind, type Suggestion } from '$lib/api';
   import { app, closeQuickAdd, refresh } from '$lib/app.svelte';
   import { amountInput, currentMonth, parseAmount, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
@@ -23,6 +23,28 @@
   let saving = $state(false);
   let loaded = $state(false);
   let amountField: HTMLInputElement | undefined = $state();
+  let splitLines = $state<{ categoryId: number | null; amountText: string }[]>(
+    editing && editing.lines.length > 1 ? editing.lines.map((l) => ({ categoryId: l.category_id, amountText: amountInput(l.amount) })) : [],
+  );
+  let repeat = $state('none');
+  let repeatAuto = $state(false);
+
+  const repeatOptions = ['none', 'weekly.1', 'weekly.2', 'monthly.1', 'monthly.2', 'monthly.3', 'monthly.6', 'yearly.1'];
+  const splitting = $derived(splitLines.length > 0);
+  const remaining = $derived((parseAmount(amountText) ?? 0) - splitLines.reduce((sum, l) => sum + (parseAmount(l.amountText) ?? 0), 0));
+
+  function startSplit() {
+    const amount = parseAmount(amountText);
+    splitLines = [
+      { categoryId, amountText: amount ? amountInput(amount) : '' },
+      { categoryId: null, amountText: '' },
+    ];
+  }
+
+  function stopSplit() {
+    categoryId = splitLines[0]?.categoryId ?? null;
+    splitLines = [];
+  }
 
   const usable = $derived(accounts.filter((a) => !a.archived));
   const kindCategories = $derived(categories.filter((c) => c.kind === kind && !c.archived));
@@ -55,6 +77,7 @@
     if (next === kind) return;
     kind = next;
     categoryId = null;
+    splitLines = [];
     error = '';
   }
 
@@ -85,6 +108,9 @@
     amountToText = '';
     description = '';
     categoryId = null;
+    splitLines = [];
+    repeat = 'none';
+    repeatAuto = false;
     error = '';
     suggestions = [];
     amountField?.focus();
@@ -110,12 +136,24 @@
       to_account_id: kind === 'transfer' ? toAccountId : null,
       amount,
       amount_to: needsAmountTo ? parseAmount(amountToText) : null,
-      lines: kind === 'transfer' ? [] : [{ amount, category_id: categoryId, asset_id: null }],
+      lines:
+        kind === 'transfer'
+          ? []
+          : splitting
+            ? splitLines.map((l) => ({ amount: parseAmount(l.amountText) ?? 0, category_id: l.categoryId, asset_id: null }))
+            : [{ amount, category_id: categoryId, asset_id: null }],
     };
+    if (splitting && remaining !== 0) {
+      error = t('error.lines_sum_mismatch');
+      return;
+    }
     saving = true;
     try {
-      if (editing) await api.updateTransaction(editing.id, input);
-      else await api.createTransaction(input);
+      const id = editing ? await api.updateTransaction(editing.id, input) : await api.createTransaction(input);
+      if (repeat !== 'none' && !editing?.recurring_id) {
+        const [frequency, interval] = repeat.split('.');
+        await api.createRecurring(id, frequency as Frequency, Number(interval), repeatAuto);
+      }
       localStorage.setItem('last_account', String(accountId));
       refresh();
       if (addAnother && !editing) reset();
@@ -127,7 +165,7 @@
     }
   }
 
-  async function remove() {
+  async function removeTransaction() {
     if (!editing || !confirm(t('common.confirm_delete'))) return;
     await api.deleteTransaction(editing.id);
     refresh();
@@ -168,9 +206,33 @@
       <span class="currency">{fromAccount?.currency ?? app.baseCurrency}</span>
     </label>
 
-    {#if kind !== 'transfer'}
+    {#if kind !== 'transfer' && splitting}
       <div class="field">
-        {t('tx.recent_categories')}
+        <div class="field-head">
+          {t('tx.category')}
+          <button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>
+        </div>
+        {#each splitLines as line, i (i)}
+          <div class="split-row">
+            <select class="input" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
+              <option value={null}>–</option>
+              {#each kindCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
+            </select>
+            <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask inputmode="decimal" autocomplete="off" />
+            <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} disabled={splitLines.length <= 2} onclick={() => splitLines.splice(i, 1)}><Icon name="close" size={16} /></button>
+          </div>
+        {/each}
+        <div class="field-head">
+          <button class="link" type="button" onclick={() => splitLines.push({ categoryId: null, amountText: remaining > 0 ? amountInput(remaining) : '' })}>+ {t('tx.add_line')}</button>
+          <span class="num" class:expense={remaining !== 0}>{t('tx.remaining', { amount: amountInput(remaining) })}</span>
+        </div>
+      </div>
+    {:else if kind !== 'transfer'}
+      <div class="field">
+        <div class="field-head">
+          {t('tx.recent_categories')}
+          <button class="link" type="button" onclick={startSplit}>{t('tx.split_link')}</button>
+        </div>
         <div class="chips">
           {#each frequent as category (category.id)}
             <button class="chip" type="button" aria-pressed={categoryId === category.id} onclick={() => (categoryId = category.id)}>{category.name}</button>
@@ -244,13 +306,32 @@
       {/if}
     </label>
 
+    {#if editing?.recurring_id}
+      <p class="hint">{t('tx.recurring_note')}</p>
+    {:else}
+      <div class="grid">
+        <label class="field">
+          {t('tx.repeat')}
+          <select class="input" bind:value={repeat}>
+            {#each repeatOptions as option (option)}<option value={option}>{t(`repeat.${option}`)}</option>{/each}
+          </select>
+        </label>
+        {#if repeat !== 'none'}
+          <label class="check" title={t('tx.repeat_auto_hint')}>
+            <input type="checkbox" bind:checked={repeatAuto} />
+            <span>{t('tx.repeat_auto')}<small class="hint">{t('tx.repeat_auto_hint')}</small></span>
+          </label>
+        {/if}
+      </div>
+    {/if}
+
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
     <div class="foot">
       <span class="hint">{t('tx.shortcut')}</span>
       <div class="actions">
         {#if editing}
-          <button class="btn danger" type="button" onclick={remove}><Icon name="trash" size={16} />{t('common.delete')}</button>
+          <button class="btn danger" type="button" onclick={removeTransaction}><Icon name="trash" size={16} />{t('common.delete')}</button>
         {:else}
           <button class="btn" type="button" onclick={() => save(true)}>{t('tx.save_next')}</button>
         {/if}
@@ -361,6 +442,51 @@
 
   .desc {
     position: relative;
+  }
+
+  .field-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--accent-ink);
+    font-weight: 600;
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  .split-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 130px 40px;
+    gap: 8px;
+  }
+
+  .check {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding-top: 22px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .check span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .check input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent);
   }
 
   .suggestions {
