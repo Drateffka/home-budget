@@ -1,7 +1,18 @@
 <script lang="ts">
   import { t } from '$lib/i18n/index.svelte';
-  import { dismissToast, toasts, type Toast } from '$lib/toast.svelte';
+  import { onMount } from 'svelte';
+  import { dismissToast, toastDock, toasts, type Toast } from '$lib/toast.svelte';
   import Icon from './Icon.svelte';
+
+  let { docked = false }: { docked?: boolean } = $props();
+
+  onMount(() => {
+    if (!docked) return;
+    toastDock.count += 1;
+    return () => {
+      toastDock.count -= 1;
+    };
+  });
 
   const icons = { success: 'check', info: 'info', error: 'alert' };
 
@@ -11,18 +22,20 @@
   }
 </script>
 
-<div class="toasts">
-  {#each toasts as item (item.id)}
-    <div class="toast {item.kind}" role={item.kind === 'error' ? 'alert' : 'status'}>
-      <span class="mark"><Icon name={icons[item.kind]} size={20} stroke={2} /></span>
-      <span class="text">{item.text}</span>
-      {#if item.action}
-        <button class="btn ghost action" type="button" onclick={() => runAction(item)}>{item.action.label}</button>
-      {/if}
-      <button class="btn icon ghost close" type="button" aria-label={t('common.close')} onclick={() => dismissToast(item.id)}><Icon name="close" size={16} stroke={2} /></button>
-    </div>
-  {/each}
-</div>
+{#if docked ? toasts.length > 0 : toastDock.count === 0}
+  <div class="toasts" class:docked>
+    {#each toasts as item (item.id)}
+      <div class="toast {item.kind}" role={item.kind === 'error' ? 'alert' : 'status'}>
+        <span class="mark"><Icon name={icons[item.kind]} size={20} stroke={2} /></span>
+        <span class="text">{item.text}</span>
+        {#if item.action}
+          <button class="btn ghost action" type="button" onclick={() => runAction(item)}>{item.action.label}</button>
+        {/if}
+        <button class="btn icon ghost close" type="button" aria-label={t('common.close')} onclick={() => dismissToast(item.id)}><Icon name="close" size={16} stroke={2} /></button>
+      </div>
+    {/each}
+  </div>
+{/if}
 
 <style>
   .toasts {
@@ -35,6 +48,13 @@
     flex-direction: column;
     gap: 8px;
     pointer-events: none;
+  }
+
+  .toasts.docked {
+    position: static;
+    flex: none;
+    align-self: flex-end;
+    width: min(380px, 100%);
   }
 
   .toast {

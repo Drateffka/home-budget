@@ -6,6 +6,7 @@
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from '$lib/components/Icon.svelte';
+  import Toasts from '$lib/components/Toasts.svelte';
   import { toast } from '$lib/toast.svelte';
 
   let accounts = $state<Account[]>([]);
@@ -214,6 +215,7 @@
 
 {#if editor}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && (editor = null)}>
+    <Toasts docked />
     <form class="dialog" aria-label={editor.id === null ? t('accounts.new') : t('accounts.edit')} onsubmit={(e) => { e.preventDefault(); saveAccount(); }}>
       <h2>{editor.id === null ? t('accounts.new') : t('accounts.edit')}</h2>
       <label class="field">{t('accounts.name')}<input class="input" bind:value={editor.form.name} required /></label>
@@ -393,8 +395,10 @@
     inset: 0;
     background: var(--scrim);
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 12px;
     z-index: 50;
     padding: 24px;
   }
@@ -402,6 +406,8 @@
   .dialog {
     width: 520px;
     max-width: 100%;
+    min-height: 0;
+    overflow-y: auto;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius);

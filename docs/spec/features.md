@@ -50,7 +50,7 @@ Items:
 
 ### Notifications (toasts)
 
-- One shared toast stack in the bottom-right corner, above everything, newest on top, at most 3 at a time.
+- One shared toast stack in the bottom-right corner, above everything, newest on top, at most 3 at a time. While a modal dialog is open (quick-add, account editor) the stack moves into the dialog's scrim, top-right above the dialog; the dialog shrinks (its body scrolls) to make room, so toasts never cover its controls (Save, Save and add another, Delete, close) at any window size down to 960x640.
 - Success (backup made, backup restored, CSV exported with the file path, NBP rates fetched with their date, settings saved, plan copied, account saved) and info ("Previous month has no plan") toasts disappear after about 4 seconds; errors from these actions stay until closed with the close button.
 - A toast can carry one action button (used by undo, BBB-026). Inline validation errors inside dialogs stay where they are.
 

@@ -5,6 +5,7 @@
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from './Icon.svelte';
+  import Toasts from './Toasts.svelte';
 
   const editing = app.quickAdd.editing;
 
@@ -199,6 +200,7 @@
 <svelte:window onresize={placeSuggestions} />
 
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeQuickAdd()}>
+  <Toasts docked />
   <div class="dialog" role="dialog" aria-modal="true" aria-label={editing ? t('tx.edit') : t('tx.new')} tabindex="-1" onkeydown={onKeydown}>
     <div class="head">
       <h2>{editing ? t('tx.edit') : t('tx.new')}</h2>
@@ -369,8 +371,10 @@
     inset: 0;
     background: var(--scrim);
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 12px;
     z-index: 50;
     padding: 16px;
   }
@@ -379,6 +383,7 @@
     width: 560px;
     max-width: 100%;
     max-height: 100%;
+    min-height: 0;
     background: var(--surface);
     border: 1px solid var(--line);
     border-radius: var(--radius);

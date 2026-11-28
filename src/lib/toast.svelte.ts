@@ -12,6 +12,8 @@ const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
 export const toasts = $state<Toast[]>([]);
 
+export const toastDock = $state({ count: 0 });
+
 function show(kind: ToastKind, text: string, options: { action?: ToastAction; duration?: number } = {}) {
   const id = nextId++;
   toasts.unshift({ id, kind, text, action: options.action ?? null });
