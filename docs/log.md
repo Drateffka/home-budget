@@ -296,3 +296,10 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - Paths verified against the code: identifier `com.badboybudget.app` (Tauri `app_data_dir`), backups and exports under `document_dir()/Bad Boy Budget/{backups,export}/<profile id>/`, custom backup folder plus `<profile id>` subfolder. Not verified on a Mac: the exact `.dmg` file name, the Gatekeeper flow and a possible Documents-access prompt.
 - Tester retest at `b45002a`: cargo 67/67, E2E 103/103 in batches. TST-011 to TST-015, BBB-026, BBB-029 and BBB-072 Done. TST-016 (P3, month heading and list out of sync after a failed load) recorded, not blocking. Phase 3 waits for the owner: the 0.0.3 installer check (BBB-027, release bundle not built yet because of low memory) and the first push and tag (BBB-023).
 
+## 2026-11-28 (owner test of 0.0.3)
+
+- Owner checks passed: TST-009 quick add fits the real window, TST-010 window above the taskbar, profiles (wizard, export, import, delete), undo, search across all months, backup folder.
+- BBB-027 Done: the installer works; it stays in English after choosing Polish (TST-017), which the owner accepts for now.
+- To fix before the first push (BBB-023): TST-018 (quick-add hint replaced by shortcuts on the buttons), TST-019 (Exchange rates moved out of CSV export, next to Modules), TST-020 (KPI bar wraps when the net worth value is long).
+- BBB-073 (own profile photo) added to phase 4.
+

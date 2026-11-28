@@ -362,7 +362,7 @@ Found by reading the code, then reproduced with E2E on 2026-11-28. Column "Resul
 | D-03 | Transactions | Saving an edit recomputes `rate_to_base` from today's rate table, so editing only the description of an old EUR transaction can change its historical base value (conflicts with ADR-0003 intent). | EUR expense on day D with rate 4,30; add a manual rate 5,00 for day D; edit the description; check KPI for that month. | DAT-05 | confirmed, TST-005 |
 | D-04 | Categories | Settings counts usage only from transactions, so a category with budget plans shows a delete button that then fails with "category in use". | Plan 100 for a new category, no transactions, delete it. | CAT-06 | confirmed, TST-006 |
 | D-05 | Accounts | Duplicate account name hits the `UNIQUE` constraint and the UI shows the raw SQLite message inside "error.generic". | Create two accounts named "PKO". | ACC-03 | confirmed, TST-007 |
-| D-06 | Backups | A `-before-restore` file made today counts as today's daily backup, so no regular daily backup is made that day. | Restore something, restart. | BAK-01 | not tested yet |
+| D-06 | Backups | A `-before-restore` file made today counts as today's daily backup, so no regular daily backup is made that day. | Restore something, restart. | BAK-01 | still true in 0.0.3; accepted as designed together with "a manual backup counts as the day's backup" (log 2026-11-28) |
 | D-07 | Settings | Load errors of recurring rules and backups are not caught; the lists just stay empty with no message. | Follows from D-02. | CAT-09 | confirmed, part of TST-004 |
 | D-08 | Budget | "Copy from previous month" has no overwrite confirmation and wipes the plan when the previous month is empty. | Plan Food 500, previous month empty, click copy. | BUD-03 | confirmed, TST-008 |
 
@@ -370,8 +370,8 @@ Found by reading the code, then reproduced with E2E on 2026-11-28. Column "Resul
 
 | ID | Question |
 |---|---|
-| Q-01 | Undo after delete is an acceptance criterion of the Month view but planned only for BBB-026. Test as "not in v0.0.2"? |
-| Q-02 | Global search (all months) and "account without transactions can be deleted" are planned for BBB-025 and BBB-028. Same as above? |
+| Q-01 | Undo after delete is an acceptance criterion of the Month view but planned only for BBB-026. Test as "not in v0.0.2"? Resolved: delivered in 0.0.3 (BBB-026). |
+| Q-02 | Global search (all months) and "account without transactions can be deleted" are planned for BBB-025 and BBB-028. Same as above? Resolved: delivered in 0.0.3. |
 | Q-03 | Should an archived account with a non-zero balance still count into net worth? Today it does. |
 | Q-04 | Should transactions dated before an account's opening date be allowed? |
 | Q-05 | When a generated recurring transaction is edited (e.g. new rent amount), should the rule change for the future? Today only the original template is used. |

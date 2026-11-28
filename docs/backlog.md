@@ -83,7 +83,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first | Done |
 | BBB-025 | Search across all months | S | Search in the Month view can switch to "all months" and shows the month of each result | Done |
 | BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds | Done |
-| BBB-027 | Polish installer | S | The Windows installer and uninstaller speak Polish (English selectable) | In test |
+| BBB-027 | Polish installer | S | The Windows installer and uninstaller speak Polish (English selectable) | Done |
 | BBB-028 | Account safeguards | S | Archiving an account with a non-zero balance warns; an account without transactions can be deleted | Done |
 | BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) | Done |
 | BBB-030 | Fixes from the v0.0.2 manual test | - | All TST items found in v0.0.2 are fixed or moved | Done |
@@ -97,6 +97,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
 | BBB-065 | In-app help | M | Opened only on demand from a question-mark icon in the corner (never pops up by itself). Two tabs in Polish and English: "What's new" with the changes of the current version (from the version history, latest first) and a short tour of a few steps with screenshots or mockups showing what the app can do (quick add, month view, budget, dashboard, accounts, settings and backups); steps can be browsed forwards and back and closed at any time. A small dot on the icon after an update until "What's new" is opened | To do |
+| BBB-073 | Profile photo | S | Besides the Odi avatars and initials, a profile can use the user's own picture (choose an image file, crop to a circle, stored inside the profile so export/import keeps it); shown in the picker and the sidebar | To do |
 | BBB-031 | Mockups: Properties, Asset detail, Bills control | M | Screens drawn on the design canvas in "Sage" and accepted | To do |
 | BBB-032 | Assets management | M | With the Properties module on: add/edit/archive properties with kind, role (own use / rental), purchase date and price, notes | To do |
 | BBB-033 | Asset valuations | S | Valuation history per asset; latest value counts into net worth | To do |
@@ -186,6 +187,10 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-014 | Undo of a deleted account bypasses the case-insensitive unique name rule | 0.0.3 | 0.0.3 | Done |
 | TST-015 | All-months search hangs without a message when the search command fails | 0.0.3 | 0.0.3 | Done |
 | TST-016 | After a failed month load the heading and the list show different months | 0.0.3 | | To do |
+| TST-017 | Installer stays in English after choosing Polish in its language selector | 0.0.3 | | To do |
+| TST-018 | Quick-add shortcut hint wraps in the middle of "Ctrl+Enter adds another" | 0.0.3 | | To do |
+| TST-019 | "Exchange rates" sits inside the CSV export section of Settings | 0.0.3 | | To do |
+| TST-020 | KPI bar wraps into two rows when the net worth value is long | 0.0.3 | | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
@@ -282,6 +287,35 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** Month view; make the month load fail (backend error); click Next month, then Previous month.
 - **Expected:** the heading stays on the month whose rows are shown (or the list is cleared), and Previous goes back one month.
 - **Actual:** the heading shows the new month while the list keeps the old rows; the next Previous click jumps two months.
+
+### TST-017 (P3, BBB-027)
+
+- **Found by:** the owner, installer test of 0.0.3, 2026-11-28.
+- **Steps:** run `Bad Boy Budget_0.0.3_x64-setup.exe`; the first screen is in English; choose Polish in the language selector.
+- **Expected:** the next installer screens are in Polish.
+- **Actual:** the installer stays in English. The owner accepts this for 0.0.3 (not blocking).
+
+### TST-018 (P3, BBB-012)
+
+- **Found by:** the owner, 2026-11-28.
+- **Steps:** open quick add (N) in the default window.
+- **Expected:** the shortcut hint fits or is not needed.
+- **Actual:** "Enter zapisuje · Ctrl+Enter dodaje kolejną · Esc zamyka" does not fit in one line and breaks between "Ctrl+Enter" and "dodaje".
+- **Owner's decision:** remove the hint line; show the shortcuts in brackets on the buttons instead, e.g. "Zapisz (Enter)" and "Dodaj kolejną (Ctrl+Enter)"; no Esc label (both languages).
+
+### TST-019 (P3, BBB-018)
+
+- **Found by:** the owner, 2026-11-28.
+- **Steps:** Settings; look for the exchange rates (NBP) settings.
+- **Expected:** "Exchange rates" is its own group next to Modules (owner: it belongs with the modules).
+- **Actual:** "Exchange rates" is shown inside the "CSV export" section, where it does not belong.
+
+### TST-020 (P3, BBB-009)
+
+- **Found by:** the owner, 2026-11-28.
+- **Steps:** Month view for November 2026 with the owner's data (long net worth value).
+- **Expected:** the top bar stays one row while there is room (there is plenty of space between the month name and the arrows).
+- **Actual:** the bar wraps into two rows and becomes needlessly tall; other months with shorter values stay in one row. The KPI values should shrink or the layout should use the free space before wrapping.
 
 ## Ideas (not planned yet)
 
