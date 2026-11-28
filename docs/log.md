@@ -238,3 +238,17 @@ None of the first candidates were accepted. New candidates based on the owner's 
   - NSIS: `languages: ["Polish", "English"]` and `displayLanguageSelector: true`. Both the installer and the uninstaller open with a language dialog that preselects the Windows display language, or Polish when that is neither. The choice is stored in `HKCU` (`Installer Language` under the product key), so the uninstaller remembers it. The standard NSIS pages use NSIS's built-in Polish texts. Tauri ships its own extra strings (reinstall/maintenance page, "Create desktop shortcut", "Delete the application data" in the uninstaller, app-running and WebView2 messages) only in English, so they are translated in `src-tauri/nsis/Polish.nsh` (`customLanguageFiles`). That file is UTF-8 without a BOM, because Tauri adds its own and a second one breaks `makensis`. It uses `${PRODUCTNAME}` instead of `{{product_name}}`, because custom files are copied without templating.
   - WiX: `language: ["pl-PL", "en-US"]` builds two MSIs from one compile (one extra `light` link, a few seconds).
 - **Output** (`npm run tauri build`, in `src-tauri/target/release/bundle/`): `nsis/Bad Boy Budget_<version>_x64-setup.exe` (Polish + English, about 3 MB), `msi/Bad Boy Budget_<version>_x64_pl-PL.msi` and `msi/Bad Boy Budget_<version>_x64_en-US.msi` (about 4 MB each). The `-setup.exe` is the file to give the family. See the ADR-0013 amendment.
+
+## 2026-11-28 (BBB-023, v0.0.3)
+
+- **Version 0.0.3:** bumped in `package.json` (and `package-lock.json`), `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` (and `Cargo.lock`). There is a Polish entry in `docs/version-history.txt` covering the fixes TST-003 to TST-010 and the phase 3 features (profiles, profile export/import/delete, onboarding wizard, search across all months, undo after delete, account safeguards, backup folder choice, toasts, Polish installer). "W planach" now lists the remaining phases by version.
+- **Release prepared, not pushed:** [release/v0.0.3.md](release/v0.0.3.md) holds the GitHub release notes and the owner's checklist: `git push origin main`, `git tag v0.0.3`, `git push origin v0.0.3`, the expected draft-release assets (`-setup.exe`, two MSIs, macOS `.dmg`) and what to verify. No push or tag was made. `main` is 36 commits ahead of `origin/main`.
+- **Release workflow review:** no changes to `.github/workflows/release.yml`.
+  - `npm ci` works with the lock file, including `@playwright/test`, which installs no browsers.
+  - `cargo test` runs before the frontend build. This is fine: checked locally with `build/` removed, the test build compiles, because the dev profile does not embed `frontendDist`.
+  - `tauri-action` builds the NSIS setup and both WiX MSIs from `bundle.windows`. `src-tauri/nsis/Polish.nsh` is tracked.
+  - Node `lts/*` and Rust stable are fine for Vite 8 and edition 2024.
+  - The macOS job stays in the matrix, although the Mac install check moved to phase 10 (BBB-021).
+  - Open points:
+    - A manual `workflow_dispatch` run from `main` would create a draft release for the tag name `main`. Using `tagName: v__VERSION__` would avoid this.
+    - The BBB-023 "Done when" still mentions installing on a MacBook, which now belongs to BBB-021.

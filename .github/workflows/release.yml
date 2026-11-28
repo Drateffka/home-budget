@@ -44,8 +44,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Bad Boy Budget ${{ github.ref_name }}"
+          tagName: v__VERSION__
+          releaseName: "Bad Boy Budget v__VERSION__"
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

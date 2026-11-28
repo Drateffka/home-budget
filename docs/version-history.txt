@@ -1,6 +1,30 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
+Wersja 0.0.3 (28.11.2026)
+-------------------------
+Poprawki po testach wersji 0.0.2:
+- Transakcje cykliczne: zatwierdzenie lub pominięcie późniejszego terminu w ramce "Do potwierdzenia" nie usuwa już wcześniejszych, nadal oczekujących terminów.
+- Kategorii używanej przez transakcję cykliczną nie da się już usunąć (zamiast tego jest archiwizacja lub scalanie), więc transakcje cykliczne nie psują się po cichu. Błędy wczytywania listy cyklicznych są teraz pokazywane.
+- Edycja transakcji (opis, kategoria, kwota) nie zmienia już zapisanego kursu waluty. Kurs liczy się na nowo tylko po zmianie daty lub konta.
+- Kategoria, która ma tylko plan budżetu (bez transakcji), nie pokazuje już przycisku "Usuń", który kończył się błędem; jest archiwizacja i scalanie.
+- Próba dodania drugiego konta o tej samej nazwie pokazuje zrozumiały komunikat zamiast błędu bazy danych.
+- "Kopiuj plan z poprzedniego miesiąca" i "Ustaw według średniej" pytają o potwierdzenie, zanim nadpiszą istniejący plan. Gdy poprzedni miesiąc nie ma planu, pojawia się komunikat, a bieżący plan zostaje bez zmian.
+- Okno szybkiego dodawania jest niższe i mieści się w oknie aplikacji; przy małym oknie przewija się tylko środek, a przycisk "Zapisz" jest zawsze widoczny.
+- Okno aplikacji przy starcie mieści się na ekranie i nie chowa się pod paskiem zadań; na małych ekranach otwiera się zmaksymalizowane.
+
+Nowe funkcje:
+- Profile: przy starcie wybór profilu (kafelki z awatarem i nazwą, jak w Netflixie) i "Dodaj profil". Każdy profil ma osobne dane, kopie zapasowe i eksporty. Przełączanie profilu z paska bocznego; w Ustawieniach można wyłączyć wybór profilu przy starcie (wtedy otwiera się ostatni profil).
+  - Dotychczasowe dane z wersji 0.0.2 przenoszą się automatycznie do pierwszego profilu, razem ze starymi kopiami zapasowymi.
+- Eksport profilu do jednego pliku (.bbb), import takiego pliku jako nowego profilu oraz usuwanie profilu (po wpisaniu jego nazwy; przed usunięciem robi się ostatnia kopia zapasowa).
+- Kreator pierwszego uruchomienia dla nowego profilu: waluta główna, pierwsze konta z saldami początkowymi, przegląd domyślnych kategorii. Aplikacji można używać od razu, bez wchodzenia w Konta.
+- Wyszukiwarka w widoku Miesiąc może szukać we wszystkich miesiącach (opis, kategoria, konto, kwota); wyniki są pogrupowane według miesięcy.
+- Cofnij po usunięciu: po usunięciu transakcji, konta lub kategorii przez kilka sekund widać przycisk "Cofnij".
+- Ochrona kont: archiwizacja konta z saldem innym niż zero wymaga potwierdzenia; konto bez transakcji można całkiem usunąć.
+- Wybór folderu kopii zapasowych w Ustawieniach (np. OneDrive), z opcją skopiowania istniejących kopii i powrotu do folderu domyślnego.
+- Wyraźne powiadomienia w rogu okna po udanych akcjach (kopia zrobiona, eksport, pobranie kursów, zapis ustawień); błędy zostają widoczne, aż się je zamknie.
+- Instalator i deinstalator Windows po polsku (z możliwością wyboru angielskiego). Do pobrania jest plik "Bad Boy Budget_0.0.3_x64-setup.exe"; pliki MSI są dostępne osobno po polsku i po angielsku.
+
 Wersja 0.0.2 (28.11.2026)
 -------------------------
 Poprawki po pierwszych testach:
@@ -36,6 +60,10 @@ Pierwsza wersja aplikacji (fundament):
 
 W planach
 ---------
-- Import plików CSV z banków (po otrzymaniu przykładowych formatów).
-- Moduły: Nieruchomości, Pojazdy, Pożyczki i leasing, Cele; kontrola rachunków.
-- Import starego pliku Excel.
+- 0.1.0: majątek i nieruchomości (koszty i przychody każdej nieruchomości).
+- 0.2.0: kontrola rachunków (zapłacone / brakujące / nietypowa kwota dla każdej nieruchomości).
+- 0.3.0: pojazdy (koszty, spalanie, przypomnienia o ubezpieczeniu i przeglądzie).
+- 0.4.0: pożyczki, leasing i majątek netto.
+- 0.5.0: cele, tagi, raporty i prognoza salda.
+- 0.6.0: import plików CSV z banków (po otrzymaniu przykładowych formatów) i import starego pliku Excel.
+- 1.0.0: wersja dla macOS sprawdzona na MacBooku, aktualizacje, pomoc w aplikacji.
