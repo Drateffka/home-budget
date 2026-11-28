@@ -149,3 +149,7 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - **Categories used by recurring rules:** a category referenced by a recurring rule template counts as used. `delete_category` refuses it with `category_in_use`; `list_categories` returns a separate `rules` count and Settings offers Archive/Merge instead of Delete when `usage` or `rules` is above 0. `merge_category` rewrites the template category ids to the target ([ADR-0011](decisions/ADR-0011-editable-names.md)).
 - **Broken rules no longer hide the list:** a rule whose category or account no longer exists is listed with an empty name (account currency falls back to the base currency) instead of failing `list_recurring` and `pending_recurring`.
 - **Load errors are shown:** Settings > Recurring transactions and the Month "To confirm" box show the translated error when loading fails; an error from the automatic generation at startup is shown in the Month "To confirm" box.
+
+## 2026-11-28 (TST-005)
+
+- **Rate kept on edit:** updating a transaction keeps its stored `rate_to_base` unless the date or the account (and therefore its currency) changed. Changing only the description, category, amount, lines or transfer target keeps the original rate; changing the date or account recaptures the rate for the new date and currency, failing with `missing_rate` if none exists. Creating a transaction is unchanged ([ADR-0003](decisions/ADR-0003-exchange-rate-history.md), amendment 2026-11-28).

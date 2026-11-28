@@ -21,6 +21,10 @@ Excel keeps one current rate per currency and multiplies every base-currency val
 - Net-worth valuation shows the currency effect, which can be displayed separately.
 - If a rate for a given day is missing, the latest earlier one is used. If there is none, the app asks for it.
 
+## Amendments (2026-11-28)
+
+- **Editing a transaction (TST-005):** an update keeps the stored `rate_to_base` unless the date or the account (`account_id`, and therefore its currency) changed. Changing only the description, category, amount, lines or transfer target keeps the original rate. When the date or the account changes, the rate is captured again for the new date and currency, as when creating a transaction; if no rate exists, the save fails with `missing_rate`.
+
 ## Alternatives
 
 - Keep a single current rate (Excel behaviour): simpler but rewrites history. Rejected.

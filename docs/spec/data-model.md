@@ -100,7 +100,7 @@ Investment accounts get market-value updates in `account_valuations(account_id, 
 | to_account_id | INTEGER NULL FK | transfer only |
 | amount | INTEGER > 0 | total, in the `account_id` currency |
 | amount_to | INTEGER NULL | transfer only: amount in the `to_account_id` currency (= amount for the same currency) |
-| rate_to_base | REAL | rate of the `account_id` currency to base on `date` |
+| rate_to_base | REAL | rate of the `account_id` currency to base on `date`; captured on create and recaptured on edit only when `date` or `account_id` changes (ADR-0003) |
 | recurring_id | INTEGER NULL FK -> recurring_rules | |
 | import_batch_id | INTEGER NULL | to undo an import |
 | created_at, updated_at | TEXT | |
@@ -286,7 +286,7 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
   plus transfer lines with `to_account_id = A` (split principal parts).
 - **Opening balance of A for month M** = `opening_balance` + net movement from `opening_date` to the day before the 1st of M.
 - **Closing balance of A for month M** = opening balance(M) + net movement in M.
-- **Base value of a transaction** = `amount x rate_to_base`. Stored once; never changes when rates are updated.
+- **Base value of a transaction** = `amount x rate_to_base`. Stored once; never changes when rates are updated. Editing keeps `rate_to_base` unless the date or account changes.
 - **Base valuation of a balance on day d** = balance x `rate(account currency, d)`.
 - **Income / operating expenses / capital expenses of a period** = sum of `base(line amount)` of lines by category kind and class, dated in the period. Transfers are excluded.
 - **Monthly result** = income - operating expenses (ADR-0009).

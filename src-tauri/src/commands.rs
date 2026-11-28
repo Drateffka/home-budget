@@ -479,14 +479,13 @@ pub fn list_transactions(state: State<Db>, month: String) -> Res<Vec<Transaction
     })
 }
 
-fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Res<(f64, Option<i64>)> {
+fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Res<(String, Option<i64>)> {
     if input.amount <= 0 {
         return Err("amount_positive".into());
     }
     let currency: String = conn
         .query_row("SELECT currency FROM accounts WHERE id = ?1", params![input.account_id], |r| r.get(0))
         .map_err(|_| "account_required".to_string())?;
-    let rate = db::rate_to_base(conn, &currency, &input.date).map_err(err)?.ok_or("missing_rate")?;
     match input.kind.as_str() {
         "transfer" => {
             let to = input.to_account_id.ok_or("to_account_required")?;
@@ -500,7 +499,7 @@ fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Res<(f64
             if amount_to <= 0 {
                 return Err("amount_positive".into());
             }
-            Ok((rate, Some(amount_to)))
+            Ok((currency, Some(amount_to)))
         }
         "income" | "expense" => {
             if input.lines.is_empty() || input.lines.iter().any(|l| l.amount <= 0 || l.category_id.is_none()) {
@@ -518,14 +517,29 @@ fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Res<(f64
                     return Err("category_kind_mismatch".into());
                 }
             }
-            Ok((rate, None))
+            Ok((currency, None))
         }
         _ => Err("invalid_kind".into()),
     }
 }
 
 pub fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
-    let (rate, amount_to) = validate_transaction(conn, input)?;
+    let (currency, amount_to) = validate_transaction(conn, input)?;
+    let kept_rate: Option<f64> = match id {
+        Some(id) => conn
+            .query_row(
+                "SELECT rate_to_base FROM transactions WHERE id = ?1 AND date = ?2 AND account_id = ?3",
+                params![id, input.date, input.account_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?,
+        None => None,
+    };
+    let rate = match kept_rate {
+        Some(rate) => rate,
+        None => db::rate_to_base(conn, &currency, &input.date).map_err(err)?.ok_or("missing_rate")?,
+    };
     let tx = conn.transaction().map_err(err)?;
     let to_account = if input.kind == "transfer" { input.to_account_id } else { None };
     let id = match id {
@@ -958,6 +972,71 @@ mod tests {
         merge(&mut conn, food, irregular).unwrap();
         assert_eq!(rule_categories(&conn), vec![Some(irregular)]);
         remove_category(&mut conn, food).unwrap();
+    }
+
+    fn stored_rate(conn: &Connection, id: i64) -> f64 {
+        conn.query_row("SELECT rate_to_base FROM transactions WHERE id = ?1", params![id], |r| r.get(0)).unwrap()
+    }
+
+    fn eur_expense(conn: &Connection) -> TransactionInput {
+        let food = category(conn, "Jedzenie");
+        TransactionInput {
+            kind: "expense".into(),
+            date: "2026-02-10".into(),
+            description: "Lunch".into(),
+            account_id: 2,
+            to_account_id: None,
+            amount: 1000,
+            amount_to: None,
+            lines: vec![LineInput { amount: 1000, category_id: Some(food), asset_id: None }],
+        }
+    }
+
+    #[test]
+    fn edit_keeps_rate_unless_date_or_account_changes() {
+        let mut conn = setup();
+        let mut input = eur_expense(&conn);
+        let id = write_transaction(&mut conn, None, &input).unwrap();
+        assert_eq!(stored_rate(&conn, id), 4.0);
+        conn.execute("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-02-10', 5.0)", []).unwrap();
+
+        input.description = "Dinner".into();
+        write_transaction(&mut conn, Some(id), &input).unwrap();
+        assert_eq!(stored_rate(&conn, id), 4.0);
+
+        input.amount = 2000;
+        input.lines[0].amount = 2000;
+        write_transaction(&mut conn, Some(id), &input).unwrap();
+        assert_eq!(stored_rate(&conn, id), 4.0);
+        assert_eq!(summary(&conn, "2026-02").unwrap().operating_expenses, 8000);
+
+        input.date = "2026-03-05".into();
+        write_transaction(&mut conn, Some(id), &input).unwrap();
+        assert_eq!(stored_rate(&conn, id), 4.5);
+    }
+
+    #[test]
+    fn edit_to_other_currency_account_recaptures_rate() {
+        let mut conn = setup();
+        let mut input = eur_expense(&conn);
+        let id = write_transaction(&mut conn, None, &input).unwrap();
+        input.account_id = 1;
+        write_transaction(&mut conn, Some(id), &input).unwrap();
+        assert_eq!(stored_rate(&conn, id), 1.0);
+    }
+
+    #[test]
+    fn edit_recapture_without_rate_fails() {
+        let mut conn = setup();
+        let mut input = eur_expense(&conn);
+        let id = write_transaction(&mut conn, None, &input).unwrap();
+        conn.execute("DELETE FROM exchange_rates WHERE currency = 'EUR'", []).unwrap();
+        input.description = "Dinner".into();
+        write_transaction(&mut conn, Some(id), &input).unwrap();
+        assert_eq!(stored_rate(&conn, id), 4.0);
+        input.date = "2026-02-11".into();
+        assert_eq!(write_transaction(&mut conn, Some(id), &input).unwrap_err(), "missing_rate");
+        assert_eq!(stored_rate(&conn, id), 4.0);
     }
 
     #[test]
