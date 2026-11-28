@@ -11,6 +11,7 @@ export class App {
   page!: Page;
   private browser: Browser | null = null;
   private process: ChildProcess | null = null;
+  env: Record<string, string> = {};
 
   constructor(readonly dataDir: string) {}
 
@@ -18,6 +19,7 @@ export class App {
     this.process = spawn(executable, [], {
       env: {
         ...process.env,
+        ...this.env,
         BBB_DATA_DIR: this.dataDir,
         WEBVIEW2_USER_DATA_FOLDER: join(this.dataDir, 'webview'),
         WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,

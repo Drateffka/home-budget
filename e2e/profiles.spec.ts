@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
@@ -315,4 +315,360 @@ test('PRF-09 a profile keeps its own language and theme', async ({ app }) => {
   await openProfile(page, 'Ola');
   await expect(sidebar(page).getByRole('link', { name: 'Ustawienia' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+async function useDialogPath(app: App, name = 'picked.bbb') {
+  const path = app.file(name);
+  app.env.BBB_E2E_DIALOG_PATH = path;
+  await app.restart();
+  return path;
+}
+
+function toast(page: Page, text: string | RegExp) {
+  return page.getByRole('status').filter({ hasText: text });
+}
+
+function errorToast(page: Page, text: string) {
+  return page.getByRole('alert').filter({ hasText: text });
+}
+
+function expectProfileFile(path: string) {
+  expect(existsSync(path)).toBe(true);
+  expect(existsSync(`${path}.part`)).toBe(false);
+  const bytes = readFileSync(path);
+  expect(bytes.subarray(0, 16).toString('latin1')).toBe('SQLite format 3\0');
+  const raw = bytes.readUInt16BE(16);
+  const pageSize = raw === 1 ? 65536 : raw;
+  expect(bytes.length).toBeGreaterThanOrEqual(pageSize * 2);
+  expect(bytes.length % pageSize).toBe(0);
+}
+
+async function openTileMenu(page: Page, name: string) {
+  await page.getByRole('button', { name: `Profile options: ${name}`, exact: true }).click();
+  const menu = page.getByRole('menu', { name: `Profile options: ${name}` });
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+function deleteDialog(page: Page) {
+  return page.getByRole('form', { name: 'Delete profile' });
+}
+
+function importDialog(page: Page) {
+  return page.getByRole('form', { name: 'Import profile' });
+}
+
+async function confirmDelete(page: Page, name: string) {
+  const dialog = deleteDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(`Type the profile name "${name}" to confirm`).fill(name);
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
+function beforeDeleteBackups(app: App, id: string) {
+  return files(profileFolder(app, 'backups', id)).filter((f) => /^backup-\d{4}-\d{2}-\d{2}-\d{6}-before-delete\.db$/.test(f));
+}
+
+async function seedProfile(page: Page) {
+  await startWithAccount(page, { name: 'PKO', balance: '1000' });
+  await addTransaction(page, { amount: '12', category: 'Food', description: 'Bread of A' });
+}
+
+async function expectSourceData(page: Page) {
+  await goTo(page, 'Accounts & rates');
+  await expect(page.locator('.card.account')).toHaveCount(1);
+  await expect(page.locator('.card.account', { hasText: 'PKO' })).toBeVisible();
+  await goTo(page, 'Month');
+  await expect(page.getByRole('button', { name: /Bread of A/ })).toHaveCount(1);
+}
+
+test('PRF-10 export a profile from the picker tile menu to a .bbb file; Esc and a click outside close the menu', async ({ app }) => {
+  await seedProfile(app.page);
+  const path = await useDialogPath(app);
+  const page = app.page;
+  await expect(pickerHeading(page)).toBeVisible();
+  let menu = await openTileMenu(page, 'My budget');
+  await expect(menu.getByRole('menuitem')).toHaveText(['Export profile', 'Delete profile']);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  menu = await openTileMenu(page, 'My budget');
+  await pickerHeading(page).click();
+  await expect(menu).toBeHidden();
+  menu = await openTileMenu(page, 'My budget');
+  await menu.getByRole('menuitem', { name: 'Export profile' }).click();
+  await expect(toast(page, `Profile exported to ${path}`)).toBeVisible();
+  await expect(menu).toBeHidden();
+  expectProfileFile(path);
+  await expect(pickerHeading(page)).toBeVisible();
+  expect(readRegistry(app).profiles).toHaveLength(1);
+});
+
+test('PRF-10b export the open profile from Settings > Current profile', async ({ app }) => {
+  await seedProfile(app.page);
+  const path = await useDialogPath(app);
+  await openProfileAfterRestart(app);
+  const page = app.page;
+  await addTransaction(page, { amount: '7', category: 'Food', description: 'Fresh tea' });
+  await goTo(page, 'Settings');
+  await page.getByRole('form', { name: 'Current profile' }).getByRole('button', { name: 'Export profile' }).click();
+  await expect(toast(page, `Profile exported to ${path}`)).toBeVisible();
+  expectProfileFile(path);
+  await expect(sidebar(page)).toBeVisible();
+});
+
+test('PRF-11 import an exported profile as a new profile with an edited name; data copied, source unchanged', async ({ app }) => {
+  await seedProfile(app.page);
+  const path = await useDialogPath(app);
+  await openProfileAfterRestart(app);
+  const page = app.page;
+  await goTo(page, 'Settings');
+  const current = page.getByRole('form', { name: 'Current profile' });
+  await current.getByRole('radio', { name: 'Odi, plum' }).click();
+  await current.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => lastProfile(app).avatar).toBe('odi-plum');
+  const source = lastProfile(app);
+  await current.getByRole('button', { name: 'Export profile' }).click();
+  await expect(toast(page, `Profile exported to ${path}`)).toBeVisible();
+  await switchProfile(page);
+
+  await page.getByRole('button', { name: 'Import profile', exact: true }).click();
+  const dialog = importDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Profile name')).toHaveValue('My budget');
+  await expect(dialog.getByRole('radio', { name: 'Odi, plum' })).toHaveAttribute('aria-checked', 'true');
+  await dialog.getByLabel('Profile name').fill('  ');
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Enter a name.');
+  expect(readRegistry(app).profiles).toHaveLength(1);
+  await dialog.getByLabel('Profile name').fill('Copy of budget');
+  await dialog.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(toast(page, 'Profile "Copy of budget" imported')).toBeVisible();
+  await expect(pickerHeading(page)).toBeVisible();
+  await expect(profileTile(page, 'Copy of budget')).toBeVisible();
+  await expect(profileTile(page, 'My budget')).toBeVisible();
+
+  const registry = readRegistry(app);
+  expect(registry.profiles).toHaveLength(2);
+  expect(registry.profiles.find((p) => p.id === source.id)).toEqual(source);
+  const copy = registry.profiles.find((p) => p.name === 'Copy of budget')!;
+  expect(copy.avatar).toBe('odi-plum');
+  expect(copy.id).not.toBe(source.id);
+  expect(existsSync(app.file('profiles', copy.id, 'budget.db'))).toBe(true);
+  expect(existsSync(path)).toBe(true);
+
+  await openProfile(page, 'Copy of budget');
+  await expect(sidebar(page).getByText('Copy of budget', { exact: true })).toBeVisible();
+  await expectSourceData(page);
+  await addTransaction(page, { amount: '3', category: 'Food', description: 'Only in the copy' });
+  await expect(page.getByRole('button', { name: /Only in the copy/ })).toHaveCount(1);
+
+  await switchProfile(page);
+  await openProfile(page, 'My budget');
+  await expect(sidebar(page).getByText('My budget', { exact: true })).toBeVisible();
+  await expectSourceData(page);
+  await expect(page.getByRole('button', { name: /Only in the copy/ })).toHaveCount(0);
+});
+
+test('PRF-12 importing a file that is not a Bad Boy Budget profile is refused and creates nothing', async ({ app }) => {
+  await startWithAccount(app.page);
+  const path = await useDialogPath(app);
+  const page = app.page;
+  await expect(pickerHeading(page)).toBeVisible();
+  for (const content of ['just some text, not a budget', '']) {
+    writeFileSync(path, content);
+    await page.getByRole('button', { name: 'Import profile', exact: true }).click();
+    await expect(errorToast(page, 'This file is not a Bad Boy Budget profile.').first()).toBeVisible();
+    await expect(importDialog(page)).toHaveCount(0);
+  }
+  expect(readRegistry(app).profiles).toHaveLength(1);
+  expect(readdirSync(app.file('profiles'))).toHaveLength(1);
+  await expect(page.getByRole('button', { name: /^Profile options: / })).toHaveCount(1);
+});
+
+test('PRF-12b importing a profile file from a newer app version is refused', async ({ app }) => {
+  await startWithAccount(app.page);
+  const path = await useDialogPath(app);
+  const page = app.page;
+  const menu = await openTileMenu(page, 'My budget');
+  await menu.getByRole('menuitem', { name: 'Export profile' }).click();
+  await expect(toast(page, `Profile exported to ${path}`)).toBeVisible();
+  const bytes = readFileSync(path);
+  bytes.writeUInt32BE(9999, 60);
+  writeFileSync(path, bytes);
+  await page.getByRole('button', { name: 'Import profile', exact: true }).click();
+  await expect(errorToast(page, 'This profile comes from a newer version of the app. Update the app first.')).toBeVisible();
+  await expect(importDialog(page)).toHaveCount(0);
+  expect(readRegistry(app).profiles).toHaveLength(1);
+  expect(readdirSync(app.file('profiles'))).toHaveLength(1);
+});
+
+test('PRF-13 delete a profile from the tile menu only after typing its exact name; a before-delete backup is kept', async ({ app }) => {
+  const page = app.page;
+  await startWithAccount(page);
+  await switchProfile(page);
+  await addProfile(page, { name: 'Kuba', avatar: 'Odi, blue', language: 'English' });
+  await createAccount(page, { name: 'Kuba bank', balance: '50' });
+  await expect(page.getByRole('form', { name: 'New account' })).toBeHidden();
+  const kuba = lastProfile(app);
+  await switchProfile(page);
+
+  let menu = await openTileMenu(page, 'Kuba');
+  await menu.getByRole('menuitem', { name: 'Delete profile' }).click();
+  const dialog = deleteDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Kuba');
+  const field = dialog.getByLabel('Type the profile name "Kuba" to confirm');
+  const remove = dialog.getByRole('button', { name: 'Delete', exact: true });
+  await expect(remove).toBeDisabled();
+  for (const typed of ['kuba', 'KUBA', 'Kub', 'Kuba ', ' Kuba']) {
+    await field.fill(typed);
+    await expect(remove).toBeDisabled();
+  }
+  await field.press('Enter');
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(profileTile(page, 'Kuba')).toBeVisible();
+  expect(existsSync(app.file('profiles', kuba.id))).toBe(true);
+  expect(beforeDeleteBackups(app, kuba.id)).toHaveLength(0);
+
+  menu = await openTileMenu(page, 'Kuba');
+  await menu.getByRole('menuitem', { name: 'Delete profile' }).click();
+  await expect(field).toHaveValue('');
+  await field.fill('Kuba');
+  await expect(remove).toBeEnabled();
+  await remove.click();
+  await expect(dialog).toBeHidden();
+
+  await expect.poll(() => beforeDeleteBackups(app, kuba.id)).toHaveLength(1);
+  const backup = join(profileFolder(app, 'backups', kuba.id), beforeDeleteBackups(app, kuba.id)[0]);
+  expectProfileFile(backup);
+  await expect(toast(page, `Profile "Kuba" deleted. Last backup: ${backup}`)).toBeVisible();
+  await expect(profileTile(page, 'Kuba')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Profile options: Kuba' })).toHaveCount(0);
+  await expect(profileTile(page, 'My budget')).toBeVisible();
+  expect(existsSync(app.file('profiles', kuba.id))).toBe(false);
+  const registry = readRegistry(app);
+  expect(registry.profiles.map((p) => p.name)).toEqual(['My budget']);
+  expect(registry.last_profile).not.toBe(kuba.id);
+
+  await openProfile(page, 'My budget');
+  await goTo(page, 'Accounts & rates');
+  await expect(page.locator('.card.account', { hasText: 'PKO' })).toBeVisible();
+  await app.restart();
+  await expect(profileTile(app.page, 'Kuba')).toHaveCount(0);
+  await expect(profileTile(app.page, 'My budget')).toBeVisible();
+});
+
+test('PRF-14 deleting the open profile from Settings closes it and returns to the picker', async ({ app }) => {
+  const page = app.page;
+  await startWithAccount(page);
+  await switchProfile(page);
+  await addProfile(page, { name: 'Second', avatar: 'Odi, mustard', language: 'English' });
+  await createAccount(page, { name: 'mBank', balance: '50' });
+  await expect(page.getByRole('form', { name: 'New account' })).toBeHidden();
+  const second = lastProfile(app);
+  await goTo(page, 'Settings');
+  await page.getByRole('form', { name: 'Current profile' }).getByRole('button', { name: 'Delete profile' }).click();
+  await expect(deleteDialog(page).getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
+  await confirmDelete(page, 'Second');
+
+  await expect(pickerHeading(page)).toBeVisible();
+  expect(beforeDeleteBackups(app, second.id)).toHaveLength(1);
+  const backup = join(profileFolder(app, 'backups', second.id), beforeDeleteBackups(app, second.id)[0]);
+  await expect(toast(page, `Profile "Second" deleted. Last backup: ${backup}`)).toBeVisible();
+  await expect(sidebar(page)).toHaveCount(0);
+  await expect(profileTile(page, 'Second')).toHaveCount(0);
+  await expect(profileTile(page, 'My budget')).toBeVisible();
+  expectProfileFile(backup);
+  expect(existsSync(app.file('profiles', second.id))).toBe(false);
+  const registry = readRegistry(app);
+  expect(registry.profiles.map((p) => p.name)).toEqual(['My budget']);
+  expect(registry.last_profile).not.toBe(second.id);
+  await openProfile(page, 'My budget');
+  await goTo(page, 'Accounts & rates');
+  await expect(page.locator('.card.account', { hasText: 'PKO' })).toBeVisible();
+});
+
+test('PRF-15 deleting the last profile shows the first-start screen with Import profile; the export can be imported there', async ({ app }) => {
+  await seedProfile(app.page);
+  const path = await useDialogPath(app);
+  await openProfileAfterRestart(app);
+  const page = app.page;
+  const profile = lastProfile(app);
+  await goTo(page, 'Settings');
+  const current = page.getByRole('form', { name: 'Current profile' });
+  await current.getByRole('button', { name: 'Export profile' }).click();
+  await expect(toast(page, `Profile exported to ${path}`)).toBeVisible();
+  await current.getByRole('button', { name: 'Delete profile' }).click();
+  await confirmDelete(page, 'My budget');
+
+  await expect(page.getByRole('button', { name: /^(Let's go|Zaczynamy)$/ })).toBeVisible();
+  expect(beforeDeleteBackups(app, profile.id)).toHaveLength(1);
+  const backup = join(profileFolder(app, 'backups', profile.id), beforeDeleteBackups(app, profile.id)[0]);
+  await expect(toast(page, `Profile "My budget" deleted. Last backup: ${backup}`)).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'English' })).toBeVisible();
+  await expect(page.getByRole('radio', { name: 'Polski' })).toBeVisible();
+  await expect(sidebar(page)).toHaveCount(0);
+  await expect(pickerHeading(page)).toHaveCount(0);
+  const importButton = page.getByRole('button', { name: /^(Import profile|Importuj profil)$/ });
+  await expect(importButton).toBeVisible();
+  expect(readRegistry(app).profiles).toHaveLength(0);
+  expect(existsSync(app.file('profiles', profile.id))).toBe(false);
+  expect(beforeDeleteBackups(app, profile.id)).toHaveLength(1);
+
+  await importButton.click();
+  const dialog = page.getByRole('form', { name: /^(Import profile|Import profilu)$/ });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel(/^(Profile name|Nazwa profilu)$/)).toHaveValue('My budget');
+  await dialog.getByRole('button', { name: /^(Import|Importuj)$/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect(pickerHeading(page)).toBeVisible();
+  await expect(profileTile(page, 'My budget')).toBeVisible();
+  const registry = readRegistry(app);
+  expect(registry.profiles).toHaveLength(1);
+  expect(registry.profiles[0].id).not.toBe(profile.id);
+  await openProfile(page, 'My budget');
+  await expectSourceData(page);
+});
+
+test('PRF-16 legacy migration moves pre-profile backups into the migrated profile backups folder', async ({ app }) => {
+  await startWithAccount(app.page, { name: 'Legacy bank', balance: '321' });
+  const source = lastProfile(app);
+  await app.close();
+
+  const sourceDb = app.file('profiles', source.id, 'budget.db');
+  for (const suffix of ['', '-wal', '-shm']) {
+    if (existsSync(sourceDb + suffix)) copyFileSync(sourceDb + suffix, app.file(`budget.db${suffix}`));
+  }
+  rmSync(app.file('profiles.json'));
+  rmSync(app.file('Bad Boy Budget'), { recursive: true, force: true });
+  const legacy = app.file('Bad Boy Budget', 'backups');
+  mkdirSync(join(legacy, 'older'), { recursive: true });
+  const moved = ['backup-2026-01-01-120000.db', 'backup-2026-02-01-120000.db', 'manual-copy.db'];
+  for (const name of moved) copyFileSync(sourceDb, join(legacy, name));
+  writeFileSync(join(legacy, 'notes.txt'), 'keep me');
+  copyFileSync(sourceDb, join(legacy, 'older', 'backup-2025-12-01-120000.db'));
+  const size = statSync(sourceDb).size;
+  rmSync(app.file('profiles'), { recursive: true, force: true });
+
+  await app.launch();
+  const registry = readRegistry(app);
+  expect(registry.profiles).toHaveLength(1);
+  const migrated = registry.profiles[0];
+  const target = profileFolder(app, 'backups', migrated.id);
+  expect(files(target).sort()).toEqual([...moved].sort());
+  for (const name of moved) expect(statSync(join(target, name)).size).toBe(size);
+  expect(files(legacy).sort()).toEqual([migrated.id, 'notes.txt', 'older'].sort());
+  expect(files(join(legacy, 'older'))).toEqual(['backup-2025-12-01-120000.db']);
+  expect(existsSync(app.file('budget.db'))).toBe(false);
+
+  await openProfile(app.page, 'My budget');
+  await goTo(app.page, 'Accounts & rates');
+  await expect(app.page.locator('.card.account', { hasText: 'Legacy bank' })).toBeVisible();
+  await expect.poll(() => files(target).filter((f) => f.startsWith('backup-')).length).toBe(3);
+  await goTo(app.page, 'Settings');
+  await expect(app.page.locator('.backup')).toHaveCount(3);
 });
