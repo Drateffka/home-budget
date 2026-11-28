@@ -235,6 +235,14 @@
           <input type="checkbox" checked={app.settings[`module_${module}`] === '1'} onchange={(e) => saveSetting(`module_${module}`, e.currentTarget.checked ? '1' : '0')} />
         </label>
       {/each}
+      <h2 class="sub">{t('settings.rates')}</h2>
+      <label class="toggle">
+        <span>
+          <strong>{t('settings.nbp_auto')}</strong>
+          <small class="muted">{t('settings.nbp_auto_hint')}</small>
+        </span>
+        <input type="checkbox" checked={app.settings.nbp_enabled === '1'} onchange={(e) => saveSetting('nbp_enabled', e.currentTarget.checked ? '1' : '0')} />
+      </label>
     </section>
   </div>
 
@@ -382,14 +390,6 @@
         <button class="btn primary" type="button" onclick={exportCsv}><Icon name="export" size={16} />{t('settings.export')}</button>
         <button class="btn" type="button" onclick={() => api.openFolder('export')}>{t('settings.open_folder')}</button>
       </div>
-      <h2 class="sub">{t('settings.rates')}</h2>
-      <label class="toggle">
-        <span>
-          <strong>{t('settings.nbp_auto')}</strong>
-          <small class="muted">{t('settings.nbp_auto_hint')}</small>
-        </span>
-        <input type="checkbox" checked={app.settings.nbp_enabled === '1'} onchange={(e) => saveSetting('nbp_enabled', e.currentTarget.checked ? '1' : '0')} />
-      </label>
       <div class="row">
         <span data-tooltip={t('common.coming_soon')}><button class="btn" type="button" disabled>{t('settings.import_excel')}</button></span>
       </div>
