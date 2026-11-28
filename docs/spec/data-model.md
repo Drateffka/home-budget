@@ -74,7 +74,9 @@
 | purchase_price | INTEGER NULL | |
 | currency | TEXT FK -> currencies | |
 | notes | TEXT | |
-| archived_at | TEXT NULL | |
+| archived_at | TEXT NULL | set by archive (`datetime('now')`), cleared by restore |
+
+Rules enforced in `src-tauri/src/assets.rs` (BBB-032): name trimmed, required and unique case-insensitively among all assets including archived ones (`asset_name_taken`); `kind` and `role` from the lists above, and `role = vehicle` exactly when `kind = vehicle` (`invalid_asset_kind`, `invalid_asset_role`); `purchase_date` empty or a real `YYYY-MM-DD` date (`invalid_date`); `purchase_price` empty or >= 0 in minor units (`invalid_purchase_price`); `currency` must exist in `currencies` (`unknown_currency`). Commands: `list_assets(include_archived)`, `create_asset`, `update_asset`, `set_asset_archived`. No schema change.
 
 ### asset_valuations (ADR-0008, ADR-0010)
 

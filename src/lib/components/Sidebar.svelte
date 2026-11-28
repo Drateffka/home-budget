@@ -7,13 +7,14 @@
   import Logo from './Logo.svelte';
   import { version } from '../../../package.json';
 
-  const items = [
+  const items = $derived([
     { href: '/', key: 'nav.dashboard', icon: 'dashboard' },
     { href: '/month', key: 'nav.month', icon: 'month' },
     { href: '/budget', key: 'nav.budget', icon: 'budget' },
     { href: '/accounts', key: 'nav.accounts', icon: 'accounts' },
+    ...(app.settings.module_properties === '1' ? [{ href: '/properties', key: 'nav.properties', icon: 'property' }] : []),
     { href: '/import', key: 'nav.import', icon: 'import' },
-  ];
+  ]);
 
   function active(href: string) {
     return href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);

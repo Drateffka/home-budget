@@ -11,6 +11,8 @@
     <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" />
   {:else if name === 'accounts'}
     <rect x="3" y="6" width="18" height="14" rx="2" /><path d="M3 10h18M16 15h2M7 6V4h10v2" />
+  {:else if name === 'property'}
+    <path d="M3 10l9-6 9 6v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" /><path d="M9 21v-6h6v6" />
   {:else if name === 'import'}
     <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
   {:else if name === 'settings'}

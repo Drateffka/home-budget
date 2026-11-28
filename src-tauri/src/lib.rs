@@ -1,3 +1,4 @@
+mod assets;
 mod commands;
 mod dates;
 mod db;
@@ -86,6 +87,10 @@ pub fn run() {
             commands::update_account,
             commands::set_account_archived,
             commands::delete_account,
+            assets::list_assets,
+            assets::create_asset,
+            assets::update_asset,
+            assets::set_asset_archived,
             commands::list_categories,
             commands::create_category,
             commands::update_category,

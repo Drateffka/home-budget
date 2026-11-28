@@ -337,3 +337,15 @@ None of the first candidates were accepted. New candidates based on the owner's 
 ## 2026-11-28 (BBB-031)
 
 - The owner accepted the phase 4 mockups on the design canvas (page "Faza 4: nieruchomości i rachunki": sidebar, properties list, rental and own-use property detail, bills control). BBB-031 Done; BBB-032 started.
+
+## 2026-11-28 (BBB-032)
+
+- **Properties page:** new route `/properties` with a sidebar item "Nieruchomości" / "Properties" between "Konta i kursy" and "Import", shown only when `module_properties` is on (the sidebar reads the setting live, so toggling the module needs no restart). With the module off, the route shows a note linking to Settings.
+- **No schema change:** the existing `assets` table is enough. Commands live in a new `src-tauri/src/assets.rs`: `list_assets(include_archived)`, `create_asset`, `update_asset`, `set_asset_archived` (archive and restore in one command, like accounts). No delete in this ticket: archive only.
+- **Kinds offered on the Properties page:** `real_estate` and `other`. Sub-types such as flat, house or plot are not modelled; the user writes them in the name or notes, which show under the name in the list. Vehicles stay for the Vehicles module; Rust allows `role = vehicle` only together with `kind = vehicle`.
+- **Names are unique** case-insensitively among all assets, archived included, because the asset field on transactions (BBB-034) will pick assets by name. Error `asset_name_taken`.
+- **Validation codes:** `name_required`, `invalid_asset_kind`, `invalid_asset_role`, `invalid_date` (not a real `YYYY-MM-DD` date), `invalid_purchase_price` (negative), `unknown_currency`, `not_found`.
+- **List layout:** grouped by role (rental first, then own use), one table per group, as in the accepted mockup, so BBB-035 can add this month's columns to the same tables. Archived properties appear in their own group after "Show archived (N)".
+- **Archiving** keeps the first archive timestamp if called twice and is confirmed with a native confirm dialog, like accounts. Archived assets already drop out of net worth (`archived_at IS NULL` in `net_worth`).
+- Coordinator defaults for the developer's open questions (owner away): the "Module in progress" note on the Properties toggle stays until the end of phase 4; sub-kinds and area (e.g. "flat, 54 m2") go into the notes for now, no new columns; asset names stay unique including archived ones (BBB-034 picks assets by name); dialogs keep the existing behaviour of the Accounts dialog (no focus trap, N still opens Quick add).
+- E2E for BBB-032: PROP-01..12 and 05b in `e2e/properties.spec.ts`, 13/13 after the 960x640 overflow fix (long names and notes now wrap); smoke and layout specs 14/14.

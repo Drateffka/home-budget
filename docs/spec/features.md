@@ -72,7 +72,7 @@ Under the logo: the active profile (avatar and name) with a "Switch profile" lin
 Items:
 
 - always: Dashboard, Month, Budget, Accounts, Import, Settings, and an "Add" button (shortcut `N`);
-- with the matching module on: Assets (Properties), Vehicles, Loans, Goals.
+- with the matching module on: Properties ("Nieruchomości" / "Properties", between Accounts and Import, BBB-032), Vehicles, Loans, Goals.
 
 Bottom area: Settings with a help button ("?" icon, accessible name "Pomoc" / "Help") to its right.
 
@@ -164,6 +164,22 @@ Acceptance criteria:
 
 - [x] An account with transactions cannot be deleted, only archived.
 - [ ] Changing a rate does not change historical transaction amounts (ADR-0003).
+
+### Properties (BBB-032, ADR-0008, ADR-0014)
+
+Route `/properties`, sidebar item "Nieruchomości" / "Properties", shown only when the Properties module is on. Opening the route with the module off shows a note with a link to Settings instead of the list.
+
+- **List:** active properties grouped by role, "Na wynajem" / "Rental" first, then "Do własnego użytku" / "Own use"; a group without properties is not shown. Each group is a table: name (with kind and notes below it), purchase date, purchase price (in the property currency; "–" when empty) and the row actions Edit and Archive. Sorted by name. Later tickets (BBB-035) add this month's costs, income and result to the same tables.
+- **Empty state** (no active property): "Dodaj pierwszą nieruchomość" / "Add your first property", a short explanation and an add button.
+- **Add / edit dialog** ("Dodaj nieruchomość" / "Add property", "Edytuj nieruchomość" / "Edit property"): name (required, unique among all properties including archived ones, case-insensitive), kind ("Nieruchomość" / "Real estate" or "Inne" / "Other"), use ("Na wynajem" / "Rental" or "Do własnego użytku" / "Own use"; default rental), purchase date (optional), purchase price (optional, >= 0), currency (default: base currency), notes (optional, e.g. area or address). Esc or Cancel closes without saving; focus returns to the button that opened it.
+- **Archive** asks for confirmation; the property leaves the list and net worth, its data stays. "Pokaż zarchiwizowane (N)" / "Show archived (N)" (shown only when archived properties exist) adds an "Archived" group with a Restore button per row.
+- Vehicles are not managed here (Vehicles module, ADR-0016). Valuations, monthly figures, the asset field on transactions and the detail page come with BBB-033 to BBB-038.
+
+Acceptance criteria:
+
+- [ ] With the module off there is no sidebar item; turning it on shows the item without restarting.
+- [ ] Add, edit, archive and restore a property; the list updates and a toast confirms.
+- [ ] Validation errors: empty name, duplicate name, negative price, invalid date, unknown currency.
 
 ### Assets panel (equity) (ADR-0008, ADR-0010)
 

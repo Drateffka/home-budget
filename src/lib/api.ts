@@ -68,6 +68,23 @@ export interface Account {
 
 export type AccountInput = Omit<Account, 'id' | 'archived' | 'balance' | 'current_balance' | 'base_balance' | 'month_change' | 'in_use'>;
 
+export type AssetKind = 'real_estate' | 'vehicle' | 'precious_metal' | 'securities' | 'other';
+export type AssetRole = 'own_use' | 'rental' | 'vehicle';
+
+export interface Asset {
+  id: number;
+  kind: AssetKind;
+  role: AssetRole;
+  name: string;
+  purchase_date: string | null;
+  purchase_price: number | null;
+  currency: string;
+  notes: string;
+  archived: boolean;
+}
+
+export type AssetInput = Omit<Asset, 'id' | 'archived'>;
+
 export interface Category {
   id: number;
   kind: 'income' | 'expense';
@@ -221,6 +238,10 @@ export const api = {
   updateAccount: (id: number, input: AccountInput) => invoke<void>('update_account', { id, input }),
   setAccountArchived: (id: number, archived: boolean) => invoke<void>('set_account_archived', { id, archived }),
   deleteAccount: (id: number) => invoke<number>('delete_account', { id }),
+  listAssets: (includeArchived: boolean) => invoke<Asset[]>('list_assets', { includeArchived }),
+  createAsset: (input: AssetInput) => invoke<number>('create_asset', { input }),
+  updateAsset: (id: number, input: AssetInput) => invoke<void>('update_asset', { id, input }),
+  setAssetArchived: (id: number, archived: boolean) => invoke<void>('set_asset_archived', { id, archived }),
   listCategories: () => invoke<Category[]>('list_categories'),
   createCategory: (kind: string, name: string, expenseClass: string | null) =>
     invoke<number>('create_category', { kind, name, expenseClass }),

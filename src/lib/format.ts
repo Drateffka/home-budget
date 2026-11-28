@@ -71,3 +71,8 @@ export function dayLabel(date: string): string {
   const [year, mon, day] = date.split('-').map(Number);
   return capitalize(new Intl.DateTimeFormat(intlLocale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(year, mon - 1, day)));
 }
+
+export function dateLabel(date: string): string {
+  const [year, mon, day] = date.split('-').map(Number);
+  return new Intl.DateTimeFormat(intlLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(year, mon - 1, day));
+}
