@@ -861,6 +861,24 @@ mod tests {
     }
 
     #[test]
+    fn delete_writes_the_last_backup_into_the_profile_subfolder_of_a_shared_folder() {
+        let base = temp_base("delete-shared");
+        let root = base.join("documents");
+        let shared = base.join("OneDrive");
+        let anna = create(&base, "Anna", "odi-sage", "pl").unwrap();
+        let jan = create(&base, "Jan", "odi-blue", "pl").unwrap();
+        let jan_open = open(&base, &jan.id).unwrap();
+        maintenance::change_backup_folder(&jan_open.conn, &root, &jan.id, Some(&shared), false).unwrap();
+        let mut active = Some(open(&base, &anna.id).unwrap());
+        maintenance::change_backup_folder(&active.as_ref().unwrap().conn, &root, &anna.id, Some(&shared), false).unwrap();
+        let backup = delete(&base, &root, &anna.id, &mut active).unwrap().unwrap();
+        assert_eq!(backup.parent().unwrap(), shared.join(&anna.id).as_path());
+        assert_eq!(shared.join(&jan.id).read_dir().unwrap().count(), 0);
+        drop(jan_open);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn legacy_backups_move_into_the_migrated_profile() {
         let base = temp_base("legacy-backups");
         let legacy = base.join("Bad Boy Budget").join("backups");

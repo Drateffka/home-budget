@@ -259,3 +259,8 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - Done: TST-010, BBB-024, BBB-025, BBB-028, BBB-068, BBB-069. New bugs: TST-011 (profiles sharing a custom backup folder mix their backups), TST-012 (daily backup silently skipped when the custom folder is unavailable), TST-013 (failed undo drops the entry), TST-014 (account undo bypasses the case-insensitive name rule), TST-015 (all-months search hangs on an error).
 - Accepted as designed: a manual backup counts as the day's backup; category delete in Settings has no confirmation because Undo covers it (once TST-013 is fixed).
 
+
+## 2026-11-28 (TST-011)
+
+- **Custom backup folder is a parent folder.** The effective backup folder of a profile with `backup_dir` set is `<backup_dir>/<profile id>/` (created on demand), mirroring the default `<root>/Bad Boy Budget/backups/<profile id>/`. Profiles choosing the same custom folder (e.g. a shared OneDrive folder) therefore list, prune (`backup_keep`, 30, including `-before-delete` and `-before-restore` files) and restore only their own backups. Replaces the BBB-029 rule "a chosen folder receives the backups directly"; no migration, because BBB-029 was not released.
+- The write test, "Copy existing backups" and the last backup before profile delete all use the effective subfolder; Settings shows the effective path (`backup-folder-path`) including the profile id. The folder picker opens in the chosen parent folder when one is set.

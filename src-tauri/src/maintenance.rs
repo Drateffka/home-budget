@@ -33,8 +33,12 @@ pub fn custom_backup_dir(conn: &Connection) -> Option<PathBuf> {
     read_settings(conn).ok()?.get(BACKUP_DIR_KEY).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
+pub fn backup_target(root: &Path, profile: &str, custom: Option<&Path>) -> PathBuf {
+    custom.map(|c| c.join(profile)).unwrap_or_else(|| folder_in(root, profile, "backups"))
+}
+
 pub fn backup_folder_in(root: &Path, profile: &str, conn: &Connection) -> Res<PathBuf> {
-    let dir = custom_backup_dir(conn).unwrap_or_else(|| folder_in(root, profile, "backups"));
+    let dir = backup_target(root, profile, custom_backup_dir(conn).as_deref());
     fs::create_dir_all(&dir).map_err(err)?;
     Ok(dir)
 }
@@ -65,10 +69,10 @@ pub fn copy_backups(from: &Path, to: &Path) -> Res<usize> {
 
 pub fn change_backup_folder(conn: &Connection, root: &Path, profile: &str, folder: Option<&Path>, copy_existing: bool) -> Res<usize> {
     let current = backup_folder_in(root, profile, conn)?;
-    let target = folder.map(Path::to_path_buf).unwrap_or_else(|| folder_in(root, profile, "backups"));
-    if !target.is_absolute() {
+    if folder.is_some_and(|f| !f.is_absolute()) {
         return Err("backup_folder_not_writable".into());
     }
+    let target = backup_target(root, profile, folder);
     ensure_writable(&target)?;
     let copied = if copy_existing { copy_backups(&current, &target)? } else { 0 };
     store_backup_dir(conn, folder)?;
@@ -228,7 +232,10 @@ pub async fn pick_backup_folder(app: AppHandle, state: State<'_, Db>) -> Res<Opt
     let path = match profiles::e2e_dialog_path() {
         Some(path) => Some(path),
         None => {
-            let current = active_backup_folder(&app, &state)?;
+            let current = match with_conn(&state, |conn| Ok(custom_backup_dir(conn)))? {
+                Some(custom) => custom,
+                None => active_backup_folder(&app, &state)?,
+            };
             profiles::folder_dialog(&app, current)?
         }
     };
@@ -399,9 +406,10 @@ mod tests {
         let custom = root.join("OneDrive").join("Budget");
         change_backup_folder(&conn, &root, "anna-1", Some(&custom), false).unwrap();
         assert_eq!(custom_backup_dir(&conn), Some(custom.clone()));
-        assert_eq!(backup_folder_in(&root, "anna-1", &conn).unwrap(), custom);
+        let effective = custom.join("anna-1");
+        assert_eq!(backup_folder_in(&root, "anna-1", &conn).unwrap(), effective);
         let written = write_backup(&conn, &backup_folder_in(&root, "anna-1", &conn).unwrap(), "").unwrap();
-        assert_eq!(written.parent().unwrap(), custom.as_path());
+        assert_eq!(written.parent().unwrap(), effective.as_path());
         change_backup_folder(&conn, &root, "anna-1", None, false).unwrap();
         assert_eq!(custom_backup_dir(&conn), None);
         assert_eq!(backup_folder_in(&root, "anna-1", &conn).unwrap(), default);
@@ -458,16 +466,18 @@ mod tests {
         fs::write(default.join("backup-2026-11-02-080000.db"), "b").unwrap();
         fs::write(default.join("notes.txt"), "n").unwrap();
         let custom = root.join("OneDrive");
-        fs::create_dir_all(&custom).unwrap();
-        fs::write(custom.join("backup-2026-11-02-080000.db"), "existing").unwrap();
+        let effective = custom.join("anna-1");
+        fs::create_dir_all(&effective).unwrap();
+        fs::write(effective.join("backup-2026-11-02-080000.db"), "existing").unwrap();
         assert_eq!(change_backup_folder(&conn, &root, "anna-1", Some(&custom), true).unwrap(), 1);
-        assert_eq!(fs::read_to_string(custom.join("backup-2026-11-01-080000.db")).unwrap(), "a");
-        assert_eq!(fs::read_to_string(custom.join("backup-2026-11-02-080000.db")).unwrap(), "existing");
-        assert!(!custom.join("notes.txt").exists());
+        assert_eq!(fs::read_to_string(effective.join("backup-2026-11-01-080000.db")).unwrap(), "a");
+        assert_eq!(fs::read_to_string(effective.join("backup-2026-11-02-080000.db")).unwrap(), "existing");
+        assert!(!effective.join("notes.txt").exists());
+        assert_eq!(names(&custom), vec!["anna-1".to_string()]);
         assert_eq!(names(&default).len(), 3);
         let other = root.join("Other");
         assert_eq!(change_backup_folder(&conn, &root, "anna-1", Some(&other), false).unwrap(), 0);
-        assert!(names(&other).is_empty());
+        assert!(names(&other.join("anna-1")).is_empty());
         drop(conn);
         fs::remove_dir_all(root).unwrap();
     }
@@ -480,20 +490,63 @@ mod tests {
         let default = backup_folder_in(&root, "anna-1", &conn).unwrap();
         let old = write_backup(&conn, &default, "").unwrap();
         let custom = root.join("OneDrive");
+        let effective = custom.join("anna-1");
         change_backup_folder(&conn, &root, "anna-1", Some(&custom), true).unwrap();
-        let source = custom.join(old.file_name().unwrap());
-        restore_file(&mut conn, &path, &source, &custom).unwrap();
+        let source = effective.join(old.file_name().unwrap());
+        restore_file(&mut conn, &path, &source, &effective).unwrap();
         assert_eq!(custom_backup_dir(&conn), Some(custom.clone()));
-        assert!(names(&custom).iter().any(|n| n.ends_with("-before-restore.db")));
+        assert!(names(&effective).iter().any(|n| n.ends_with("-before-restore.db")));
         let later = write_backup(&conn, &backup_folder_in(&root, "anna-1", &conn).unwrap(), "-later").unwrap();
-        assert_eq!(later.parent().unwrap(), custom.as_path());
+        assert_eq!(later.parent().unwrap(), effective.as_path());
         let other = root.join("Other");
         change_backup_folder(&conn, &root, "anna-1", Some(&other), false).unwrap();
-        let newer = write_backup(&conn, &other, "-x").unwrap();
+        let newer = write_backup(&conn, &other.join("anna-1"), "-x").unwrap();
         change_backup_folder(&conn, &root, "anna-1", None, false).unwrap();
         restore_file(&mut conn, &path, &newer, &default).unwrap();
         assert_eq!(custom_backup_dir(&conn), None);
         drop(conn);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn profiles_sharing_a_custom_folder_keep_their_backups_apart() {
+        let root = temp_root("shared");
+        let anna_home = root.join("anna");
+        let jan_home = root.join("jan");
+        fs::create_dir_all(&anna_home).unwrap();
+        fs::create_dir_all(&jan_home).unwrap();
+        let mut anna = profile_conn(&anna_home);
+        let jan = profile_conn(&jan_home);
+        let shared = root.join("OneDrive").join("Budget");
+        change_backup_folder(&anna, &root, "anna-1", Some(&shared), false).unwrap();
+        change_backup_folder(&jan, &root, "jan-2", Some(&shared), false).unwrap();
+        let anna_dir = backup_folder_in(&root, "anna-1", &anna).unwrap();
+        let jan_dir = backup_folder_in(&root, "jan-2", &jan).unwrap();
+        assert_eq!(anna_dir, shared.join("anna-1"));
+        assert_eq!(jan_dir, shared.join("jan-2"));
+        anna.execute("INSERT INTO settings (key, value) VALUES ('backup_keep', '2') ON CONFLICT(key) DO UPDATE SET value = excluded.value", []).unwrap();
+        fs::write(anna_dir.join("backup-2020-01-01-080000.db"), "a").unwrap();
+        fs::write(anna_dir.join("backup-2020-01-02-080000-before-delete.db"), "a").unwrap();
+        for day in 1..=5 {
+            fs::write(jan_dir.join(format!("backup-2020-02-0{day}-080000.db")), "j").unwrap();
+        }
+        write_backup(&anna, &anna_dir, "").unwrap();
+        assert_eq!(backup_files(&jan_dir).len(), 5);
+        let anna_files: Vec<String> = backup_files(&anna_dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(anna_files.len(), 2);
+        assert!(anna_files.contains(&"backup-2020-01-02-080000-before-delete.db".to_string()));
+        assert!(anna_files.iter().all(|n| !n.starts_with("backup-2020-02")));
+        let jan_backup = write_backup(&jan, &jan_dir, "-jan").unwrap();
+        assert_eq!(jan_backup.parent().unwrap(), jan_dir.as_path());
+        assert_eq!(backup_files(&anna_dir).len(), 2);
+        assert!(!anna_dir.join(jan_backup.file_name().unwrap()).exists());
+        anna.execute("DELETE FROM settings WHERE key = 'backup_keep'", []).unwrap();
+        let own = write_backup(&anna, &anna_dir, "-own").unwrap();
+        restore_file(&mut anna, &anna_home.join("budget.db"), &own, &anna_dir).unwrap();
+        assert!(backup_files(&jan_dir).iter().all(|p| !p.to_string_lossy().ends_with("-before-restore.db")));
+        assert!(backup_files(&anna_dir).iter().any(|p| p.to_string_lossy().ends_with("-before-restore.db")));
+        drop(anna);
+        drop(jan);
         fs::remove_dir_all(root).unwrap();
     }
 }
