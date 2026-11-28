@@ -93,6 +93,11 @@ Test data sets:
 | ACC-17 | P2 | M | Automatic NBP fetch on start enabled | First start of the day fetches once (`nbp_last_fetch`); second start the same day does not |
 | ACC-18 | P3 | E2E | Add a currency from the "other currencies" list | Currency appears in the rates table and can get a rate |
 | ACC-19 | P2 | E2E | Month change in the KPI bar | Balances show the state at the end of the selected month; month change column correct |
+| ACC-20 | P1 | E2E | BBB-026. Delete an unused account "Spare" (50,00) from its card, then "Undo" | Confirm "Delete the account Spare? You can undo it for a few seconds."; toast "Account Spare deleted." with "Undo"; card gone, net worth without it; Undo: "Restored.", card back with its balance, net worth back |
+| ACC-21 | P2 | E2E | BBB-026. Delete "Spare", create a new account "Spare" before the toast closes, then "Undo" | Error toast "This can no longer be undone." (still there after 5 s); no "Restored."; exactly one "Spare" |
+| ACC-22 | P2 | E2E | BBB-028. New account without transactions | Card shows "Delete", no "Archive"; Cancel on the confirm keeps it; OK deletes it ("Account Spare deleted."), no "Show archived", net worth and quick-add accounts without it |
+| ACC-23 | P1 | E2E | BBB-028. Archive PKO (balance 900,00 after an expense) | "Archive" shown, no "Delete"; confirm "PKO has a balance of ...900.00. Archive anyway? Archived accounts still count in history but are hidden from lists."; Cancel: not archived, no toast; OK: "Account PKO archived.", hidden, "Show archived (1)"; Restore: "Account PKO restored." |
+| ACC-24 | P2 | E2E | BBB-028. Account with a transaction and balance 0,00, Archive, then Restore | No confirmation; "Account Wallet archived."; hidden; Restore gives "Account Wallet restored." and it is back in quick add |
 
 ### 5.3 Categories (BBB-011)
 
@@ -108,6 +113,7 @@ Test data sets:
 | CAT-08 | P2 | E2E | Merge, cancel the confirm dialog | Nothing changes |
 | CAT-09 | P1 | E2E | Delete a category used only by a recurring rule template | Recurring list and pending items still work (see D-02) |
 | CAT-10 | P3 | E2E | Very long name (100+ chars), Polish diacritics, emoji, `"`/`;` | Saved and displayed without breaking layout; CSV export quotes it correctly |
+| CAT-11 | P2 | E2E | BBB-026. Settings: trash "Delete: Gifts" on an unused category, then "Undo" | Toast "Category Gifts deleted." with "Undo"; row gone; Undo: "Restored.", row and its Delete button back, Gifts offered in quick add again |
 
 ### 5.4 Quick add and transactions (BBB-012, TST-002)
 
@@ -137,6 +143,10 @@ Test data sets:
 | TX-22 | P2 | E2E | Double-click Save | Exactly one transaction created |
 | TX-23 | P2 | E2E | Quick add at 1360x880 (viewport emulation), expense and transfer PLN -> EUR with Repeat (TST-009) | Whole dialog inside the viewport; title and Save visible and not covered; nothing scrolls |
 | TX-24 | P3 | E2E | Quick add at 960x640 (viewport emulation): expense, transfer PLN -> EUR, expense with 3 split lines and Repeat (TST-009) | Dialog inside the viewport; title and Save visible and not covered, also after scrolling the middle to the bottom; only the middle part may scroll |
+| TX-25 | P1 | E2E | BBB-026. Delete an expense of 100 from quick add (confirm), then "Undo" | Confirm "Delete for sure? You can undo it for a few seconds."; toast "Transaction deleted." with "Undo"; row gone, net worth 1 000; Undo: "Restored.", row back, net worth 900 and expenses 100 again, no error |
+| TX-25b | P2 | E2E | BBB-026. Cancel the delete confirmation | Transaction kept, no "Transaction deleted." toast |
+| TX-26 | P2 | E2E | BBB-026. Delete a transaction and do not undo | Toast with "Undo" still there after 6 s, gone within 11 s; transaction stays deleted after navigating |
+| TX-27 | P2 | E2E | BBB-026. Delete a transaction, "Switch profile", open the same profile | Undo no longer possible (toast gone, or Undo gives "This can no longer be undone."); transaction stays deleted |
 
 ### 5.5 Split lines (BBB-017, ADR-0007)
 
@@ -189,6 +199,12 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | MON-06 | P2 | E2E | Archived account with movement in the month | Still listed for that month |
 | MON-07 | P2 | E2E | Empty month | Empty state with one clear action |
 | MON-08 | P2 | E2E | Click a row | Opens edit dialog for that transaction |
+| MON-09 | P2 | E2E | BBB-025. Group "Search scope" with "This month" / "All months" | "This month" pressed by default; it searches only the selected month ("żabka" from 2 months ago: "Nothing matches the search.", no month headings); switching back from All months restores that |
+| MON-10 | P1 | E2E | BBB-025. All months: description, category ("GIFTS"), account ("łódź savings"), amount "186,40" / "186.40" / "186.4" / "186", account "pko" | Matching transactions from other months only; newest first; grouped under month headings ("November 2026" ...) |
+| MON-11 | P2 | E2E | BBB-025. All months with Polish letters in another case: "żabka", "ŻaBkA" for "ŻABKA Nowa", "ŁÓDŹ" for account "Łódź Savings" | Found (case-insensitive incl. Polish letters) |
+| MON-12 | P2 | E2E | BBB-025. Kind filters on All months results | Counts from the results (All 4, Expenses 3, Income 1, Transfers 0); Income shows only the income row under its month |
+| MON-13 | P3 | E2E | BBB-025. All months with an empty query | Hint "Type a description, category, account or amount to search all months."; no rows |
+| MON-14 | P2 | E2E | BBB-025. Click an All months result from another month, edit and save | "Edit transaction" with its description, amount and date; after saving, the results show the new description and All months stays selected |
 
 ### 5.8 Budget (BBB-014)
 
@@ -231,6 +247,9 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | BAK-07 | P2 | M | "Open folder" | Explorer opens the right folder |
 | BAK-08 | P2 | M | Backup opened in DB Browser for SQLite | Valid database, same row counts |
 | BAK-09 | P3 | E2E | Restore when a backup file was deleted meanwhile | Translated "not found" |
+| BAK-10 | P1 | E2E | BBB-029. Settings > Backups, group "Backup folder" (`BBB_E2E_DIALOG_PATH` = a new folder): Change folder… with copy on; add a transaction; Back up now; Use default folder with copy off; Change folder… again; restore a copied backup | Default path `<BBB_DATA_DIR>\Bad Boy Budget\backups\<id>` marked "(default)", no "Use default folder", copy checked; change: "Backups will be saved in: <path>. Copied N existing backups.", originals unchanged in the default folder, list shows the new folder; backup written only to the new folder; back to default: toast without "Copied", nothing copied, list from the default folder; restore from the custom folder works (transaction gone, `-before-restore` in the custom folder) |
+| BAK-11 | P2 | E2E | BBB-029. Change folder… to a path whose parent is a file | Error toast "Cannot save files in this folder. Choose another one."; path still the default (also after a restart); Back up now still writes to the default folder |
+| BAK-12 | P1 | E2E | BBB-029. Custom folder holding `notes.txt`, `photo.db`, `backup-manual.db`, `backup-2020-01-01.db`, `old-backup-...db` and 30 app-named old backups; change to it, Back up now | Exactly 30 app backups kept, the oldest app-named ones removed; other files untouched and never listed; list shows 30 entries |
 
 ### 5.11 CSV export (BBB-020)
 

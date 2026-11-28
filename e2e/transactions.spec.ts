@@ -1,4 +1,5 @@
 import { test, expect } from './fixtures';
+import type { Page } from '@playwright/test';
 import { addTransaction, createAccount, fillTransaction, goTo, kpi, openProfileAfterRestart, quickAdd, startApp, startWithAccount } from './helpers';
 
 test('ACC-01 account with opening balance counts into net worth', async ({ page }) => {
@@ -192,4 +193,93 @@ test('ACC-17 automatic NBP fetch on start (needs internet)', async ({ app }) => 
   await openProfileAfterRestart(app);
   await goTo(app.page, 'Accounts & rates');
   await expect(app.page.locator('.rates')).toContainText(/\d{4}-\d{2}-\d{2}: 4\.\d+/);
+});
+
+function accountCard(page: Page, name: string) {
+  return page.locator('.card.account').filter({ has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
+}
+
+function collectDialogs(page: Page) {
+  const state = { accept: true, messages: [] as string[] };
+  page.on('dialog', (dialog) => {
+    state.messages.push(dialog.message());
+    void (state.accept ? dialog.accept() : dialog.dismiss());
+  });
+  return state;
+}
+
+test('ACC-22 a new unused account shows Delete instead of Archive and is deleted after the confirmation (BBB-028)', async ({ page }) => {
+  await startWithAccount(page, { name: 'PKO', balance: '1000' });
+  await createAccount(page, { name: 'Spare', balance: '10' });
+  const card = accountCard(page, 'Spare');
+  await expect(card.getByRole('button', { name: 'Delete' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Archive' })).toHaveCount(0);
+  const dialogs = collectDialogs(page);
+  dialogs.accept = false;
+  await card.getByRole('button', { name: 'Delete' }).click();
+  await expect.poll(() => dialogs.messages).toEqual(['Delete the account Spare? You can undo it for a few seconds.']);
+  await expect(card).toBeVisible();
+  dialogs.accept = true;
+  await card.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Account Spare deleted.' })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Show archived/ })).toHaveCount(0);
+  await expect(kpi(page, 'Net worth')).toContainText('1,000');
+  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
+  await expect(quickAdd(page).getByLabel('From account').locator('option', { hasText: 'Spare' })).toHaveCount(0);
+});
+
+test('ACC-23 archiving an account with a non-zero balance asks first, naming the balance; Cancel keeps it, OK archives it (BBB-028)', async ({ page }) => {
+  await startWithAccount(page, { name: 'PKO', balance: '1000' });
+  await addTransaction(page, { amount: '100', category: 'Food', description: 'Groceries' });
+  const card = accountCard(page, 'PKO');
+  await expect(card.getByRole('button', { name: 'Archive' })).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+  const dialogs = collectDialogs(page);
+  dialogs.accept = false;
+  await card.getByRole('button', { name: 'Archive' }).click();
+  await expect.poll(() => dialogs.messages.length).toBe(1);
+  expect(dialogs.messages[0]).toMatch(/^PKO has a balance of .*900\.00.*\. Archive anyway\? Archived accounts still count in history but are hidden from lists\.$/);
+  await expect(card).toBeVisible();
+  await expect(card).not.toHaveClass(/archived/);
+  await expect(page.getByRole('status').filter({ hasText: 'archived' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Show archived/ })).toHaveCount(0);
+  dialogs.accept = true;
+  await card.getByRole('button', { name: 'Archive' }).click();
+  await expect.poll(() => dialogs.messages.length).toBe(2);
+  await expect(page.getByRole('status').filter({ hasText: 'Account PKO archived.' })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show archived (1)' }).click();
+  await expect(card).toHaveClass(/archived/);
+  await card.getByRole('button', { name: 'Restore' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Account PKO restored.' })).toBeVisible();
+  await expect(card).not.toHaveClass(/archived/);
+  await expect(card.getByRole('button', { name: 'Archive' })).toBeVisible();
+  expect(dialogs.messages).toHaveLength(2);
+});
+
+test('ACC-24 an account with transactions and a zero balance archives without asking and can be restored (BBB-028)', async ({ page }) => {
+  await startWithAccount(page, { name: 'PKO', balance: '1000' });
+  await createAccount(page, { name: 'Wallet', balance: '50' });
+  await expect(page.getByRole('form', { name: 'New account' })).toBeHidden();
+  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
+  const dialog = quickAdd(page);
+  await fillTransaction(page, { amount: '50', category: 'Food', description: 'Lunch' });
+  await dialog.getByLabel('From account').selectOption({ label: 'Wallet · PLN' });
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const card = accountCard(page, 'Wallet');
+  await expect(card).toContainText('0.00');
+  await expect(card.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+  const dialogs = collectDialogs(page);
+  await card.getByRole('button', { name: 'Archive' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Account Wallet archived.' })).toBeVisible();
+  expect(dialogs.messages).toEqual([]);
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show archived (1)' }).click();
+  await card.getByRole('button', { name: 'Restore' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Account Wallet restored.' })).toBeVisible();
+  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
+  await expect(quickAdd(page).getByLabel('From account').locator('option', { hasText: 'Wallet' })).toHaveCount(1);
+  expect(dialogs.messages).toEqual([]);
 });
