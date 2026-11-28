@@ -119,6 +119,7 @@ pub fn restore_backup(app: AppHandle, state: State<Db>, name: String) -> Res<()>
     }
     fs::copy(&source, &active.path).map_err(err)?;
     active.conn = db::open(&active.path).map_err(err)?;
+    state.undo.lock().map_err(err)?.clear();
     Ok(())
 }
 

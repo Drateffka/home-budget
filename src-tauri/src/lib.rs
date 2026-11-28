@@ -60,7 +60,7 @@ pub fn run() {
             };
             std::fs::create_dir_all(&dir)?;
             profiles::migrate_legacy(&dir, &maintenance::files_root(app.handle())?)?;
-            app.manage(Db { base: dir, active: Mutex::new(None) });
+            app.manage(Db { base: dir, active: Mutex::new(None), undo: Mutex::new(Default::default()) });
             fit_main_window(app)?;
             Ok(())
         })
@@ -97,6 +97,7 @@ pub fn run() {
             commands::create_transaction,
             commands::update_transaction,
             commands::delete_transaction,
+            commands::undo_delete,
             commands::suggest,
             commands::month_summary,
             commands::year_summary,

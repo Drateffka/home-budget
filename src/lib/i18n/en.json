@@ -31,7 +31,7 @@
   "common.rename": "Rename",
   "common.coming_soon": "Coming soon",
   "common.total": "Total",
-  "common.confirm_delete": "Delete for sure? This cannot be undone.",
+  "common.confirm_delete": "Delete for sure? You can undo it for a few seconds.",
   "kind.expense": "Expense",
   "kind.income": "Income",
   "kind.transfer": "Transfer",
@@ -243,7 +243,7 @@
   "accounts.nbp_done": "NBP rates from {date} fetched.",
   "accounts.saved": "Account saved.",
   "accounts.archive_confirm": "{name} has a balance of {amount}. Archive anyway? Archived accounts still count in history but are hidden from lists.",
-  "accounts.delete_confirm": "Delete the account {name}? This cannot be undone.",
+  "accounts.delete_confirm": "Delete the account {name}? You can undo it for a few seconds.",
   "accounts.archived_done": "Account {name} archived.",
   "accounts.restored_done": "Account {name} restored.",
   "accounts.deleted_done": "Account {name} deleted.",
@@ -327,5 +327,10 @@
   "onboarding.kind.expense": "Expense",
   "onboarding.kind.income": "Income",
   "error.account_required_onboarding": "Add at least one account.",
-  "error.base_currency_locked": "The base currency cannot be changed once transactions exist."
+  "error.base_currency_locked": "The base currency cannot be changed once transactions exist.",
+  "common.undo": "Undo",
+  "common.undo_done": "Restored.",
+  "tx.deleted_done": "Transaction deleted.",
+  "settings.category_deleted": "Category {name} deleted.",
+  "error.undo_expired": "This can no longer be undone."
 }

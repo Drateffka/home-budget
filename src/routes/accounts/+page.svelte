@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { api, type Account, type AccountInput, type AccountType, type Currency } from '$lib/api';
-  import { app, refresh } from '$lib/app.svelte';
+  import { app, refresh, toastDeleted } from '$lib/app.svelte';
   import { amountInput, money, moneyShort, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
@@ -113,8 +113,7 @@
   async function deleteAccount(account: Account) {
     if (!confirm(t('accounts.delete_confirm', { name: account.name }))) return;
     try {
-      await api.deleteAccount(account.id);
-      toast.success(t('accounts.deleted_done', { name: account.name }));
+      toastDeleted(t('accounts.deleted_done', { name: account.name }), await api.deleteAccount(account.id));
       refresh();
     } catch (e) {
       toast.error(errorText(e));

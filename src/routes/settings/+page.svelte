@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type Avatar, type BackupFile, type Category, type RecurringRule } from '$lib/api';
-  import { app, loadAppState, refresh, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
+  import { app, loadAppState, refresh, toastDeleted, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
   import { money } from '$lib/format';
   import { errorText, getLocale, locales, t } from '$lib/i18n/index.svelte';
   import AvatarPicker from '$lib/components/AvatarPicker.svelte';
@@ -263,7 +263,7 @@
               </select>
               <button class="btn icon ghost" type="button" aria-label="{t('common.archive')}: {category.name}" data-tooltip={t('common.archive')} onclick={() => run(() => api.setCategoryArchived(category.id, true))}><Icon name="archive" size={16} /></button>
             {:else}
-              <button class="btn icon ghost" type="button" aria-label="{t('common.delete')}: {category.name}" data-tooltip={t('common.delete')} onclick={() => run(() => api.deleteCategory(category.id))}><Icon name="trash" size={16} /></button>
+              <button class="btn icon ghost" type="button" aria-label="{t('common.delete')}: {category.name}" data-tooltip={t('common.delete')} onclick={() => run(async () => toastDeleted(t('settings.category_deleted', { name: category.name }), await api.deleteCategory(category.id)))}><Icon name="trash" size={16} /></button>
             {/if}
           {/if}
         </div>

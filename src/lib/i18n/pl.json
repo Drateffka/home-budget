@@ -31,7 +31,7 @@
   "common.rename": "Zmień nazwę",
   "common.coming_soon": "Do dorobienia",
   "common.total": "Razem",
-  "common.confirm_delete": "Na pewno usunąć? Tej operacji nie można cofnąć.",
+  "common.confirm_delete": "Na pewno usunąć? Przez kilka sekund będzie można to cofnąć.",
   "kind.expense": "Wydatek",
   "kind.income": "Przychód",
   "kind.transfer": "Transfer",
@@ -243,7 +243,7 @@
   "accounts.nbp_done": "Pobrano kursy NBP z dnia {date}.",
   "accounts.saved": "Zapisano konto.",
   "accounts.archive_confirm": "{name} ma saldo {amount}. Zarchiwizować mimo to? Zarchiwizowane konta nadal liczą się w historii, ale są ukryte na listach.",
-  "accounts.delete_confirm": "Usunąć konto {name}? Tej operacji nie można cofnąć.",
+  "accounts.delete_confirm": "Usunąć konto {name}? Przez kilka sekund będzie można to cofnąć.",
   "accounts.archived_done": "Zarchiwizowano konto {name}.",
   "accounts.restored_done": "Przywrócono konto {name}.",
   "accounts.deleted_done": "Usunięto konto {name}.",
@@ -327,5 +327,10 @@
   "onboarding.kind.expense": "Wydatek",
   "onboarding.kind.income": "Przychód",
   "error.account_required_onboarding": "Dodaj co najmniej jedno konto.",
-  "error.base_currency_locked": "Waluty bazowej nie można zmienić, gdy istnieją transakcje."
+  "error.base_currency_locked": "Waluty bazowej nie można zmienić, gdy istnieją transakcje.",
+  "common.undo": "Cofnij",
+  "common.undo_done": "Przywrócono.",
+  "tx.deleted_done": "Usunięto transakcję.",
+  "settings.category_deleted": "Usunięto kategorię {name}.",
+  "error.undo_expired": "Tego nie można już cofnąć."
 }

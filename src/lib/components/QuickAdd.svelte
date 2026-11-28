@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type Account, type Category, type Frequency, type Kind, type Suggestion } from '$lib/api';
-  import { app, closeQuickAdd, refresh } from '$lib/app.svelte';
+  import { app, closeQuickAdd, refresh, toastDeleted } from '$lib/app.svelte';
   import { amountInput, currentMonth, parseAmount, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
@@ -181,9 +181,14 @@
 
   async function removeTransaction() {
     if (!editing || !confirm(t('common.confirm_delete'))) return;
-    await api.deleteTransaction(editing.id);
-    refresh();
-    closeQuickAdd();
+    try {
+      const token = await api.deleteTransaction(editing.id);
+      refresh();
+      closeQuickAdd();
+      toastDeleted(t('tx.deleted_done'), token);
+    } catch (e) {
+      error = errorText(e);
+    }
   }
 
   function onKeydown(event: KeyboardEvent) {

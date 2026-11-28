@@ -1,4 +1,5 @@
 use crate::db;
+use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -14,12 +15,115 @@ pub struct Active {
 pub struct Db {
     pub base: std::path::PathBuf,
     pub active: Mutex<Option<Active>>,
+    pub undo: Mutex<UndoLog>,
 }
 
 pub type Res<T> = Result<T, String>;
 
 pub fn err<E: ToString>(error: E) -> String {
     error.to_string()
+}
+
+const UNDO_LIMIT: usize = 10;
+
+#[derive(Debug)]
+struct Rows {
+    table: &'static str,
+    columns: Vec<String>,
+    values: Vec<Vec<Value>>,
+}
+
+#[derive(Debug)]
+pub struct Deleted {
+    kind: &'static str,
+    rows: Vec<Rows>,
+    occurrences: Vec<(i64, String, i64)>,
+}
+
+struct UndoEntry {
+    token: u64,
+    profile: String,
+    deleted: Deleted,
+}
+
+#[derive(Default)]
+pub struct UndoLog {
+    next: u64,
+    entries: Vec<UndoEntry>,
+}
+
+impl UndoLog {
+    fn push(&mut self, profile: &str, deleted: Deleted) -> u64 {
+        self.next += 1;
+        self.entries.push(UndoEntry { token: self.next, profile: profile.to_string(), deleted });
+        if self.entries.len() > UNDO_LIMIT {
+            self.entries.remove(0);
+        }
+        self.next
+    }
+
+    fn take(&mut self, profile: &str, token: u64) -> Res<Deleted> {
+        let index = self.entries.iter().position(|e| e.token == token && e.profile == profile).ok_or("undo_expired")?;
+        Ok(self.entries.remove(index).deleted)
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
+
+fn rows_of(conn: &Connection, table: &'static str, key: &str, id: i64) -> Res<Rows> {
+    let mut stmt = conn.prepare(&format!("SELECT * FROM {table} WHERE {key} = ?1")).map_err(err)?;
+    let columns: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
+    let count = columns.len();
+    let values = stmt
+        .query_map(params![id], |r| (0..count).map(|i| r.get::<_, Value>(i)).collect())
+        .map_err(err)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(err)?;
+    Ok(Rows { table, columns, values })
+}
+
+fn undo_error(error: rusqlite::Error) -> String {
+    match error.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::ConstraintViolation) => "undo_expired".into(),
+        _ => err(error),
+    }
+}
+
+fn restore(conn: &mut Connection, deleted: &Deleted) -> Res<&'static str> {
+    let tx = conn.transaction().map_err(err)?;
+    for rows in &deleted.rows {
+        let columns: Vec<String> = rows.columns.iter().map(|c| format!("\"{c}\"")).collect();
+        let sql = format!("INSERT INTO {} ({}) VALUES ({})", rows.table, columns.join(", "), vec!["?"; columns.len()].join(", "));
+        for values in &rows.values {
+            tx.execute(&sql, rusqlite::params_from_iter(values)).map_err(undo_error)?;
+        }
+    }
+    for (rule, date, transaction) in &deleted.occurrences {
+        tx.execute(
+            "UPDATE recurring_occurrences SET transaction_id = ?3 WHERE rule_id = ?1 AND date = ?2 AND transaction_id IS NULL",
+            params![rule, date, transaction],
+        )
+        .map_err(err)?;
+    }
+    tx.commit().map_err(err)?;
+    Ok(deleted.kind)
+}
+
+fn delete_with_undo(state: &State<Db>, remove: impl FnOnce(&mut Connection) -> Res<Deleted>) -> Res<u64> {
+    let mut active = state.active.lock().map_err(err)?;
+    let active = active.as_mut().ok_or("no_profile")?;
+    let deleted = remove(&mut active.conn)?;
+    Ok(state.undo.lock().map_err(err)?.push(&active.id, deleted))
+}
+
+#[tauri::command]
+pub fn undo_delete(state: State<Db>, token: u64) -> Res<String> {
+    let mut active = state.active.lock().map_err(err)?;
+    let active = active.as_mut().ok_or("no_profile")?;
+    let deleted = state.undo.lock().map_err(err)?.take(&active.id, token)?;
+    restore(&mut active.conn, &deleted).map(String::from)
 }
 
 pub fn with_conn<T>(state: &State<Db>, f: impl FnOnce(&mut Connection) -> Res<T>) -> Res<T> {
@@ -360,11 +464,11 @@ pub fn set_account_archived(state: State<Db>, id: i64, archived: bool) -> Res<()
 }
 
 #[tauri::command]
-pub fn delete_account(state: State<Db>, id: i64) -> Res<()> {
-    with_conn(&state, |conn| remove_account(conn, id))
+pub fn delete_account(state: State<Db>, id: i64) -> Res<u64> {
+    delete_with_undo(&state, |conn| remove_account(conn, id))
 }
 
-fn remove_account(conn: &mut Connection, id: i64) -> Res<()> {
+fn remove_account(conn: &mut Connection, id: i64) -> Res<Deleted> {
     let used: i64 = conn
         .query_row(&format!("SELECT {ACCOUNT_USES} FROM accounts a WHERE a.id = ?1"), params![id], |r| r.get(0))
         .map_err(err)?;
@@ -372,9 +476,11 @@ fn remove_account(conn: &mut Connection, id: i64) -> Res<()> {
         return Err("account_in_use".into());
     }
     let tx = conn.transaction().map_err(err)?;
+    let rows = vec![rows_of(&tx, "accounts", "id", id)?, rows_of(&tx, "account_valuations", "account_id", id)?];
     tx.execute("DELETE FROM account_valuations WHERE account_id = ?1", params![id]).map_err(err)?;
     tx.execute("DELETE FROM accounts WHERE id = ?1", params![id]).map_err(err)?;
-    tx.commit().map_err(err)
+    tx.commit().map_err(err)?;
+    Ok(Deleted { kind: "account", rows, occurrences: Vec::new() })
 }
 
 #[derive(Serialize)]
@@ -465,11 +571,11 @@ pub fn set_category_archived(state: State<Db>, id: i64, archived: bool) -> Res<(
 }
 
 #[tauri::command]
-pub fn delete_category(state: State<Db>, id: i64) -> Res<()> {
-    with_conn(&state, |conn| remove_category(conn, id))
+pub fn delete_category(state: State<Db>, id: i64) -> Res<u64> {
+    delete_with_undo(&state, |conn| remove_category(conn, id))
 }
 
-fn remove_category(conn: &mut Connection, id: i64) -> Res<()> {
+fn remove_category(conn: &mut Connection, id: i64) -> Res<Deleted> {
     let used: i64 = conn
         .query_row(
             &format!(
@@ -483,8 +589,9 @@ fn remove_category(conn: &mut Connection, id: i64) -> Res<()> {
     if used > 0 {
         return Err("category_in_use".into());
     }
+    let rows = vec![rows_of(conn, "categories", "id", id)?];
     conn.execute("DELETE FROM categories WHERE id = ?1", params![id]).map_err(err)?;
-    Ok(())
+    Ok(Deleted { kind: "category", rows, occurrences: Vec::new() })
 }
 
 #[tauri::command]
@@ -751,11 +858,24 @@ pub fn update_transaction(state: State<Db>, id: i64, input: TransactionInput) ->
 }
 
 #[tauri::command]
-pub fn delete_transaction(state: State<Db>, id: i64) -> Res<()> {
-    with_db(&state, |conn| {
-        conn.execute("DELETE FROM transactions WHERE id = ?1", params![id])?;
-        Ok(())
-    })
+pub fn delete_transaction(state: State<Db>, id: i64) -> Res<u64> {
+    delete_with_undo(&state, |conn| remove_transaction(conn, id))
+}
+
+fn remove_transaction(conn: &mut Connection, id: i64) -> Res<Deleted> {
+    let tx = conn.transaction().map_err(err)?;
+    let rows = vec![
+        rows_of(&tx, "transactions", "id", id)?,
+        rows_of(&tx, "transaction_lines", "transaction_id", id)?,
+        rows_of(&tx, "transaction_tags", "transaction_id", id)?,
+    ];
+    let occurrences = tx
+        .prepare("SELECT rule_id, date, transaction_id FROM recurring_occurrences WHERE transaction_id = ?1")
+        .and_then(|mut stmt| stmt.query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>())
+        .map_err(err)?;
+    tx.execute("DELETE FROM transactions WHERE id = ?1", params![id]).map_err(err)?;
+    tx.commit().map_err(err)?;
+    Ok(Deleted { kind: "transaction", rows, occurrences })
 }
 
 #[derive(Serialize)]
@@ -1417,5 +1537,121 @@ mod tests {
         assert_eq!(month_end("2026-11"), "2026-11-30");
         assert_eq!(shift_month("2026-01", -1), "2025-12");
         assert_eq!(shift_month("2026-12", 1), "2027-01");
+    }
+
+    fn dump(conn: &Connection, sql: &str) -> Vec<Vec<Value>> {
+        let mut stmt = conn.prepare(sql).unwrap();
+        let count = stmt.column_count();
+        stmt.query_map([], |r| (0..count).map(|i| r.get::<_, Value>(i)).collect()).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    fn undo(conn: &mut Connection, log: &mut UndoLog, profile: &str, token: u64) -> Res<&'static str> {
+        let deleted = log.take(profile, token)?;
+        restore(conn, &deleted)
+    }
+
+    #[test]
+    fn undo_transaction_restores_rows_ids_and_balances() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        let health = category(&conn, "Zdrowie");
+        add(&mut conn, "expense", "2026-02-01", 1, None, 500, None, Some(food)).unwrap();
+        let input = TransactionInput {
+            kind: "expense".into(),
+            date: "2026-02-12".into(),
+            description: "Pharmacy and food".into(),
+            account_id: 1,
+            to_account_id: None,
+            amount: 3000,
+            amount_to: None,
+            lines: vec![
+                LineInput { amount: 1000, category_id: Some(food), asset_id: None },
+                LineInput { amount: 2000, category_id: Some(health), asset_id: None },
+            ],
+        };
+        let id = write_transaction(&mut conn, None, &input).unwrap();
+        add_rule(&conn, food);
+        conn.execute_batch(&format!(
+            "INSERT INTO tags (id, name) VALUES (7, 'trip');
+             INSERT INTO transaction_tags (transaction_id, tag_id) VALUES ({id}, 7);
+             INSERT INTO recurring_occurrences (rule_id, date, status, transaction_id) VALUES (1, '2026-02-12', 'created', {id});"
+        ))
+        .unwrap();
+        let tables = [
+            "SELECT * FROM transactions ORDER BY id",
+            "SELECT * FROM transaction_lines ORDER BY id",
+            "SELECT * FROM transaction_tags",
+            "SELECT * FROM recurring_occurrences",
+        ];
+        let before: Vec<_> = tables.iter().map(|sql| dump(&conn, sql)).collect();
+        let balance = account_balance(&conn, 1, "2026-02-28").unwrap();
+
+        let mut log = UndoLog::default();
+        let token = log.push("anna", remove_transaction(&mut conn, id).unwrap());
+        assert_eq!(account_balance(&conn, 1, "2026-02-28").unwrap(), balance + 3000);
+        assert_eq!(dump(&conn, &format!("SELECT COUNT(*) FROM transaction_lines WHERE transaction_id = {id}"))[0][0], Value::Integer(0));
+
+        assert_eq!(undo(&mut conn, &mut log, "anna", token).unwrap(), "transaction");
+        let after: Vec<_> = tables.iter().map(|sql| dump(&conn, sql)).collect();
+        assert_eq!(after, before);
+        assert_eq!(account_balance(&conn, 1, "2026-02-28").unwrap(), balance);
+        assert_eq!(summary(&conn, "2026-02").unwrap().operating_expenses, 3500);
+        assert_eq!(undo(&mut conn, &mut log, "anna", token).unwrap_err(), "undo_expired");
+    }
+
+    #[test]
+    fn undo_account_restores_valuations() {
+        let mut conn = setup();
+        conn.execute("INSERT INTO account_valuations (account_id, date, value) VALUES (2, '2026-02-01', 500), (2, '2026-03-01', 700)", []).unwrap();
+        let before = (dump(&conn, "SELECT * FROM accounts WHERE id = 2"), dump(&conn, "SELECT * FROM account_valuations ORDER BY date"));
+        let mut log = UndoLog::default();
+        let token = log.push("anna", remove_account(&mut conn, 2).unwrap());
+        assert!(dump(&conn, "SELECT * FROM accounts WHERE id = 2").is_empty());
+        assert_eq!(undo(&mut conn, &mut log, "anna", token).unwrap(), "account");
+        let after = (dump(&conn, "SELECT * FROM accounts WHERE id = 2"), dump(&conn, "SELECT * FROM account_valuations ORDER BY date"));
+        assert_eq!(after, before);
+    }
+
+    #[test]
+    fn undo_category_restores_the_row() {
+        let mut conn = setup();
+        let irregular = category(&conn, "Nieregularne");
+        let sql = format!("SELECT * FROM categories WHERE id = {irregular}");
+        let before = dump(&conn, &sql);
+        let mut log = UndoLog::default();
+        let token = log.push("anna", remove_category(&mut conn, irregular).unwrap());
+        assert!(dump(&conn, &sql).is_empty());
+        assert_eq!(undo(&mut conn, &mut log, "anna", token).unwrap(), "category");
+        assert_eq!(dump(&conn, &sql), before);
+    }
+
+    #[test]
+    fn undo_refuses_unknown_tokens_other_profiles_and_taken_ids() {
+        let mut conn = setup();
+        let mut log = UndoLog::default();
+        assert_eq!(undo(&mut conn, &mut log, "anna", 42).unwrap_err(), "undo_expired");
+
+        let token = log.push("anna", remove_account(&mut conn, 2).unwrap());
+        assert_eq!(undo(&mut conn, &mut log, "jan", token).unwrap_err(), "undo_expired");
+        assert_eq!(undo(&mut conn, &mut log, "anna", token).unwrap(), "account");
+
+        let token = log.push("anna", remove_account(&mut conn, 2).unwrap());
+        conn.execute("INSERT INTO accounts (id, name, type, currency, opening_date) VALUES (2, 'Other', 'cash', 'PLN', '2026-01-01')", []).unwrap();
+        assert_eq!(undo(&mut conn, &mut log, "anna", token).unwrap_err(), "undo_expired");
+        assert_eq!(dump(&conn, "SELECT name FROM accounts WHERE id = 2")[0][0], Value::Text("Other".into()));
+    }
+
+    #[test]
+    fn undo_log_keeps_the_last_entries_and_clears() {
+        let mut conn = setup();
+        let mut log = UndoLog::default();
+        let first = log.push("anna", remove_account(&mut conn, 2).unwrap());
+        for _ in 0..UNDO_LIMIT {
+            log.push("anna", Deleted { kind: "category", rows: Vec::new(), occurrences: Vec::new() });
+        }
+        assert_eq!(log.take("anna", first).unwrap_err(), "undo_expired");
+        let last = log.push("anna", Deleted { kind: "category", rows: Vec::new(), occurrences: Vec::new() });
+        log.clear();
+        assert_eq!(log.take("anna", last).unwrap_err(), "undo_expired");
     }
 }

@@ -1,7 +1,7 @@
 import { api, type AccountInput, type Profile, type Transaction } from './api';
 import { currentMonth, today } from './format';
-import { errorText, setLocale, type Locale } from './i18n/index.svelte';
-import { clearToasts } from './toast.svelte';
+import { errorText, setLocale, t, type Locale } from './i18n/index.svelte';
+import { clearToasts, toast } from './toast.svelte';
 
 export type Phase = 'loading' | 'welcome' | 'picker' | 'onboarding' | 'main';
 
@@ -22,6 +22,22 @@ export const app = $state({
 
 export function refresh() {
   app.version += 1;
+}
+
+const undoDuration = 8000;
+
+export function toastDeleted(text: string, token: number) {
+  toast.success(text, { duration: undoDuration, action: { label: t('common.undo'), run: () => undoDelete(token) } });
+}
+
+async function undoDelete(token: number) {
+  try {
+    await api.undoDelete(token);
+    refresh();
+    toast.success(t('common.undo_done'));
+  } catch (e) {
+    toast.error(errorText(e));
+  }
 }
 
 export function applyTheme(theme: string) {

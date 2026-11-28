@@ -442,6 +442,7 @@ pub fn create_profile(state: State<Db>, name: String, avatar: String, locale: St
 pub fn open_profile(app: AppHandle, state: State<Db>, id: String) -> Res<()> {
     let mut active = state.active.lock().map_err(err)?;
     *active = None;
+    state.undo.lock().map_err(err)?.clear();
     let opened = open(&state.base, &id)?;
     let _ = maintenance::daily_backup(&app, &opened.id, &opened.conn);
     *active = Some(opened);
@@ -505,12 +506,18 @@ pub fn import_profile(state: State<Db>, path: String, name: String, avatar: Stri
 pub fn delete_profile(app: AppHandle, state: State<Db>, id: String) -> Res<Option<String>> {
     let root = maintenance::files_root(&app)?;
     let mut active = state.active.lock().map_err(err)?;
-    Ok(delete(&state.base, &root, &id, &mut active)?.map(|p| p.to_string_lossy().into_owned()))
+    let backup = delete(&state.base, &root, &id, &mut active)?;
+    if active.is_none() {
+        state.undo.lock().map_err(err)?.clear();
+    }
+    Ok(backup.map(|p| p.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
 pub fn close_profile(state: State<Db>) -> Res<()> {
-    *state.active.lock().map_err(err)? = None;
+    let mut active = state.active.lock().map_err(err)?;
+    *active = None;
+    state.undo.lock().map_err(err)?.clear();
     Ok(())
 }
 
