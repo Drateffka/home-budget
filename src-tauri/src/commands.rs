@@ -62,9 +62,17 @@ impl UndoLog {
         self.next
     }
 
-    fn take(&mut self, profile: &str, token: u64) -> Res<Deleted> {
-        let index = self.entries.iter().position(|e| e.token == token && e.profile == profile).ok_or("undo_expired")?;
-        Ok(self.entries.remove(index).deleted)
+    fn position(&self, profile: &str, token: u64) -> Res<usize> {
+        Ok(self.entries.iter().position(|e| e.token == token && e.profile == profile).ok_or("undo_expired")?)
+    }
+
+    fn undo(&mut self, conn: &mut Connection, profile: &str, token: u64) -> Res<&'static str> {
+        let index = self.position(profile, token)?;
+        let result = restore(conn, &self.entries[index].deleted);
+        if !matches!(&result, Err(e) if e == "undo_blocked") {
+            self.entries.remove(index);
+        }
+        result
     }
 
     pub fn clear(&mut self) {
@@ -86,6 +94,7 @@ fn rows_of(conn: &Connection, table: &'static str, key: &str, id: i64) -> Res<Ro
 
 fn undo_error(error: rusqlite::Error) -> String {
     match error.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::ConstraintViolation) if error.sqlite_extended_error_code() == Some(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY) => "undo_blocked".into(),
         Some(rusqlite::ErrorCode::ConstraintViolation) => "undo_expired".into(),
         _ => err(error),
     }
@@ -122,8 +131,7 @@ fn delete_with_undo(state: &State<Db>, remove: impl FnOnce(&mut Connection) -> R
 pub fn undo_delete(state: State<Db>, token: u64) -> Res<String> {
     let mut active = state.active.lock().map_err(err)?;
     let active = active.as_mut().ok_or("no_profile")?;
-    let deleted = state.undo.lock().map_err(err)?.take(&active.id, token)?;
-    restore(&mut active.conn, &deleted).map(String::from)
+    state.undo.lock().map_err(err)?.undo(&mut active.conn, &active.id, token).map(String::from)
 }
 
 pub fn with_conn<T>(state: &State<Db>, f: impl FnOnce(&mut Connection) -> Res<T>) -> Res<T> {
@@ -1546,8 +1554,7 @@ mod tests {
     }
 
     fn undo(conn: &mut Connection, log: &mut UndoLog, profile: &str, token: u64) -> Res<&'static str> {
-        let deleted = log.take(profile, token)?;
-        restore(conn, &deleted)
+        log.undo(conn, profile, token)
     }
 
     #[test]
@@ -1642,6 +1649,42 @@ mod tests {
     }
 
     #[test]
+    fn blocked_undo_keeps_the_entry_until_the_reference_is_back() {
+        let mut conn = setup();
+        conn.execute("INSERT INTO categories (name, kind) VALUES ('Kino', 'expense')", []).unwrap();
+        let cinema = category(&conn, "Kino");
+        let id = add(&mut conn, "expense", "2026-02-10", 1, None, 2500, None, Some(cinema)).unwrap();
+        let mut log = UndoLog::default();
+        let transaction = log.push("anna", remove_transaction(&mut conn, id).unwrap());
+        let category_token = log.push("anna", remove_category(&mut conn, cinema).unwrap());
+
+        assert_eq!(undo(&mut conn, &mut log, "anna", transaction).unwrap_err(), "undo_blocked");
+        assert_eq!(undo(&mut conn, &mut log, "anna", transaction).unwrap_err(), "undo_blocked");
+        assert!(dump(&conn, &format!("SELECT * FROM transactions WHERE id = {id}")).is_empty());
+        assert_eq!(undo(&mut conn, &mut log, "anna", category_token).unwrap(), "category");
+        assert_eq!(undo(&mut conn, &mut log, "anna", transaction).unwrap(), "transaction");
+        assert_eq!(dump(&conn, &format!("SELECT category_id FROM transaction_lines WHERE transaction_id = {id}"))[0][0], Value::Integer(cinema));
+        assert_eq!(undo(&mut conn, &mut log, "anna", transaction).unwrap_err(), "undo_expired");
+        assert_eq!(undo(&mut conn, &mut log, "anna", 999).unwrap_err(), "undo_expired");
+    }
+
+    #[test]
+    fn blocked_undo_of_a_transaction_waits_for_its_account() {
+        let mut conn = setup();
+        conn.execute("INSERT INTO accounts (id, name, type, currency, opening_date) VALUES (4, 'Cash', 'cash', 'PLN', '2026-01-01')", []).unwrap();
+        let food = category(&conn, "Jedzenie");
+        let id = add(&mut conn, "expense", "2026-02-10", 4, None, 700, None, Some(food)).unwrap();
+        let mut log = UndoLog::default();
+        let transaction = log.push("anna", remove_transaction(&mut conn, id).unwrap());
+        let account = log.push("anna", remove_account(&mut conn, 4).unwrap());
+
+        assert_eq!(undo(&mut conn, &mut log, "anna", transaction).unwrap_err(), "undo_blocked");
+        assert_eq!(undo(&mut conn, &mut log, "jan", transaction).unwrap_err(), "undo_expired");
+        assert_eq!(undo(&mut conn, &mut log, "anna", account).unwrap(), "account");
+        assert_eq!(undo(&mut conn, &mut log, "anna", transaction).unwrap(), "transaction");
+    }
+
+    #[test]
     fn undo_log_keeps_the_last_entries_and_clears() {
         let mut conn = setup();
         let mut log = UndoLog::default();
@@ -1649,9 +1692,9 @@ mod tests {
         for _ in 0..UNDO_LIMIT {
             log.push("anna", Deleted { kind: "category", rows: Vec::new(), occurrences: Vec::new() });
         }
-        assert_eq!(log.take("anna", first).unwrap_err(), "undo_expired");
+        assert_eq!(log.position("anna", first).unwrap_err(), "undo_expired");
         let last = log.push("anna", Deleted { kind: "category", rows: Vec::new(), occurrences: Vec::new() });
         log.clear();
-        assert_eq!(log.take("anna", last).unwrap_err(), "undo_expired");
+        assert_eq!(log.position("anna", last).unwrap_err(), "undo_expired");
     }
 }

@@ -343,5 +343,6 @@
   "common.undo_done": "Przywrócono.",
   "tx.deleted_done": "Usunięto transakcję.",
   "settings.category_deleted": "Usunięto kategorię {name}.",
-  "error.undo_expired": "Tego nie można już cofnąć."
+  "error.undo_expired": "Tego nie można już cofnąć.",
+  "error.undo_blocked": "Najpierw przywróć usuniętą kategorię lub konto, potem spróbuj ponownie."
 }

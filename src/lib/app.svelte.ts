@@ -27,7 +27,11 @@ export function refresh() {
 const undoDuration = 8000;
 
 export function toastDeleted(text: string, token: number) {
-  toast.success(text, { duration: undoDuration, action: { label: t('common.undo'), run: () => undoDelete(token) } });
+  toast.success(text, { duration: undoDuration, action: undoAction(token) });
+}
+
+function undoAction(token: number) {
+  return { label: t('common.undo'), run: () => undoDelete(token) };
 }
 
 async function undoDelete(token: number) {
@@ -36,7 +40,7 @@ async function undoDelete(token: number) {
     refresh();
     toast.success(t('common.undo_done'));
   } catch (e) {
-    toast.error(errorText(e));
+    toast.error(errorText(e), String(e) === 'undo_blocked' ? { action: undoAction(token) } : undefined);
   }
 }
 

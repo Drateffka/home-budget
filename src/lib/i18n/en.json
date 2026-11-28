@@ -343,5 +343,6 @@
   "common.undo_done": "Restored.",
   "tx.deleted_done": "Transaction deleted.",
   "settings.category_deleted": "Category {name} deleted.",
-  "error.undo_expired": "This can no longer be undone."
+  "error.undo_expired": "This can no longer be undone.",
+  "error.undo_blocked": "Restore the deleted category or account first, then try again."
 }

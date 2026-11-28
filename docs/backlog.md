@@ -181,8 +181,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-010 | First window is bigger than the screen and its bottom hides under the taskbar | 0.0.2 | 0.0.3 | Done |
 | TST-011 | Profiles sharing a custom backup folder see, prune and restore each other's backups | 0.0.3 | 0.0.3 | In test |
 | TST-012 | Daily backup is silently skipped when the custom backup folder is unavailable | 0.0.3 | 0.0.3 | In test |
-| TST-013 | A failed undo drops the undo entry, so the deleted transaction is lost for good | 0.0.3 | | In progress |
-| TST-014 | Undo of a deleted account bypasses the case-insensitive unique name rule | 0.0.3 | | To do |
+| TST-013 | A failed undo drops the undo entry, so the deleted transaction is lost for good | 0.0.3 | 0.0.3 | In test |
+| TST-014 | Undo of a deleted account bypasses the case-insensitive unique name rule | 0.0.3 | | In progress |
 | TST-015 | All-months search hangs without a message when the search command fails | 0.0.3 | | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
