@@ -334,3 +334,6 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - The owner accepted BBB-065 as built: the "?" help button sits next to Settings at the bottom of the sidebar (the "Done when" wording changed from "in the corner" to "next to Settings in the sidebar").
 - The owner accepted BBB-073 as built: circle crop with always-JPEG 256x256 output, and the stored photo is deleted when another avatar is chosen.
 - BBB-031: the owner approved publishing the phase 4 mockups to the design canvas.
+## 2026-11-28 (BBB-031)
+
+- The owner accepted the phase 4 mockups on the design canvas (page "Faza 4: nieruchomości i rachunki": sidebar, properties list, rental and own-use property detail, bills control). BBB-031 Done; BBB-032 started.

@@ -98,8 +98,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 |---|---|---|---|---|
 | BBB-065 | In-app help | M | Opened only on demand from a question-mark icon next to Settings in the sidebar (never pops up by itself). Two tabs in Polish and English: "What's new" with the changes of the current version (from the version history, latest first) and a short tour of a few steps with screenshots or mockups showing what the app can do (quick add, month view, budget, dashboard, accounts, settings and backups); steps can be browsed forwards and back and closed at any time. A small dot on the icon after an update until "What's new" is opened | Done |
 | BBB-073 | Profile photo | S | Besides the Odi avatars and initials, a profile can use the user's own picture (choose an image file, crop to a circle, stored inside the profile so export/import keeps it); shown in the picker and the sidebar | Done |
-| BBB-031 | Mockups: Properties, Asset detail, Bills control | M | Screens drawn on the design canvas in "Sage" and accepted | To do |
-| BBB-032 | Assets management | M | With the Properties module on: add/edit/archive properties with kind, role (own use / rental), purchase date and price, notes | To do |
+| BBB-031 | Mockups: Properties, Asset detail, Bills control | M | Screens drawn on the design canvas in "Sage" and accepted | Done |
+| BBB-032 | Assets management | M | With the Properties module on: add/edit/archive properties with kind, role (own use / rental), purchase date and price, notes | In progress |
 | BBB-033 | Asset valuations | S | Valuation history per asset; latest value counts into net worth | To do |
 | BBB-034 | Asset field on transactions | M | Quick add and split lines get an optional "Property" field, visible only when the module is on and at least one asset exists; suggested from the last transaction with the same description | To do |
 | BBB-035 | Properties view | M | List of properties with this month's costs, income and result; own-use homes show monthly cost of living | To do |
