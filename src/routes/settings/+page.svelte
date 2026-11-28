@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Avatar, type BackupFile, type Category, type RecurringRule } from '$lib/api';
+  import { api, type Avatar, type BackupFile, type BackupFolder, type Category, type RecurringRule } from '$lib/api';
   import { app, loadAppState, refresh, toastDeleted, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
   import { money } from '$lib/format';
   import { errorText, getLocale, locales, t } from '$lib/i18n/index.svelte';
@@ -17,6 +17,8 @@
   let recurringError = $state('');
   let backups = $state<BackupFile[]>([]);
   let showAllBackups = $state(false);
+  let backupFolder = $state<BackupFolder | null>(null);
+  let copyExisting = $state(true);
   const thisYear = new Date().getFullYear();
   const years = [thisYear, thisYear - 1, thisYear - 2];
   let exportYear = $state(thisYear);
@@ -71,7 +73,21 @@
       (e) => (recurringError = errorText(e)),
     );
     api.listBackups().then((b) => (backups = b));
+    api.backupFolder().then((f) => (backupFolder = f));
   });
+
+  async function changeBackupFolder(useDefault: boolean) {
+    try {
+      const path = useDefault ? null : await api.pickBackupFolder();
+      if (!useDefault && !path) return;
+      const copied = await api.setBackupFolder(path, copyExisting);
+      backupFolder = await api.backupFolder();
+      toast.success(copyExisting && copied > 0 ? t('settings.backup_folder_copied', { path: backupFolder.path, count: copied }) : t('settings.backup_folder_changed', { path: backupFolder.path }));
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  }
 
   function repeatLabel(rule: RecurringRule): string {
     const key = `repeat.${rule.frequency}.${rule.interval}`;
@@ -320,6 +336,20 @@
         <button class="btn primary" type="button" onclick={backupNow}>{t('settings.backup_now')}</button>
         <button class="btn" type="button" onclick={() => api.openFolder('backups')}>{t('settings.open_folder')}</button>
       </div>
+      <div class="folder" role="group" aria-label={t('settings.backup_folder')}>
+        <span class="muted small">{t('settings.backup_folder')}{backupFolder && !backupFolder.custom ? ` (${t('settings.backup_folder_default')})` : ''}</span>
+        <code class="folder-path" data-testid="backup-folder-path">{backupFolder?.path ?? ''}</code>
+        <div class="row">
+          <button class="btn" type="button" onclick={() => changeBackupFolder(false)}>{t('settings.backup_folder_change')}</button>
+          {#if backupFolder?.custom}
+            <button class="btn ghost" type="button" onclick={() => changeBackupFolder(true)}>{t('settings.backup_folder_reset')}</button>
+          {/if}
+        </div>
+        <label class="check">
+          <input type="checkbox" bind:checked={copyExisting} />
+          <span>{t('settings.backup_folder_copy')}</span>
+        </label>
+      </div>
       {#if backups.length === 0}
         <p class="muted hint">{t('settings.no_backups')}</p>
       {:else}
@@ -498,6 +528,30 @@
   }
 
   .recurring,
+  .folder {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+
+  .folder-path {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+  }
+
+  .check input {
+    accent-color: var(--accent);
+  }
+
   .backups {
     display: flex;
     flex-direction: column;

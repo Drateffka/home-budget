@@ -319,7 +319,11 @@ pub fn inspect(path: &Path) -> Res<ImportCandidate> {
 fn copy_into(source: &Path, target: &Path) -> Res<String> {
     read_only(source)?.execute("VACUUM INTO ?1", params![target.to_string_lossy()]).map_err(err)?;
     let conn = db::open(target).map_err(err)?;
-    conn.execute("DELETE FROM settings WHERE key IN (?1, ?2, ?3)", params![STORED_NAME, STORED_AVATAR, ONBOARDING_KEY]).map_err(err)?;
+    conn.execute(
+        "DELETE FROM settings WHERE key IN (?1, ?2, ?3, ?4)",
+        params![STORED_NAME, STORED_AVATAR, ONBOARDING_KEY, maintenance::BACKUP_DIR_KEY],
+    )
+    .map_err(err)?;
     let locale = read_settings(&conn).map_err(err)?.get("locale").cloned().unwrap_or_else(|| "pl".into());
     db::seed_categories(&conn, &locale).map_err(err)?;
     now(&conn).map_err(err)
@@ -351,12 +355,18 @@ pub fn delete(base: &Path, root: &Path, id: &str, active: &mut Option<Active>) -
     if !registry.profiles.iter().any(|p| p.id == id) {
         return Err("not_found".into());
     }
-    let backups = maintenance::folder_in(root, id, "backups");
-    fs::create_dir_all(&backups).map_err(err)?;
     let path = profile_db_path(base, id);
+    let last_backup = |conn: &Connection| -> Res<PathBuf> {
+        let backups = maintenance::backup_folder_in(root, id, conn)
+            .or_else(|_| {
+                let fallback = maintenance::folder_in(root, id, "backups");
+                fs::create_dir_all(&fallback).map(|_| fallback).map_err(err)
+            })?;
+        maintenance::write_backup(conn, &backups, "-before-delete")
+    };
     let backup = match active.as_ref().filter(|a| a.id == id) {
-        Some(open) => Some(maintenance::write_backup(&open.conn, &backups, "-before-delete")?),
-        None if path.is_file() => Some(maintenance::write_backup(&Connection::open(&path).map_err(err)?, &backups, "-before-delete")?),
+        Some(open) => Some(last_backup(&open.conn)?),
+        None if path.is_file() => Some(last_backup(&Connection::open(&path).map_err(err)?)?),
         None => None,
     };
     if active.as_ref().is_some_and(|a| a.id == id) {
@@ -374,7 +384,7 @@ pub fn delete(base: &Path, root: &Path, id: &str, active: &mut Option<Active>) -
     Ok(backup)
 }
 
-fn e2e_dialog_path() -> Option<PathBuf> {
+pub fn e2e_dialog_path() -> Option<PathBuf> {
     db::data_dir_override()?;
     std::env::var_os("BBB_E2E_DIALOG_PATH").filter(|p| !p.is_empty()).map(PathBuf::from)
 }
@@ -395,6 +405,23 @@ fn file_dialog(app: &AppHandle, directory: PathBuf, save_as: Option<String>) -> 
         };
         std::thread::spawn(move || {
             let _ = sender.send(tauri::async_runtime::block_on(picked).map(|file| file.path().to_path_buf()));
+        });
+    })
+    .map_err(err)?;
+    receiver.recv().map_err(err)
+}
+
+pub fn folder_dialog(app: &AppHandle, directory: PathBuf) -> Res<Option<PathBuf>> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let window = app.get_webview_window("main");
+    app.run_on_main_thread(move || {
+        let mut dialog = rfd::AsyncFileDialog::new().set_directory(&directory);
+        if let Some(window) = &window {
+            dialog = dialog.set_parent(window);
+        }
+        let picked: PickedFile = Box::pin(dialog.pick_folder());
+        std::thread::spawn(move || {
+            let _ = sender.send(tauri::async_runtime::block_on(picked).map(|folder| folder.path().to_path_buf()));
         });
     })
     .map_err(err)?;

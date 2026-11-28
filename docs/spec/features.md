@@ -268,7 +268,8 @@ Acceptance criteria:
 - **Modules:** Properties, Vehicles, Loans and leasing, Goals. One toggle each, all off by default (ADR-0014). Turning a module off hides its views; it does not delete data.
 - **Language:** Polski / English (ADR-0012).
 - **Import rules.**
-- **Backups:** automatic backup on start or daily (keep last N), manual backup and restore, folder choice. Per profile (`Documents/Bad Boy Budget/backups/<profile id>/`).
+- **Backups:** automatic backup on start or daily (keep last N), manual backup and restore, folder choice. Per profile (`Documents/Bad Boy Budget/backups/<profile id>/` by default).
+- **Backup folder (BBB-029):** Settings > Backups shows "Backup folder" / "Folder kopii" with the current path (marked "(default)" / "(domyślny)" when no folder is chosen), "Change folder…" / "Zmień folder…" (native folder picker) and, when a custom folder is set, "Use default folder" / "Użyj domyślnego folderu". A checkbox "Copy existing backups to the new folder" / "Skopiuj istniejące kopie do nowego folderu" (on by default) copies the backups from the previous folder on change (never moves or deletes them; files with the same name in the new folder are kept). A chosen folder is used directly (`<chosen>/`, created if missing, no profile subfolder); it must be writable (a temporary file is created and removed), otherwise an error toast "Cannot save files in this folder. Choose another one." stays and nothing changes. Success toast: "Backups will be saved in: <path>" (plus "Copied N existing backups." when any were copied). The daily backup, "Back up now", the backup list, restore, "Open folder" and the last backup before deleting a profile all use this folder; the newest 30 are kept there and pruning only touches the app's own files (`backup-YYYY-MM-DD-HHMMSS[-suffix].db`), so other files in a shared folder such as OneDrive are safe. The choice is per profile and is not carried over by profile export/import. With `BBB_DATA_DIR` set and no folder chosen, backups stay under the override as before.
 - **Export:** CSV and Excel (transactions, summaries).
 - **Appearance:** light / dark / system. Visual direction fixed to A "Sage".
 
@@ -312,6 +313,7 @@ Milestone 3 (profiles), 2026-11-28:
 - [x] Profiles (BBB-068): picker on start, first-start profile creation, add profile, switch from the sidebar, picker toggle and profile rename/avatar in Settings, existing database moved into the first profile, backups and exports per profile.
 - [x] Onboarding wizard (BBB-024): base currency, first accounts with opening balances, review of default categories for every new profile; skip lands on Accounts.
 - [x] Profile export, import and delete (BBB-069): `.bbb` export, import as a new profile, delete with typed-name confirmation and a kept last backup; pre-profile backups moved into the migrated profile.
+- [x] Backup folder choice (BBB-029): per-profile folder (e.g. OneDrive) with optional copy of existing backups, back to default.
 
 Pending:
 

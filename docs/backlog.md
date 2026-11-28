@@ -85,7 +85,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds | In test |
 | BBB-027 | Polish installer | S | The Windows installer and uninstaller speak Polish (English selectable) | To do |
 | BBB-028 | Account safeguards | S | Archiving an account with a non-zero balance warns; an account without transactions can be deleted | In test |
-| BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) | To do |
+| BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) | In test |
 | BBB-030 | Fixes from the v0.0.2 manual test | - | All TST items found in v0.0.2 are fixed or moved | Done |
 | BBB-068 | Profiles | L | At start a Netflix-style picker shows profile tiles (avatar + name) and "Add profile"; each profile is a separate SQLite file (app data dir `profiles/<id>/budget.db`, registry `profiles.json` with id, name, avatar, created); the existing `budget.db` is migrated into the first profile; switch profile from the sidebar; option "show the picker on start" (default on; off = open the last profile); backups per profile (ADR-0019) | In test |
 | BBB-071 | Success toasts | S | Successful actions (backup made, backup restored, CSV exported, NBP rates fetched, settings saved) show a visible toast for a few seconds, not only a small text line; errors stay visible until closed; one shared toast component, later reused by BBB-026 (undo) | Done |
