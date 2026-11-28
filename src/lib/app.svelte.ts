@@ -2,6 +2,7 @@ import { api, type AccountInput, type DailyBackup, type Profile, type Transactio
 import { currentMonth, today } from './format';
 import { errorText, setLocale, t, type Locale } from './i18n/index.svelte';
 import { clearToasts, toast } from './toast.svelte';
+import { version as appVersion } from '../../package.json';
 
 export type Phase = 'loading' | 'welcome' | 'picker' | 'onboarding' | 'main';
 
@@ -17,6 +18,7 @@ export const app = $state({
   month: currentMonth(),
   version: 0,
   quickAdd: { open: false, editing: null as Transaction | null },
+  helpOpen: false,
   startupError: '',
 });
 
@@ -80,6 +82,7 @@ export async function startApp() {
 export async function openProfile(id: string) {
   const backup = await api.openProfile(id);
   closeQuickAdd();
+  closeHelp();
   clearToasts();
   app.startupError = '';
   app.month = currentMonth();
@@ -99,10 +102,28 @@ export async function createAndOpenProfile(name: string, avatar: Profile['avatar
   const profile = await api.createProfile(name, avatar, locale);
   app.profiles = [...app.profiles, profile];
   await openProfile(profile.id);
+  await markHelpSeen();
+}
+
+export function helpHasNews() {
+  return app.settings.help_seen_version !== appVersion;
+}
+
+export async function markHelpSeen() {
+  if (helpHasNews()) await updateSetting('help_seen_version', appVersion);
+}
+
+export function openHelp() {
+  app.helpOpen = true;
+}
+
+export function closeHelp() {
+  app.helpOpen = false;
 }
 
 export async function switchProfile() {
   closeQuickAdd();
+  closeHelp();
   clearToasts();
   await api.closeProfile();
   await loadProfiles();

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { t } from '$lib/i18n/index.svelte';
-  import { app, openQuickAdd, switchProfile } from '$lib/app.svelte';
+  import { app, helpHasNews, openHelp, openQuickAdd, switchProfile } from '$lib/app.svelte';
   import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
@@ -56,10 +56,22 @@
 
   <div class="spacer"></div>
 
-  <a href="/settings" class:active={active('/settings')} aria-current={active('/settings') ? 'page' : undefined}>
-    <Icon name="settings" />
-    {t('nav.settings')}
-  </a>
+  <div class="bottom">
+    <a href="/settings" class:active={active('/settings')} aria-current={active('/settings') ? 'page' : undefined}>
+      <Icon name="settings" />
+      {t('nav.settings')}
+    </a>
+    <button
+      class="btn icon ghost help"
+      type="button"
+      aria-label={t('help.open')}
+      aria-describedby={helpHasNews() ? 'help-news' : undefined}
+      onclick={openHelp}>
+      <Icon name="help" />
+      {#if helpHasNews()}<span class="dot" aria-hidden="true"></span>{/if}
+    </button>
+    {#if helpHasNews()}<span id="help-news" hidden>{t('help.has_news')}</span>{/if}
+  </div>
 </nav>
 
 <style>
@@ -167,6 +179,39 @@
 
   .spacer {
     flex: 1;
+  }
+
+  .bottom {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .bottom a {
+    flex: 1;
+  }
+
+  .help {
+    position: relative;
+    height: 44px;
+    width: 44px;
+    flex: none;
+    color: var(--ink);
+  }
+
+  .help:hover {
+    background: var(--surface);
+  }
+
+  .dot {
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--expense);
+    border: 2px solid var(--side);
   }
 
   a {

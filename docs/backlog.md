@@ -96,8 +96,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
-| BBB-065 | In-app help | M | Opened only on demand from a question-mark icon in the corner (never pops up by itself). Two tabs in Polish and English: "What's new" with the changes of the current version (from the version history, latest first) and a short tour of a few steps with screenshots or mockups showing what the app can do (quick add, month view, budget, dashboard, accounts, settings and backups); steps can be browsed forwards and back and closed at any time. A small dot on the icon after an update until "What's new" is opened | To do |
-| BBB-073 | Profile photo | S | Besides the Odi avatars and initials, a profile can use the user's own picture (choose an image file, crop to a circle, stored inside the profile so export/import keeps it); shown in the picker and the sidebar | To do |
+| BBB-065 | In-app help | M | Opened only on demand from a question-mark icon in the corner (never pops up by itself). Two tabs in Polish and English: "What's new" with the changes of the current version (from the version history, latest first) and a short tour of a few steps with screenshots or mockups showing what the app can do (quick add, month view, budget, dashboard, accounts, settings and backups); steps can be browsed forwards and back and closed at any time. A small dot on the icon after an update until "What's new" is opened | In test |
+| BBB-073 | Profile photo | S | Besides the Odi avatars and initials, a profile can use the user's own picture (choose an image file, crop to a circle, stored inside the profile so export/import keeps it); shown in the picker and the sidebar | In progress |
 | BBB-031 | Mockups: Properties, Asset detail, Bills control | M | Screens drawn on the design canvas in "Sage" and accepted | To do |
 | BBB-032 | Assets management | M | With the Properties module on: add/edit/archive properties with kind, role (own use / rental), purchase date and price, notes | To do |
 | BBB-033 | Asset valuations | S | Valuation history per asset; latest value counts into net worth | To do |
@@ -186,7 +186,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-013 | A failed undo drops the undo entry, so the deleted transaction is lost for good | 0.0.3 | 0.0.3 | Done |
 | TST-014 | Undo of a deleted account bypasses the case-insensitive unique name rule | 0.0.3 | 0.0.3 | Done |
 | TST-015 | All-months search hangs without a message when the search command fails | 0.0.3 | 0.0.3 | Done |
-| TST-016 | After a failed month load the heading and the list show different months | 0.0.3 | | To do |
+| TST-016 | After a failed month load the heading and the list show different months | 0.0.3 | | In test |
 | TST-017 | Installer stays in English after choosing Polish in its language selector | 0.0.3 | | To do |
 | TST-018 | Quick-add shortcut hint wraps in the middle of "Ctrl+Enter adds another" | 0.0.3 | 0.0.3 | Done |
 | TST-019 | "Exchange rates" sits inside the CSV export section of Settings | 0.0.3 | 0.0.3 | Done |

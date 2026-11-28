@@ -1,0 +1,72 @@
+BAD BOY BUDGET - VERSION HISTORY
+================================
+
+Version 0.0.3 (28.11.2026)
+--------------------------
+Fixes after testing version 0.0.2:
+- Recurring transactions: confirming or skipping a later date in the "To confirm" box no longer removes earlier dates that are still pending.
+- A category used by a recurring transaction can no longer be deleted (it can be archived or merged instead), so recurring transactions no longer break silently. Errors while loading the list of recurring transactions are now shown.
+- Editing a transaction (description, category, amount) no longer changes its saved exchange rate. The rate is recalculated only after changing the date or the account.
+- A category that has only a budget plan (no transactions) no longer shows a "Delete" button that ended with an error; it can be archived and merged.
+- Trying to add a second account with the same name shows a clear message instead of a database error.
+- "Copy plan from previous month" and "Set from averages" ask for confirmation before they overwrite an existing plan. When the previous month has no plan, a message appears and the current plan stays unchanged.
+- The quick-add dialog is shorter and fits in the app window; in a small window only the middle part scrolls and the "Save" button is always visible.
+- The app window fits on the screen at start and does not hide under the taskbar; on small screens it opens maximised.
+- Quick-add dialog: instead of a hint below, the shortcuts are on the buttons: "Save (Enter)" and "Add another (Ctrl+Enter)".
+- Settings: "Exchange rates" (NBP) are now in the Modules section, not in the CSV export.
+- The top bar with the key values stays on one line also with a long net worth; the values get smaller before the bar wraps.
+
+New features:
+- Profiles: at start, choose a profile (tiles with an avatar and a name, like on Netflix) or "Add profile". Each profile has its own data, backups and exports. Switch profiles from the sidebar; in Settings you can turn off the profile picker at start (the last profile then opens).
+  - Existing data from version 0.0.2 moves automatically into the first profile, together with the old backups.
+- Export a profile to a single file (.bbb), import such a file as a new profile, and delete a profile (after typing its name; a last backup is made before deleting).
+- First-start wizard for a new profile: base currency, first accounts with opening balances, a review of the default categories. The app can be used right away, without going to Accounts.
+- The search in the Month view can search all months (description, category, account, amount); the results are grouped by month.
+- Undo after delete: after deleting a transaction, an account or a category, an "Undo" button is visible for a few seconds.
+- Account protection: archiving an account with a balance other than zero needs a confirmation; an account without transactions can be deleted completely.
+- Choose the backup folder in Settings (for example OneDrive), with an option to copy the existing backups and to go back to the default folder.
+- Clear notifications in the corner of the window after successful actions (backup made, export, rates fetched, settings saved); errors stay visible until closed.
+- Windows installer and uninstaller in Polish (English can be chosen). The file to download is "Bad Boy Budget_0.0.3_x64-setup.exe"; MSI files are available separately in Polish and English.
+
+Version 0.0.2 (28.11.2026)
+--------------------------
+Fixes after the first tests:
+- Fixed strange characters in the module descriptions in Settings.
+- Amount fields accept only digits and one decimal separator (comma or dot), at most 2 decimal places; the exchange rate field up to 6.
+- The N keyboard shortcut works reliably.
+
+New features:
+- Recurring transactions: a "Repeat" field when adding and editing a transaction (every week, every 2 weeks, every month, every 2 months, every quarter, every half year, every year).
+  - The "Add automatically" option adds the transaction by itself when the app starts.
+  - Without this option, due dates appear in the Month view in the "To confirm" box (Add / Skip).
+  - List of recurring transactions in Settings: turning automatic adding on, end date, deleting.
+- Splitting a transaction into lines: one payment split into several categories, with a hint of how much is left to assign.
+- Exchange rates from NBP: a "Fetch from NBP" button in Accounts & rates and an option to fetch them automatically at start.
+- Backups: automatically once a day, manually on demand, a list of backups and restoring (before restoring, the current data is saved as a separate backup). Folder: Documents\Bad Boy Budget\backups.
+- Export of transactions to a CSV file (for a chosen year or all years), readable in Polish Excel. Folder: Documents\Bad Boy Budget\export.
+- App version number shown under the logo.
+- Automatic building of the installers for Windows and macOS on GitHub.
+
+Version 0.0.1 (27.11.2026)
+--------------------------
+First version of the app (the foundation):
+- Welcome screen with a choice of language (Polish / English); the default categories are created in the chosen language.
+- Bar with the key values on every screen: net worth, income, expenses, balance, what is left in the budget, savings rate; switching months.
+- Analytics dashboard: summary of the year, income and expenses by month, net worth over time, expenses by category, a category x month spending map.
+- Month view: list of transactions grouped by day, filters, search, budget on the side, account balances at the start and end of the month.
+- Quick-add dialog: expense, income, transfer (also currency exchange), N shortcut, Enter / Ctrl+Enter, suggestions from earlier descriptions, editing and deleting.
+- Budget: a plan for each category, copying the plan from the previous month, setting it from the average.
+- Accounts and rates: accounts by type, archiving, manual exchange rates, loan accounts (after turning on the Loans module).
+- Settings: language, theme (light / dark / like the system), modules, income and expense categories (rename, running expense or capital expenditure, archive, merge, delete unused ones).
+- Each transaction remembers the exchange rate from the day it was saved, so changing a rate does not change the history.
+- Logo: Odi in sunglasses.
+
+Planned
+-------
+- 0.1.0: assets and properties (costs and income of each property).
+- 0.2.0: bills control (paid / missing / unusual amount for each property).
+- 0.3.0: vehicles (costs, fuel use, insurance and inspection reminders).
+- 0.4.0: loans, leasing and net worth.
+- 0.5.0: goals, tags, reports and a balance forecast.
+- 0.6.0: import of CSV files from banks (after receiving sample formats) and import of the old Excel file.
+- 1.0.0: macOS version checked on a MacBook, updates, in-app help.

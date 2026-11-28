@@ -47,6 +47,8 @@
     <circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" />
   {:else if name === 'alert'}
     <circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5h.01" />
+  {:else if name === 'help'}
+    <circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01" />
   {:else if name === 'more'}
     <circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" />
   {/if}

@@ -349,6 +349,26 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | ONB-11 | P1 | E2E | Profile left at step 2; restart; export it from the tile menu and import it as "Imported"; open both; then Add profile "Second" | Imported profile opens without the wizard; the original still shows it; Add profile dialog shows "Step 1 of 4" and Create profile opens the wizard at step 2 |
 | ONB-12 | P2 | E2E | Viewport 960x640: steps 2, 3 (five account rows) and 4 | Card, heading and footer buttons (Back, Skip for now, Next / Finish) inside the viewport; the body scrolls inside the card |
 
+### 5.17 In-app help (BBB-065)
+
+The expected What's new content is read from `docs/version-history-en.txt` / `docs/version-history.txt` (entry whose dash-underlined header contains the `package.json` version), so the tests follow new versions. An upgrade from 0.0.3 is simulated by closing the app and deleting (or downgrading) the `help_seen_version` row in `profiles/<id>/budget.db` with Node's built-in `node:sqlite`, then starting the app again.
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| HELP-01 | P1 | E2E | New profile (EN) with an account; restart and open it; click "?" | No dialog opens by itself (also after the restart); no dot, no "New in this version" description; dialog "Help" (modal) with "What's new" selected and focused, "Tour" not selected |
+| HELP-02 | P1 | E2E | Open Help in English | Header of the current version, every sub-heading (incl. "New features:"), the same number of top-level and nested bullets as the entry in `version-history-en.txt`, first and last bullet and every nested bullet text; no other version header |
+| HELP-02b | P1 | E2E | Switch the language to Polski in Settings, open "Pomoc"; Przewodnik through all steps | As HELP-02 against `version-history.txt` (incl. "Nowe funkcje:"), no English header; tour "1 / 6", "Wstecz" disabled, "Szybkie dodawanie", "Dalej" to "6 / 6", "Zamknij" closes and focus returns to "Pomoc" |
+| HELP-03 | P1 | E2E | Tour: Next through all steps, Back twice, Next to the end, Close; reopen, go to step 3, close, reopen | "1 / 6" ... "6 / 6"; each step has one drawing (svg), its own title (quick add, month, budget, dashboard, accounts and rates, settings and backups) and text; Back disabled only on step 1; Next becomes "Close" on step 6 and closes; reopening selects What's new and the tour starts again at "1 / 6" |
+| HELP-04 | P1 | E2E | Close with Esc (on What's new and on tour step 2), the close button, a click inside the dialog, a click on the scrim | Each way closes; a click inside does not; focus returns to the "?" button every time |
+| HELP-05 | P2 | E2E | Right / Left arrows on the tabs | Tour selected and focused, then What's new; arrows wrap |
+| HELP-06 | P1 | E2E | Profile created by the app (setting = current version); remove `help_seen_version`, start, open the profile; go to Month; open Help; Esc; restart; Add profile "Second"; switch back | Dot and description "New in this version" after the upgrade, no dialog by itself, dot stays across views; opening Help (What's new) removes it and writes the current version to the database; no dot after the restart, on the new profile and after switching back |
+| HELP-06b | P2 | E2E | As HELP-06 with `help_seen_version` = "0.0.2" | Dot shown; gone after opening Help, also after a restart |
+| HELP-07 | P1 | E2E | Help open (tab and tour Next focused): press n / N; then Esc and n | Quick add does not open while help is open, the tour stays on its step; after closing, n opens quick add |
+| HELP-08 | P2 | E2E | 960x640, English: sidebar, then Help on What's new (scroll to the last bullet) and every tour step | "?" and Settings inside the sidebar and the viewport, not covered; dialog inside the viewport; title, close button, tabs, Back, Next / Close and the step counter inside the dialog and not covered; the body scrolls to the last bullet with the dialog still fitting |
+| HELP-08b | P2 | E2E | As HELP-08 in Polish | Same |
+| HELP-09 | P3 | M | Help in dark theme; tour drawings | Drawings use the theme colours and stay readable in dark mode |
+| HELP-10 | P3 | M | A build whose version has no entry in the history files | "No release notes for version X." / "Brak opisu zmian dla wersji X." |
+
 ## 6. Exploratory sessions (60 min each)
 
 1. "One month of the client": 5 properties and 2 cars, without modules; enter a realistic month of bills and rents; note friction.

@@ -73,6 +73,16 @@ Items:
 - always: Dashboard, Month, Budget, Accounts, Import, Settings, and an "Add" button (shortcut `N`);
 - with the matching module on: Assets (Properties), Vehicles, Loans, Goals.
 
+Bottom area: Settings with a help button ("?" icon, accessible name "Pomoc" / "Help") to its right.
+
+### In-app help (BBB-065)
+
+- Opens only on demand from the "?" button in the sidebar, never by itself. A modal dialog "Pomoc" / "Help" (fits 960x640, body scrolls) closed with the close button, Esc or a click on the scrim; the `N` shortcut is off while it is open. Focus goes to the active tab when it opens and back to the "?" button when it closes.
+- Two tabs (Left/Right arrows switch them): "Co nowego" / "What's new" (selected on open) and "Przewodnik" / "Tour".
+- **What's new** shows the entry of the current app version (version from `package.json`): the version header, the sub-headings (e.g. "Nowe funkcje:" / "New features:") and the bullet lists with nested bullets. Source: `docs/version-history.txt` (Polish) and `docs/version-history-en.txt` (English, same structure), bundled at build time; the entry is found by the header line that contains the version number and is underlined with dashes. If there is no entry: "Brak opisu zmian dla wersji X." / "No release notes for version X.".
+- **Tour:** 6 steps (quick add, month view, budget, dashboard, accounts and rates, settings and backups), each with a title, one or two sentences and a small schematic drawing of the screen (inline SVG in the theme colours, works in dark mode). "Wstecz" / "Back" (disabled on the first step), "Dalej" / "Next" (on the last step "Zamknij" / "Close"), indicator "2 / 6". The tour starts at step 1 every time the dialog opens.
+- **Dot on the "?" button** (described to screen readers as "Nowości w tej wersji" / "New in this version") while the profile setting `help_seen_version` differs from the current version, i.e. after an update. Showing the What's new tab sets it to the current version. A newly created profile (first start or "Add profile") gets the current version at creation, so it has no dot; an existing profile without the setting (from 0.0.3 or earlier, imported or migrated) shows the dot.
+
 ### Notifications (toasts)
 
 - One shared toast stack in the bottom-right corner, above everything, newest on top, at most 3 at a time. While a modal dialog is open (quick-add, account editor) the stack moves into the dialog's scrim, top-right above the dialog; the dialog shrinks (its body scrolls) to make room, so toasts never cover its controls (Save, Save and add another, Delete, close) at any window size down to 960x640.
@@ -315,6 +325,10 @@ Milestone 3 (profiles), 2026-11-28:
 - [x] Onboarding wizard (BBB-024): base currency, first accounts with opening balances, review of default categories for every new profile; skip lands on Accounts.
 - [x] Profile export, import and delete (BBB-069): `.bbb` export, import as a new profile, delete with typed-name confirmation and a kept last backup; pre-profile backups moved into the migrated profile.
 - [x] Backup folder choice (BBB-029): per-profile folder (e.g. OneDrive) with optional copy of existing backups, back to default.
+
+Milestone 4 (v0.1.0), in progress:
+
+- [x] In-app help (BBB-065): "?" button in the sidebar, What's new from the version history, 6-step tour, dot after an update.
 
 Pending:
 

@@ -5,6 +5,7 @@
   import { goto } from '$app/navigation';
   import type { Avatar } from '$lib/api';
   import { app, createAndOpenProfile, openQuickAdd, startApp } from '$lib/app.svelte';
+  import Help from '$lib/components/Help.svelte';
   import { errorText, getLocale, locales, setLocale, t, type Locale } from '$lib/i18n/index.svelte';
   import AvatarPicker from '$lib/components/AvatarPicker.svelte';
   import ImportProfile from '$lib/components/ImportProfile.svelte';
@@ -51,7 +52,7 @@
   function onKeydown(event: KeyboardEvent) {
     const target = event.target instanceof Element ? event.target : null;
     const typing = target?.closest('input, textarea, select, [contenteditable]');
-    if (!typing && !app.quickAdd.open && app.phase === 'main' && (event.key === 'n' || event.key === 'N') && !event.ctrlKey && !event.metaKey) {
+    if (!typing && !app.quickAdd.open && !app.helpOpen && app.phase === 'main' && (event.key === 'n' || event.key === 'N') && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       openQuickAdd();
     }
@@ -99,6 +100,9 @@
     {#key app.quickAdd.editing}
       <QuickAdd />
     {/key}
+  {/if}
+  {#if app.helpOpen}
+    <Help />
   {/if}
 {/if}
 

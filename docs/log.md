@@ -312,3 +312,9 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - Open: on the client's laptop Windows blocks the 0.0.3 installer; the owner investigates (SmartScreen / Smart App Control).
 - Next iteration: phase 4 (v0.1.0), starting with TST-016, BBB-065, BBB-073 and the BBB-031 mockups.
 
+## 2026-11-28 (BBB-065)
+
+- **In-app help** opens only from a "?" button next to Settings at the bottom of the sidebar (no extra row, so 960x640 is not crowded). Dialog with two tabs, "What's new" (selected on open) and "Tour".
+- **Source of What's new:** the version history files themselves, bundled at build time with Vite `?raw`: `docs/version-history.txt` for Polish and a new `docs/version-history-en.txt` (English translation, same structure) for English. A small parser (`src/lib/releaseNotes.ts`) takes the section whose header contains the current `package.json` version and keeps sub-headings and nested bullets. Every new version now needs an entry in both files; the Polish file stays the primary one.
+- **Tour:** 6 steps with small inline SVG drawings in the theme tokens (no screenshots, no network, works in dark mode).
+- **Dot after an update:** stored per profile in the settings table, key `help_seen_version`, through the existing generic `set_setting` command (no Rust change). Showing What's new writes the current version. New profiles get the current version at creation (so no dot on a fresh profile); profiles without the key (upgraded from 0.0.3, imported, migrated) show the dot until What's new is opened.
