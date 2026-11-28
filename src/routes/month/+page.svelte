@@ -54,16 +54,37 @@
     }
   }
 
+  let loadedMonth = '';
+  let returning = false;
+
   $effect(() => {
     const month = app.month;
     void app.version;
+    if (returning && month === loadedMonth) {
+      returning = false;
+      return;
+    }
+    returning = false;
+    let current = true;
     Promise.all([api.listTransactions(month), api.budget(month), api.listAccounts(month)])
       .then(([tx, b, a]) => {
+        if (!current) return;
+        loadedMonth = month;
         transactions = tx;
         budget = b;
         accounts = a;
       })
-      .catch((e) => toast.error(errorText(e)));
+      .catch((e) => {
+        if (!current) return;
+        toast.error(errorText(e));
+        if (loadedMonth && loadedMonth !== month) {
+          returning = true;
+          app.month = loadedMonth;
+        }
+      });
+    return () => {
+      current = false;
+    };
   });
 
   const query = $derived(search.trim());

@@ -210,7 +210,8 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | MON-14 | P2 | E2E | BBB-025. Click an All months result from another month, edit and save | "Edit transaction" with its description, amount and date; after saving, the results show the new description and All months stays selected |
 | MON-15 | P2 | E2E | TST-015. All months with results for "birthday"; `search_transactions` made to fail (`no_profile`, `window.fetch` wrapped in the page); type "żabka"; restore `fetch`, type "kiosk" and "żabka" | Error toast "No profile is open. Choose a profile first."; previous results stay (not blank, no "Nothing matches"); later searches show their results |
 | MON-15b | P3 | E2E | TST-015. As MON-15 with the first search failing | Error toast; after restoring `fetch` the next search shows results |
-| MON-16 | P2 | E2E | TST-015. `list_transactions` made to fail; Previous month; restore `fetch`, navigate the months | Error toast "No profile is open. Choose a profile first."; previously loaded rows stay; next loads show the right months' rows |
+| MON-16 | P2 | E2E | TST-015, TST-016. `list_transactions` made to fail; Previous month; restore `fetch`, Previous month twice | Error toast "No profile is open. Choose a profile first."; previously loaded rows stay and the heading returns to the current month; then each Previous goes back one month with that month's rows |
+| MON-17 | P2 | E2E | TST-016. `list_transactions` made to fail; Next month, then Previous month; restore `fetch`, Previous, Next, Previous twice | After each failure the Month heading and the KPI bar month label stay on the current month and the current month's rows stay; after restoring `fetch` every Previous/Next moves exactly one month and shows that month's rows |
 
 ### 5.8 Budget (BBB-014)
 

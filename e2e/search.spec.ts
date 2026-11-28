@@ -147,17 +147,22 @@ test('MON-12 MON-14 kind filters apply to All months results; clicking a result 
 
 async function failCommand(page: Page, command: string) {
   await page.evaluate((name) => {
-    const w = window as unknown as { __bbbFetch?: typeof fetch };
+    const w = window as unknown as { __bbbFetch?: typeof fetch; __bbbFailures?: number };
     w.__bbbFetch ??= window.fetch;
     const original = w.__bbbFetch;
     window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.endsWith(`/${name}`)) {
+        w.__bbbFailures = (w.__bbbFailures ?? 0) + 1;
         return Promise.resolve(new Response(JSON.stringify('no_profile'), { headers: { 'Tauri-Response': 'error', 'Content-Type': 'application/json' } }));
       }
       return original(input, init);
     };
   }, command);
+}
+
+function failedCalls(page: Page) {
+  return page.evaluate(() => (window as unknown as { __bbbFailures?: number }).__bbbFailures ?? 0);
 }
 
 async function restoreFetch(page: Page) {
@@ -205,13 +210,61 @@ test('MON-16 a failed month load shows an error toast, keeps the loaded data and
   await page.getByRole('button', { name: 'Previous month', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'No profile is open. Choose a profile first.' })).toBeVisible();
   await expectRows(page, ['Bread']);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(monthHeading(0));
 
   await restoreFetch(page);
   await page.getByRole('button', { name: 'Previous month', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(monthHeading(1));
+  await expectLastMonthRows(page);
+  await page.getByRole('button', { name: 'Previous month', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(monthHeading(2));
   await expectRows(page, ['ŻABKA Nowa']);
-  await page.getByRole('button', { name: 'Next month', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(monthHeading(1));
+});
+
+function kpiMonthLabel(page: Page) {
+  return page.locator('header .month .label');
+}
+
+async function expectShownMonth(page: Page, monthsAgo: number) {
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(monthHeading(monthsAgo));
+  await expect(kpiMonthLabel(page)).toHaveText(monthHeading(monthsAgo));
+}
+
+async function expectLastMonthRows(page: Page) {
   await expect(rows(page)).toHaveCount(2);
   expect((await rows(page).locator('.what strong').allInnerTexts()).sort()).toEqual(['Kiosk', 'Monthly pay']);
+}
+
+test('MON-17 after a failed month load the heading and the KPI month stay on the shown rows and Previous and Next move one month (TST-016)', async ({ page }) => {
+  await seedHistory(page);
+  await expectRows(page, ['Bread']);
+  await expectShownMonth(page, 0);
+  const error = page.getByRole('alert').filter({ hasText: 'No profile is open. Choose a profile first.' });
+
+  await failCommand(page, 'list_transactions');
+  await page.getByRole('button', { name: 'Next month', exact: true }).click();
+  await expect(error.first()).toBeVisible();
+  await expectShownMonth(page, 0);
+  await expectRows(page, ['Bread']);
+
+  const failuresAfterNext = await failedCalls(page);
+  await page.getByRole('button', { name: 'Previous month', exact: true }).click();
+  await expect.poll(() => failedCalls(page)).toBeGreaterThan(failuresAfterNext);
+  await expect(error.first()).toBeVisible();
+  await expectShownMonth(page, 0);
+  await expectRows(page, ['Bread']);
+
+  await restoreFetch(page);
+  await page.getByRole('button', { name: 'Previous month', exact: true }).click();
+  await expectShownMonth(page, 1);
+  await expectLastMonthRows(page);
+
+  await page.getByRole('button', { name: 'Next month', exact: true }).click();
+  await expectShownMonth(page, 0);
+  await expectRows(page, ['Bread']);
+
+  await page.getByRole('button', { name: 'Previous month', exact: true }).click();
+  await page.getByRole('button', { name: 'Previous month', exact: true }).click();
+  await expectShownMonth(page, 2);
+  await expectRows(page, ['ŻABKA Nowa']);
 });
