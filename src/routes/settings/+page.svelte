@@ -106,6 +106,13 @@
     if (!into) return;
     if (confirm(t('settings.merge_confirm', { from: from.name, into: into.name }))) run(() => api.mergeCategory(from.id, into.id));
   }
+
+  function usageLabel(category: Category) {
+    let label = t('settings.usage', { count: category.usage });
+    if (category.usage === 0 && category.plans > 0) label += ` · ${t('settings.usage_plan')}`;
+    if (category.usage === 0 && category.rules > 0) label += ` · ${t('settings.usage_recurring')}`;
+    return label;
+  }
 </script>
 
 <div class="page">
@@ -179,9 +186,9 @@
                 <option value="capital">{t('settings.class_capital')}</option>
               </select>
             {/if}
-            <span class="muted num usage">{t('settings.usage', { count: category.usage })}</span>
+            <span class="muted num usage">{usageLabel(category)}</span>
             <button class="btn icon ghost" type="button" aria-label="{t('common.rename')}: {category.name}" data-tooltip={t('common.rename')} onclick={() => (renaming = { id: category.id, name: category.name })}><Icon name="edit" size={16} /></button>
-            {#if category.usage > 0 || category.rules > 0}
+            {#if category.usage > 0 || category.plans > 0 || category.rules > 0}
               <select class="input merge" aria-label="{t('settings.merge')} {category.name}" value="" onchange={(e) => merge(category, e.currentTarget.value)}>
                 <option value="">{t('settings.merge')}</option>
                 {#each activeList.filter((c) => c.id !== category.id) as other (other.id)}<option value={other.id}>{other.name}</option>{/each}
@@ -201,7 +208,7 @@
         {#each archivedList as category (category.id)}
           <div class="cat archived">
             <span class="name">{category.name}</span>
-            <span class="muted num usage">{t('settings.usage', { count: category.usage })}</span>
+            <span class="muted num usage">{usageLabel(category)}</span>
             <button class="btn ghost" type="button" onclick={() => run(() => api.setCategoryArchived(category.id, false))}>{t('common.restore')}</button>
           </div>
         {/each}
@@ -386,7 +393,7 @@
   }
 
   .usage {
-    width: 70px;
+    min-width: 70px;
     text-align: right;
     font-size: 12px;
   }

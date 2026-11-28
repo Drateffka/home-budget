@@ -45,6 +45,7 @@ export interface Category {
   sort_order: number;
   archived: boolean;
   usage: number;
+  plans: number;
   rules: number;
 }
 

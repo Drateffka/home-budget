@@ -174,8 +174,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-003 | Confirming or skipping a later pending recurring item drops the older ones | 0.0.2 | 0.0.3 | In test |
 | TST-004 | Deleting a category used by a recurring template silently breaks recurring transactions | 0.0.2 | 0.0.3 | In test |
 | TST-005 | Editing a transaction recaptures its exchange rate and changes history | 0.0.2 | 0.0.3 | In test |
-| TST-006 | Category with only a budget plan offers Delete, which then fails | 0.0.2 | | In progress |
-| TST-007 | Duplicate account name shows a raw database error | 0.0.2 | | To do |
+| TST-006 | Category with only a budget plan offers Delete, which then fails | 0.0.2 | 0.0.3 | In test |
+| TST-007 | Duplicate account name shows a raw database error | 0.0.2 | | In progress |
 | TST-008 | Copy budget from previous month overwrites without confirmation | 0.0.2 | 0.0.3 | In test |
 | TST-009 | Quick-add dialog is taller than the window and needs scrolling | 0.0.2 | 0.0.3 | In test |
 

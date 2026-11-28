@@ -162,3 +162,7 @@ None of the first candidates were accepted. New candidates based on the owner's 
 ## 2026-11-28 (TST-008)
 
 - **Budget overwrite confirmation:** "Copy plan from previous month" leaves the current plan untouched and shows "Previous month has no plan" when the previous month has no planned values; `copy_budget` refuses such a copy with `nothing_to_copy` for any caller. When the current month already has a plan (any category with a planned value), copying and "Set from averages" ask for confirmation naming the month(s) before overwriting; an empty current plan is filled without asking.
+
+## 2026-11-28 (TST-006)
+
+- **Planned-only categories:** `list_categories` also returns `plans` (number of budget plan rows referencing the category). Settings offers Delete only when a category has no transaction lines, no budget plans and no recurring rule templates; otherwise Archive and Merge, as for categories with transactions (merge keeps dropping the source category's plans). The usage label adds " · plan" / " · recurring" (pl: " · plan" / " · cykliczna") when the category has no lines but is used by a plan or a rule.

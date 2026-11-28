@@ -184,6 +184,8 @@
   "settings.merge": "Scal z…",
   "settings.merge_confirm": "Przenieść wszystkie transakcje z „{from}” do „{into}” i zarchiwizować „{from}”?",
   "settings.usage": "{count} poz.",
+  "settings.usage_plan": "plan",
+  "settings.usage_recurring": "cykliczna",
   "settings.archived": "Zarchiwizowane",
   "settings.data": "Kopie i eksport",
   "settings.backup_now": "Zrób kopię teraz",

@@ -184,6 +184,8 @@
   "settings.merge": "Merge into…",
   "settings.merge_confirm": "Move all transactions from \"{from}\" to \"{into}\" and archive \"{from}\"?",
   "settings.usage": "{count} lines",
+  "settings.usage_plan": "plan",
+  "settings.usage_recurring": "recurring",
   "settings.archived": "Archived",
   "settings.data": "Backups & export",
   "settings.backup_now": "Back up now",

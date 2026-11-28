@@ -264,6 +264,7 @@ pub struct Category {
     sort_order: i64,
     archived: bool,
     usage: i64,
+    plans: i64,
     rules: i64,
 }
 
@@ -272,27 +273,31 @@ const RULES_USING_CATEGORY: &str =
 
 #[tauri::command]
 pub fn list_categories(state: State<Db>) -> Res<Vec<Category>> {
-    with_db(&state, |conn| {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.archived_at IS NOT NULL,
-                    (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id), {RULES_USING_CATEGORY}
-             FROM categories c ORDER BY c.kind, c.archived_at IS NOT NULL, c.sort_order, c.name"
-        ))?;
-        let rows = stmt.query_map([], |r| {
-            Ok(Category {
-                id: r.get(0)?,
-                kind: r.get(1)?,
-                expense_class: r.get(2)?,
-                name: r.get(3)?,
-                parent_id: r.get(4)?,
-                sort_order: r.get(5)?,
-                archived: r.get(6)?,
-                usage: r.get(7)?,
-                rules: r.get(8)?,
-            })
-        })?;
-        rows.collect()
-    })
+    with_db(&state, |conn| query_categories(conn))
+}
+
+fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Category>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.archived_at IS NOT NULL,
+                (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id),
+                (SELECT COUNT(*) FROM budgets b WHERE b.category_id = c.id), {RULES_USING_CATEGORY}
+         FROM categories c ORDER BY c.kind, c.archived_at IS NOT NULL, c.sort_order, c.name"
+    ))?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Category {
+            id: r.get(0)?,
+            kind: r.get(1)?,
+            expense_class: r.get(2)?,
+            name: r.get(3)?,
+            parent_id: r.get(4)?,
+            sort_order: r.get(5)?,
+            archived: r.get(6)?,
+            usage: r.get(7)?,
+            plans: r.get(8)?,
+            rules: r.get(9)?,
+        })
+    })?;
+    rows.collect()
 }
 
 #[tauri::command]
@@ -976,6 +981,18 @@ mod tests {
         assert_eq!(remove_category(&mut conn, food).unwrap_err(), "category_in_use");
         let unused = category(&conn, "Nieregularne");
         remove_category(&mut conn, unused).unwrap();
+    }
+
+    #[test]
+    fn category_with_only_budget_plan_reports_plans() {
+        let conn = setup();
+        let food = category(&conn, "Jedzenie");
+        conn.execute("INSERT INTO budgets (month, category_id, planned) VALUES ('2026-03', ?1, 10000)", params![food]).unwrap();
+        let listed = query_categories(&conn).unwrap();
+        let row = listed.iter().find(|c| c.id == food).unwrap();
+        assert_eq!((row.usage, row.plans, row.rules), (0, 1, 0));
+        let other = listed.iter().find(|c| c.name == "Nieregularne").unwrap();
+        assert_eq!(other.plans, 0);
     }
 
     #[test]
