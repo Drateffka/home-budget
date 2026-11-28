@@ -71,7 +71,7 @@ Test data sets:
 |---|---|---|---|---|
 | ACC-01 | P1 | E2E | Create a PLN current account with opening balance 1 000,00 | Listed under its type; balance 1 000,00 zł; net worth in KPI 1 000 zł |
 | ACC-02 | P2 | E2E | Empty account name | Error "name required"; nothing saved |
-| ACC-03 | P2 | E2E | Duplicate account name | Translated error message, not a raw SQLite text (see D-05) |
+| ACC-03 | P2 | E2E | Duplicate account name (also different case or spaces) | Translated "name taken" message (TST-007) |
 | ACC-03b | P3 | E2E | Rename an account to its own name, then to the same name in another case (TST-007) | Both saves succeed, no error |
 | ACC-04 | P1 | E2E | EUR account without any EUR rate | Balance in PLN missing or flagged; KPI shows the missing-rate state; adding a transaction gives "missing rate" |
 | ACC-05 | P1 | E2E | Set EUR rate 4,30 for today | Base balance = balance x 4,30; net worth updated |
@@ -99,7 +99,7 @@ Test data sets:
 | CAT-03 | P1 | E2E | Change class operating -> capital on a used category | Month result and KPI move the amount from operating to capital; savings rate recomputed |
 | CAT-04 | P2 | E2E | Archive a used category | Not offered in quick add; past transactions keep it; restore brings it back |
 | CAT-05 | P2 | E2E | Delete an unused category | Removed |
-| CAT-06 | P2 | E2E | Delete a category that has a budget plan but no transactions | Clear message "category in use" (the delete button is shown because usage counts only transactions, see D-04) |
+| CAT-06 | P2 | E2E | Category with a budget plan or a recurring rule but no transactions | No Delete button, only Archive/Merge; usage label shows "· plan" / "· recurring" (TST-006) |
 | CAT-07 | P1 | E2E | Merge A into B (confirm) | All transactions of A now in B; A archived; A's budget plans removed; totals preserved |
 | CAT-08 | P2 | E2E | Merge, cancel the confirm dialog | Nothing changes |
 | CAT-09 | P1 | E2E | Delete a category used only by a recurring rule template | Recurring list and pending items still work (see D-02) |
@@ -192,7 +192,7 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 |---|---|---|---|---|
 | BUD-01 | P1 | E2E | Plan per category, real, left, % used | Expense left = plan - real; income missing = plan - real; colours by favourable result |
 | BUD-02 | P2 | E2E | Clear a plan | Plan removed (not 0) |
-| BUD-03 | P1 | E2E | Copy from previous month with overwrite confirmation | Previous plans copied; existing plans replaced only after confirmation |
+| BUD-03 | P1 | E2E | Copy from previous month | Empty previous month: info toast, nothing changes; existing plan: confirmation, Cancel keeps it, OK replaces it exactly (no merge) (TST-008) |
 | BUD-03b | P1 | E2E | Copy when both months have plans; empty current month first (TST-008) | Empty current month: copied without a question; with a plan: confirmation; Cancel keeps the values, OK replaces them; "Plan copied" toast |
 | BUD-03c | P1 | E2E | Previous month plans only Food, current plans Food and Gifts; copy, OK (TST-008) | Current month equals the previous one (Gifts plan removed, no merge); question says "Replace", not "add" |
 | BUD-04 | P2 | E2E | Set from average | Average over the last 6 months with data (as in Excel) |
@@ -311,6 +311,14 @@ Found by reading the code, then reproduced with E2E on 2026-11-28. Column "Resul
 - E2E: 33 tests, 27 passed, 6 failed. All 6 failures are confirmed bugs TST-003 to TST-008 (tests are left failing on purpose as regression tests).
 - Phases: phase 0 confirmed Done; phase 1 moved back to In test (BBB-010, BBB-011, BBB-012, BBB-014 have bugs); phase 2: BBB-017, BBB-018, BBB-022 Done; BBB-016 has bugs; BBB-019 and BBB-020 wait for the manual checks below; BBB-021 needs the first push (BBB-023).
 - Manual checks by the owner: BAK-07 "Open folder" passed; EXP-07 PL export in Polish Excel passed (feedback: the success message is easy to miss, BBB-071); GEN-06 theme "system" passed; INS-01/INS-02 installer and upgrade skipped by the owner. New bug from the owner: quick-add dialog needs scrolling (TST-009). BBB-019 and BBB-020 moved to Done.
+
+### 2026-11-28, retest of TST-003 to TST-009 and BBB-071 (commit 9ec9897)
+
+- `cargo test` 25 passed; `npm run check` 0 errors; fresh `npm run build:e2e`.
+- E2E full suite in batches (one spec per command, low memory): smoke 6, transactions 16, recurring 6, data 10, layout 2, toasts 2: 42/42 passed.
+- Upgrade check: a copy of the owner's real 0.0.2 database (in a temp `BBB_DATA_DIR`, original untouched) migrated to `user_version` 2 with `recurring_occurrences`; all transactions kept; Month, Settings, Budget, Dashboard open without errors.
+- Result: TST-003 to TST-009, BBB-071 and BBB-030 Done; phase 1 back to Done; BBB-016 Done. Phase 2 stays In test only because of BBB-021 (needs the first push, BBB-023, owner).
+- Gaps for the next round: no E2E for toasts while a dialog is open; TST-009 checked with `setViewportSize`, the owner should confirm on the real window.
 
 ## 10. Reporting
 

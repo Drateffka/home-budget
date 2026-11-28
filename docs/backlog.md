@@ -24,7 +24,7 @@
 | Phase | Version | Goal | Status |
 |---|---|---|---|
 | 0 | - | Analysis and design | Done |
-| 1 | 0.0.1 | Foundation | In test |
+| 1 | 0.0.1 | Foundation | Done |
 | 2 | 0.0.2 | Everyday use | In test |
 | 3 | 0.0.3 | Stabilisation and distribution | To do |
 | 4 | 0.1.0 | Assets and properties | To do |
@@ -47,7 +47,7 @@ The order puts the client's needs (properties, bills, vehicles) before the nice-
 | BBB-004 | Mockups and visual direction A "Sage" | L | Done |
 | BBB-005 | App name "Bad Boy Budget" and Odi logo | S | Done |
 
-## Phase 1: Foundation, v0.0.1 (In test)
+## Phase 1: Foundation, v0.0.1 (Done)
 
 | Key | Title | Size | Status |
 |---|---|---|---|
@@ -55,11 +55,11 @@ The order puts the client's needs (properties, bills, vehicles) before the nice-
 | BBB-007 | Database schema, migrations, calculation views, unit tests | L | Done |
 | BBB-008 | Polish/English UI and welcome screen with language choice | M | Done |
 | BBB-009 | App shell: sidebar, KPI bar, light/dark/system theme | M | Done |
-| BBB-010 | Accounts and manual exchange rates | M | In test |
-| BBB-011 | Categories: rename, class, archive, delete, merge | M | In test |
-| BBB-012 | Transactions and quick-add dialog | L | In test |
+| BBB-010 | Accounts and manual exchange rates | M | Done |
+| BBB-011 | Categories: rename, class, archive, delete, merge | M | Done |
+| BBB-012 | Transactions and quick-add dialog | L | Done |
 | BBB-013 | Month view | M | Done |
-| BBB-014 | Budget planning | M | In test |
+| BBB-014 | Budget planning | M | Done |
 | BBB-015 | Analytics dashboard | M | Done |
 
 ## Phase 2: Everyday use, v0.0.2 (In test)
@@ -68,7 +68,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 
 | Key | Title | Size | Status |
 |---|---|---|---|
-| BBB-016 | Recurring transactions (auto or confirmed, list in Settings) | L | In test |
+| BBB-016 | Recurring transactions (auto or confirmed, list in Settings) | L | Done |
 | BBB-017 | Split lines in the quick-add dialog | M | Done |
 | BBB-018 | NBP exchange rates (button and automatic on start) | S | Done |
 | BBB-019 | Daily backups, manual backup, restore | M | Done |
@@ -87,9 +87,9 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-027 | Polish installer | S | The Windows installer and uninstaller speak Polish (English selectable) | To do |
 | BBB-028 | Account safeguards | S | Archiving an account with a non-zero balance warns; an account without transactions can be deleted | To do |
 | BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) | To do |
-| BBB-030 | Fixes from the v0.0.2 manual test | - | All TST items found in v0.0.2 are fixed or moved | To do |
+| BBB-030 | Fixes from the v0.0.2 manual test | - | All TST items found in v0.0.2 are fixed or moved | Done |
 | BBB-068 | Profiles | L | At start a Netflix-style picker shows profile tiles (avatar + name) and "Add profile"; each profile is a separate SQLite file (app data dir `profiles/<id>/budget.db`, registry `profiles.json` with id, name, avatar, created); the existing `budget.db` is migrated into the first profile; switch profile from the sidebar; option "show the picker on start" (default on; off = open the last profile); backups per profile (ADR-0019) | To do |
-| BBB-071 | Success toasts | S | Successful actions (backup made, backup restored, CSV exported, NBP rates fetched, settings saved) show a visible toast for a few seconds, not only a small text line; errors stay visible until closed; one shared toast component, later reused by BBB-026 (undo) | In test |
+| BBB-071 | Success toasts | S | Successful actions (backup made, backup restored, CSV exported, NBP rates fetched, settings saved) show a visible toast for a few seconds, not only a small text line; errors stay visible until closed; one shared toast component, later reused by BBB-026 (undo) | Done |
 | BBB-069 | Profile export, import and delete | M | Export a profile to a single file (`.bbb`, a SQLite copy); import such a file as a new profile (name editable); delete a profile only after a confirmation dialog in which the user types the profile name; deletion removes the profile file (a last backup is kept in the backups folder) | To do |
 
 ## Phase 4: Assets and properties, v0.1.0
@@ -171,13 +171,14 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 |---|---|---|---|---|
 | TST-001 | Broken characters in the module hints in Settings | 0.0.1 | 0.0.2 | Done |
 | TST-002 | Amount fields accept letters | 0.0.1 | 0.0.2 | Done |
-| TST-003 | Confirming or skipping a later pending recurring item drops the older ones | 0.0.2 | 0.0.3 | In test |
-| TST-004 | Deleting a category used by a recurring template silently breaks recurring transactions | 0.0.2 | 0.0.3 | In test |
-| TST-005 | Editing a transaction recaptures its exchange rate and changes history | 0.0.2 | 0.0.3 | In test |
-| TST-006 | Category with only a budget plan offers Delete, which then fails | 0.0.2 | 0.0.3 | In test |
-| TST-007 | Duplicate account name shows a raw database error | 0.0.2 | 0.0.3 | In test |
-| TST-008 | Copy budget from previous month overwrites without confirmation | 0.0.2 | 0.0.3 | In test |
-| TST-009 | Quick-add dialog is taller than the window and needs scrolling | 0.0.2 | 0.0.3 | In test |
+| TST-003 | Confirming or skipping a later pending recurring item drops the older ones | 0.0.2 | 0.0.3 | Done |
+| TST-004 | Deleting a category used by a recurring template silently breaks recurring transactions | 0.0.2 | 0.0.3 | Done |
+| TST-005 | Editing a transaction recaptures its exchange rate and changes history | 0.0.2 | 0.0.3 | Done |
+| TST-006 | Category with only a budget plan offers Delete, which then fails | 0.0.2 | 0.0.3 | Done |
+| TST-007 | Duplicate account name shows a raw database error | 0.0.2 | 0.0.3 | Done |
+| TST-008 | Copy budget from previous month overwrites without confirmation | 0.0.2 | 0.0.3 | Done |
+| TST-009 | Quick-add dialog is taller than the window and needs scrolling | 0.0.2 | 0.0.3 | Done |
+| TST-010 | First window is bigger than the screen and its bottom hides under the taskbar | 0.0.2 | | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
@@ -233,3 +234,13 @@ Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/`
 - Shared household budget across several people.
 - Attachments (receipt photos, invoices) on transactions.
 - Meter readings for utilities (open question 1).
+
+### TST-010 (P2, BBB-009)
+
+- **Found by:** the owner, 2026-11-28; measured by the tester.
+- **Environment:** 1920x1080 at 150% scaling, so the screen is 1280x720 logical px and the work area above the taskbar is 1280x672.
+- **Steps:** start the app (first start or any start).
+- **Expected:** the whole window is visible above the taskbar (e.g. start maximized, or a size clamped to the work area and centred); the size the user chose is kept (optional).
+- **Actual:** `tauri.conf.json` asks for 1360x880. Windows clamps it to the screen, not to the work area: the window opens at y=30 with a 1283x700 content area, so about 60 px at the bottom (and the KPI or Save buttons on short screens) are under the taskbar until the user maximizes the window.
+- **Note:** the TST-009 E2E tests use `setViewportSize` and do not catch this; a test should read `screen.availHeight` against the real window (`screenY + outerHeight`).
+
