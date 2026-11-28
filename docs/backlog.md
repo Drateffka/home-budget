@@ -82,15 +82,15 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-023 | First push and tagged release | S | release notes and owner checklist ready (docs/release/v0.0.3.md); the owner pushes and tags `v0.0.3`, CI builds the Windows installers (macOS check moved to BBB-021, phase 10) | In test |
 | BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first | Done |
 | BBB-025 | Search across all months | S | Search in the Month view can switch to "all months" and shows the month of each result | Done |
-| BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds | In test |
+| BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds | Done |
 | BBB-027 | Polish installer | S | The Windows installer and uninstaller speak Polish (English selectable) | In test |
 | BBB-028 | Account safeguards | S | Archiving an account with a non-zero balance warns; an account without transactions can be deleted | Done |
-| BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) | In test |
+| BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) | Done |
 | BBB-030 | Fixes from the v0.0.2 manual test | - | All TST items found in v0.0.2 are fixed or moved | Done |
 | BBB-068 | Profiles | L | At start a Netflix-style picker shows profile tiles (avatar + name) and "Add profile"; each profile is a separate SQLite file (app data dir `profiles/<id>/budget.db`, registry `profiles.json` with id, name, avatar, created); the existing `budget.db` is migrated into the first profile; switch profile from the sidebar; option "show the picker on start" (default on; off = open the last profile); backups per profile (ADR-0019) | Done |
 | BBB-071 | Success toasts | S | Successful actions (backup made, backup restored, CSV exported, NBP rates fetched, settings saved) show a visible toast for a few seconds, not only a small text line; errors stay visible until closed; one shared toast component, later reused by BBB-026 (undo) | Done |
 | BBB-069 | Profile export, import and delete | M | Export a profile to a single file (`.bbb`, a SQLite copy); import such a file as a new profile (name editable); delete a profile only after a confirmation dialog in which the user types the profile name; deletion removes the profile file (a last backup is kept in the backups folder) | Done |
-| BBB-072 | README split: installation and project | S | `README.md` starts with installation instructions in Polish and English, separate for Windows (download the setup from GitHub Releases, SmartScreen "More info > Run anyway" for the unsigned app, upgrade keeps the data) and macOS (`.dmg`, Gatekeeper "Open anyway"), plus where the data and backups live and how to uninstall; the technical part (stack, development commands, releases, project layout) moves to `docs/development.md`, linked from the README | In test |
+| BBB-072 | README split: installation and project | S | `README.md` starts with installation instructions in Polish and English, separate for Windows (download the setup from GitHub Releases, SmartScreen "More info > Run anyway" for the unsigned app, upgrade keeps the data) and macOS (`.dmg`, Gatekeeper "Open anyway"), plus where the data and backups live and how to uninstall; the technical part (stack, development commands, releases, project layout) moves to `docs/development.md`, linked from the README | Done |
 
 ## Phase 4: Assets and properties, v0.1.0
 
@@ -180,11 +180,12 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-008 | Copy budget from previous month overwrites without confirmation | 0.0.2 | 0.0.3 | Done |
 | TST-009 | Quick-add dialog is taller than the window and needs scrolling | 0.0.2 | 0.0.3 | Done |
 | TST-010 | First window is bigger than the screen and its bottom hides under the taskbar | 0.0.2 | 0.0.3 | Done |
-| TST-011 | Profiles sharing a custom backup folder see, prune and restore each other's backups | 0.0.3 | 0.0.3 | In test |
-| TST-012 | Daily backup is silently skipped when the custom backup folder is unavailable | 0.0.3 | 0.0.3 | In test |
-| TST-013 | A failed undo drops the undo entry, so the deleted transaction is lost for good | 0.0.3 | 0.0.3 | In test |
-| TST-014 | Undo of a deleted account bypasses the case-insensitive unique name rule | 0.0.3 | 0.0.3 | In test |
-| TST-015 | All-months search hangs without a message when the search command fails | 0.0.3 | 0.0.3 | In test |
+| TST-011 | Profiles sharing a custom backup folder see, prune and restore each other's backups | 0.0.3 | 0.0.3 | Done |
+| TST-012 | Daily backup is silently skipped when the custom backup folder is unavailable | 0.0.3 | 0.0.3 | Done |
+| TST-013 | A failed undo drops the undo entry, so the deleted transaction is lost for good | 0.0.3 | 0.0.3 | Done |
+| TST-014 | Undo of a deleted account bypasses the case-insensitive unique name rule | 0.0.3 | 0.0.3 | Done |
+| TST-015 | All-months search hangs without a message when the search command fails | 0.0.3 | 0.0.3 | Done |
+| TST-016 | After a failed month load the heading and the list show different months | 0.0.3 | | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
@@ -274,6 +275,13 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** Month view, search scope "All months", type a query while the backend returns an error (e.g. `no_profile` during a profile switch).
 - **Expected:** an error toast or message; the list is usable again.
 - **Actual:** `api.searchTransactions(...).then(...)` in `src/routes/month/+page.svelte` has no `catch`: unhandled rejection, `searchPending` stays true and the list stays blank.
+
+### TST-016 (P3, BBB-013)
+
+- **Found by:** the developer while fixing TST-015, 2026-11-28.
+- **Steps:** Month view; make the month load fail (backend error); click Next month, then Previous month.
+- **Expected:** the heading stays on the month whose rows are shown (or the list is cleared), and Previous goes back one month.
+- **Actual:** the heading shows the new month while the list keeps the old rows; the next Previous click jumps two months.
 
 ## Ideas (not planned yet)
 
