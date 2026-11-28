@@ -366,3 +366,7 @@ BBB-032 (properties management, 01d5f16) retested: `npm run check` 0 errors, `ca
 - No schema change.
 - **Layout fix after E2E (PROP-12, VAL-13):** the properties tables use 8 px cell padding, the name keeps at least 100 px, and when a table is narrower than 760 px (e.g. 960x640 beside the sidebar) the Edit and Archive buttons stack vertically, so long names and up to 9-digit amounts fit without horizontal scrolling.
 - E2E for BBB-033: VAL-01..13 in `e2e/properties.spec.ts` (BBB-032 tests adjusted for the Value column), properties spec 26/26 after the 960x640 fix; smoke and layout 14/14.
+
+## 2026-11-28 - Retest of BBB-033 (tester)
+
+BBB-033 (property valuations, 1d1a70c) retested: `npm run check` 0 errors, `cargo test` 78/78, E2E `properties.spec.ts` 26/26, `layout.spec.ts` 8/8, `undo.spec.ts` 9/9 (the undo log and net worth code were touched). Code read of `asset_value` and the asset part of net worth matches features.md. Status Done; VAL-14 (dark theme) goes to the owner's manual checks. Open for the owner, not blocking: the value cell as the entry point instead of a separate button, and whether future-dated valuations should be allowed.
