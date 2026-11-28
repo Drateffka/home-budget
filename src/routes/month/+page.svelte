@@ -128,6 +128,11 @@
     return tx.lines[0]?.category_name ?? '';
   }
 
+  function assetLabel(tx: Transaction): string {
+    if (app.settings.module_properties !== '1' || tx.kind === 'transfer') return '';
+    return [...new Set(tx.lines.map((l) => l.asset_name).filter((name) => !!name))].join(', ');
+  }
+
   function accountLabel(tx: Transaction): string {
     return tx.kind === 'transfer' ? `${tx.account_name} → ${tx.to_account_name}` : tx.account_name;
   }
@@ -268,7 +273,7 @@
                 <span class="icon {tx.kind}"><Icon name={tx.kind} size={18} stroke={2} /></span>
                 <span class="what">
                   <strong>{tx.description || categoryLabel(tx)}</strong>
-                  <small class="muted">{categoryLabel(tx)}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
+                  <small class="muted">{categoryLabel(tx)}{#if assetLabel(tx)}<span class="asset">{` · ${assetLabel(tx)}`}</span>{/if}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
                 </span>
                 <span class="acc muted">{accountLabel(tx)}</span>
                 <span class="amt">

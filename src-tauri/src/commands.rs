@@ -670,6 +670,7 @@ pub struct LineRow {
     category_id: Option<i64>,
     category_name: Option<String>,
     asset_id: Option<i64>,
+    asset_name: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -762,13 +763,20 @@ fn read_transactions(conn: &Connection, month: Option<&str>) -> rusqlite::Result
     })?;
     let mut list: Vec<TransactionRow> = rows.collect::<rusqlite::Result<_>>()?;
     let mut line_stmt = conn.prepare(
-        "SELECT l.amount, l.category_id, c.name, l.asset_id FROM transaction_lines l
-         LEFT JOIN categories c ON c.id = l.category_id WHERE l.transaction_id = ?1 ORDER BY l.id",
+        "SELECT l.amount, l.category_id, c.name, l.asset_id, s.name FROM transaction_lines l
+         LEFT JOIN categories c ON c.id = l.category_id
+         LEFT JOIN assets s ON s.id = l.asset_id WHERE l.transaction_id = ?1 ORDER BY l.id",
     )?;
     for row in list.iter_mut() {
         row.lines = line_stmt
             .query_map(params![row.id], |r| {
-                Ok(LineRow { amount: r.get(0)?, category_id: r.get(1)?, category_name: r.get(2)?, asset_id: r.get(3)? })
+                Ok(LineRow {
+                    amount: r.get(0)?,
+                    category_id: r.get(1)?,
+                    category_name: r.get(2)?,
+                    asset_id: r.get(3)?,
+                    asset_name: r.get(4)?,
+                })
             })?
             .collect::<rusqlite::Result<_>>()?;
     }
@@ -811,6 +819,13 @@ fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Res<(Str
                     .map_err(err)?;
                 if kind.as_deref() != Some(input.kind.as_str()) {
                     return Err("category_kind_mismatch".into());
+                }
+                if let Some(asset_id) = line.asset_id {
+                    let exists: Option<i64> =
+                        conn.query_row("SELECT id FROM assets WHERE id = ?1", params![asset_id], |r| r.get(0)).optional().map_err(err)?;
+                    if exists.is_none() {
+                        return Err("unknown_asset".into());
+                    }
                 }
             }
             Ok((currency, None))
@@ -872,14 +887,46 @@ pub fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &Transac
     Ok(id)
 }
 
+fn ensure_assets_assignable(conn: &Connection, id: Option<i64>, input: &TransactionInput) -> Res<()> {
+    if input.kind == "transfer" {
+        return Ok(());
+    }
+    for asset_id in input.lines.iter().filter_map(|l| l.asset_id) {
+        let archived: bool = conn
+            .query_row("SELECT archived_at IS NOT NULL FROM assets WHERE id = ?1", params![asset_id], |r| r.get(0))
+            .optional()
+            .map_err(err)?
+            .ok_or("unknown_asset")?;
+        if !archived {
+            continue;
+        }
+        let kept: bool = conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM transaction_lines WHERE transaction_id = ?1 AND asset_id = ?2)",
+                params![id, asset_id],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        if !kept {
+            return Err("asset_archived".into());
+        }
+    }
+    Ok(())
+}
+
+pub fn save_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
+    ensure_assets_assignable(conn, id, input)?;
+    write_transaction(conn, id, input)
+}
+
 #[tauri::command]
 pub fn create_transaction(state: State<Db>, input: TransactionInput) -> Res<i64> {
-    with_conn(&state, |conn| write_transaction(conn, None, &input))
+    with_conn(&state, |conn| save_transaction(conn, None, &input))
 }
 
 #[tauri::command]
 pub fn update_transaction(state: State<Db>, id: i64, input: TransactionInput) -> Res<i64> {
-    with_conn(&state, |conn| write_transaction(conn, Some(id), &input))
+    with_conn(&state, |conn| save_transaction(conn, Some(id), &input))
 }
 
 #[tauri::command]
@@ -911,25 +958,38 @@ pub struct Suggestion {
     description: String,
     kind: String,
     category_id: Option<i64>,
+    asset_id: Option<i64>,
     account_id: i64,
     amount: i64,
 }
 
 #[tauri::command]
 pub fn suggest(state: State<Db>, prefix: String) -> Res<Vec<Suggestion>> {
-    with_db(&state, |conn| {
-        let mut stmt = conn.prepare(
-            "SELECT t.description, t.kind, (SELECT category_id FROM transaction_lines WHERE transaction_id = t.id ORDER BY id LIMIT 1), t.account_id, t.amount
-             FROM transactions t
-             WHERE t.description <> '' AND t.description LIKE ?1 || '%' COLLATE NOCASE
-               AND t.id = (SELECT MAX(u.id) FROM transactions u WHERE u.description = t.description)
-             ORDER BY t.date DESC LIMIT 5",
-        )?;
-        let rows = stmt.query_map(params![prefix], |r| {
-            Ok(Suggestion { description: r.get(0)?, kind: r.get(1)?, category_id: r.get(2)?, account_id: r.get(3)?, amount: r.get(4)? })
-        })?;
-        rows.collect()
-    })
+    with_db(&state, |conn| suggestions(conn, &prefix))
+}
+
+fn suggestions(conn: &Connection, prefix: &str) -> rusqlite::Result<Vec<Suggestion>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.description, t.kind,
+                (SELECT category_id FROM transaction_lines WHERE transaction_id = t.id ORDER BY id LIMIT 1),
+                (SELECT asset_id FROM transaction_lines WHERE transaction_id = t.id ORDER BY id LIMIT 1),
+                t.account_id, t.amount
+         FROM transactions t
+         WHERE t.description <> '' AND t.description LIKE ?1 || '%' COLLATE NOCASE
+           AND t.id = (SELECT MAX(u.id) FROM transactions u WHERE u.description = t.description)
+         ORDER BY t.date DESC LIMIT 5",
+    )?;
+    let rows = stmt.query_map(params![prefix], |r| {
+        Ok(Suggestion {
+            description: r.get(0)?,
+            kind: r.get(1)?,
+            category_id: r.get(2)?,
+            asset_id: r.get(3)?,
+            account_id: r.get(4)?,
+            amount: r.get(5)?,
+        })
+    })?;
+    rows.collect()
 }
 
 pub(crate) fn net_worth(conn: &Connection, date: &str) -> rusqlite::Result<(i64, bool)> {
@@ -1738,5 +1798,110 @@ mod tests {
         let last = log.push("anna", Deleted { kind: "category", rows: Vec::new(), occurrences: Vec::new() });
         log.clear();
         assert_eq!(log.position("anna", last).unwrap_err(), "undo_expired");
+    }
+
+    fn asset_expense(food: i64, description: &str, lines: Vec<(i64, Option<i64>)>) -> TransactionInput {
+        TransactionInput {
+            kind: "expense".into(),
+            date: "2026-02-10".into(),
+            description: description.into(),
+            account_id: 1,
+            to_account_id: None,
+            amount: lines.iter().map(|(amount, _)| amount).sum(),
+            amount_to: None,
+            lines: lines.into_iter().map(|(amount, asset_id)| LineInput { amount, category_id: Some(food), asset_id }).collect(),
+        }
+    }
+
+    fn line_assets(conn: &Connection, id: i64) -> Vec<Option<i64>> {
+        let mut stmt = conn.prepare("SELECT asset_id FROM transaction_lines WHERE transaction_id = ?1 ORDER BY id").unwrap();
+        stmt.query_map(params![id], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    fn setup_assets(conn: &Connection) {
+        conn.execute_batch(
+            "INSERT INTO assets (id, kind, role, name, currency) VALUES (1, 'real_estate', 'rental', 'Flat', 'PLN');
+             INSERT INTO assets (id, kind, role, name, currency, archived_at) VALUES (2, 'real_estate', 'own_use', 'Old house', 'PLN', '2026-01-15 10:00:00');",
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn lines_store_and_return_their_asset() {
+        let mut conn = setup();
+        setup_assets(&conn);
+        let food = category(&conn, "Jedzenie");
+        let id = save_transaction(&mut conn, None, &asset_expense(food, "Rent", vec![(1000, Some(1)), (500, None)])).unwrap();
+        assert_eq!(line_assets(&conn, id), vec![Some(1), None]);
+        let rows = read_transactions(&conn, Some("2026-02")).unwrap();
+        let lines = &rows.iter().find(|r| r.id == id).unwrap().lines;
+        assert_eq!(lines.iter().map(|l| l.asset_name.clone()).collect::<Vec<_>>(), vec![Some("Flat".to_string()), None]);
+    }
+
+    #[test]
+    fn unknown_asset_is_rejected() {
+        let mut conn = setup();
+        setup_assets(&conn);
+        let food = category(&conn, "Jedzenie");
+        let input = asset_expense(food, "Rent", vec![(1000, Some(99))]);
+        assert_eq!(save_transaction(&mut conn, None, &input).unwrap_err(), "unknown_asset");
+        assert_eq!(write_transaction(&mut conn, None, &input).unwrap_err(), "unknown_asset");
+    }
+
+    #[test]
+    fn archived_asset_cannot_be_newly_assigned_but_is_kept_on_edit() {
+        let mut conn = setup();
+        setup_assets(&conn);
+        let food = category(&conn, "Jedzenie");
+        assert_eq!(save_transaction(&mut conn, None, &asset_expense(food, "Rent", vec![(1000, Some(2))])).unwrap_err(), "asset_archived");
+        let id = save_transaction(&mut conn, None, &asset_expense(food, "Rent", vec![(1000, Some(1))])).unwrap();
+        assert_eq!(save_transaction(&mut conn, Some(id), &asset_expense(food, "Rent", vec![(1000, Some(2))])).unwrap_err(), "asset_archived");
+        conn.execute("UPDATE assets SET archived_at = '2026-03-01 10:00:00' WHERE id = 1", []).unwrap();
+        save_transaction(&mut conn, Some(id), &asset_expense(food, "Rent paid", vec![(600, Some(1)), (400, None)])).unwrap();
+        assert_eq!(line_assets(&conn, id), vec![Some(1), None]);
+        save_transaction(&mut conn, Some(id), &asset_expense(food, "Rent paid", vec![(1000, None)])).unwrap();
+        assert_eq!(line_assets(&conn, id), vec![None]);
+    }
+
+    #[test]
+    fn archived_asset_does_not_block_recurring_generation() {
+        let mut conn = setup();
+        setup_assets(&conn);
+        let food = category(&conn, "Jedzenie");
+        let id = write_transaction(&mut conn, None, &asset_expense(food, "Old house tax", vec![(1000, Some(2))])).unwrap();
+        assert_eq!(line_assets(&conn, id), vec![Some(2)]);
+    }
+
+    #[test]
+    fn transfers_ignore_line_assets() {
+        let mut conn = setup();
+        setup_assets(&conn);
+        let input = TransactionInput {
+            kind: "transfer".into(),
+            date: "2026-02-10".into(),
+            description: String::new(),
+            account_id: 1,
+            to_account_id: Some(3),
+            amount: 500,
+            amount_to: None,
+            lines: vec![LineInput { amount: 500, category_id: None, asset_id: Some(2) }],
+        };
+        let id = save_transaction(&mut conn, None, &input).unwrap();
+        assert!(line_assets(&conn, id).is_empty());
+    }
+
+    #[test]
+    fn suggestion_carries_the_asset_of_the_last_transaction_with_that_description() {
+        let mut conn = setup();
+        setup_assets(&conn);
+        let food = category(&conn, "Jedzenie");
+        save_transaction(&mut conn, None, &asset_expense(food, "Water", vec![(1000, None)])).unwrap();
+        save_transaction(&mut conn, None, &asset_expense(food, "Water", vec![(700, Some(1)), (300, None)])).unwrap();
+        save_transaction(&mut conn, None, &asset_expense(food, "Wine", vec![(2000, None)])).unwrap();
+        let found = suggestions(&conn, "wa").unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].description.as_str(), found[0].asset_id, found[0].amount), ("Water", Some(1), 1000));
+        let wine = suggestions(&conn, "Wi").unwrap();
+        assert_eq!(wine[0].asset_id, None);
     }
 }

@@ -101,7 +101,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-031 | Mockups: Properties, Asset detail, Bills control | M | Screens drawn on the design canvas in "Sage" and accepted | Done |
 | BBB-032 | Assets management | M | With the Properties module on: add/edit/archive properties with kind, role (own use / rental), purchase date and price, notes | Done |
 | BBB-033 | Asset valuations | S | Valuation history per asset; latest value counts into net worth | Done |
-| BBB-034 | Asset field on transactions | M | Quick add and split lines get an optional "Property" field, visible only when the module is on and at least one asset exists; suggested from the last transaction with the same description | In progress |
+| BBB-034 | Asset field on transactions | M | Quick add and split lines get an optional "Property" field, visible only when the module is on and at least one asset exists; suggested from the last transaction with the same description | In test |
 | BBB-035 | Properties view | M | List of properties with this month's costs, income and result; own-use homes show monthly cost of living | To do |
 | BBB-036 | Asset detail page | L | Per property: category x month matrix, monthly P&L (rental), capex shown separately, yield (rental), cost comparison between properties | To do |
 | BBB-037 | Capitalised capex | S | A capital expense on a rental property can be marked "increases value" and is added to its valuation | To do |
@@ -192,6 +192,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-019 | "Exchange rates" sits inside the CSV export section of Settings | 0.0.3 | 0.0.3 | Done |
 | TST-020 | KPI bar wraps into two rows when the net worth value is long | 0.0.3 | 0.0.3 | Done |
 | TST-021 | Help tour footer sometimes ends below the dialog in Polish at 960x640 | 0.0.3 | 0.1.0 | Done |
+| TST-022 | Esc does not close Quick add after focus leaves the dialog | 0.1.0 | 0.1.0 | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
@@ -325,6 +326,13 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Expected:** the footer (Back, step counter, Next/Close) is always inside the dialog.
 - **Actual:** in some runs a footer control ends at y=588.5 while the dialog ends at 575 (`expectInside`, help.spec.ts:187 via :446). Either a real overflow that depends on timing (e.g. the language-saved toast docking above the dialog, or the drawing size settling) or a test race; find out which and fix the cause, not only the test.
 - **Resolution:** a test race (two separate `boundingBox()` reads while a docked toast disappeared and the dialog re-centred); the test now reads both boxes in one evaluate. Retest: help.spec x2 22/22, HELP-08b x6 6/6.
+
+### TST-022 (P3, BBB-012)
+
+- **Found by:** the BBB-034 test writer (2026-11-29), E2E `asset-field.spec.ts`.
+- **Steps:** open Quick add, type a description and click a description suggestion (the suggestion button disappears), or press Save when the save fails (Save is disabled for a moment); then press Esc.
+- **Expected:** Esc closes Quick add wherever the focus is while it is open.
+- **Actual:** nothing happens; the Esc handler sits on the dialog element, so once focus has fallen back to the page body the key never reaches it and the scrim stays.
 
 ## Ideas (not planned yet)
 

@@ -111,6 +111,7 @@ export interface Line {
   category_id: number | null;
   category_name?: string | null;
   asset_id: number | null;
+  asset_name?: string | null;
 }
 
 export interface Transaction {
@@ -146,6 +147,7 @@ export interface Suggestion {
   description: string;
   kind: Kind;
   category_id: number | null;
+  asset_id: number | null;
   account_id: number;
   amount: number;
 }

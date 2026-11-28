@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { api, type Account, type Category, type Frequency, type Kind, type Suggestion } from '$lib/api';
+  import { api, type Account, type Asset, type Category, type Frequency, type Kind, type Suggestion } from '$lib/api';
   import { app, closeQuickAdd, refresh, toastDeleted } from '$lib/app.svelte';
   import { amountInput, currentMonth, parseAmount, today } from '$lib/format';
-  import { errorText, t } from '$lib/i18n/index.svelte';
+  import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from './Icon.svelte';
   import Toasts from './Toasts.svelte';
@@ -11,10 +11,13 @@
 
   let accounts = $state<Account[]>([]);
   let categories = $state<Category[]>([]);
+  let assets = $state<Asset[]>([]);
   let kind = $state<Kind>(editing?.kind ?? 'expense');
   let amountText = $state(editing ? amountInput(editing.amount) : '');
   let amountToText = $state(editing?.amount_to ? amountInput(editing.amount_to) : '');
   let categoryId = $state<number | null>(editing?.lines[0]?.category_id ?? null);
+  let assetId = $state<number | null>(editing?.lines[0]?.asset_id ?? null);
+  let assetTouched = $state(editing?.lines.some((l) => l.asset_id !== null) ?? false);
   let accountId = $state<number | null>(editing?.account_id ?? null);
   let toAccountId = $state<number | null>(editing?.to_account_id ?? null);
   let date = $state(editing?.date ?? (app.month === currentMonth() ? today() : `${app.month}-01`));
@@ -26,8 +29,10 @@
   let amountField: HTMLInputElement | undefined = $state();
   let descriptionField: HTMLInputElement | undefined = $state();
   let suggestionsStyle = $state('');
-  let splitLines = $state<{ categoryId: number | null; amountText: string }[]>(
-    editing && editing.lines.length > 1 ? editing.lines.map((l) => ({ categoryId: l.category_id, amountText: amountInput(l.amount) })) : [],
+  let splitLines = $state<{ categoryId: number | null; assetId: number | null; amountText: string }[]>(
+    editing && editing.lines.length > 1
+      ? editing.lines.map((l) => ({ categoryId: l.category_id, assetId: l.asset_id, amountText: amountInput(l.amount) }))
+      : [],
   );
   let repeat = $state('none');
   let repeatAuto = $state(false);
@@ -39,17 +44,26 @@
   function startSplit() {
     const amount = parseAmount(amountText);
     splitLines = [
-      { categoryId, amountText: amount ? amountInput(amount) : '' },
-      { categoryId: null, amountText: '' },
+      { categoryId, assetId, amountText: amount ? amountInput(amount) : '' },
+      { categoryId: null, assetId: null, amountText: '' },
     ];
   }
 
   function stopSplit() {
     categoryId = splitLines[0]?.categoryId ?? null;
+    assetId = splitLines[0]?.assetId ?? null;
     splitLines = [];
   }
 
   const usable = $derived(accounts.filter((a) => !a.archived));
+  const propertiesOn = $derived(app.settings.module_properties === '1');
+  const keptAssetIds = new Set((editing?.lines ?? []).map((l) => l.asset_id).filter((id) => id !== null));
+  const assetOptions = $derived(
+    assets
+      .filter((a) => (!a.archived && ['real_estate', 'other'].includes(a.kind) && a.role !== 'vehicle') || keptAssetIds.has(a.id))
+      .sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, intlLocale())),
+  );
+  const showAssets = $derived(propertiesOn && assetOptions.length > 0);
   const kindCategories = $derived(categories.filter((c) => c.kind === kind && !c.archived));
   const frequent = $derived([...kindCategories].sort((a, b) => b.usage - a.usage || a.sort_order - b.sort_order).slice(0, 8));
   const others = $derived(kindCategories.filter((c) => !frequent.some((f) => f.id === c.id)));
@@ -63,9 +77,10 @@
   });
 
   $effect(() => {
-    Promise.all([api.listAccounts(app.month), api.listCategories()]).then(([a, c]) => {
+    Promise.all([api.listAccounts(app.month), api.listCategories(), api.listAssets(true)]).then(([a, c, s]) => {
       accounts = a;
       categories = c;
+      assets = s;
       loaded = true;
       if (accountId === null) {
         const remembered = Number(localStorage.getItem('last_account'));
@@ -112,6 +127,7 @@
     description = s.description;
     if (s.kind !== kind) kind = s.kind;
     categoryId = s.category_id;
+    if (!assetTouched) assetId = propertiesOn && assetOptions.some((a) => a.id === s.asset_id && !a.archived) ? s.asset_id : null;
     accountId = s.account_id;
     if (!amountText) amountText = amountInput(s.amount);
     suggestions = [];
@@ -122,6 +138,8 @@
     amountToText = '';
     description = '';
     categoryId = null;
+    assetId = null;
+    assetTouched = false;
     splitLines = [];
     repeat = 'none';
     repeatAuto = false;
@@ -154,8 +172,8 @@
         kind === 'transfer'
           ? []
           : splitting
-            ? splitLines.map((l) => ({ amount: parseAmount(l.amountText) ?? 0, category_id: l.categoryId, asset_id: null }))
-            : [{ amount, category_id: categoryId, asset_id: null }],
+            ? splitLines.map((l) => ({ amount: parseAmount(l.amountText) ?? 0, category_id: l.categoryId, asset_id: l.assetId }))
+            : [{ amount, category_id: categoryId, asset_id: assetId }],
     };
     if (splitting && remaining !== 0) {
       error = t('error.lines_sum_mismatch');
@@ -189,6 +207,10 @@
     } catch (e) {
       error = errorText(e);
     }
+  }
+
+  function assetLabel(asset: Asset) {
+    return asset.archived ? t('tx.asset_archived', { name: asset.name }) : asset.name;
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -236,17 +258,23 @@
             <button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>
           </div>
           {#each splitLines as line, i (i)}
-            <div class="split-row">
+            <div class="split-row" class:with-asset={showAssets}>
               <select class="input" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
                 <option value={null}>–</option>
                 {#each kindCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
               </select>
+              {#if showAssets}
+                <select class="input" aria-label={t('tx.line_asset', { n: i + 1 })} bind:value={line.assetId}>
+                  <option value={null}>{t('tx.asset_none')}</option>
+                  {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
+                </select>
+              {/if}
               <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask inputmode="decimal" autocomplete="off" />
               <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} disabled={splitLines.length <= 2} onclick={() => splitLines.splice(i, 1)}><Icon name="close" size={16} /></button>
             </div>
           {/each}
           <div class="field-head">
-            <button class="link" type="button" onclick={() => splitLines.push({ categoryId: null, amountText: remaining > 0 ? amountInput(remaining) : '' })}>+ {t('tx.add_line')}</button>
+            <button class="link" type="button" onclick={() => splitLines.push({ categoryId: null, assetId: null, amountText: remaining > 0 ? amountInput(remaining) : '' })}>+ {t('tx.add_line')}</button>
             <span class="num" class:expense={remaining !== 0}>{t('tx.remaining', { amount: amountInput(remaining) })}</span>
           </div>
         </div>
@@ -276,6 +304,15 @@
             {/if}
           </div>
         </div>
+        {#if showAssets}
+          <label class="field">
+            {t('tx.asset')}
+            <select class="input" bind:value={assetId} onchange={() => (assetTouched = true)}>
+              <option value={null}>{t('tx.asset_none')}</option>
+              {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
+            </select>
+          </label>
+        {/if}
       {/if}
 
       <div class="row">
@@ -550,6 +587,10 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) 130px 40px;
     gap: 8px;
+  }
+
+  .split-row.with-asset {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 110px 40px;
   }
 
   .check {

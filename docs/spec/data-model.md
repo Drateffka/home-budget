@@ -131,6 +131,8 @@ Investment accounts get market-value updates in `account_valuations(account_id, 
 
 Indexes: `transactions(date)`, `transactions(account_id, date)`, `transactions(to_account_id, date)`, `transaction_lines(category_id)`, `transaction_lines(asset_id)`.
 
+Asset rules (BBB-034, `src-tauri/src/commands.rs`): `asset_id` is optional on income and expense lines and ignored on transfers (they store no lines). Every write checks that the asset exists (`unknown_asset`, also for recurring occurrences). `create_transaction` and `update_transaction` (`save_transaction`) also refuse an archived asset (`asset_archived`) unless the edited transaction already had a line with that asset, so editing keeps it. Recurring occurrences are generated from their template and keep its asset even after the asset was archived, like categories and accounts. Turning the Properties module off does not touch `asset_id`. `list_transactions` and `search_transactions` return `asset_name` per line; `suggest` returns `asset_id` of the first line of the last transaction with that description. No schema change.
+
 ### tags, transaction_tags
 
 - `tags(id PK, name UNIQUE)`
