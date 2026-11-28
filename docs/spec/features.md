@@ -41,7 +41,20 @@ Acceptance criteria:
 - [ ] The month switcher in the bar changes the context of the whole app.
 - [ ] An over-budget state is marked with colour and text, not colour alone.
 
+### Profiles (ADR-0019, BBB-068)
+
+- **First start** (no profiles yet): the welcome screen asks for the language (Polski / English), a profile name (prefilled "Mój budżet" / "My budget" in the chosen language until edited) and an avatar (default Odi on sage). "Zaczynamy" / "Let's go" creates the profile (categories in that language), opens it and shows the new account form.
+- **Profile picker** on start when "Show profile picker on start" is on (default) or no last profile is known: title "Kto dziś budżetuje?" / "Who is budgeting today?", a tile per profile (120 px avatar and name, keyboard-focusable buttons) and an "Add profile" tile. The picker is in the language of the last opened profile (Polish if unknown). Choosing a tile opens that profile on the Dashboard.
+- **Add profile** dialog: name, avatar, language; "Create profile" creates and opens it with the new account form. Esc or Cancel closes it. Empty name: "Enter a name."
+- **Avatars:** Odi in six badge colours (sage, blue, plum, terracotta, graphite, mustard) or initials (first letters of up to two words of the name).
+- With the picker off and a last profile known, the app opens that profile directly.
+- **Switching** from the sidebar ("Switch profile") returns to the picker. Opening a profile closes the quick-add dialog, clears toasts, resets the month to the current one and reloads all screens; due automatic recurring transactions and the optional NBP fetch run for the opened profile, and its daily backup is made when it is opened.
+- **Settings > General:** "Show profile picker on start" toggle (app-wide) and "Current profile": rename and change the avatar.
+- Each profile has its own data, settings (language, theme, modules), backups and exports.
+
 ### Sidebar navigation
+
+Under the logo: the active profile (avatar and name) with a "Switch profile" link-style button.
 
 Items:
 
@@ -240,7 +253,7 @@ Acceptance criteria:
 - **Modules:** Properties, Vehicles, Loans and leasing, Goals. One toggle each, all off by default (ADR-0014). Turning a module off hides its views; it does not delete data.
 - **Language:** Polski / English (ADR-0012).
 - **Import rules.**
-- **Backups:** automatic backup on start or daily (keep last N), manual backup and restore, folder choice.
+- **Backups:** automatic backup on start or daily (keep last N), manual backup and restore, folder choice. Per profile (`Documents/Bad Boy Budget/backups/<profile id>/`).
 - **Export:** CSV and Excel (transactions, summaries).
 - **Appearance:** light / dark / system. Visual direction fixed to A "Sage".
 
@@ -278,6 +291,10 @@ Milestone 2 (everyday use), 2026-11-28:
 - [x] Backups: automatic once a day on start, manual backup, list, restore (current data saved first), keep 30, folder Documents/Bad Boy Budget/backups.
 - [x] CSV export of transactions (per year or all), Excel-friendly (UTF-8 BOM, `;` and decimal comma for Polish), folder Documents/Bad Boy Budget/export.
 - [x] GitHub Actions workflow building Windows and macOS (universal) installers on a `v*` tag (not run yet; needs a push).
+
+Milestone 3 (profiles), 2026-11-28:
+
+- [x] Profiles (BBB-068): picker on start, first-start profile creation, add profile, switch from the sidebar, picker toggle and profile rename/avatar in Settings, existing database moved into the first profile, backups and exports per profile.
 
 Pending:
 

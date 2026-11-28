@@ -29,6 +29,10 @@ export function dismissToast(id: number) {
   if (index >= 0) toasts.splice(index, 1);
 }
 
+export function clearToasts() {
+  for (const item of [...toasts]) dismissToast(item.id);
+}
+
 export const toast = {
   success: (text: string, options?: { action?: ToastAction; duration?: number }) => show('success', text, options),
   info: (text: string, options?: { action?: ToastAction; duration?: number }) => show('info', text, options),

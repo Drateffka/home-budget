@@ -1,9 +1,15 @@
-import { api, type Transaction } from './api';
+import { api, type Profile, type Transaction } from './api';
 import { currentMonth, today } from './format';
 import { errorText, setLocale, type Locale } from './i18n/index.svelte';
+import { clearToasts } from './toast.svelte';
+
+export type Phase = 'loading' | 'welcome' | 'picker' | 'main';
 
 export const app = $state({
-  ready: false,
+  phase: 'loading' as Phase,
+  profiles: [] as Profile[],
+  profile: null as Profile | null,
+  showPicker: true,
   initialized: false,
   settings: {} as Record<string, string>,
   baseCurrency: 'PLN',
@@ -22,6 +28,71 @@ export function applyTheme(theme: string) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 }
 
+export async function loadProfiles() {
+  const state = await api.listProfiles();
+  app.profiles = state.profiles;
+  app.showPicker = state.show_picker;
+  app.profile = state.profiles.find((p) => p.id === state.active) ?? null;
+  return state;
+}
+
+export async function startApp() {
+  applyTheme('system');
+  const state = await loadProfiles();
+  setLocale(state.last_locale === 'en' ? 'en' : 'pl');
+  if (state.profiles.length === 0) {
+    app.phase = 'welcome';
+    return;
+  }
+  if (!state.show_picker && state.last_profile) {
+    try {
+      await openProfile(state.last_profile);
+      return;
+    } catch {
+      app.phase = 'picker';
+      return;
+    }
+  }
+  app.phase = 'picker';
+}
+
+export async function openProfile(id: string) {
+  await api.openProfile(id);
+  closeQuickAdd();
+  clearToasts();
+  app.startupError = '';
+  app.month = currentMonth();
+  app.profile = app.profiles.find((p) => p.id === id) ?? null;
+  await loadAppState();
+  app.phase = 'main';
+  refresh();
+}
+
+export async function createAndOpenProfile(name: string, avatar: Profile['avatar'], locale: Locale) {
+  const profile = await api.createProfile(name, avatar, locale);
+  app.profiles = [...app.profiles, profile];
+  await openProfile(profile.id);
+}
+
+export async function switchProfile() {
+  closeQuickAdd();
+  clearToasts();
+  await loadProfiles();
+  app.phase = 'picker';
+}
+
+export async function updateProfile(name: string, avatar: Profile['avatar']) {
+  if (!app.profile) return;
+  const updated = await api.renameProfile(app.profile.id, name, avatar);
+  app.profile = updated;
+  app.profiles = app.profiles.map((p) => (p.id === updated.id ? updated : p));
+}
+
+export async function updateShowPicker(show: boolean) {
+  await api.setShowPicker(show);
+  app.showPicker = show;
+}
+
 export async function loadAppState() {
   const state = await api.appState();
   app.initialized = state.initialized;
@@ -29,7 +100,6 @@ export async function loadAppState() {
   app.baseCurrency = state.base_currency;
   setLocale((state.settings.locale as Locale) ?? 'pl');
   applyTheme(state.settings.theme ?? 'system');
-  app.ready = true;
   if (state.initialized) runStartupTasks(state.settings);
 }
 

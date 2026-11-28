@@ -1,7 +1,8 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { t } from '$lib/i18n/index.svelte';
-  import { openQuickAdd } from '$lib/app.svelte';
+  import { app, openQuickAdd, switchProfile } from '$lib/app.svelte';
+  import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
   import { version } from '../../../package.json';
@@ -27,6 +28,16 @@
       <small>{t('app.version', { version })}</small>
     </span>
   </div>
+
+  {#if app.profile}
+    <div class="profile">
+      <Avatar avatar={app.profile.avatar} name={app.profile.name} size={32} decorative />
+      <span class="who">
+        <strong>{app.profile.name}</strong>
+        <button class="switch" type="button" onclick={switchProfile}>{t('profile.switch')}</button>
+      </span>
+    </div>
+  {/if}
 
   <button class="btn primary add" type="button" onclick={() => openQuickAdd()}>
     <Icon name="plus" size={18} stroke={2} />
@@ -88,6 +99,52 @@
     font-weight: 500;
     color: var(--muted);
     letter-spacing: 0;
+  }
+
+  .profile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    border-radius: var(--radius-s);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    margin-top: -6px;
+  }
+
+  .who {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .who strong {
+    font-size: 14px;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .switch {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent-ink);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .switch:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
   }
 
   .add {

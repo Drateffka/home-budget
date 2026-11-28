@@ -3,30 +3,49 @@
   import '$lib/theme.css';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
-  import { api } from '$lib/api';
-  import { app, loadAppState, openQuickAdd } from '$lib/app.svelte';
-  import { locales, setLocale, t, type Locale } from '$lib/i18n/index.svelte';
+  import type { Avatar } from '$lib/api';
+  import { app, createAndOpenProfile, openQuickAdd, startApp } from '$lib/app.svelte';
+  import { errorText, locales, setLocale, t, type Locale } from '$lib/i18n/index.svelte';
+  import AvatarPicker from '$lib/components/AvatarPicker.svelte';
   import KpiBar from '$lib/components/KpiBar.svelte';
   import Logo from '$lib/components/Logo.svelte';
+  import ProfilePicker from '$lib/components/ProfilePicker.svelte';
   import QuickAdd from '$lib/components/QuickAdd.svelte';
   import Sidebar from '$lib/components/Sidebar.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
 
   let { children } = $props();
   let chosen = $state<Locale>('pl');
+  let customName = $state<string | null>(null);
+  let avatar = $state<Avatar>('odi-sage');
+  let startError = $state('');
+  let busy = $state(false);
+  const profileName = $derived(customName ?? t('profile.default_name'));
 
-  onMount(loadAppState);
+  onMount(startApp);
 
   async function start() {
-    await api.initialize(chosen);
-    await loadAppState();
-    goto('/accounts?new=1');
+    const name = profileName.trim();
+    if (!name) {
+      startError = t('error.name_required');
+      return;
+    }
+    if (busy) return;
+    busy = true;
+    try {
+      await createAndOpenProfile(name, avatar, chosen);
+      goto('/accounts?new=1');
+    } catch (e) {
+      startError = errorText(e);
+    } finally {
+      busy = false;
+    }
   }
 
   function onKeydown(event: KeyboardEvent) {
     const target = event.target instanceof Element ? event.target : null;
     const typing = target?.closest('input, textarea, select, [contenteditable]');
-    if (!typing && !app.quickAdd.open && app.initialized && (event.key === 'n' || event.key === 'N') && !event.ctrlKey && !event.metaKey) {
+    if (!typing && !app.quickAdd.open && app.phase === 'main' && (event.key === 'n' || event.key === 'N') && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       openQuickAdd();
     }
@@ -35,12 +54,12 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-{#if !app.ready}
+{#if app.phase === 'loading'}
   <div class="center"><Logo size={72} /></div>
-{:else if !app.initialized}
+{:else if app.phase === 'welcome'}
   <div class="center">
     <div class="welcome card">
-      <Logo size={96} />
+      <Logo size={80} />
       <h1>{t('welcome.title')}</h1>
       <p class="muted">{t('welcome.subtitle')}</p>
       <div class="segmented" role="radiogroup" aria-label={t('settings.language')}>
@@ -48,9 +67,16 @@
           <button type="button" role="radio" aria-checked={chosen === option.code} onclick={() => { chosen = option.code; setLocale(option.code); }}>{option.label}</button>
         {/each}
       </div>
+      <label class="field">{t('profile.name')}
+        <input class="input" value={profileName} oninput={(e) => { customName = e.currentTarget.value; startError = ''; }} onkeydown={(e) => e.key === 'Enter' && start()} maxlength="40" />
+      </label>
+      <AvatarPicker bind:value={avatar} name={profileName} />
+      {#if startError}<p class="error" role="alert">{startError}</p>{/if}
       <button class="btn primary big" type="button" onclick={start}>{t('welcome.start')}</button>
     </div>
   </div>
+{:else if app.phase === 'picker'}
+  <ProfilePicker />
 {:else}
   <div class="shell">
     <Sidebar />
@@ -90,7 +116,8 @@
   }
 
   .welcome {
-    width: 440px;
+    width: 480px;
+    max-width: 100%;
     padding: 40px;
     display: flex;
     flex-direction: column;
@@ -103,8 +130,10 @@
     margin: 0;
   }
 
-  .welcome .segmented {
+  .welcome .segmented,
+  .welcome :global(.field) {
     width: 100%;
+    text-align: left;
   }
 
   .big {

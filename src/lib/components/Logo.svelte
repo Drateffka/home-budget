@@ -1,13 +1,13 @@
 <script lang="ts">
-  let { size = 36 }: { size?: number } = $props();
+  let { size = 36, badge = '#2F6B4F', label = 'Odi' }: { size?: number; badge?: string; label?: string } = $props();
 </script>
 
-<svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label="Odi">
+<svg width={size} height={size} viewBox="0 0 64 64" role="img" aria-label={label}>
   <defs>
     <clipPath id="odi-badge"><circle cx="32" cy="32" r="32" /></clipPath>
   </defs>
   <g clip-path="url(#odi-badge)">
-    <rect width="64" height="64" fill="#2F6B4F" />
+    <rect width="64" height="64" fill={badge} />
     <path d="M25 39 C30 47 29 57 27 66 L62 66 C58 55 53 45 50 37 Z" fill="#FFFFFF" />
     <ellipse cx="39" cy="31" rx="13" ry="12.5" fill="#FFFFFF" />
     <path d="M31 25 C24 26 15 29 11.5 33.5 C9.5 37 11.5 41 16.5 41.5 L31 42 C35 41.5 37 38 36 33 Z" fill="#FFFFFF" />

@@ -1,4 +1,4 @@
-use crate::commands::{Db, LineInput, Res, TransactionInput, err, with_db, write_transaction};
+use crate::commands::{Db, LineInput, Res, TransactionInput, err, with_conn, with_db, write_transaction};
 use crate::dates;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -211,8 +211,7 @@ pub fn pending_recurring(state: State<Db>, today: String) -> Res<Vec<PendingRow>
 
 #[tauri::command]
 pub fn run_auto_recurring(state: State<Db>, today: String) -> Res<i64> {
-    let mut conn = state.conn.lock().map_err(err)?;
-    run_auto(&mut conn, &today)
+    with_conn(&state, |conn| run_auto(conn, &today))
 }
 
 fn run_auto(conn: &mut Connection, today: &str) -> Res<i64> {
@@ -229,8 +228,7 @@ fn run_auto(conn: &mut Connection, today: &str) -> Res<i64> {
 
 #[tauri::command]
 pub fn confirm_recurring(state: State<Db>, rule_id: i64, date: String) -> Res<i64> {
-    let mut conn = state.conn.lock().map_err(err)?;
-    confirm(&mut conn, rule_id, &date)
+    with_conn(&state, |conn| confirm(conn, rule_id, &date))
 }
 
 fn confirm(conn: &mut Connection, rule_id: i64, date: &str) -> Res<i64> {
@@ -253,12 +251,13 @@ fn handled(conn: &Connection, rule_id: i64, date: &str) -> Res<Option<Option<i64
 
 #[tauri::command]
 pub fn skip_recurring(state: State<Db>, rule_id: i64, date: String) -> Res<()> {
-    let conn = state.conn.lock().map_err(err)?;
-    if handled(&conn, rule_id, &date)?.is_some() {
-        return Err("already_handled".into());
-    }
-    let mut rule = find_rule(&conn, rule_id)?;
-    record(&conn, &mut rule, &date, "skipped", None).map_err(err)
+    with_conn(&state, |conn| {
+        if handled(conn, rule_id, &date)?.is_some() {
+            return Err("already_handled".into());
+        }
+        let mut rule = find_rule(conn, rule_id)?;
+        record(conn, &mut rule, &date, "skipped", None).map_err(err)
+    })
 }
 
 fn find_rule(conn: &Connection, rule_id: i64) -> Res<Rule> {

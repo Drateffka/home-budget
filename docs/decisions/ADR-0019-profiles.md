@@ -40,3 +40,7 @@ One SQLite file per profile.
 ## Alternatives
 
 - `profile_id` column: one file to back up, cross-profile reports possible, but every query and index must carry the filter, export/delete become row-level operations, and a bug could show one person's data to another. Rejected.
+
+## Amendments
+
+- **2026-11-28 (BBB-068):** the registry keeps the field names from `docs/spec/data-model.md` (`last_profile`, `show_picker`). Backups and exports live in `Documents/Bad Boy Budget/backups/<profile id>/` and `.../export/<profile id>/` (a profile subfolder inside each existing folder); with `BBB_DATA_DIR` set, the registry, profile databases, backups and exports all stay under that folder. Profile ids are a slug of the first name plus a clock-based suffix and do not change on rename. The daily backup runs when a profile is opened, not at app start. A migrated single database gets its categories seeded if it never finished the welcome screen, so every profile opens straight into the app; the old `initialize` command is removed (the welcome screen now calls `create_profile`).

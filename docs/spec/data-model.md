@@ -321,15 +321,21 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
 
 ## Profiles (ADR-0019)
 
-Each profile is a separate SQLite file with the full schema above: `<app data dir>/profiles/<id>/budget.db`. The list of profiles lives outside the databases in `<app data dir>/profiles.json`:
+Each profile is a separate SQLite file with the full schema above: `<data dir>/profiles/<id>/budget.db`. `<data dir>` is `BBB_DATA_DIR` when set, otherwise the app data dir. The list of profiles lives outside the databases in `<data dir>/profiles.json`:
 
 | field | notes |
 |---|---|
-| `profiles[].id` | folder name, generated |
-| `profiles[].name` | editable display name |
-| `profiles[].avatar` | built-in avatar key or initials |
-| `profiles[].created` | ISO date-time |
-| `last_profile` | id of the profile opened last |
-| `show_picker` | `true` (default) = show the picker on start |
+| `profiles[].id` | folder name: slug of the name at creation (lowercase ASCII, Polish letters folded, other characters as `-`, max 20 chars, `profile` if empty) + `-` + 8 base-36 characters from the clock; never changes on rename |
+| `profiles[].name` | editable display name, trimmed, required |
+| `profiles[].avatar` | `odi-sage`, `odi-blue`, `odi-plum`, `odi-terracotta`, `odi-graphite`, `odi-mustard` or `initials` |
+| `profiles[].created` | local date-time `YYYY-MM-DDTHH:MM:SS` |
+| `last_profile` | id of the profile opened last, `null` before the first open |
+| `show_picker` | `true` (default) = show the picker on start; `false` = open `last_profile` directly |
 
-Settings inside each database (`settings` table) stay per profile.
+Missing fields take their defaults. The file is written to `profiles.json.tmp` and renamed, so a crash never leaves half a registry.
+
+Settings inside each database (`settings` table) stay per profile (language, theme, modules, NBP, `backup_keep`).
+
+- **Migration of the single database:** on start, when `<data dir>/budget.db` exists and `profiles.json` does not, the database is migrated and checkpointed, its categories are seeded if missing, and the file (with `-wal`/`-shm` if present) is moved to a new profile named "Mój budżet" or "My budget" (by its `locale` setting) with the `odi-sage` avatar; it becomes `last_profile`.
+- **Backups and exports** go to `<root>/Bad Boy Budget/backups/<profile id>/` and `<root>/Bad Boy Budget/export/<profile id>/`, where `<root>` is `BBB_DATA_DIR` when set, otherwise the Documents folder. Backups made before profiles stay in `backups/` (not moved).
+- **Commands:** `list_profiles` (profiles, `last_profile`, `show_picker`, the active id and the last profile's locale), `create_profile(name, avatar, locale)` (new database with migrations, default settings and categories in that locale), `open_profile(id)` (closes the active database, opens the selected one, runs its daily backup, sets `last_profile`), `rename_profile(id, name, avatar)`, `set_show_picker(show)`. Data commands work on the active profile and return `no_profile` when none is open. Error codes: `name_required`, `invalid_avatar`, `not_found`, `profile_missing`.

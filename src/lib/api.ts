@@ -9,6 +9,25 @@ export interface AppState {
   base_currency: string;
 }
 
+export const avatars = ['odi-sage', 'odi-blue', 'odi-plum', 'odi-terracotta', 'odi-graphite', 'odi-mustard', 'initials'] as const;
+
+export type Avatar = (typeof avatars)[number];
+
+export interface Profile {
+  id: string;
+  name: string;
+  avatar: Avatar;
+  created: string;
+}
+
+export interface ProfilesState {
+  profiles: Profile[];
+  last_profile: string | null;
+  show_picker: boolean;
+  active: string | null;
+  last_locale: string | null;
+}
+
 export interface Currency {
   code: string;
   name: string;
@@ -161,7 +180,11 @@ export interface BackupFile {
 
 export const api = {
   appState: () => invoke<AppState>('app_state'),
-  initialize: (locale: string) => invoke<void>('initialize', { locale }),
+  listProfiles: () => invoke<ProfilesState>('list_profiles'),
+  createProfile: (name: string, avatar: Avatar, locale: string) => invoke<Profile>('create_profile', { name, avatar, locale }),
+  openProfile: (id: string) => invoke<void>('open_profile', { id }),
+  renameProfile: (id: string, name: string, avatar: Avatar) => invoke<Profile>('rename_profile', { id, name, avatar }),
+  setShowPicker: (show: boolean) => invoke<void>('set_show_picker', { show }),
   setSetting: (key: string, value: string) => invoke<void>('set_setting', { key, value }),
   listCurrencies: () => invoke<Currency[]>('list_currencies'),
   setRate: (currency: string, date: string, rate: number) => invoke<void>('set_rate', { currency, date, rate }),

@@ -1,4 +1,4 @@
-use crate::commands::{Db, Res, err, read_settings, with_db};
+use crate::commands::{Db, Res, err, read_settings, with_conn, with_db};
 use crate::db;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -10,14 +10,23 @@ use tauri_plugin_opener::OpenerExt;
 const BACKUP_PREFIX: &str = "backup-";
 const DEFAULT_KEEP: usize = 30;
 
-fn app_folder(app: &AppHandle, name: &str) -> Res<PathBuf> {
-    let base = match db::data_dir_override() {
+pub fn folder_in(root: &Path, profile: &str, name: &str) -> PathBuf {
+    root.join("Bad Boy Budget").join(name).join(profile)
+}
+
+fn app_folder(app: &AppHandle, profile: &str, name: &str) -> Res<PathBuf> {
+    let root = match db::data_dir_override() {
         Some(dir) => dir,
         None => app.path().document_dir().or_else(|_| app.path().app_data_dir()).map_err(err)?,
     };
-    let dir = base.join("Bad Boy Budget").join(name);
+    let dir = folder_in(&root, profile, name);
     fs::create_dir_all(&dir).map_err(err)?;
     Ok(dir)
+}
+
+fn active_folder(app: &AppHandle, state: &State<Db>, name: &str) -> Res<PathBuf> {
+    let id = state.active.lock().map_err(err)?.as_ref().map(|a| a.id.clone()).ok_or("no_profile")?;
+    app_folder(app, &id, name)
 }
 
 fn timestamp(conn: &Connection) -> rusqlite::Result<String> {
@@ -54,8 +63,8 @@ fn write_backup(conn: &Connection, dir: &Path, suffix: &str) -> Res<PathBuf> {
     Ok(path)
 }
 
-pub fn daily_backup(app: &AppHandle, conn: &Connection) -> Res<()> {
-    let dir = app_folder(app, "backups")?;
+pub fn daily_backup(app: &AppHandle, profile: &str, conn: &Connection) -> Res<()> {
+    let dir = app_folder(app, profile, "backups")?;
     let today: String = conn.query_row("SELECT date('now', 'localtime')", [], |r| r.get(0)).map_err(err)?;
     let has_today = backup_files(&dir)
         .iter()
@@ -75,14 +84,13 @@ pub struct BackupFile {
 
 #[tauri::command]
 pub fn backup_now(app: AppHandle, state: State<Db>) -> Res<String> {
-    let dir = app_folder(&app, "backups")?;
-    let conn = state.conn.lock().map_err(err)?;
-    Ok(write_backup(&conn, &dir, "")?.to_string_lossy().into_owned())
+    let dir = active_folder(&app, &state, "backups")?;
+    with_conn(&state, |conn| Ok(write_backup(conn, &dir, "")?.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
-pub fn list_backups(app: AppHandle) -> Res<Vec<BackupFile>> {
-    let dir = app_folder(&app, "backups")?;
+pub fn list_backups(app: AppHandle, state: State<Db>) -> Res<Vec<BackupFile>> {
+    let dir = active_folder(&app, &state, "backups")?;
     Ok(backup_files(&dir)
         .into_iter()
         .map(|p| BackupFile {
@@ -94,28 +102,29 @@ pub fn list_backups(app: AppHandle) -> Res<Vec<BackupFile>> {
 
 #[tauri::command]
 pub fn restore_backup(app: AppHandle, state: State<Db>, name: String) -> Res<()> {
-    let dir = app_folder(&app, "backups")?;
+    let mut guard = state.active.lock().map_err(err)?;
+    let active = guard.as_mut().ok_or("no_profile")?;
+    let dir = app_folder(&app, &active.id, "backups")?;
     let source = dir.join(&name);
     if name.contains(['/', '\\']) || !source.is_file() {
         return Err("not_found".into());
     }
-    let mut conn = state.conn.lock().map_err(err)?;
-    write_backup(&conn, &dir, "-before-restore")?;
-    *conn = Connection::open_in_memory().map_err(err)?;
+    write_backup(&active.conn, &dir, "-before-restore")?;
+    active.conn = Connection::open_in_memory().map_err(err)?;
     for suffix in ["-wal", "-shm"] {
-        let _ = fs::remove_file(PathBuf::from(format!("{}{suffix}", state.path.to_string_lossy())));
+        let _ = fs::remove_file(PathBuf::from(format!("{}{suffix}", active.path.to_string_lossy())));
     }
-    fs::copy(&source, &state.path).map_err(err)?;
-    *conn = db::open(&state.path).map_err(err)?;
+    fs::copy(&source, &active.path).map_err(err)?;
+    active.conn = db::open(&active.path).map_err(err)?;
     Ok(())
 }
 
 #[tauri::command]
-pub fn open_folder(app: AppHandle, name: String) -> Res<()> {
+pub fn open_folder(app: AppHandle, state: State<Db>, name: String) -> Res<()> {
     if name != "backups" && name != "export" {
         return Err("not_found".into());
     }
-    let dir = app_folder(&app, &name)?;
+    let dir = active_folder(&app, &state, &name)?;
     app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(err)
 }
 
@@ -139,7 +148,7 @@ fn csv_amount(minor: Option<i64>, decimal: char) -> String {
 
 #[tauri::command]
 pub fn export_csv(app: AppHandle, state: State<Db>, year: Option<i32>) -> Res<String> {
-    let dir = app_folder(&app, "export")?;
+    let dir = active_folder(&app, &state, "export")?;
     with_db(&state, |conn| {
         let polish = read_settings(conn)?.get("locale").map(String::as_str) != Some("en");
         let (separator, decimal) = if polish { (';', ',') } else { (',', '.') };
@@ -208,12 +217,7 @@ struct NbpRate {
 
 #[tauri::command]
 pub async fn fetch_nbp_rates(state: State<'_, Db>) -> Res<String> {
-    {
-        let conn = state.conn.lock().map_err(err)?;
-        if db::base_currency(&conn).map_err(err)? != "PLN" {
-            return Err("nbp_requires_pln".into());
-        }
-    }
+    with_conn(&state, |conn| if db::base_currency(conn).map_err(err)? != "PLN" { Err("nbp_requires_pln".into()) } else { Ok(()) })?;
     let tables: Vec<NbpTable> = ureq::get("https://api.nbp.pl/api/exchangerates/tables/A/?format=json")
         .header("Accept", "application/json")
         .call()
@@ -222,26 +226,27 @@ pub async fn fetch_nbp_rates(state: State<'_, Db>) -> Res<String> {
         .read_json()
         .map_err(|_| "nbp_unavailable".to_string())?;
     let table = tables.into_iter().next().ok_or("nbp_unavailable")?;
-    let conn = state.conn.lock().map_err(err)?;
-    for rate in &table.rates {
+    with_conn(&state, |conn| {
+        for rate in &table.rates {
+            conn.execute(
+                "INSERT OR IGNORE INTO currencies (code, name, is_base) VALUES (?1, ?2, 0)",
+                params![rate.code, rate.currency],
+            )
+            .map_err(err)?;
+            conn.execute(
+                "INSERT INTO exchange_rates (currency, date, rate, source)
+                 SELECT ?1, ?2, ?3, 'nbp' WHERE EXISTS (SELECT 1 FROM currencies WHERE code = ?1 AND is_base = 0)
+                 ON CONFLICT(currency, date) DO UPDATE SET rate = excluded.rate, source = 'nbp'",
+                params![rate.code, table.effective_date, rate.mid],
+            )
+            .map_err(err)?;
+        }
         conn.execute(
-            "INSERT OR IGNORE INTO currencies (code, name, is_base) VALUES (?1, ?2, 0)",
-            params![rate.code, rate.currency],
+            "INSERT INTO settings (key, value) VALUES ('nbp_last_fetch', date('now', 'localtime'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [],
         )
         .map_err(err)?;
-        conn.execute(
-            "INSERT INTO exchange_rates (currency, date, rate, source)
-             SELECT ?1, ?2, ?3, 'nbp' WHERE EXISTS (SELECT 1 FROM currencies WHERE code = ?1 AND is_base = 0)
-             ON CONFLICT(currency, date) DO UPDATE SET rate = excluded.rate, source = 'nbp'",
-            params![rate.code, table.effective_date, rate.mid],
-        )
-        .map_err(err)?;
-    }
-    conn.execute(
-        "INSERT INTO settings (key, value) VALUES ('nbp_last_fetch', date('now', 'localtime'))
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        [],
-    )
-    .map_err(err)?;
-    Ok(table.effective_date)
+        Ok(table.effective_date)
+    })
 }

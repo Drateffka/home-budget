@@ -2,6 +2,7 @@ mod commands;
 mod dates;
 mod db;
 mod maintenance;
+mod profiles;
 mod recurring;
 
 use commands::Db;
@@ -58,16 +59,18 @@ pub fn run() {
                 None => app.path().app_data_dir()?,
             };
             std::fs::create_dir_all(&dir)?;
-            let path = dir.join("budget.db");
-            let conn = db::open(&path)?;
-            let _ = maintenance::daily_backup(app.handle(), &conn);
-            app.manage(Db { conn: Mutex::new(conn), path });
+            profiles::migrate_legacy(&dir)?;
+            app.manage(Db { base: dir, active: Mutex::new(None) });
             fit_main_window(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            profiles::list_profiles,
+            profiles::create_profile,
+            profiles::open_profile,
+            profiles::rename_profile,
+            profiles::set_show_picker,
             commands::app_state,
-            commands::initialize,
             commands::set_setting,
             commands::list_currencies,
             commands::set_rate,

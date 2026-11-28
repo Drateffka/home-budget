@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { api, type BackupFile, type Category, type RecurringRule } from '$lib/api';
-  import { app, loadAppState, refresh, updateSetting } from '$lib/app.svelte';
+  import { api, type Avatar, type BackupFile, type Category, type RecurringRule } from '$lib/api';
+  import { app, loadAppState, refresh, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
   import { money } from '$lib/format';
   import { errorText, getLocale, locales, t } from '$lib/i18n/index.svelte';
+  import AvatarPicker from '$lib/components/AvatarPicker.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte';
 
@@ -18,6 +19,33 @@
   const thisYear = new Date().getFullYear();
   const years = [thisYear, thisYear - 1, thisYear - 2];
   let exportYear = $state(thisYear);
+  let profileName = $state(app.profile?.name ?? '');
+  let profileAvatar = $state<Avatar>(app.profile?.avatar ?? 'odi-sage');
+  const profileChanged = $derived(!!app.profile && (profileName.trim() !== app.profile.name || profileAvatar !== app.profile.avatar));
+
+  async function saveProfile() {
+    const name = profileName.trim();
+    if (!name) {
+      toast.error(t('error.name_required'));
+      return;
+    }
+    try {
+      await updateProfile(name, profileAvatar);
+      profileName = name;
+      toast.success(t('settings.saved'));
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  }
+
+  async function saveShowPicker(show: boolean) {
+    try {
+      await updateShowPicker(show);
+      toast.success(t('settings.saved'));
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  }
 
   $effect(() => {
     void app.version;
@@ -142,6 +170,21 @@
           {/each}
         </div>
       </div>
+      <label class="toggle">
+        <span>
+          <strong>{t('settings.show_picker')}</strong>
+          <small class="muted">{t('settings.show_picker_hint')}</small>
+        </span>
+        <input type="checkbox" checked={app.showPicker} onchange={(e) => saveShowPicker(e.currentTarget.checked)} />
+      </label>
+      {#if app.profile}
+        <form class="profile" aria-label={t('settings.profile')} onsubmit={(e) => { e.preventDefault(); saveProfile(); }}>
+          <h2 class="sub">{t('settings.profile')}</h2>
+          <label class="field">{t('profile.name')}<input class="input" bind:value={profileName} maxlength="40" /></label>
+          <AvatarPicker bind:value={profileAvatar} name={profileName} />
+          <div><button class="btn primary" type="submit" disabled={!profileChanged}>{t('common.save')}</button></div>
+        </form>
+      {/if}
     </section>
 
     <section class="card block">
@@ -318,6 +361,14 @@
     margin: 0;
     font-size: 13px;
     line-height: 1.5;
+  }
+
+  .profile {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
   }
 
   .toggle {

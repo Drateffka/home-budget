@@ -5,9 +5,15 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::State;
 
-pub struct Db {
-    pub conn: Mutex<Connection>,
+pub struct Active {
+    pub id: String,
     pub path: std::path::PathBuf,
+    pub conn: Connection,
+}
+
+pub struct Db {
+    pub base: std::path::PathBuf,
+    pub active: Mutex<Option<Active>>,
 }
 
 pub type Res<T> = Result<T, String>;
@@ -16,9 +22,14 @@ pub fn err<E: ToString>(error: E) -> String {
     error.to_string()
 }
 
+pub fn with_conn<T>(state: &State<Db>, f: impl FnOnce(&mut Connection) -> Res<T>) -> Res<T> {
+    let mut active = state.active.lock().map_err(err)?;
+    let active = active.as_mut().ok_or("no_profile")?;
+    f(&mut active.conn)
+}
+
 pub fn with_db<T>(state: &State<Db>, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> Res<T> {
-    let mut conn = state.conn.lock().map_err(err)?;
-    f(&mut conn).map_err(err)
+    with_conn(state, |conn| f(conn).map_err(err))
 }
 
 fn month_end(month: &str) -> String {
@@ -59,14 +70,6 @@ pub fn app_state(state: State<Db>) -> Res<AppState> {
     with_db(&state, |conn| {
         let count: i64 = conn.query_row("SELECT COUNT(*) FROM categories", [], |r| r.get(0))?;
         Ok(AppState { initialized: count > 0, settings: read_settings(conn)?, base_currency: db::base_currency(conn)? })
-    })
-}
-
-#[tauri::command]
-pub fn initialize(state: State<Db>, locale: String) -> Res<()> {
-    with_db(&state, |conn| {
-        conn.execute("UPDATE settings SET value = ?1 WHERE key = 'locale'", params![locale])?;
-        db::seed_categories(conn, &locale)
     })
 }
 
@@ -262,14 +265,12 @@ fn write_account(conn: &Connection, id: Option<i64>, input: &AccountInput) -> Re
 
 #[tauri::command]
 pub fn create_account(state: State<Db>, input: AccountInput) -> Res<i64> {
-    let conn = state.conn.lock().map_err(err)?;
-    write_account(&conn, None, &input)
+    with_conn(&state, |conn| write_account(conn, None, &input))
 }
 
 #[tauri::command]
 pub fn update_account(state: State<Db>, id: i64, input: AccountInput) -> Res<()> {
-    let conn = state.conn.lock().map_err(err)?;
-    write_account(&conn, Some(id), &input).map(|_| ())
+    with_conn(&state, |conn| write_account(conn, Some(id), &input).map(|_| ()))
 }
 
 #[tauri::command]
@@ -372,8 +373,7 @@ pub fn set_category_archived(state: State<Db>, id: i64, archived: bool) -> Res<(
 
 #[tauri::command]
 pub fn delete_category(state: State<Db>, id: i64) -> Res<()> {
-    let mut conn = state.conn.lock().map_err(err)?;
-    remove_category(&mut conn, id)
+    with_conn(&state, |conn| remove_category(conn, id))
 }
 
 fn remove_category(conn: &mut Connection, id: i64) -> Res<()> {
@@ -612,14 +612,12 @@ pub fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &Transac
 
 #[tauri::command]
 pub fn create_transaction(state: State<Db>, input: TransactionInput) -> Res<i64> {
-    let mut conn = state.conn.lock().map_err(err)?;
-    write_transaction(&mut conn, None, &input)
+    with_conn(&state, |conn| write_transaction(conn, None, &input))
 }
 
 #[tauri::command]
 pub fn update_transaction(state: State<Db>, id: i64, input: TransactionInput) -> Res<i64> {
-    let mut conn = state.conn.lock().map_err(err)?;
-    write_transaction(&mut conn, Some(id), &input)
+    with_conn(&state, |conn| write_transaction(conn, Some(id), &input))
 }
 
 #[tauri::command]
@@ -851,8 +849,7 @@ pub fn set_budget(state: State<Db>, month: String, category_id: i64, planned: Op
 
 #[tauri::command]
 pub fn copy_budget(state: State<Db>, from_month: String, to_month: String) -> Res<()> {
-    let mut conn = state.conn.lock().map_err(err)?;
-    copy_budget_plan(&mut conn, &from_month, &to_month)
+    with_conn(&state, |conn| copy_budget_plan(conn, &from_month, &to_month))
 }
 
 fn copy_budget_plan(conn: &mut Connection, from_month: &str, to_month: &str) -> Res<()> {
