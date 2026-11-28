@@ -1,0 +1,367 @@
+<script lang="ts">
+  import { api, type Account, type BudgetRow, type Kind, type Transaction } from '$lib/api';
+  import { app, openQuickAdd } from '$lib/app.svelte';
+  import { dayLabel, money, monthLabel, moneyShort, signedMoney } from '$lib/format';
+  import { t } from '$lib/i18n/index.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+
+  let transactions = $state<Transaction[]>([]);
+  let budget = $state<BudgetRow[]>([]);
+  let accounts = $state<Account[]>([]);
+  let filter = $state<Kind | 'all'>('all');
+  let search = $state('');
+
+  $effect(() => {
+    const month = app.month;
+    void app.version;
+    Promise.all([api.listTransactions(month), api.budget(month), api.listAccounts(month)]).then(([tx, b, a]) => {
+      transactions = tx;
+      budget = b;
+      accounts = a;
+    });
+  });
+
+  function categoryLabel(tx: Transaction): string {
+    if (tx.kind === 'transfer') return t('kind.transfer');
+    if (tx.lines.length > 1) return t('tx.split', { count: tx.lines.length });
+    return tx.lines[0]?.category_name ?? '';
+  }
+
+  function accountLabel(tx: Transaction): string {
+    return tx.kind === 'transfer' ? `${tx.account_name} → ${tx.to_account_name}` : tx.account_name;
+  }
+
+  function amountLabel(tx: Transaction): string {
+    const value = money(tx.amount, tx.currency);
+    if (tx.kind === 'expense') return `−${value}`;
+    if (tx.kind === 'income') return `+${value}`;
+    return value;
+  }
+
+  function subLabel(tx: Transaction): string {
+    if (tx.kind === 'transfer' && tx.amount_to !== null && tx.to_currency && tx.to_currency !== tx.currency) {
+      return `→ ${money(tx.amount_to, tx.to_currency)}`;
+    }
+    if (tx.currency !== app.baseCurrency) return `≈ ${money(tx.base_amount, app.baseCurrency)}`;
+    return '';
+  }
+
+  const counts = $derived({
+    all: transactions.length,
+    expense: transactions.filter((x) => x.kind === 'expense').length,
+    income: transactions.filter((x) => x.kind === 'income').length,
+    transfer: transactions.filter((x) => x.kind === 'transfer').length,
+  });
+
+  const visible = $derived.by(() => {
+    const query = search.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      if (filter !== 'all' && tx.kind !== filter) return false;
+      if (!query) return true;
+      const haystack = [tx.description, categoryLabel(tx), accountLabel(tx), (tx.amount / 100).toFixed(2), (tx.amount / 100).toFixed(2).replace('.', ',')].join(' ').toLowerCase();
+      return haystack.includes(query);
+    });
+  });
+
+  const days = $derived.by(() => {
+    const groups: { date: string; sum: number; rows: Transaction[] }[] = [];
+    for (const tx of visible) {
+      let group = groups.find((g) => g.date === tx.date);
+      if (!group) {
+        group = { date: tx.date, sum: 0, rows: [] };
+        groups.push(group);
+      }
+      group.rows.push(tx);
+      if (tx.kind === 'income') group.sum += tx.base_amount;
+      if (tx.kind === 'expense') group.sum -= tx.base_amount;
+    }
+    return groups;
+  });
+
+  const planned = $derived(budget.filter((b) => b.kind === 'expense' && (b.planned ?? 0) > 0));
+  const activeAccounts = $derived(accounts.filter((a) => !a.archived || a.month_change !== 0));
+
+  const filters: { value: Kind | 'all'; key: string }[] = [
+    { value: 'all', key: 'month.all' },
+    { value: 'expense', key: 'month.expenses' },
+    { value: 'income', key: 'month.incomes' },
+    { value: 'transfer', key: 'month.transfers' },
+  ];
+</script>
+
+<div class="page">
+  <div class="page-head">
+    <h1>{monthLabel(app.month)}</h1>
+    <div class="tools">
+      <label class="search">
+        <Icon name="search" size={18} stroke={2} />
+        <input type="search" bind:value={search} placeholder={t('month.search')} aria-label={t('month.search')} />
+      </label>
+      <button class="btn primary" type="button" onclick={() => openQuickAdd()}><Icon name="plus" size={18} stroke={2} />{t('month.add')}</button>
+    </div>
+  </div>
+
+  <div class="filters" role="group" aria-label={t('month.filter')}>
+    {#each filters as f (f.value)}
+      <button class="chip" type="button" aria-pressed={filter === f.value} onclick={() => (filter = f.value)}>{t(f.key)} · {counts[f.value]}</button>
+    {/each}
+  </div>
+
+  <div class="layout">
+    <section class="card list" aria-label={t('nav.month')}>
+      {#if transactions.length === 0}
+        <div class="empty">{t('month.empty')}</div>
+      {:else if visible.length === 0}
+        <div class="empty">{t('month.no_results')}</div>
+      {:else}
+        {#each days as day (day.date)}
+          <div class="day">
+            <span>{dayLabel(day.date)}</span>
+            <span class="num">{day.sum ? signedMoney(day.sum, app.baseCurrency, 2) : ''}</span>
+          </div>
+          {#each day.rows as tx (tx.id)}
+            <button class="row" type="button" onclick={() => openQuickAdd(tx)}>
+              <span class="icon {tx.kind}"><Icon name={tx.kind} size={18} stroke={2} /></span>
+              <span class="what">
+                <strong>{tx.description || categoryLabel(tx)}</strong>
+                <small class="muted">{categoryLabel(tx)}</small>
+              </span>
+              <span class="acc muted">{accountLabel(tx)}</span>
+              <span class="amt">
+                <strong class="num" class:income={tx.kind === 'income'} class:expense={tx.kind === 'expense'}>{amountLabel(tx)}</strong>
+                {#if subLabel(tx)}<small class="muted num">{subLabel(tx)}</small>{/if}
+              </span>
+            </button>
+          {/each}
+        {/each}
+      {/if}
+    </section>
+
+    <aside>
+      <section class="card side">
+        <div class="side-head">
+          <h2>{t('month.budget')}</h2>
+          <a href="/budget">{t('month.edit_plan')}</a>
+        </div>
+        {#if planned.length === 0}
+          <p class="muted">{t('month.no_plan')}</p>
+        {:else}
+          {#each planned as row (row.category_id)}
+            {@const share = row.planned ? row.actual / row.planned : 0}
+            <div class="budget-row">
+              <div class="line">
+                <span>{row.name}</span>
+                <span class="num" class:expense={share > 1}><strong>{moneyShort(row.actual, app.baseCurrency)}</strong> <span class="muted">/ {moneyShort(row.planned ?? 0, app.baseCurrency)}</span></span>
+              </div>
+              <div class="bar-track thin"><div class="bar-fill" class:over={share > 1} style:width="{Math.min(100, share * 100)}%"></div></div>
+            </div>
+          {/each}
+        {/if}
+      </section>
+
+      <section class="card side">
+        <h2>{t('month.accounts')}</h2>
+        <div class="acc-grid num">
+          <span class="muted"></span><span class="muted right">{t('month.opening')}</span><span class="muted right">{t('month.closing')}</span>
+          {#each activeAccounts as account (account.id)}
+            <span>{account.name}</span>
+            <span class="right muted">{money(account.balance - account.month_change, account.currency, 0)}</span>
+            <span class="right strong">{money(account.balance, account.currency, 0)}</span>
+          {/each}
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<style>
+  .tools {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: var(--radius-s);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--muted);
+    min-width: 280px;
+  }
+
+  .search input {
+    border: 0;
+    outline: 0;
+    background: transparent;
+    flex: 1;
+    color: var(--ink);
+  }
+
+  .filters {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .layout {
+    display: flex;
+    gap: 24px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .list {
+    flex: 999 1 520px;
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  aside {
+    flex: 1 1 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .day {
+    padding: 10px 20px;
+    background: var(--surface-2);
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .row {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) 200px 150px;
+    gap: 16px;
+    align-items: center;
+    padding: 12px 20px;
+    border: 0;
+    border-top: 1px solid var(--line);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .row:hover {
+    background: var(--bg);
+  }
+
+  .icon {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-s);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--accent-soft);
+  }
+
+  .icon.expense {
+    color: var(--expense);
+  }
+
+  .icon.income {
+    color: var(--income);
+  }
+
+  .icon.transfer {
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+
+  .what,
+  .amt {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .what strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .amt {
+    align-items: flex-end;
+  }
+
+  .amt strong {
+    font-size: 15px;
+  }
+
+  .acc {
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  small {
+    font-size: 12px;
+  }
+
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .side p {
+    margin: 0;
+  }
+
+  .side-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .budget-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .line {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .thin {
+    height: 6px;
+  }
+
+  .over {
+    background: var(--expense);
+  }
+
+  .acc-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 8px 16px;
+    font-size: 13px;
+  }
+
+  .right {
+    text-align: right;
+  }
+
+  .strong {
+    font-weight: 600;
+  }
+</style>

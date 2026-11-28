@@ -1,0 +1,73 @@
+import { intlLocale } from './i18n/index.svelte';
+
+export function money(minor: number, currency = 'PLN', decimals = 2): string {
+  return new Intl.NumberFormat(intlLocale(), {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(minor / 100);
+}
+
+export function moneyShort(minor: number, currency = 'PLN'): string {
+  return money(minor, currency, 0);
+}
+
+export function signedMoney(minor: number, currency = 'PLN', decimals = 0): string {
+  const text = money(Math.abs(minor), currency, decimals);
+  if (minor > 0) return `+${text}`;
+  if (minor < 0) return `−${text}`;
+  return text;
+}
+
+export function percent(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '–';
+  return new Intl.NumberFormat(intlLocale(), { style: 'percent', maximumFractionDigits: 0 }).format(value);
+}
+
+export function amountInput(minor: number | null | undefined): string {
+  if (minor === null || minor === undefined) return '';
+  return new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }).format(minor / 100);
+}
+
+export function parseAmount(text: string): number | null {
+  const cleaned = text.replace(/[\s ]/g, '').replace(',', '.');
+  if (cleaned === '') return null;
+  const value = Number(cleaned);
+  if (!Number.isFinite(value)) return null;
+  return Math.round(value * 100);
+}
+
+export function today(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+export function currentMonth(): string {
+  return today().slice(0, 7);
+}
+
+export function shiftMonth(month: string, delta: number): string {
+  const [year, mon] = month.split('-').map(Number);
+  const index = year * 12 + (mon - 1) + delta;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function monthLabel(month: string): string {
+  const [year, mon] = month.split('-').map(Number);
+  return capitalize(new Intl.DateTimeFormat(intlLocale(), { month: 'long', year: 'numeric' }).format(new Date(year, mon - 1, 1)));
+}
+
+export function monthShort(month: string): string {
+  const [year, mon] = month.split('-').map(Number);
+  return new Intl.DateTimeFormat(intlLocale(), { month: 'short' }).format(new Date(year, mon - 1, 1)).replace('.', '');
+}
+
+export function dayLabel(date: string): string {
+  const [year, mon, day] = date.split('-').map(Number);
+  return capitalize(new Intl.DateTimeFormat(intlLocale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(year, mon - 1, day)));
+}

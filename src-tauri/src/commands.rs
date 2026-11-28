@@ -1,0 +1,888 @@
+use crate::db;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use tauri::State;
+
+pub struct Db(pub Mutex<Connection>);
+
+type Res<T> = Result<T, String>;
+
+fn err<E: ToString>(error: E) -> String {
+    error.to_string()
+}
+
+fn with_db<T>(state: &State<Db>, f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>) -> Res<T> {
+    let mut conn = state.0.lock().map_err(err)?;
+    f(&mut conn).map_err(err)
+}
+
+fn month_end(month: &str) -> String {
+    let (year, mon) = parse_month(month);
+    let days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let last = if mon == 2 && leap { 29 } else { days[(mon - 1) as usize] };
+    format!("{year:04}-{mon:02}-{last:02}")
+}
+
+fn parse_month(month: &str) -> (i32, i32) {
+    let year = month.get(0..4).and_then(|s| s.parse().ok()).unwrap_or(1970);
+    let mon = month.get(5..7).and_then(|s| s.parse().ok()).unwrap_or(1);
+    (year, mon)
+}
+
+fn shift_month(month: &str, delta: i32) -> String {
+    let (year, mon) = parse_month(month);
+    let index = year * 12 + (mon - 1) + delta;
+    format!("{:04}-{:02}", index.div_euclid(12), index.rem_euclid(12) + 1)
+}
+
+#[derive(Serialize)]
+pub struct AppState {
+    initialized: bool,
+    settings: HashMap<String, String>,
+    base_currency: String,
+}
+
+fn read_settings(conn: &Connection) -> rusqlite::Result<HashMap<String, String>> {
+    let mut stmt = conn.prepare("SELECT key, value FROM settings")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+#[tauri::command]
+pub fn app_state(state: State<Db>) -> Res<AppState> {
+    with_db(&state, |conn| {
+        let count: i64 = conn.query_row("SELECT COUNT(*) FROM categories", [], |r| r.get(0))?;
+        Ok(AppState { initialized: count > 0, settings: read_settings(conn)?, base_currency: db::base_currency(conn)? })
+    })
+}
+
+#[tauri::command]
+pub fn initialize(state: State<Db>, locale: String) -> Res<()> {
+    with_db(&state, |conn| {
+        conn.execute("UPDATE settings SET value = ?1 WHERE key = 'locale'", params![locale])?;
+        db::seed_categories(conn, &locale)
+    })
+}
+
+#[tauri::command]
+pub fn set_setting(state: State<Db>, key: String, value: String) -> Res<()> {
+    with_db(&state, |conn| {
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    })
+}
+
+#[derive(Serialize)]
+pub struct Currency {
+    code: String,
+    name: String,
+    is_base: bool,
+    rate: Option<f64>,
+    rate_date: Option<String>,
+}
+
+#[tauri::command]
+pub fn list_currencies(state: State<Db>) -> Res<Vec<Currency>> {
+    with_db(&state, |conn| {
+        let mut stmt = conn.prepare(
+            "SELECT c.code, c.name, c.is_base,
+                    (SELECT rate FROM exchange_rates r WHERE r.currency = c.code ORDER BY date DESC LIMIT 1),
+                    (SELECT date FROM exchange_rates r WHERE r.currency = c.code ORDER BY date DESC LIMIT 1)
+             FROM currencies c ORDER BY c.is_base DESC, c.code",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Currency { code: r.get(0)?, name: r.get(1)?, is_base: r.get(2)?, rate: r.get(3)?, rate_date: r.get(4)? })
+        })?;
+        rows.collect()
+    })
+}
+
+#[tauri::command]
+pub fn set_rate(state: State<Db>, currency: String, date: String, rate: f64) -> Res<()> {
+    if rate <= 0.0 {
+        return Err("invalid_rate".into());
+    }
+    with_db(&state, |conn| {
+        conn.execute(
+            "INSERT INTO exchange_rates (currency, date, rate, source) VALUES (?1, ?2, ?3, 'manual')
+             ON CONFLICT(currency, date) DO UPDATE SET rate = excluded.rate, source = 'manual'",
+            params![currency, date, rate],
+        )?;
+        Ok(())
+    })
+}
+
+#[derive(Serialize)]
+pub struct Account {
+    id: i64,
+    name: String,
+    #[serde(rename = "type")]
+    account_type: String,
+    loan_direction: Option<String>,
+    counterparty: Option<String>,
+    due_date: Option<String>,
+    currency: String,
+    opening_balance: i64,
+    opening_date: String,
+    notes: String,
+    archived: bool,
+    balance: i64,
+    base_balance: Option<i64>,
+    month_change: i64,
+}
+
+#[derive(Deserialize)]
+pub struct AccountInput {
+    name: String,
+    #[serde(rename = "type")]
+    account_type: String,
+    loan_direction: Option<String>,
+    counterparty: Option<String>,
+    due_date: Option<String>,
+    currency: String,
+    opening_balance: i64,
+    opening_date: String,
+    notes: String,
+}
+
+fn account_balance(conn: &Connection, id: i64, until: &str) -> rusqlite::Result<i64> {
+    conn.query_row(
+        "SELECT a.opening_balance + COALESCE((SELECT SUM(delta) FROM account_movements m WHERE m.account_id = a.id AND m.date <= ?2), 0)
+         FROM accounts a WHERE a.id = ?1",
+        params![id, until],
+        |r| r.get(0),
+    )
+}
+
+#[tauri::command]
+pub fn list_accounts(state: State<Db>, month: String) -> Res<Vec<Account>> {
+    let end = month_end(&month);
+    let prev_end = month_end(&shift_month(&month, -1));
+    with_db(&state, |conn| {
+        let mut stmt = conn.prepare(
+            "SELECT id, name, type, loan_direction, counterparty, due_date, currency, opening_balance, opening_date, notes, archived_at IS NOT NULL
+             FROM accounts ORDER BY archived_at IS NOT NULL, sort_order, name",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Account {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                account_type: r.get(2)?,
+                loan_direction: r.get(3)?,
+                counterparty: r.get(4)?,
+                due_date: r.get(5)?,
+                currency: r.get(6)?,
+                opening_balance: r.get(7)?,
+                opening_date: r.get(8)?,
+                notes: r.get(9)?,
+                archived: r.get(10)?,
+                balance: 0,
+                base_balance: None,
+                month_change: 0,
+            })
+        })?;
+        let mut accounts: Vec<Account> = rows.collect::<rusqlite::Result<_>>()?;
+        for account in accounts.iter_mut() {
+            account.balance = account_balance(conn, account.id, &end)?;
+            account.month_change = account.balance - account_balance(conn, account.id, &prev_end)?;
+            account.base_balance = db::rate_to_base(conn, &account.currency, &end)?
+                .map(|rate| (account.balance as f64 * rate).round() as i64);
+        }
+        Ok(accounts)
+    })
+}
+
+fn validate_account(input: &AccountInput) -> Res<()> {
+    if input.name.trim().is_empty() {
+        return Err("name_required".into());
+    }
+    if input.account_type == "loan" && input.loan_direction.is_none() {
+        return Err("loan_direction_required".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn create_account(state: State<Db>, input: AccountInput) -> Res<i64> {
+    validate_account(&input)?;
+    with_db(&state, |conn| {
+        conn.execute(
+            "INSERT INTO accounts (name, type, loan_direction, counterparty, due_date, currency, opening_balance, opening_date, notes, sort_order)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM accounts))",
+            params![
+                input.name.trim(), input.account_type, input.loan_direction, input.counterparty, input.due_date,
+                input.currency, input.opening_balance, input.opening_date, input.notes
+            ],
+        )?;
+        Ok(conn.last_insert_rowid())
+    })
+}
+
+#[tauri::command]
+pub fn update_account(state: State<Db>, id: i64, input: AccountInput) -> Res<()> {
+    validate_account(&input)?;
+    with_db(&state, |conn| {
+        conn.execute(
+            "UPDATE accounts SET name = ?2, type = ?3, loan_direction = ?4, counterparty = ?5, due_date = ?6, currency = ?7,
+                    opening_balance = ?8, opening_date = ?9, notes = ?10 WHERE id = ?1",
+            params![
+                id, input.name.trim(), input.account_type, input.loan_direction, input.counterparty, input.due_date,
+                input.currency, input.opening_balance, input.opening_date, input.notes
+            ],
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn set_account_archived(state: State<Db>, id: i64, archived: bool) -> Res<()> {
+    with_db(&state, |conn| {
+        conn.execute(
+            "UPDATE accounts SET archived_at = CASE WHEN ?2 THEN datetime('now') ELSE NULL END WHERE id = ?1",
+            params![id, archived],
+        )?;
+        Ok(())
+    })
+}
+
+#[derive(Serialize)]
+pub struct Category {
+    id: i64,
+    kind: String,
+    expense_class: Option<String>,
+    name: String,
+    parent_id: Option<i64>,
+    sort_order: i64,
+    archived: bool,
+    usage: i64,
+}
+
+#[tauri::command]
+pub fn list_categories(state: State<Db>) -> Res<Vec<Category>> {
+    with_db(&state, |conn| {
+        let mut stmt = conn.prepare(
+            "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.archived_at IS NOT NULL,
+                    (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id)
+             FROM categories c ORDER BY c.kind, c.archived_at IS NOT NULL, c.sort_order, c.name",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Category {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                expense_class: r.get(2)?,
+                name: r.get(3)?,
+                parent_id: r.get(4)?,
+                sort_order: r.get(5)?,
+                archived: r.get(6)?,
+                usage: r.get(7)?,
+            })
+        })?;
+        rows.collect()
+    })
+}
+
+#[tauri::command]
+pub fn create_category(state: State<Db>, kind: String, name: String, expense_class: Option<String>) -> Res<i64> {
+    if name.trim().is_empty() {
+        return Err("name_required".into());
+    }
+    let class = if kind == "expense" { Some(expense_class.unwrap_or_else(|| "operating".into())) } else { None };
+    with_db(&state, |conn| {
+        conn.execute(
+            "INSERT INTO categories (kind, expense_class, name, sort_order)
+             VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE kind = ?1))",
+            params![kind, class, name.trim()],
+        )?;
+        Ok(conn.last_insert_rowid())
+    })
+}
+
+#[tauri::command]
+pub fn update_category(state: State<Db>, id: i64, name: String, expense_class: Option<String>) -> Res<()> {
+    if name.trim().is_empty() {
+        return Err("name_required".into());
+    }
+    with_db(&state, |conn| {
+        conn.execute(
+            "UPDATE categories SET name = ?2, expense_class = CASE WHEN kind = 'expense' THEN COALESCE(?3, expense_class) ELSE NULL END WHERE id = ?1",
+            params![id, name.trim(), expense_class],
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn set_category_archived(state: State<Db>, id: i64, archived: bool) -> Res<()> {
+    with_db(&state, |conn| {
+        conn.execute(
+            "UPDATE categories SET archived_at = CASE WHEN ?2 THEN datetime('now') ELSE NULL END WHERE id = ?1",
+            params![id, archived],
+        )?;
+        Ok(())
+    })
+}
+
+#[tauri::command]
+pub fn delete_category(state: State<Db>, id: i64) -> Res<()> {
+    let used: i64 = with_db(&state, |conn| {
+        conn.query_row(
+            "SELECT (SELECT COUNT(*) FROM transaction_lines WHERE category_id = ?1) + (SELECT COUNT(*) FROM budgets WHERE category_id = ?1)",
+            params![id],
+            |r| r.get(0),
+        )
+    })?;
+    if used > 0 {
+        return Err("category_in_use".into());
+    }
+    with_db(&state, |conn| conn.execute("DELETE FROM categories WHERE id = ?1", params![id]).map(|_| ()))
+}
+
+#[tauri::command]
+pub fn merge_category(state: State<Db>, from_id: i64, into_id: i64) -> Res<()> {
+    with_db(&state, |conn| {
+        let tx = conn.transaction()?;
+        tx.execute("UPDATE transaction_lines SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
+        tx.execute("DELETE FROM budgets WHERE category_id = ?1", params![from_id])?;
+        tx.execute("UPDATE categories SET archived_at = datetime('now') WHERE id = ?1", params![from_id])?;
+        tx.commit()
+    })
+}
+
+#[derive(Serialize)]
+pub struct TransactionRow {
+    id: i64,
+    kind: String,
+    date: String,
+    description: String,
+    account_id: i64,
+    account_name: String,
+    currency: String,
+    to_account_id: Option<i64>,
+    to_account_name: Option<String>,
+    to_currency: Option<String>,
+    amount: i64,
+    amount_to: Option<i64>,
+    base_amount: i64,
+    lines: Vec<LineRow>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct LineRow {
+    amount: i64,
+    category_id: Option<i64>,
+    category_name: Option<String>,
+    asset_id: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub struct LineInput {
+    amount: i64,
+    category_id: Option<i64>,
+    asset_id: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub struct TransactionInput {
+    kind: String,
+    date: String,
+    description: String,
+    account_id: i64,
+    to_account_id: Option<i64>,
+    amount: i64,
+    amount_to: Option<i64>,
+    lines: Vec<LineInput>,
+}
+
+#[tauri::command]
+pub fn list_transactions(state: State<Db>, month: String) -> Res<Vec<TransactionRow>> {
+    with_db(&state, |conn| {
+        let mut stmt = conn.prepare(
+            "SELECT t.id, t.kind, t.date, t.description, t.account_id, a.name, a.currency, t.to_account_id, b.name, b.currency,
+                    t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER)
+             FROM transactions t
+             JOIN accounts a ON a.id = t.account_id
+             LEFT JOIN accounts b ON b.id = t.to_account_id
+             WHERE substr(t.date, 1, 7) = ?1
+             ORDER BY t.date DESC, t.id DESC",
+        )?;
+        let rows = stmt.query_map(params![month], |r| {
+            Ok(TransactionRow {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                date: r.get(2)?,
+                description: r.get(3)?,
+                account_id: r.get(4)?,
+                account_name: r.get(5)?,
+                currency: r.get(6)?,
+                to_account_id: r.get(7)?,
+                to_account_name: r.get(8)?,
+                to_currency: r.get(9)?,
+                amount: r.get(10)?,
+                amount_to: r.get(11)?,
+                base_amount: r.get(12)?,
+                lines: Vec::new(),
+            })
+        })?;
+        let mut list: Vec<TransactionRow> = rows.collect::<rusqlite::Result<_>>()?;
+        let mut line_stmt = conn.prepare(
+            "SELECT l.amount, l.category_id, c.name, l.asset_id FROM transaction_lines l
+             LEFT JOIN categories c ON c.id = l.category_id WHERE l.transaction_id = ?1 ORDER BY l.id",
+        )?;
+        for row in list.iter_mut() {
+            row.lines = line_stmt
+                .query_map(params![row.id], |r| {
+                    Ok(LineRow { amount: r.get(0)?, category_id: r.get(1)?, category_name: r.get(2)?, asset_id: r.get(3)? })
+                })?
+                .collect::<rusqlite::Result<_>>()?;
+        }
+        Ok(list)
+    })
+}
+
+fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Res<(f64, Option<i64>)> {
+    if input.amount <= 0 {
+        return Err("amount_positive".into());
+    }
+    let currency: String = conn
+        .query_row("SELECT currency FROM accounts WHERE id = ?1", params![input.account_id], |r| r.get(0))
+        .map_err(|_| "account_required".to_string())?;
+    let rate = db::rate_to_base(conn, &currency, &input.date).map_err(err)?.ok_or("missing_rate")?;
+    match input.kind.as_str() {
+        "transfer" => {
+            let to = input.to_account_id.ok_or("to_account_required")?;
+            if to == input.account_id {
+                return Err("same_account".into());
+            }
+            let to_currency: String = conn
+                .query_row("SELECT currency FROM accounts WHERE id = ?1", params![to], |r| r.get(0))
+                .map_err(|_| "to_account_required".to_string())?;
+            let amount_to = if to_currency == currency { input.amount } else { input.amount_to.ok_or("amount_to_required")? };
+            if amount_to <= 0 {
+                return Err("amount_positive".into());
+            }
+            Ok((rate, Some(amount_to)))
+        }
+        "income" | "expense" => {
+            if input.lines.is_empty() || input.lines.iter().any(|l| l.amount <= 0 || l.category_id.is_none()) {
+                return Err("category_required".into());
+            }
+            if input.lines.iter().map(|l| l.amount).sum::<i64>() != input.amount {
+                return Err("lines_sum_mismatch".into());
+            }
+            for line in &input.lines {
+                let kind: Option<String> = conn
+                    .query_row("SELECT kind FROM categories WHERE id = ?1", params![line.category_id], |r| r.get(0))
+                    .optional()
+                    .map_err(err)?;
+                if kind.as_deref() != Some(input.kind.as_str()) {
+                    return Err("category_kind_mismatch".into());
+                }
+            }
+            Ok((rate, None))
+        }
+        _ => Err("invalid_kind".into()),
+    }
+}
+
+fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
+    let (rate, amount_to) = validate_transaction(conn, input)?;
+    let tx = conn.transaction().map_err(err)?;
+    let to_account = if input.kind == "transfer" { input.to_account_id } else { None };
+    let id = match id {
+        Some(id) => {
+            tx.execute(
+                "UPDATE transactions SET kind = ?2, date = ?3, description = ?4, account_id = ?5, to_account_id = ?6,
+                        amount = ?7, amount_to = ?8, rate_to_base = ?9, updated_at = datetime('now') WHERE id = ?1",
+                params![id, input.kind, input.date, input.description.trim(), input.account_id, to_account, input.amount, amount_to, rate],
+            )
+            .map_err(err)?;
+            tx.execute("DELETE FROM transaction_lines WHERE transaction_id = ?1", params![id]).map_err(err)?;
+            id
+        }
+        None => {
+            tx.execute(
+                "INSERT INTO transactions (kind, date, description, account_id, to_account_id, amount, amount_to, rate_to_base)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![input.kind, input.date, input.description.trim(), input.account_id, to_account, input.amount, amount_to, rate],
+            )
+            .map_err(err)?;
+            tx.last_insert_rowid()
+        }
+    };
+    if input.kind != "transfer" {
+        for line in &input.lines {
+            tx.execute(
+                "INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id) VALUES (?1, ?2, ?3, ?4)",
+                params![id, line.amount, line.category_id, line.asset_id],
+            )
+            .map_err(err)?;
+        }
+    }
+    tx.commit().map_err(err)?;
+    Ok(id)
+}
+
+#[tauri::command]
+pub fn create_transaction(state: State<Db>, input: TransactionInput) -> Res<i64> {
+    let mut conn = state.0.lock().map_err(err)?;
+    write_transaction(&mut conn, None, &input)
+}
+
+#[tauri::command]
+pub fn update_transaction(state: State<Db>, id: i64, input: TransactionInput) -> Res<i64> {
+    let mut conn = state.0.lock().map_err(err)?;
+    write_transaction(&mut conn, Some(id), &input)
+}
+
+#[tauri::command]
+pub fn delete_transaction(state: State<Db>, id: i64) -> Res<()> {
+    with_db(&state, |conn| {
+        conn.execute("DELETE FROM transactions WHERE id = ?1", params![id])?;
+        Ok(())
+    })
+}
+
+#[derive(Serialize)]
+pub struct Suggestion {
+    description: String,
+    kind: String,
+    category_id: Option<i64>,
+    account_id: i64,
+    amount: i64,
+}
+
+#[tauri::command]
+pub fn suggest(state: State<Db>, prefix: String) -> Res<Vec<Suggestion>> {
+    with_db(&state, |conn| {
+        let mut stmt = conn.prepare(
+            "SELECT t.description, t.kind, (SELECT category_id FROM transaction_lines WHERE transaction_id = t.id ORDER BY id LIMIT 1), t.account_id, t.amount
+             FROM transactions t
+             WHERE t.description <> '' AND t.description LIKE ?1 || '%' COLLATE NOCASE
+               AND t.id = (SELECT MAX(u.id) FROM transactions u WHERE u.description = t.description)
+             ORDER BY t.date DESC LIMIT 5",
+        )?;
+        let rows = stmt.query_map(params![prefix], |r| {
+            Ok(Suggestion { description: r.get(0)?, kind: r.get(1)?, category_id: r.get(2)?, account_id: r.get(3)?, amount: r.get(4)? })
+        })?;
+        rows.collect()
+    })
+}
+
+fn net_worth(conn: &Connection, date: &str) -> rusqlite::Result<(i64, bool)> {
+    let mut total = 0i64;
+    let mut missing_rate = false;
+    let mut stmt = conn.prepare("SELECT id, currency FROM accounts WHERE opening_date <= ?1")?;
+    let accounts: Vec<(i64, String)> =
+        stmt.query_map(params![date], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    for (id, currency) in accounts {
+        let balance = account_balance(conn, id, date)?;
+        match db::rate_to_base(conn, &currency, date)? {
+            Some(rate) => total += (balance as f64 * rate).round() as i64,
+            None if balance != 0 => missing_rate = true,
+            None => {}
+        }
+    }
+    let mut stmt = conn.prepare(
+        "SELECT a.currency, (SELECT value FROM asset_valuations v WHERE v.asset_id = a.id AND v.date <= ?1 ORDER BY date DESC LIMIT 1)
+         FROM assets a WHERE a.archived_at IS NULL",
+    )?;
+    let assets: Vec<(String, Option<i64>)> =
+        stmt.query_map(params![date], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    for (currency, value) in assets {
+        if let Some(value) = value {
+            match db::rate_to_base(conn, &currency, date)? {
+                Some(rate) => total += (value as f64 * rate).round() as i64,
+                None => missing_rate = true,
+            }
+        }
+    }
+    let mut stmt = conn.prepare(
+        "SELECT instalment, instalments_total, start_date, buyout_amount, currency FROM leasing_contracts
+         WHERE ended_at IS NULL AND start_date <= ?1",
+    )?;
+    let leases: Vec<(i64, i64, String, i64, String)> = stmt
+        .query_map(params![date], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (instalment, total_count, start, buyout, currency) in leases {
+        let (sy, sm) = parse_month(&start);
+        let (dy, dm) = parse_month(date);
+        let start_day: i32 = start.get(8..10).and_then(|s| s.parse().ok()).unwrap_or(1);
+        let day: i32 = date.get(8..10).and_then(|s| s.parse().ok()).unwrap_or(1);
+        let due = ((dy * 12 + dm) - (sy * 12 + sm) + if day >= start_day { 1 } else { 0 }).clamp(0, total_count as i32) as i64;
+        let remaining = (total_count - due) * instalment + buyout;
+        if let Some(rate) = db::rate_to_base(conn, &currency, date)? {
+            total -= (remaining as f64 * rate).round() as i64;
+        } else {
+            missing_rate = true;
+        }
+    }
+    Ok((total, missing_rate))
+}
+
+#[derive(Serialize)]
+pub struct MonthSummary {
+    month: String,
+    income: i64,
+    operating_expenses: i64,
+    capital_expenses: i64,
+    result: i64,
+    cash_flow: i64,
+    savings_rate: Option<f64>,
+    net_worth: i64,
+    net_worth_change: i64,
+    missing_rate: bool,
+    planned_expenses: i64,
+    left_in_budget: i64,
+}
+
+fn summary(conn: &Connection, month: &str) -> rusqlite::Result<MonthSummary> {
+    let (income, operating, capital): (i64, i64, i64) = conn.query_row(
+        "SELECT
+            COALESCE(SUM(CASE WHEN category_kind = 'income' THEN base_amount END), 0),
+            COALESCE(SUM(CASE WHEN category_kind = 'expense' AND expense_class = 'operating' THEN base_amount END), 0),
+            COALESCE(SUM(CASE WHEN category_kind = 'expense' AND expense_class = 'capital' THEN base_amount END), 0)
+         FROM line_values WHERE month = ?1",
+        params![month],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let planned: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(b.planned), 0) FROM budgets b JOIN categories c ON c.id = b.category_id
+         WHERE b.month = ?1 AND c.kind = 'expense'",
+        params![month],
+        |r| r.get(0),
+    )?;
+    let (worth, missing_now) = net_worth(conn, &month_end(month))?;
+    let (worth_prev, missing_prev) = net_worth(conn, &month_end(&shift_month(month, -1)))?;
+    let result = income - operating;
+    let cash_flow = result - capital;
+    Ok(MonthSummary {
+        month: month.to_string(),
+        income,
+        operating_expenses: operating,
+        capital_expenses: capital,
+        result,
+        cash_flow,
+        savings_rate: if income > 0 { Some(cash_flow as f64 / income as f64) } else { None },
+        net_worth: worth,
+        net_worth_change: worth - worth_prev,
+        missing_rate: missing_now || missing_prev,
+        planned_expenses: planned,
+        left_in_budget: planned - operating - capital,
+    })
+}
+
+#[tauri::command]
+pub fn month_summary(state: State<Db>, month: String) -> Res<MonthSummary> {
+    with_db(&state, |conn| summary(conn, &month))
+}
+
+#[tauri::command]
+pub fn year_summary(state: State<Db>, year: i32) -> Res<Vec<MonthSummary>> {
+    with_db(&state, |conn| (1..=12).map(|m| summary(conn, &format!("{year:04}-{m:02}"))).collect())
+}
+
+#[derive(Serialize)]
+pub struct CategoryMonth {
+    category_id: i64,
+    name: String,
+    kind: String,
+    month: String,
+    total: i64,
+}
+
+#[tauri::command]
+pub fn category_months(state: State<Db>, from_month: String, to_month: String) -> Res<Vec<CategoryMonth>> {
+    with_db(&state, |conn| {
+        let mut stmt = conn.prepare(
+            "SELECT v.category_id, c.name, c.kind, v.month, SUM(v.base_amount)
+             FROM line_values v JOIN categories c ON c.id = v.category_id
+             WHERE v.month BETWEEN ?1 AND ?2
+             GROUP BY v.category_id, v.month ORDER BY c.kind, c.sort_order, v.month",
+        )?;
+        let rows = stmt.query_map(params![from_month, to_month], |r| {
+            Ok(CategoryMonth { category_id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, month: r.get(3)?, total: r.get(4)? })
+        })?;
+        rows.collect()
+    })
+}
+
+#[derive(Serialize)]
+pub struct BudgetRow {
+    category_id: i64,
+    name: String,
+    kind: String,
+    planned: Option<i64>,
+    actual: i64,
+    previous_actual: i64,
+    average: i64,
+}
+
+#[tauri::command]
+pub fn budget(state: State<Db>, month: String) -> Res<Vec<BudgetRow>> {
+    let previous = shift_month(&month, -1);
+    let six_ago = shift_month(&month, -6);
+    with_db(&state, |conn| {
+        let mut stmt = conn.prepare(
+            "SELECT c.id, c.name, c.kind,
+                    (SELECT planned FROM budgets b WHERE b.month = ?1 AND b.category_id = c.id),
+                    COALESCE((SELECT SUM(base_amount) FROM line_values v WHERE v.category_id = c.id AND v.month = ?1), 0),
+                    COALESCE((SELECT SUM(base_amount) FROM line_values v WHERE v.category_id = c.id AND v.month = ?2), 0),
+                    COALESCE((SELECT SUM(base_amount) / NULLIF(COUNT(DISTINCT month), 0) FROM line_values v
+                              WHERE v.category_id = c.id AND v.month BETWEEN ?3 AND ?2), 0)
+             FROM categories c WHERE c.archived_at IS NULL ORDER BY c.kind DESC, c.sort_order, c.name",
+        )?;
+        let rows = stmt.query_map(params![month, previous, six_ago], |r| {
+            Ok(BudgetRow {
+                category_id: r.get(0)?,
+                name: r.get(1)?,
+                kind: r.get(2)?,
+                planned: r.get(3)?,
+                actual: r.get(4)?,
+                previous_actual: r.get(5)?,
+                average: r.get(6)?,
+            })
+        })?;
+        rows.collect()
+    })
+}
+
+#[tauri::command]
+pub fn set_budget(state: State<Db>, month: String, category_id: i64, planned: Option<i64>) -> Res<()> {
+    with_db(&state, |conn| {
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM budgets WHERE month = ?1 AND category_id = ?2", params![month, category_id])?;
+        if let Some(value) = planned {
+            tx.execute(
+                "INSERT INTO budgets (month, category_id, planned) VALUES (?1, ?2, ?3)",
+                params![month, category_id, value],
+            )?;
+        }
+        tx.commit()
+    })
+}
+
+#[tauri::command]
+pub fn copy_budget(state: State<Db>, from_month: String, to_month: String) -> Res<()> {
+    with_db(&state, |conn| {
+        conn.execute("DELETE FROM budgets WHERE month = ?1 AND category_id IS NOT NULL", params![to_month])?;
+        conn.execute(
+            "INSERT INTO budgets (month, category_id, planned) SELECT ?2, category_id, planned FROM budgets
+             WHERE month = ?1 AND category_id IS NOT NULL",
+            params![from_month, to_month],
+        )?;
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup() -> Connection {
+        let conn = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::seed_categories(&conn, "pl").unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, type, currency, opening_balance, opening_date) VALUES
+                (1, 'PKO', 'current', 'PLN', 100000, '2026-01-01'),
+                (2, 'Revolut', 'current', 'EUR', 0, '2026-01-01'),
+                (3, 'Pozyczka dla Ani', 'loan', 'PLN', 0, '2026-01-01');
+             INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-01-01', 4.0), ('EUR', '2026-03-01', 4.5);
+             UPDATE categories SET expense_class = 'capital' WHERE name = 'Nieregularne';",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn category(conn: &Connection, name: &str) -> i64 {
+        conn.query_row("SELECT id FROM categories WHERE name = ?1", params![name], |r| r.get(0)).unwrap()
+    }
+
+    fn add(conn: &mut Connection, kind: &str, date: &str, account: i64, to: Option<i64>, amount: i64, amount_to: Option<i64>, cat: Option<i64>) -> Res<i64> {
+        let lines = cat.map(|c| vec![LineInput { amount, category_id: Some(c), asset_id: None }]).unwrap_or_default();
+        let input = TransactionInput {
+            kind: kind.into(),
+            date: date.into(),
+            description: String::new(),
+            account_id: account,
+            to_account_id: to,
+            amount,
+            amount_to,
+            lines,
+        };
+        write_transaction(conn, None, &input)
+    }
+
+    #[test]
+    fn balances_and_month_summary() {
+        let mut conn = setup();
+        let salary = category(&conn, "Wynagrodzenie");
+        let food = category(&conn, "Jedzenie");
+        let irregular = category(&conn, "Nieregularne");
+        add(&mut conn, "income", "2026-02-10", 1, None, 920000, None, Some(salary)).unwrap();
+        add(&mut conn, "expense", "2026-02-12", 1, None, 18640, None, Some(food)).unwrap();
+        add(&mut conn, "expense", "2026-02-20", 1, None, 150000, None, Some(irregular)).unwrap();
+
+        assert_eq!(account_balance(&conn, 1, "2026-02-28").unwrap(), 100000 + 920000 - 18640 - 150000);
+        let s = summary(&conn, "2026-02").unwrap();
+        assert_eq!(s.income, 920000);
+        assert_eq!(s.operating_expenses, 18640);
+        assert_eq!(s.capital_expenses, 150000);
+        assert_eq!(s.result, 920000 - 18640);
+        assert_eq!(s.cash_flow, 920000 - 18640 - 150000);
+        assert_eq!(s.net_worth_change, 920000 - 18640 - 150000);
+    }
+
+    #[test]
+    fn currency_transfer_keeps_historical_rate() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        add(&mut conn, "transfer", "2026-02-05", 1, Some(2), 43000, Some(10000), None).unwrap();
+        add(&mut conn, "expense", "2026-02-06", 2, None, 2400, None, Some(food)).unwrap();
+        assert_eq!(account_balance(&conn, 2, "2026-02-28").unwrap(), 7600);
+        let s = summary(&conn, "2026-02").unwrap();
+        assert_eq!(s.operating_expenses, 9600);
+        conn.execute("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-02-01', 5.0)", []).unwrap();
+        assert_eq!(summary(&conn, "2026-02").unwrap().operating_expenses, 9600);
+    }
+
+    #[test]
+    fn transfers_are_neutral_and_validated() {
+        let mut conn = setup();
+        add(&mut conn, "transfer", "2026-02-05", 1, Some(3), 50000, None, None).unwrap();
+        let s = summary(&conn, "2026-02").unwrap();
+        assert_eq!(s.income + s.operating_expenses + s.capital_expenses, 0);
+        assert_eq!(s.net_worth_change, 0);
+        assert_eq!(account_balance(&conn, 3, "2026-02-28").unwrap(), 50000);
+        assert_eq!(add(&mut conn, "transfer", "2026-02-05", 1, Some(1), 100, None, None).unwrap_err(), "same_account");
+        assert_eq!(add(&mut conn, "transfer", "2026-02-05", 1, Some(2), 100, None, None).unwrap_err(), "amount_to_required");
+        let salary = category(&conn, "Wynagrodzenie");
+        assert_eq!(add(&mut conn, "expense", "2026-02-05", 1, None, 100, None, Some(salary)).unwrap_err(), "category_kind_mismatch");
+    }
+
+    #[test]
+    fn leasing_reduces_net_worth() {
+        let conn = setup();
+        conn.execute_batch(
+            "INSERT INTO assets (id, kind, role, name, currency) VALUES (1, 'vehicle', 'vehicle', 'Toyota', 'PLN');
+             INSERT INTO leasing_contracts (asset_id, instalment, instalments_total, start_date, buyout_amount, currency)
+             VALUES (1, 100000, 24, '2026-01-15', 500000, 'PLN');",
+        )
+        .unwrap();
+        let (worth, _) = net_worth(&conn, "2026-03-31").unwrap();
+        assert_eq!(worth, 100000 - (24 - 3) * 100000 - 500000);
+    }
+
+    #[test]
+    fn month_helpers() {
+        assert_eq!(month_end("2028-02"), "2028-02-29");
+        assert_eq!(month_end("2026-11"), "2026-11-30");
+        assert_eq!(shift_month("2026-01", -1), "2025-12");
+        assert_eq!(shift_month("2026-12", 1), "2027-01");
+    }
+}

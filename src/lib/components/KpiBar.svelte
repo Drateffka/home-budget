@@ -1,0 +1,167 @@
+<script lang="ts">
+  import { api, type MonthSummary } from '$lib/api';
+  import { app } from '$lib/app.svelte';
+  import { monthLabel, moneyShort, percent, shiftMonth, signedMoney } from '$lib/format';
+  import { t } from '$lib/i18n/index.svelte';
+  import Icon from './Icon.svelte';
+
+  let summary = $state<MonthSummary | null>(null);
+
+  $effect(() => {
+    const month = app.month;
+    void app.version;
+    api.monthSummary(month).then((s) => (summary = s));
+  });
+
+  const usedShare = $derived(
+    summary && summary.planned_expenses > 0
+      ? Math.min(100, Math.round(((summary.operating_expenses + summary.capital_expenses) / summary.planned_expenses) * 100))
+      : 0,
+  );
+</script>
+
+<header>
+  <div class="month">
+    <button class="btn icon" type="button" aria-label={t('kpi.prev')} onclick={() => (app.month = shiftMonth(app.month, -1))}>
+      <Icon name="left" size={18} stroke={2} />
+    </button>
+    <span class="label">{monthLabel(app.month)}</span>
+    <button class="btn icon" type="button" aria-label={t('kpi.next')} onclick={() => (app.month = shiftMonth(app.month, 1))}>
+      <Icon name="right" size={18} stroke={2} />
+    </button>
+  </div>
+
+  {#if summary}
+    <div class="values">
+      <div class="kpi">
+        <span class="name">{t('kpi.net_worth')}</span>
+        <span class="value num">
+          {moneyShort(summary.net_worth, app.baseCurrency)}
+          <small class:income={summary.net_worth_change >= 0} class:expense={summary.net_worth_change < 0}>
+            {signedMoney(summary.net_worth_change, app.baseCurrency)}
+          </small>
+        </span>
+        {#if summary.missing_rate}
+          <span class="warn">{t('kpi.missing_rate')}</span>
+        {/if}
+      </div>
+      <div class="sep"></div>
+      <div class="kpi">
+        <span class="name">{t('kpi.income')}</span>
+        <span class="value num income">{moneyShort(summary.income, app.baseCurrency)}</span>
+      </div>
+      <div class="kpi">
+        <span class="name">{t('kpi.expenses')}</span>
+        <span class="value num expense">{moneyShort(summary.operating_expenses + summary.capital_expenses, app.baseCurrency)}</span>
+      </div>
+      <div class="kpi">
+        <span class="name">{t('kpi.result')}</span>
+        <span class="value num">{signedMoney(summary.cash_flow, app.baseCurrency)}</span>
+      </div>
+      <div class="sep"></div>
+      <div class="kpi wide">
+        <span class="name">{t('kpi.left')}</span>
+        {#if summary.planned_expenses > 0}
+          <span class="value num" class:expense={summary.left_in_budget < 0}>
+            {moneyShort(summary.left_in_budget, app.baseCurrency)}
+            <small class="muted">{t('kpi.of', { amount: moneyShort(summary.planned_expenses, app.baseCurrency) })}</small>
+          </span>
+          <div class="bar-track thin"><div class="bar-fill" class:over={summary.left_in_budget < 0} style:width="{usedShare}%"></div></div>
+        {:else}
+          <span class="value muted small">{t('kpi.no_plan')}</span>
+        {/if}
+      </div>
+      <div class="kpi">
+        <span class="name">{t('kpi.savings_rate')}</span>
+        <span class="value num">{percent(summary.savings_rate)}</span>
+      </div>
+    </div>
+  {/if}
+</header>
+
+<style>
+  header {
+    padding: 14px 32px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    flex-wrap: wrap;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+  }
+
+  .month {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .label {
+    min-width: 160px;
+    text-align: center;
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .values {
+    display: flex;
+    gap: 26px;
+    flex-wrap: wrap;
+    align-items: center;
+    flex: 1;
+    justify-content: flex-end;
+  }
+
+  .kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .kpi.wide {
+    min-width: 150px;
+  }
+
+  .name {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .value {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .value.small {
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  small {
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .warn {
+    font-size: 11px;
+    color: var(--expense);
+    max-width: 200px;
+  }
+
+  .sep {
+    width: 1px;
+    height: 36px;
+    background: var(--line);
+  }
+
+  .thin {
+    height: 4px;
+  }
+
+  .over {
+    background: var(--expense);
+  }
+</style>

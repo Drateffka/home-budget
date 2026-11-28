@@ -1,0 +1,45 @@
+<script lang="ts">
+  let { name, size = 20, stroke = 1.75 }: { name: string; size?: number; stroke?: number } = $props();
+</script>
+
+<svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={stroke} stroke-linecap="round" stroke-linejoin="round">
+  {#if name === 'dashboard'}
+    <rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" />
+  {:else if name === 'month'}
+    <rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" />
+  {:else if name === 'budget'}
+    <circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" />
+  {:else if name === 'accounts'}
+    <rect x="3" y="6" width="18" height="14" rx="2" /><path d="M3 10h18M16 15h2M7 6V4h10v2" />
+  {:else if name === 'import'}
+    <path d="M12 3v12M7 10l5 5 5-5M5 21h14" />
+  {:else if name === 'settings'}
+    <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" />
+  {:else if name === 'plus'}
+    <path d="M12 5v14M5 12h14" />
+  {:else if name === 'left'}
+    <path d="M15 18l-6-6 6-6" />
+  {:else if name === 'right'}
+    <path d="M9 18l6-6-6-6" />
+  {:else if name === 'search'}
+    <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
+  {:else if name === 'close'}
+    <path d="M6 6l12 12M18 6L6 18" />
+  {:else if name === 'expense'}
+    <path d="M7 7l10 10M17 8v9H8" />
+  {:else if name === 'income'}
+    <path d="M17 17L7 7M16 7H7v9" />
+  {:else if name === 'transfer'}
+    <path d="M7 7h13l-4-4M17 17H4l4 4" />
+  {:else if name === 'edit'}
+    <path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13 7l4 4" />
+  {:else if name === 'archive'}
+    <rect x="3" y="4" width="18" height="5" rx="1" /><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4" />
+  {:else if name === 'trash'}
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+  {:else if name === 'refresh'}
+    <path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5" />
+  {:else if name === 'export'}
+    <path d="M12 15V3M7 8l5-5 5 5M5 21h14" />
+  {/if}
+</svg>

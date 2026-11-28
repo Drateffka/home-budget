@@ -1,0 +1,413 @@
+<script lang="ts">
+  import { api, type Account, type Category, type Kind, type Suggestion } from '$lib/api';
+  import { app, closeQuickAdd, refresh } from '$lib/app.svelte';
+  import { amountInput, currentMonth, parseAmount, today } from '$lib/format';
+  import { errorText, t } from '$lib/i18n/index.svelte';
+  import { amountMask } from '$lib/mask';
+  import Icon from './Icon.svelte';
+
+  const editing = app.quickAdd.editing;
+
+  let accounts = $state<Account[]>([]);
+  let categories = $state<Category[]>([]);
+  let kind = $state<Kind>(editing?.kind ?? 'expense');
+  let amountText = $state(editing ? amountInput(editing.amount) : '');
+  let amountToText = $state(editing?.amount_to ? amountInput(editing.amount_to) : '');
+  let categoryId = $state<number | null>(editing?.lines[0]?.category_id ?? null);
+  let accountId = $state<number | null>(editing?.account_id ?? null);
+  let toAccountId = $state<number | null>(editing?.to_account_id ?? null);
+  let date = $state(editing?.date ?? (app.month === currentMonth() ? today() : `${app.month}-01`));
+  let description = $state(editing?.description ?? '');
+  let suggestions = $state<Suggestion[]>([]);
+  let error = $state('');
+  let saving = $state(false);
+  let loaded = $state(false);
+  let amountField: HTMLInputElement | undefined = $state();
+
+  const usable = $derived(accounts.filter((a) => !a.archived));
+  const kindCategories = $derived(categories.filter((c) => c.kind === kind && !c.archived));
+  const frequent = $derived([...kindCategories].sort((a, b) => b.usage - a.usage || a.sort_order - b.sort_order).slice(0, 8));
+  const others = $derived(kindCategories.filter((c) => !frequent.some((f) => f.id === c.id)));
+  const fromAccount = $derived(accounts.find((a) => a.id === accountId));
+  const toAccount = $derived(accounts.find((a) => a.id === toAccountId));
+  const needsAmountTo = $derived(kind === 'transfer' && !!fromAccount && !!toAccount && fromAccount.currency !== toAccount.currency);
+  const impliedRate = $derived.by(() => {
+    const from = parseAmount(amountText);
+    const to = parseAmount(amountToText);
+    return from && to ? (from / to).toFixed(4) : null;
+  });
+
+  $effect(() => {
+    Promise.all([api.listAccounts(app.month), api.listCategories()]).then(([a, c]) => {
+      accounts = a;
+      categories = c;
+      loaded = true;
+      if (accountId === null) {
+        const remembered = Number(localStorage.getItem('last_account'));
+        const fallback = a.find((x) => !x.archived && x.type !== 'loan') ?? a.find((x) => !x.archived);
+        accountId = a.some((x) => x.id === remembered && !x.archived) ? remembered : (fallback?.id ?? null);
+      }
+    });
+    amountField?.focus();
+  });
+
+  function setKind(next: Kind) {
+    if (next === kind) return;
+    kind = next;
+    categoryId = null;
+    error = '';
+  }
+
+  let suggestTimer: ReturnType<typeof setTimeout> | undefined;
+  function onDescription() {
+    clearTimeout(suggestTimer);
+    const prefix = description.trim();
+    if (prefix.length < 2) {
+      suggestions = [];
+      return;
+    }
+    suggestTimer = setTimeout(async () => {
+      suggestions = (await api.suggest(prefix)).filter((s) => s.description !== description);
+    }, 150);
+  }
+
+  function applySuggestion(s: Suggestion) {
+    description = s.description;
+    if (s.kind !== kind) kind = s.kind;
+    categoryId = s.category_id;
+    accountId = s.account_id;
+    if (!amountText) amountText = amountInput(s.amount);
+    suggestions = [];
+  }
+
+  function reset() {
+    amountText = '';
+    amountToText = '';
+    description = '';
+    categoryId = null;
+    error = '';
+    suggestions = [];
+    amountField?.focus();
+  }
+
+  async function save(addAnother: boolean) {
+    if (saving) return;
+    error = '';
+    const amount = parseAmount(amountText);
+    if (!amount || amount <= 0) {
+      error = t('error.amount_positive');
+      return;
+    }
+    if (accountId === null) {
+      error = t('error.account_required');
+      return;
+    }
+    const input = {
+      kind,
+      date,
+      description,
+      account_id: accountId,
+      to_account_id: kind === 'transfer' ? toAccountId : null,
+      amount,
+      amount_to: needsAmountTo ? parseAmount(amountToText) : null,
+      lines: kind === 'transfer' ? [] : [{ amount, category_id: categoryId, asset_id: null }],
+    };
+    saving = true;
+    try {
+      if (editing) await api.updateTransaction(editing.id, input);
+      else await api.createTransaction(input);
+      localStorage.setItem('last_account', String(accountId));
+      refresh();
+      if (addAnother && !editing) reset();
+      else closeQuickAdd();
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function remove() {
+    if (!editing || !confirm(t('common.confirm_delete'))) return;
+    await api.deleteTransaction(editing.id);
+    refresh();
+    closeQuickAdd();
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeQuickAdd();
+    } else if (event.key === 'Enter' && !(event.target instanceof HTMLSelectElement) && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      save(event.ctrlKey || event.metaKey);
+    }
+  }
+</script>
+
+<div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeQuickAdd()}>
+  <div class="dialog" role="dialog" aria-modal="true" aria-label={editing ? t('tx.edit') : t('tx.new')} tabindex="-1" onkeydown={onKeydown}>
+    <div class="head">
+      <h2>{editing ? t('tx.edit') : t('tx.new')}</h2>
+      <button class="btn icon ghost" type="button" aria-label={t('common.close')} onclick={closeQuickAdd}><Icon name="close" size={18} stroke={2} /></button>
+    </div>
+
+    {#if loaded && usable.length === 0}
+      <p class="error">{t('tx.no_accounts')}</p>
+    {/if}
+
+    <div class="segmented" role="tablist" aria-label={t('tx.kind')}>
+      {#each ['expense', 'income', 'transfer'] as const as option (option)}
+        <button type="button" role="tab" aria-selected={kind === option} onclick={() => setKind(option)}>{t(`kind.${option}`)}</button>
+      {/each}
+    </div>
+
+    <label class="amount" class:income={kind === 'income'} class:expense={kind === 'expense'}>
+      <span class="sr">{t('tx.amount')}</span>
+      <input bind:this={amountField} bind:value={amountText} use:amountMask inputmode="decimal" placeholder="0,00" autocomplete="off" />
+      <span class="currency">{fromAccount?.currency ?? app.baseCurrency}</span>
+    </label>
+
+    {#if kind !== 'transfer'}
+      <div class="field">
+        {t('tx.recent_categories')}
+        <div class="chips">
+          {#each frequent as category (category.id)}
+            <button class="chip" type="button" aria-pressed={categoryId === category.id} onclick={() => (categoryId = category.id)}>{category.name}</button>
+          {/each}
+        </div>
+        {#if others.length > 0}
+          <select class="input" aria-label={t('tx.more_categories')} value={others.some((c) => c.id === categoryId) ? categoryId : ''} onchange={(e) => (categoryId = Number(e.currentTarget.value) || null)}>
+            <option value="">{t('tx.more_categories')}</option>
+            {#each others as category (category.id)}
+              <option value={category.id}>{category.name}</option>
+            {/each}
+          </select>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="grid">
+      <label class="field">
+        {kind === 'income' ? t('tx.to_account') : t('tx.from_account')}
+        <select class="input" bind:value={accountId}>
+          {#each usable as account (account.id)}
+            <option value={account.id}>{account.name} · {account.currency}</option>
+          {/each}
+        </select>
+      </label>
+      {#if kind === 'transfer'}
+        <label class="field">
+          {t('tx.to_account')}
+          <select class="input" bind:value={toAccountId}>
+            <option value={null}>–</option>
+            {#each usable.filter((a) => a.id !== accountId) as account (account.id)}
+              <option value={account.id}>{account.name} · {account.currency}</option>
+            {/each}
+          </select>
+        </label>
+      {:else}
+        <label class="field">
+          {t('tx.date')}
+          <input class="input" type="date" bind:value={date} />
+        </label>
+      {/if}
+    </div>
+
+    {#if kind === 'transfer'}
+      <div class="grid">
+        <label class="field">
+          {t('tx.date')}
+          <input class="input" type="date" bind:value={date} />
+        </label>
+        {#if needsAmountTo}
+          <label class="field">
+            {t('tx.amount_to', { currency: toAccount?.currency ?? '' })}
+            <input class="input" bind:value={amountToText} use:amountMask inputmode="decimal" autocomplete="off" />
+          </label>
+        {/if}
+      </div>
+      {#if needsAmountTo && impliedRate}
+        <p class="hint num">{t('tx.implied_rate', { rate: impliedRate })}</p>
+      {/if}
+    {/if}
+
+    <label class="field desc">
+      {t('tx.description')}
+      <input class="input" bind:value={description} oninput={onDescription} autocomplete="off" />
+      {#if suggestions.length > 0}
+        <div class="suggestions">
+          {#each suggestions as s (s.description)}
+            <button type="button" onclick={() => applySuggestion(s)}>{s.description}</button>
+          {/each}
+        </div>
+      {/if}
+    </label>
+
+    {#if error}<p class="error" role="alert">{error}</p>{/if}
+
+    <div class="foot">
+      <span class="hint">{t('tx.shortcut')}</span>
+      <div class="actions">
+        {#if editing}
+          <button class="btn danger" type="button" onclick={remove}><Icon name="trash" size={16} />{t('common.delete')}</button>
+        {:else}
+          <button class="btn" type="button" onclick={() => save(true)}>{t('tx.save_next')}</button>
+        {/if}
+        <button class="btn primary" type="button" onclick={() => save(false)} disabled={saving}>{t('common.save')}</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .scrim {
+    position: fixed;
+    inset: 0;
+    background: var(--scrim);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    padding: 24px;
+  }
+
+  .dialog {
+    width: 560px;
+    max-width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .head h2 {
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  .amount {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 8px;
+    padding: 6px 0;
+    border-bottom: 2px solid var(--line);
+  }
+
+  .amount.income {
+    border-color: var(--income);
+  }
+
+  .amount.expense {
+    border-color: var(--expense);
+  }
+
+  .amount input {
+    width: 260px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    text-align: right;
+    font-size: 40px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .amount.income input {
+    color: var(--income);
+  }
+
+  .amount.expense input {
+    color: var(--expense);
+  }
+
+  .currency {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .desc {
+    position: relative;
+  }
+
+  .suggestions {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    margin-top: 4px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-s);
+    display: flex;
+    flex-direction: column;
+    z-index: 2;
+    overflow: hidden;
+  }
+
+  .suggestions button {
+    text-align: left;
+    padding: 10px 12px;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    font-weight: 500;
+  }
+
+  .suggestions button:hover {
+    background: var(--surface-2);
+  }
+
+  .hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  .foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+  }
+</style>

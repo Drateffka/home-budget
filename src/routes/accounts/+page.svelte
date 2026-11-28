@@ -1,0 +1,421 @@
+<script lang="ts">
+  import { page } from '$app/state';
+  import { api, type Account, type AccountInput, type AccountType, type Currency } from '$lib/api';
+  import { app, refresh } from '$lib/app.svelte';
+  import { amountInput, money, moneyShort, parseAmount, signedMoney, today } from '$lib/format';
+  import { errorText, t } from '$lib/i18n/index.svelte';
+  import { amountMask } from '$lib/mask';
+  import Icon from '$lib/components/Icon.svelte';
+
+  let accounts = $state<Account[]>([]);
+  let currencies = $state<Currency[]>([]);
+  let showArchived = $state(false);
+  let editor = $state<{ id: number | null; form: AccountInput; balanceText: string } | null>(null);
+  let error = $state('');
+  let rateInputs = $state<Record<string, { rate: string; date: string }>>({});
+
+  const types: AccountType[] = ['current', 'savings', 'cash', 'investment', 'loan'];
+  const loansEnabled = $derived(app.settings.module_loans === '1');
+  const availableTypes = $derived(types.filter((type) => type !== 'loan' || loansEnabled || editor?.form.type === 'loan'));
+
+  $effect(() => {
+    const month = app.month;
+    void app.version;
+    Promise.all([api.listAccounts(month), api.listCurrencies()]).then(([a, c]) => {
+      accounts = a;
+      currencies = c;
+      rateInputs = Object.fromEntries(
+        c.filter((x) => !x.is_base).map((x) => [x.code, { rate: x.rate ? String(x.rate).replace('.', ',') : '', date: today() }]),
+      );
+    });
+  });
+
+  $effect(() => {
+    if (page.url.searchParams.get('new') === '1') openEditor(null);
+  });
+
+  const visible = $derived(accounts.filter((a) => showArchived || !a.archived));
+  const archivedCount = $derived(accounts.filter((a) => a.archived).length);
+  const groups = $derived(
+    types
+      .map((type) => {
+        const items = visible.filter((a) => a.type === type);
+        return { type, items, total: items.reduce((sum, a) => sum + (a.archived ? 0 : (a.base_balance ?? 0)), 0) };
+      })
+      .filter((g) => g.items.length > 0),
+  );
+  const usedCurrencies = $derived(new Set(accounts.filter((a) => !a.archived).map((a) => a.currency)));
+  const rateCurrencies = $derived(currencies.filter((c) => !c.is_base && (usedCurrencies.has(c.code) || c.rate !== null)));
+  const otherCurrencies = $derived(currencies.filter((c) => !c.is_base && !rateCurrencies.includes(c)));
+
+  function openEditor(account: Account | null) {
+    error = '';
+    editor = account
+      ? {
+          id: account.id,
+          form: {
+            name: account.name,
+            type: account.type,
+            loan_direction: account.loan_direction,
+            counterparty: account.counterparty,
+            due_date: account.due_date,
+            currency: account.currency,
+            opening_balance: account.opening_balance,
+            opening_date: account.opening_date,
+            notes: account.notes,
+          },
+          balanceText: amountInput(Math.abs(account.opening_balance)),
+        }
+      : {
+          id: null,
+          form: { name: '', type: 'current', loan_direction: null, counterparty: null, due_date: null, currency: app.baseCurrency, opening_balance: 0, opening_date: today(), notes: '' },
+          balanceText: '',
+        };
+  }
+
+  async function saveAccount() {
+    if (!editor) return;
+    const amount = parseAmount(editor.balanceText) ?? 0;
+    const form = { ...editor.form };
+    form.opening_balance = form.type === 'loan' && form.loan_direction === 'borrowed' ? -Math.abs(amount) : amount;
+    if (form.type !== 'loan') {
+      form.loan_direction = null;
+      form.counterparty = null;
+      form.due_date = null;
+    }
+    try {
+      if (editor.id === null) await api.createAccount(form);
+      else await api.updateAccount(editor.id, form);
+      editor = null;
+      refresh();
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+
+  async function toggleArchive(account: Account) {
+    await api.setAccountArchived(account.id, !account.archived);
+    refresh();
+  }
+
+  async function saveRate(code: string) {
+    const input = rateInputs[code];
+    const rate = Number(input.rate.replace(',', '.'));
+    try {
+      await api.setRate(code, input.date, rate);
+      error = '';
+      refresh();
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+
+  function addCurrency(code: string) {
+    if (!code) return;
+    currencies = currencies.map((c) => (c.code === code ? { ...c, rate: c.rate ?? 0 } : c));
+  }
+</script>
+
+<div class="page">
+  <div class="page-head">
+    <h1>{t('accounts.title')}</h1>
+    <div class="tools">
+      {#if archivedCount > 0}
+        <button class="btn" type="button" onclick={() => (showArchived = !showArchived)}>
+          {showArchived ? t('accounts.hide_archived') : t('accounts.show_archived', { count: archivedCount })}
+        </button>
+      {/if}
+      <button class="btn primary" type="button" onclick={() => openEditor(null)}><Icon name="plus" size={18} stroke={2} />{t('accounts.new')}</button>
+    </div>
+  </div>
+
+  {#if error && !editor}<p class="error" role="alert">{error}</p>{/if}
+
+  <div class="layout">
+    <div class="groups">
+      {#if accounts.length === 0}
+        <div class="card empty">{t('accounts.empty')}</div>
+      {/if}
+      {#each groups as group (group.type)}
+        <section class="group">
+          <div class="group-head">
+            <h2 class="muted">{t(`accounts.group.${group.type}`)}</h2>
+            <span class="num strong">{moneyShort(group.total, app.baseCurrency)}</span>
+          </div>
+          <div class="cards">
+            {#each group.items as account (account.id)}
+              <div class="card account" class:archived={account.archived}>
+                <div class="top">
+                  <strong>{account.name}</strong>
+                  <span class="badge">{account.currency}</span>
+                </div>
+                {#if account.type === 'loan'}
+                  <span class="muted small">{t(`accounts.loan.${account.loan_direction}`)}{account.counterparty ? ` · ${account.counterparty}` : ''}</span>
+                {/if}
+                <span class="balance num">{money(account.type === 'loan' ? Math.abs(account.balance) : account.balance, account.currency)}</span>
+                <span class="muted small num">
+                  {#if account.currency !== app.baseCurrency}
+                    {account.base_balance !== null ? `≈ ${moneyShort(account.base_balance, app.baseCurrency)} · ` : `${t('accounts.no_rate')} · `}
+                  {/if}
+                  {t('accounts.month_change', { amount: signedMoney(account.month_change, account.currency) })}
+                </span>
+                <div class="actions">
+                  <button class="btn ghost small-btn" type="button" onclick={() => openEditor(account)}><Icon name="edit" size={16} />{t('common.edit')}</button>
+                  <button class="btn ghost small-btn" type="button" onclick={() => toggleArchive(account)}><Icon name="archive" size={16} />{account.archived ? t('common.restore') : t('common.archive')}</button>
+                </div>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/each}
+    </div>
+
+    <aside class="card rates">
+      <div class="rates-head">
+        <h2>{t('accounts.rates')}</h2>
+        <span class="tip" data-tooltip={t('common.coming_soon')}>
+          <button class="btn small-btn" type="button" disabled><Icon name="refresh" size={14} stroke={2} />{t('accounts.nbp')}</button>
+        </span>
+      </div>
+      <span class="muted small">{t('accounts.base', { code: app.baseCurrency })}</span>
+      {#each rateCurrencies as currency (currency.code)}
+        {#if rateInputs[currency.code]}
+          <div class="rate-row">
+            <strong>{currency.code}</strong>
+            <input class="input num" aria-label={t('accounts.rate_for', { code: currency.code, base: app.baseCurrency })} bind:value={rateInputs[currency.code].rate} use:amountMask={6} inputmode="decimal" />
+            <input class="input" type="date" aria-label={t('accounts.rate_date', { code: currency.code })} bind:value={rateInputs[currency.code].date} />
+            <button class="btn small-btn" type="button" onclick={() => saveRate(currency.code)}>{t('common.save')}</button>
+          </div>
+          {#if currency.rate_date}<span class="muted tiny num">{currency.rate_date}: {currency.rate}</span>{/if}
+        {/if}
+      {/each}
+      {#if otherCurrencies.length > 0}
+        <select class="input" aria-label={t('accounts.currency')} onchange={(e) => addCurrency(e.currentTarget.value)}>
+          <option value="">+ {t('accounts.currency')}</option>
+          {#each otherCurrencies as currency (currency.code)}<option value={currency.code}>{currency.code} · {currency.name}</option>{/each}
+        </select>
+      {/if}
+      <p class="note">{t('accounts.rates_note')}</p>
+    </aside>
+  </div>
+</div>
+
+{#if editor}
+  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && (editor = null)}>
+    <form class="dialog" aria-label={editor.id === null ? t('accounts.new') : t('accounts.edit')} onsubmit={(e) => { e.preventDefault(); saveAccount(); }}>
+      <h2>{editor.id === null ? t('accounts.new') : t('accounts.edit')}</h2>
+      <label class="field">{t('accounts.name')}<input class="input" bind:value={editor.form.name} required /></label>
+      <div class="two">
+        <label class="field">{t('accounts.type')}
+          <select class="input" bind:value={editor.form.type}>
+            {#each availableTypes as type (type)}<option value={type}>{t(`accounts.type.${type}`)}</option>{/each}
+          </select>
+        </label>
+        <label class="field">{t('accounts.currency')}
+          <select class="input" bind:value={editor.form.currency}>
+            {#each currencies as currency (currency.code)}<option value={currency.code}>{currency.code}</option>{/each}
+          </select>
+        </label>
+      </div>
+      {#if editor.form.type === 'loan'}
+        <label class="field">{t('accounts.loan_direction')}
+          <select class="input" bind:value={editor.form.loan_direction}>
+            <option value="lent">{t('accounts.loan.lent')}</option>
+            <option value="borrowed">{t('accounts.loan.borrowed')}</option>
+          </select>
+        </label>
+        <div class="two">
+          <label class="field">{t('accounts.counterparty')}<input class="input" bind:value={editor.form.counterparty} /></label>
+          <label class="field">{t('accounts.due_date')}<input class="input" type="date" bind:value={editor.form.due_date} /></label>
+        </div>
+      {/if}
+      <div class="two">
+        <label class="field">{t('accounts.opening_balance')}<input class="input num" bind:value={editor.balanceText} use:amountMask inputmode="decimal" /></label>
+        <label class="field">{t('accounts.opening_date')}<input class="input" type="date" bind:value={editor.form.opening_date} /></label>
+      </div>
+      <label class="field">{t('accounts.notes')}<input class="input" bind:value={editor.form.notes} /></label>
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <div class="dialog-actions">
+        <button class="btn" type="button" onclick={() => (editor = null)}>{t('common.cancel')}</button>
+        <button class="btn primary" type="submit">{t('common.save')}</button>
+      </div>
+    </form>
+  </div>
+{/if}
+
+<style>
+  .tools {
+    display: flex;
+    gap: 12px;
+  }
+
+  .layout {
+    display: flex;
+    gap: 24px;
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .groups {
+    flex: 999 1 520px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .group-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  .group-head h2 {
+    font-size: 15px;
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .account {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .account.archived {
+    opacity: 0.6;
+  }
+
+  .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+
+  .balance {
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  .small {
+    font-size: 12px;
+  }
+
+  .tiny {
+    font-size: 11px;
+    margin-top: -6px;
+  }
+
+  .strong {
+    font-weight: 600;
+  }
+
+  .actions {
+    display: flex;
+    gap: 4px;
+    margin-left: -12px;
+  }
+
+  .small-btn {
+    height: 34px;
+    font-size: 12px;
+    padding: 0 12px;
+  }
+
+  .rates {
+    flex: 1 1 320px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .rates-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .tip {
+    display: inline-flex;
+  }
+
+  .rate-row {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .rate-row input[type='date'] {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .note {
+    margin: 0;
+    padding: 12px;
+    border-radius: var(--radius-s);
+    background: var(--surface-2);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+
+  .scrim {
+    position: fixed;
+    inset: 0;
+    background: var(--scrim);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 50;
+    padding: 24px;
+  }
+
+  .dialog {
+    width: 520px;
+    max-width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .dialog h2 {
+    font-size: 20px;
+  }
+
+  .two {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+</style>

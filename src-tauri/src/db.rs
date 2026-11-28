@@ -1,0 +1,111 @@
+use rusqlite::{Connection, OptionalExtension, params};
+use std::path::Path;
+
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_initial.sql")];
+
+const DEFAULT_SETTINGS: &[(&str, &str)] = &[
+    ("locale", "pl"),
+    ("theme", "system"),
+    ("module_properties", "0"),
+    ("module_vehicles", "0"),
+    ("module_loans", "0"),
+    ("module_goals", "0"),
+    ("nbp_enabled", "0"),
+];
+
+const CURRENCIES: &[(&str, &str, bool)] = &[
+    ("PLN", "złoty", true),
+    ("EUR", "euro", false),
+    ("USD", "US dollar", false),
+    ("GBP", "pound sterling", false),
+    ("CHF", "Swiss franc", false),
+];
+
+const EXPENSE_CATEGORIES_PL: &[&str] = &[
+    "Mieszkanie", "Rachunki", "Jedzenie", "Transport", "Zdrowie", "Rozrywka", "Ubrania", "Prezenty", "Nieregularne", "Inne",
+];
+const INCOME_CATEGORIES_PL: &[&str] = &["Wynagrodzenie", "Odsetki", "Zwroty", "Inne przychody"];
+const EXPENSE_CATEGORIES_EN: &[&str] = &[
+    "Housing", "Bills", "Food", "Transport", "Health", "Entertainment", "Clothes", "Gifts", "Irregular", "Other",
+];
+const INCOME_CATEGORIES_EN: &[&str] = &["Salary", "Interest", "Refunds", "Other income"];
+
+pub fn open(path: &Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+    migrate(&conn)?;
+    seed_defaults(&conn)?;
+    Ok(conn)
+}
+
+fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+        conn.execute_batch(&format!("BEGIN; {sql} PRAGMA user_version = {}; COMMIT;", index + 1))?;
+    }
+    Ok(())
+}
+
+fn seed_defaults(conn: &Connection) -> rusqlite::Result<()> {
+    for (key, value) in DEFAULT_SETTINGS {
+        conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)", params![key, value])?;
+    }
+    for (code, name, is_base) in CURRENCIES {
+        conn.execute(
+            "INSERT OR IGNORE INTO currencies (code, name, is_base) VALUES (?1, ?2, ?3)",
+            params![code, name, is_base],
+        )?;
+    }
+    Ok(())
+}
+
+pub fn seed_categories(conn: &Connection, locale: &str) -> rusqlite::Result<()> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM categories", [], |r| r.get(0))?;
+    if count > 0 {
+        return Ok(());
+    }
+    let (expenses, incomes) = if locale == "en" {
+        (EXPENSE_CATEGORIES_EN, INCOME_CATEGORIES_EN)
+    } else {
+        (EXPENSE_CATEGORIES_PL, INCOME_CATEGORIES_PL)
+    };
+    for (order, name) in expenses.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO categories (kind, expense_class, name, sort_order) VALUES ('expense', 'operating', ?1, ?2)",
+            params![name, order as i64],
+        )?;
+    }
+    for (order, name) in incomes.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO categories (kind, name, sort_order) VALUES ('income', ?1, ?2)",
+            params![name, order as i64],
+        )?;
+    }
+    Ok(())
+}
+
+pub fn base_currency(conn: &Connection) -> rusqlite::Result<String> {
+    conn.query_row("SELECT code FROM currencies WHERE is_base = 1", [], |r| r.get(0))
+}
+
+pub fn rate_to_base(conn: &Connection, currency: &str, date: &str) -> rusqlite::Result<Option<f64>> {
+    if currency == base_currency(conn)? {
+        return Ok(Some(1.0));
+    }
+    let before: Option<f64> = conn
+        .query_row(
+            "SELECT rate FROM exchange_rates WHERE currency = ?1 AND date <= ?2 ORDER BY date DESC LIMIT 1",
+            params![currency, date],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if before.is_some() {
+        return Ok(before);
+    }
+    conn.query_row(
+        "SELECT rate FROM exchange_rates WHERE currency = ?1 ORDER BY date ASC LIMIT 1",
+        params![currency],
+        |r| r.get(0),
+    )
+    .optional()
+}

@@ -1,0 +1,156 @@
+import { invoke } from '@tauri-apps/api/core';
+
+export type Kind = 'income' | 'expense' | 'transfer';
+export type AccountType = 'current' | 'savings' | 'cash' | 'investment' | 'loan';
+
+export interface AppState {
+  initialized: boolean;
+  settings: Record<string, string>;
+  base_currency: string;
+}
+
+export interface Currency {
+  code: string;
+  name: string;
+  is_base: boolean;
+  rate: number | null;
+  rate_date: string | null;
+}
+
+export interface Account {
+  id: number;
+  name: string;
+  type: AccountType;
+  loan_direction: 'lent' | 'borrowed' | null;
+  counterparty: string | null;
+  due_date: string | null;
+  currency: string;
+  opening_balance: number;
+  opening_date: string;
+  notes: string;
+  archived: boolean;
+  balance: number;
+  base_balance: number | null;
+  month_change: number;
+}
+
+export type AccountInput = Omit<Account, 'id' | 'archived' | 'balance' | 'base_balance' | 'month_change'>;
+
+export interface Category {
+  id: number;
+  kind: 'income' | 'expense';
+  expense_class: 'operating' | 'capital' | null;
+  name: string;
+  parent_id: number | null;
+  sort_order: number;
+  archived: boolean;
+  usage: number;
+}
+
+export interface Line {
+  amount: number;
+  category_id: number | null;
+  category_name?: string | null;
+  asset_id: number | null;
+}
+
+export interface Transaction {
+  id: number;
+  kind: Kind;
+  date: string;
+  description: string;
+  account_id: number;
+  account_name: string;
+  currency: string;
+  to_account_id: number | null;
+  to_account_name: string | null;
+  to_currency: string | null;
+  amount: number;
+  amount_to: number | null;
+  base_amount: number;
+  lines: Line[];
+}
+
+export interface TransactionInput {
+  kind: Kind;
+  date: string;
+  description: string;
+  account_id: number;
+  to_account_id: number | null;
+  amount: number;
+  amount_to: number | null;
+  lines: Line[];
+}
+
+export interface Suggestion {
+  description: string;
+  kind: Kind;
+  category_id: number | null;
+  account_id: number;
+  amount: number;
+}
+
+export interface MonthSummary {
+  month: string;
+  income: number;
+  operating_expenses: number;
+  capital_expenses: number;
+  result: number;
+  cash_flow: number;
+  savings_rate: number | null;
+  net_worth: number;
+  net_worth_change: number;
+  missing_rate: boolean;
+  planned_expenses: number;
+  left_in_budget: number;
+}
+
+export interface CategoryMonth {
+  category_id: number;
+  name: string;
+  kind: 'income' | 'expense';
+  month: string;
+  total: number;
+}
+
+export interface BudgetRow {
+  category_id: number;
+  name: string;
+  kind: 'income' | 'expense';
+  planned: number | null;
+  actual: number;
+  previous_actual: number;
+  average: number;
+}
+
+export const api = {
+  appState: () => invoke<AppState>('app_state'),
+  initialize: (locale: string) => invoke<void>('initialize', { locale }),
+  setSetting: (key: string, value: string) => invoke<void>('set_setting', { key, value }),
+  listCurrencies: () => invoke<Currency[]>('list_currencies'),
+  setRate: (currency: string, date: string, rate: number) => invoke<void>('set_rate', { currency, date, rate }),
+  listAccounts: (month: string) => invoke<Account[]>('list_accounts', { month }),
+  createAccount: (input: AccountInput) => invoke<number>('create_account', { input }),
+  updateAccount: (id: number, input: AccountInput) => invoke<void>('update_account', { id, input }),
+  setAccountArchived: (id: number, archived: boolean) => invoke<void>('set_account_archived', { id, archived }),
+  listCategories: () => invoke<Category[]>('list_categories'),
+  createCategory: (kind: string, name: string, expenseClass: string | null) =>
+    invoke<number>('create_category', { kind, name, expenseClass }),
+  updateCategory: (id: number, name: string, expenseClass: string | null) =>
+    invoke<void>('update_category', { id, name, expenseClass }),
+  setCategoryArchived: (id: number, archived: boolean) => invoke<void>('set_category_archived', { id, archived }),
+  deleteCategory: (id: number) => invoke<void>('delete_category', { id }),
+  mergeCategory: (fromId: number, intoId: number) => invoke<void>('merge_category', { fromId, intoId }),
+  listTransactions: (month: string) => invoke<Transaction[]>('list_transactions', { month }),
+  createTransaction: (input: TransactionInput) => invoke<number>('create_transaction', { input }),
+  updateTransaction: (id: number, input: TransactionInput) => invoke<number>('update_transaction', { id, input }),
+  deleteTransaction: (id: number) => invoke<void>('delete_transaction', { id }),
+  suggest: (prefix: string) => invoke<Suggestion[]>('suggest', { prefix }),
+  monthSummary: (month: string) => invoke<MonthSummary>('month_summary', { month }),
+  yearSummary: (year: number) => invoke<MonthSummary[]>('year_summary', { year }),
+  categoryMonths: (fromMonth: string, toMonth: string) => invoke<CategoryMonth[]>('category_months', { fromMonth, toMonth }),
+  budget: (month: string) => invoke<BudgetRow[]>('budget', { month }),
+  setBudget: (month: string, categoryId: number, planned: number | null) =>
+    invoke<void>('set_budget', { month, categoryId, planned }),
+  copyBudget: (fromMonth: string, toMonth: string) => invoke<void>('copy_budget', { fromMonth, toMonth }),
+};

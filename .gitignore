@@ -1,0 +1,42 @@
+# Node / frontend
+node_modules/
+dist/
+build/
+.svelte-kit/
+.vite/
+*.log
+npm-debug.log*
+
+# Rust / Tauri
+target/
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Local data (never commit databases with real data)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+backups/
+
+# Source files with personal data
+*.xlsx
+!docs/**/*.xlsx
+
+# Environment and editors
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Local assistant instructions
+CLAUDE.md
+
+/package
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
+!.env.example
