@@ -5,8 +5,9 @@
   import { goto } from '$app/navigation';
   import type { Avatar } from '$lib/api';
   import { app, createAndOpenProfile, openQuickAdd, startApp } from '$lib/app.svelte';
-  import { errorText, locales, setLocale, t, type Locale } from '$lib/i18n/index.svelte';
+  import { errorText, getLocale, locales, setLocale, t, type Locale } from '$lib/i18n/index.svelte';
   import AvatarPicker from '$lib/components/AvatarPicker.svelte';
+  import ImportProfile from '$lib/components/ImportProfile.svelte';
   import KpiBar from '$lib/components/KpiBar.svelte';
   import Logo from '$lib/components/Logo.svelte';
   import ProfilePicker from '$lib/components/ProfilePicker.svelte';
@@ -23,6 +24,10 @@
   const profileName = $derived(customName ?? t('profile.default_name'));
 
   onMount(startApp);
+
+  $effect(() => {
+    if (app.phase === 'welcome') chosen = getLocale();
+  });
 
   async function start() {
     const name = profileName.trim();
@@ -73,6 +78,7 @@
       <AvatarPicker bind:value={avatar} name={profileName} />
       {#if startError}<p class="error" role="alert">{startError}</p>{/if}
       <button class="btn primary big" type="button" onclick={start}>{t('welcome.start')}</button>
+      <ImportProfile />
     </div>
   </div>
 {:else if app.phase === 'picker'}

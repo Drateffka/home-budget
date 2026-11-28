@@ -41,7 +41,7 @@ Acceptance criteria:
 - [ ] The month switcher in the bar changes the context of the whole app.
 - [ ] An over-budget state is marked with colour and text, not colour alone.
 
-### Profiles (ADR-0019, BBB-068)
+### Profiles (ADR-0019, BBB-068, BBB-069)
 
 - **First start** (no profiles yet): the welcome screen asks for the language (Polski / English), a profile name (prefilled "Mój budżet" / "My budget" in the chosen language until edited) and an avatar (default Odi on sage). "Zaczynamy" / "Let's go" creates the profile (categories in that language), opens it and shows the new account form.
 - **Profile picker** on start when "Show profile picker on start" is on (default) or no last profile is known: title "Kto dziś budżetuje?" / "Who is budgeting today?", a tile per profile (120 px avatar and name, keyboard-focusable buttons) and an "Add profile" tile. The picker is in the language of the last opened profile (Polish if unknown). Choosing a tile opens that profile on the Dashboard.
@@ -51,6 +51,11 @@ Acceptance criteria:
 - **Switching** from the sidebar ("Switch profile") returns to the picker. Opening a profile closes the quick-add dialog, clears toasts, resets the month to the current one and reloads all screens; due automatic recurring transactions and the optional NBP fetch run for the opened profile, and its daily backup is made when it is opened.
 - **Settings > General:** "Show profile picker on start" toggle (app-wide) and "Current profile": rename and change the avatar.
 - Each profile has its own data, settings (language, theme, modules), backups and exports.
+- **Tile menu** on the picker: each profile tile has an options button ("Opcje profilu: <name>" / "Profile options: <name>") with "Eksportuj profil" / "Export profile" and "Usuń profil" / "Delete profile". Esc or a click outside closes the menu. Settings > General > Current profile has the same two buttons next to Save.
+- **Export profile:** a save dialog opens in the profile's export folder (`Bad Boy Budget/export/<profile id>/`) with the file name `<profile name>.bbb`; the app writes a consistent copy of the profile database (also while it is open) and shows "Profile exported to <path>" / "Wyeksportowano profil do <path>". Cancelling the dialog does nothing.
+- **Import profile** ("Importuj profil" / "Import profile" below the tiles on the picker and below "Let's go" on the first-start screen): an open dialog for `*.bbb` files. A file that is not a Bad Boy Budget profile is refused with "This file is not a Bad Boy Budget profile." / "Ten plik nie jest profilem Bad Boy Budget."; a file from a newer app version with "This profile comes from a newer version of the app. Update the app first." / "Ten profil pochodzi z nowszej wersji aplikacji. Najpierw zaktualizuj aplikację.". A valid file opens the "Import profile" dialog with the name (from the export, else the file name) and avatar prefilled and editable; "Import" adds it as a new profile (the picker shows the new tile, toast "Profile "<name>" imported"); empty name: "Enter a name." Older files are upgraded to the current schema. The same file can be imported more than once (each time a new profile).
+- **Delete profile:** a confirmation dialog explains that the profile and all its data are removed and a last backup is kept in the backups folder; "Delete" stays disabled until the exact profile name is typed (case-sensitive). Deleting writes `backup-<timestamp>-before-delete.db` into the profile's backups folder, removes the profile's database folder and its tile, and shows "Profile "<name>" deleted. Last backup: <path>". Deleting the open profile closes it and returns to the picker; deleting the last profile shows the first-start screen.
+- **Switching** closes the open profile's database before the picker is shown.
 
 ### Sidebar navigation
 
@@ -295,6 +300,7 @@ Milestone 2 (everyday use), 2026-11-28:
 Milestone 3 (profiles), 2026-11-28:
 
 - [x] Profiles (BBB-068): picker on start, first-start profile creation, add profile, switch from the sidebar, picker toggle and profile rename/avatar in Settings, existing database moved into the first profile, backups and exports per profile.
+- [x] Profile export, import and delete (BBB-069): `.bbb` export, import as a new profile, delete with typed-name confirmation and a kept last backup; pre-profile backups moved into the migrated profile.
 
 Pending:
 

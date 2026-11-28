@@ -4,6 +4,7 @@
   import { money } from '$lib/format';
   import { errorText, getLocale, locales, t } from '$lib/i18n/index.svelte';
   import AvatarPicker from '$lib/components/AvatarPicker.svelte';
+  import DeleteProfileDialog from '$lib/components/DeleteProfileDialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte';
 
@@ -33,6 +34,18 @@
       await updateProfile(name, profileAvatar);
       profileName = name;
       toast.success(t('settings.saved'));
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  }
+
+  let deletingProfile = $state(false);
+
+  async function exportProfile() {
+    if (!app.profile) return;
+    try {
+      const path = await api.exportProfile(app.profile.id);
+      if (path) toast.success(t('profile.exported', { path }));
     } catch (e) {
       toast.error(errorText(e));
     }
@@ -182,8 +195,15 @@
           <h2 class="sub">{t('settings.profile')}</h2>
           <label class="field">{t('profile.name')}<input class="input" bind:value={profileName} maxlength="40" /></label>
           <AvatarPicker bind:value={profileAvatar} name={profileName} />
-          <div><button class="btn primary" type="submit" disabled={!profileChanged}>{t('common.save')}</button></div>
+          <div class="row">
+            <button class="btn primary" type="submit" disabled={!profileChanged}>{t('common.save')}</button>
+            <button class="btn" type="button" onclick={exportProfile}><Icon name="export" size={16} />{t('profile.export')}</button>
+            <button class="btn danger" type="button" onclick={() => (deletingProfile = true)}><Icon name="trash" size={16} />{t('profile.delete')}</button>
+          </div>
         </form>
+        {#if deletingProfile}
+          <DeleteProfileDialog profile={app.profile} onclose={() => (deletingProfile = false)} />
+        {/if}
       {/if}
     </section>
 

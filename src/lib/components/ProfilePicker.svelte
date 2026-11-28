@@ -1,17 +1,22 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import type { Avatar as AvatarKey } from '$lib/api';
+  import { api, type Avatar as AvatarKey, type Profile } from '$lib/api';
   import { app, createAndOpenProfile, openProfile } from '$lib/app.svelte';
   import { errorText, getLocale, locales, t, type Locale } from '$lib/i18n/index.svelte';
   import Avatar from './Avatar.svelte';
+  import { toast } from '$lib/toast.svelte';
   import AvatarPicker from './AvatarPicker.svelte';
+  import DeleteProfileDialog from './DeleteProfileDialog.svelte';
   import Icon from './Icon.svelte';
+  import ImportProfile from './ImportProfile.svelte';
   import Logo from './Logo.svelte';
 
   let adding = $state<{ name: string; avatar: AvatarKey; locale: Locale } | null>(null);
   let error = $state('');
   let busy = $state(false);
   let nameInput = $state<HTMLInputElement | null>(null);
+  let menuFor = $state<string | null>(null);
+  let deleting = $state<Profile | null>(null);
 
   $effect(() => {
     nameInput?.focus();
@@ -55,33 +60,75 @@
     }
   }
 
+  async function exportProfile(profile: Profile) {
+    menuFor = null;
+    try {
+      const path = await api.exportProfile(profile.id);
+      if (path) toast.success(t('profile.exported', { path }));
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  }
+
+  function startDeleting(profile: Profile) {
+    menuFor = null;
+    deleting = profile;
+  }
+
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && adding) {
+    if (event.key !== 'Escape') return;
+    menuFor = null;
+    if (adding) {
       adding = null;
       error = '';
     }
   }
+
+  function onWindowClick(event: MouseEvent) {
+    if (menuFor && !(event.target instanceof Element && event.target.closest('.tile-menu, .menu-toggle'))) menuFor = null;
+  }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} onclick={onWindowClick} />
 
 <div class="picker">
   <Logo size={56} />
   <h1>{t('profile.picker_title')}</h1>
   <div class="tiles">
     {#each app.profiles as profile (profile.id)}
-      <button class="tile" type="button" disabled={busy} onclick={() => choose(profile.id)}>
-        <Avatar avatar={profile.avatar} name={profile.name} size={120} decorative />
-        <span class="name">{profile.name}</span>
-      </button>
+      <div class="tile-wrap">
+        <button class="tile" type="button" disabled={busy} onclick={() => choose(profile.id)}>
+          <Avatar avatar={profile.avatar} name={profile.name} size={120} decorative />
+          <span class="name">{profile.name}</span>
+        </button>
+        <button
+          class="btn icon ghost menu-toggle"
+          type="button"
+          aria-label={t('profile.options', { name: profile.name })}
+          aria-haspopup="menu"
+          aria-expanded={menuFor === profile.id}
+          onclick={() => (menuFor = menuFor === profile.id ? null : profile.id)}
+        ><Icon name="more" size={18} stroke={2.5} /></button>
+        {#if menuFor === profile.id}
+          <div class="tile-menu" role="menu" aria-label={t('profile.options', { name: profile.name })}>
+            <button type="button" role="menuitem" onclick={() => exportProfile(profile)}><Icon name="export" size={16} />{t('profile.export')}</button>
+            <button type="button" role="menuitem" class="danger" onclick={() => startDeleting(profile)}><Icon name="trash" size={16} />{t('profile.delete')}</button>
+          </div>
+        {/if}
+      </div>
     {/each}
     <button class="tile add" type="button" onclick={startAdding}>
       <span class="plus"><Icon name="plus" size={40} stroke={2} /></span>
       <span class="name">{t('profile.add')}</span>
     </button>
   </div>
+  <ImportProfile />
   {#if error && !adding}<p class="error" role="alert">{error}</p>{/if}
 </div>
+
+{#if deleting}
+  <DeleteProfileDialog profile={deleting} onclose={() => (deleting = null)} />
+{/if}
 
 {#if adding}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && (adding = null)}>
@@ -128,6 +175,69 @@
     justify-content: center;
     gap: 24px;
     max-width: 840px;
+  }
+
+  .tile-wrap {
+    position: relative;
+  }
+
+  .menu-toggle {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: var(--muted);
+  }
+
+  .menu-toggle:hover,
+  .menu-toggle[aria-expanded='true'] {
+    background: var(--surface);
+    border-color: var(--line);
+    color: var(--ink);
+  }
+
+  .tile-menu {
+    position: absolute;
+    top: 40px;
+    right: 4px;
+    z-index: 10;
+    min-width: 180px;
+    padding: 6px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-s);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+  }
+
+  .tile-menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .tile-menu button:hover,
+  .tile-menu button:focus-visible {
+    background: var(--bg);
+    outline: none;
+  }
+
+  .tile-menu .danger {
+    color: var(--expense);
   }
 
   .tile {

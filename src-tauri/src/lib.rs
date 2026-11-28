@@ -59,7 +59,7 @@ pub fn run() {
                 None => app.path().app_data_dir()?,
             };
             std::fs::create_dir_all(&dir)?;
-            profiles::migrate_legacy(&dir)?;
+            profiles::migrate_legacy(&dir, &maintenance::files_root(app.handle())?)?;
             app.manage(Db { base: dir, active: Mutex::new(None) });
             fit_main_window(app)?;
             Ok(())
@@ -70,6 +70,11 @@ pub fn run() {
             profiles::open_profile,
             profiles::rename_profile,
             profiles::set_show_picker,
+            profiles::export_profile,
+            profiles::pick_import_file,
+            profiles::import_profile,
+            profiles::delete_profile,
+            profiles::close_profile,
             commands::app_state,
             commands::set_setting,
             commands::list_currencies,

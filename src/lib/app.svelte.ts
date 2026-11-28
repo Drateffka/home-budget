@@ -77,8 +77,29 @@ export async function createAndOpenProfile(name: string, avatar: Profile['avatar
 export async function switchProfile() {
   closeQuickAdd();
   clearToasts();
+  await api.closeProfile();
   await loadProfiles();
   app.phase = 'picker';
+}
+
+export async function importProfile(path: string, name: string, avatar: Profile['avatar']) {
+  const profile = await api.importProfile(path, name, avatar);
+  app.profiles = [...app.profiles, profile];
+  app.phase = 'picker';
+  return profile;
+}
+
+export async function deleteProfile(id: string) {
+  const backup = await api.deleteProfile(id);
+  const wasActive = app.profile?.id === id;
+  if (wasActive) {
+    closeQuickAdd();
+    clearToasts();
+  }
+  await loadProfiles();
+  if (app.profiles.length === 0) app.phase = 'welcome';
+  else if (wasActive) app.phase = 'picker';
+  return backup;
 }
 
 export async function updateProfile(name: string, avatar: Profile['avatar']) {

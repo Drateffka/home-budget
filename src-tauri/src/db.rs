@@ -33,6 +33,10 @@ const EXPENSE_CATEGORIES_EN: &[&str] = &[
 ];
 const INCOME_CATEGORIES_EN: &[&str] = &["Salary", "Interest", "Refunds", "Other income"];
 
+pub fn schema_version() -> i64 {
+    MIGRATIONS.len() as i64
+}
+
 pub fn data_dir_override() -> Option<PathBuf> {
     std::env::var_os("BBB_DATA_DIR").filter(|dir| !dir.is_empty()).map(PathBuf::from)
 }

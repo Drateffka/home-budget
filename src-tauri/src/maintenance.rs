@@ -14,12 +14,15 @@ pub fn folder_in(root: &Path, profile: &str, name: &str) -> PathBuf {
     root.join("Bad Boy Budget").join(name).join(profile)
 }
 
-fn app_folder(app: &AppHandle, profile: &str, name: &str) -> Res<PathBuf> {
-    let root = match db::data_dir_override() {
-        Some(dir) => dir,
-        None => app.path().document_dir().or_else(|_| app.path().app_data_dir()).map_err(err)?,
-    };
-    let dir = folder_in(&root, profile, name);
+pub fn files_root(app: &AppHandle) -> Res<PathBuf> {
+    match db::data_dir_override() {
+        Some(dir) => Ok(dir),
+        None => app.path().document_dir().or_else(|_| app.path().app_data_dir()).map_err(err),
+    }
+}
+
+pub fn app_folder(app: &AppHandle, profile: &str, name: &str) -> Res<PathBuf> {
+    let dir = folder_in(&files_root(app)?, profile, name);
     fs::create_dir_all(&dir).map_err(err)?;
     Ok(dir)
 }
@@ -50,7 +53,7 @@ fn backup_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn write_backup(conn: &Connection, dir: &Path, suffix: &str) -> Res<PathBuf> {
+pub fn write_backup(conn: &Connection, dir: &Path, suffix: &str) -> Res<PathBuf> {
     let path = dir.join(format!("{BACKUP_PREFIX}{}{suffix}.db", timestamp(conn).map_err(err)?));
     conn.execute("VACUUM INTO ?1", params![path.to_string_lossy()]).map_err(err)?;
     let keep = read_settings(conn)

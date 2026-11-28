@@ -28,6 +28,12 @@ export interface ProfilesState {
   last_locale: string | null;
 }
 
+export interface ImportCandidate {
+  path: string;
+  name: string;
+  avatar: Avatar;
+}
+
 export interface Currency {
   code: string;
   name: string;
@@ -185,6 +191,11 @@ export const api = {
   openProfile: (id: string) => invoke<void>('open_profile', { id }),
   renameProfile: (id: string, name: string, avatar: Avatar) => invoke<Profile>('rename_profile', { id, name, avatar }),
   setShowPicker: (show: boolean) => invoke<void>('set_show_picker', { show }),
+  exportProfile: (id: string) => invoke<string | null>('export_profile', { id }),
+  pickImportFile: () => invoke<ImportCandidate | null>('pick_import_file'),
+  importProfile: (path: string, name: string, avatar: Avatar) => invoke<Profile>('import_profile', { path, name, avatar }),
+  deleteProfile: (id: string) => invoke<string | null>('delete_profile', { id }),
+  closeProfile: () => invoke<void>('close_profile'),
   setSetting: (key: string, value: string) => invoke<void>('set_setting', { key, value }),
   listCurrencies: () => invoke<Currency[]>('list_currencies'),
   setRate: (currency: string, date: string, rate: number) => invoke<void>('set_rate', { currency, date, rate }),
