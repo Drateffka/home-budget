@@ -305,3 +305,10 @@ None of the first candidates were accepted. New candidates based on the owner's 
 - Tester retest at `333f5c1`: check clean, cargo 67/67 (developer), targeted E2E TX-29, TX-29b, MOD-04, KPI-06, KPI-07, GEN-15, GEN-16, TX-08 passed; KpiBar fit-to-one-row code reviewed. TST-018, TST-019, TST-020 Done. 0.0.3 is ready for the owner's push and tag (BBB-023).
 - Owner rule: fix rounds run only the E2E tests related to the change (plus check and cargo test); the full suite runs at the end of a phase.
 
+## 2026-11-28 (release v0.0.3)
+
+- Before the first push the 55 local commits were rewritten: author and committer are now the owner's GitHub account with its noreply email, and the log no longer names who the client is (the repo is public; only the client's needs are described). Commit hashes quoted earlier in the docs refer to the old history.
+- The owner pushed `main` and the tag `v0.0.3`; CI built the installers and the release was published. BBB-023 Done, phase 3 Done.
+- Open: on the client's laptop Windows blocks the 0.0.3 installer; the owner investigates (SmartScreen / Smart App Control).
+- Next iteration: phase 4 (v0.1.0), starting with TST-016, BBB-065, BBB-073 and the BBB-031 mockups.
+

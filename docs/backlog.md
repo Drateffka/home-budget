@@ -26,8 +26,8 @@
 | 0 | - | Analysis and design | Done |
 | 1 | 0.0.1 | Foundation | Done |
 | 2 | 0.0.2 | Everyday use | Done |
-| 3 | 0.0.3 | Stabilisation and distribution | In test |
-| 4 | 0.1.0 | Assets and properties | To do |
+| 3 | 0.0.3 | Stabilisation and distribution | Done |
+| 4 | 0.1.0 | Assets and properties | In progress |
 | 5 | 0.2.0 | Bills control | To do |
 | 6 | 0.3.0 | Vehicles | To do |
 | 7 | 0.4.0 | Loans, leasing and net worth | To do |
@@ -75,11 +75,11 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-020 | CSV export of transactions | S | Done |
 | BBB-022 | Version under the logo and Polish version history | S | Done |
 
-## Phase 3: Stabilisation and distribution, v0.0.3
+## Phase 3: Stabilisation and distribution, v0.0.3 (Done)
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
-| BBB-023 | First push and tagged release | S | release notes and owner checklist ready (docs/release/v0.0.3.md); the owner pushes and tags `v0.0.3`, CI builds the Windows installers (macOS check moved to BBB-021, phase 10) | In test |
+| BBB-023 | First push and tagged release | S | release notes and owner checklist ready (docs/release/v0.0.3.md); the owner pushes and tags `v0.0.3`, CI builds the Windows installers (macOS check moved to BBB-021, phase 10) | Done |
 | BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first | Done |
 | BBB-025 | Search across all months | S | Search in the Month view can switch to "all months" and shows the month of each result | Done |
 | BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds | Done |
