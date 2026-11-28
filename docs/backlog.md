@@ -25,7 +25,7 @@
 |---|---|---|---|
 | 0 | - | Analysis and design | Done |
 | 1 | 0.0.1 | Foundation | Done |
-| 2 | 0.0.2 | Everyday use | In test |
+| 2 | 0.0.2 | Everyday use | Done |
 | 3 | 0.0.3 | Stabilisation and distribution | To do |
 | 4 | 0.1.0 | Assets and properties | To do |
 | 5 | 0.2.0 | Bills control | To do |
@@ -62,7 +62,7 @@ The order puts the client's needs (properties, bills, vehicles) before the nice-
 | BBB-014 | Budget planning | M | Done |
 | BBB-015 | Analytics dashboard | M | Done |
 
-## Phase 2: Everyday use, v0.0.2 (In test)
+## Phase 2: Everyday use, v0.0.2 (Done)
 
 Committed in `a8030b8`; waiting for the owner's manual test.
 
@@ -73,13 +73,13 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-018 | NBP exchange rates (button and automatic on start) | S | Done |
 | BBB-019 | Daily backups, manual backup, restore | M | Done |
 | BBB-020 | CSV export of transactions | S | Done |
-| BBB-021 | GitHub Actions release workflow (Windows, macOS) | S | In test |
 | BBB-022 | Version under the logo and Polish version history | S | Done |
 
 ## Phase 3: Stabilisation and distribution, v0.0.3
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
+| BBB-023 | First push and tagged release | S | `v0.0.3` tag builds both installers in CI; the macOS app is installed on a family MacBook following the Gatekeeper steps | To do |
 | BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first | To do |
 | BBB-025 | Search across all months | S | Search in the Month view can switch to "all months" and shows the month of each result | To do |
 | BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds | To do |
@@ -158,7 +158,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
-| BBB-023 | First push and tagged release | S | `v0.0.3` tag builds both installers in CI; the macOS app is installed on a family MacBook following the Gatekeeper steps | To do |
+| BBB-021 | GitHub Actions release workflow (Windows, macOS) | S | Built in 0.0.2; a `v*` tag builds the Windows and macOS installers and attaches them to the release (verified after the first push) | In test |
 | BBB-063 | Performance check | S | 10 years of generated data: every screen opens in under a second | To do |
 | BBB-064 | Accessibility and keyboard pass | S | All actions reachable by keyboard; contrast checked in both themes | To do |
 | BBB-065 | In-app help | M | Short guide in Polish and English (first steps, modules, backups) | To do |
