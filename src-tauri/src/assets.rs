@@ -1,6 +1,7 @@
-use crate::commands::{Db, Res, err, with_conn, with_db};
+use crate::commands::{Db, Deleted, Res, delete_with_undo, deleted_rows, err, with_conn, with_db};
 use crate::dates;
-use rusqlite::{Connection, params};
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
@@ -18,6 +19,8 @@ pub struct Asset {
     currency: String,
     notes: String,
     archived: bool,
+    value: Option<i64>,
+    value_date: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -47,9 +50,125 @@ fn query_assets(conn: &Connection, include_archived: bool) -> rusqlite::Result<V
             currency: r.get(6)?,
             notes: r.get(7)?,
             archived: r.get(8)?,
+            value: None,
+            value_date: None,
         })
     })?;
+    let mut assets: Vec<Asset> = rows.collect::<rusqlite::Result<_>>()?;
+    for asset in &mut assets {
+        if let Some((value, date)) = asset_value(conn, asset.id, LAST_DATE)? {
+            asset.value = Some(value);
+            asset.value_date = Some(date);
+        }
+    }
+    Ok(assets)
+}
+
+const LAST_DATE: &str = "9999-12-31";
+
+pub fn asset_value(conn: &Connection, asset_id: i64, date: &str) -> rusqlite::Result<Option<(i64, String)>> {
+    let manual: Option<(String, i64)> = conn
+        .query_row(
+            "SELECT date, value FROM asset_valuations WHERE asset_id = ?1 AND source = 'manual' AND date <= ?2
+             ORDER BY date DESC LIMIT 1",
+            params![asset_id, date],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let after = manual.as_ref().map_or("", |(manual_date, _)| manual_date.as_str());
+    let (added, last_added): (Option<i64>, Option<String>) = conn.query_row(
+        "SELECT SUM(value), MAX(date) FROM asset_valuations
+         WHERE asset_id = ?1 AND source = 'capitalised' AND date <= ?2 AND date > ?3",
+        params![asset_id, date, after],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(match (manual, added, last_added) {
+        (Some((manual_date, value)), added, last_added) => Some((value + added.unwrap_or(0), last_added.unwrap_or(manual_date))),
+        (None, Some(added), Some(last_added)) => Some((added, last_added)),
+        _ => None,
+    })
+}
+
+#[derive(Serialize, Debug)]
+pub struct Valuation {
+    date: String,
+    value: i64,
+    source: String,
+}
+
+fn query_valuations(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<Valuation>> {
+    let mut stmt = conn.prepare(
+        "SELECT date, value, source FROM asset_valuations WHERE asset_id = ?1 ORDER BY date DESC, source DESC",
+    )?;
+    let rows = stmt.query_map(params![asset_id], |r| Ok(Valuation { date: r.get(0)?, value: r.get(1)?, source: r.get(2)? }))?;
     rows.collect()
+}
+
+fn ensure_asset(conn: &Connection, asset_id: i64) -> Res<()> {
+    let exists: bool = conn
+        .query_row("SELECT EXISTS (SELECT 1 FROM assets WHERE id = ?1)", params![asset_id], |r| r.get(0))
+        .map_err(err)?;
+    if exists { Ok(()) } else { Err("not_found".into()) }
+}
+
+fn manual_exists(conn: &Connection, asset_id: i64, date: &str) -> Res<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM asset_valuations WHERE asset_id = ?1 AND date = ?2 AND source = 'manual')",
+        params![asset_id, date],
+        |r| r.get(0),
+    )
+    .map_err(err)
+}
+
+fn write_valuation(conn: &mut Connection, asset_id: i64, original_date: Option<&str>, date: &str, value: i64) -> Res<()> {
+    ensure_asset(conn, asset_id)?;
+    if !valid_date(date) {
+        return Err("invalid_date".into());
+    }
+    if value < 0 {
+        return Err("invalid_valuation_value".into());
+    }
+    if let Some(original) = original_date {
+        if !manual_exists(conn, asset_id, original)? {
+            return Err("not_found".into());
+        }
+    }
+    if original_date != Some(date) && manual_exists(conn, asset_id, date)? {
+        return Err("valuation_date_taken".into());
+    }
+    let tx = conn.transaction().map_err(err)?;
+    if let Some(original) = original_date {
+        tx.execute(
+            "DELETE FROM asset_valuations WHERE asset_id = ?1 AND date = ?2 AND source = 'manual'",
+            params![asset_id, original],
+        )
+        .map_err(err)?;
+    }
+    tx.execute(
+        "INSERT INTO asset_valuations (asset_id, date, value, source) VALUES (?1, ?2, ?3, 'manual')",
+        params![asset_id, date, value],
+    )
+    .map_err(err)?;
+    tx.commit().map_err(err)
+}
+
+fn remove_valuation(conn: &mut Connection, asset_id: i64, date: &str) -> Res<Deleted> {
+    let value: i64 = conn
+        .query_row(
+            "SELECT value FROM asset_valuations WHERE asset_id = ?1 AND date = ?2 AND source = 'manual'",
+            params![asset_id, date],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(err)?
+        .ok_or("not_found")?;
+    conn.execute(
+        "DELETE FROM asset_valuations WHERE asset_id = ?1 AND date = ?2 AND source = 'manual'",
+        params![asset_id, date],
+    )
+    .map_err(err)?;
+    let row = vec![Value::Integer(asset_id), Value::Text(date.to_string()), Value::Integer(value), Value::Text("manual".into())];
+    Ok(deleted_rows("valuation", "asset_valuations", &["asset_id", "date", "value", "source"], vec![row]))
 }
 
 fn valid_date(date: &str) -> bool {
@@ -171,6 +290,21 @@ pub fn set_asset_archived(state: State<Db>, id: i64, archived: bool) -> Res<()> 
     with_conn(&state, |conn| archive_asset(conn, id, archived))
 }
 
+#[tauri::command]
+pub fn list_asset_valuations(state: State<Db>, asset_id: i64) -> Res<Vec<Valuation>> {
+    with_db(&state, |conn| query_valuations(conn, asset_id))
+}
+
+#[tauri::command]
+pub fn save_asset_valuation(state: State<Db>, asset_id: i64, original_date: Option<String>, date: String, value: i64) -> Res<()> {
+    with_conn(&state, |conn| write_valuation(conn, asset_id, original_date.as_deref(), &date, value))
+}
+
+#[tauri::command]
+pub fn delete_asset_valuation(state: State<Db>, asset_id: i64, date: String) -> Res<u64> {
+    delete_with_undo(&state, |conn| remove_valuation(conn, asset_id, &date))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,5 +378,93 @@ mod tests {
         archive_asset(&conn, id, false).unwrap();
         assert_eq!(query_assets(&conn, false).unwrap().len(), 2);
         assert_eq!(archive_asset(&conn, 999, true).unwrap_err(), "not_found");
+    }
+
+    fn values(conn: &Connection, asset_id: i64) -> Vec<(String, i64, String)> {
+        query_valuations(conn, asset_id).unwrap().into_iter().map(|v| (v.date, v.value, v.source)).collect()
+    }
+
+    #[test]
+    fn adds_edits_and_deletes_manual_valuations() {
+        let mut conn = setup();
+        let id = write_asset(&conn, None, &flat("Studio")).unwrap();
+        write_valuation(&mut conn, id, None, "2024-06-30", 66000000).unwrap();
+        write_valuation(&mut conn, id, None, "2026-06-30", 72000000).unwrap();
+        assert_eq!(values(&conn, id), vec![("2026-06-30".into(), 72000000, "manual".into()), ("2024-06-30".into(), 66000000, "manual".into())]);
+
+        write_valuation(&mut conn, id, Some("2024-06-30"), "2024-06-30", 65000000).unwrap();
+        write_valuation(&mut conn, id, Some("2024-06-30"), "2023-06-30", 0).unwrap();
+        assert_eq!(values(&conn, id).iter().map(|v| (v.0.as_str(), v.1)).collect::<Vec<_>>(), vec![("2026-06-30", 72000000), ("2023-06-30", 0)]);
+
+        assert_eq!(write_valuation(&mut conn, id, None, "2026-06-30", 1).unwrap_err(), "valuation_date_taken");
+        assert_eq!(write_valuation(&mut conn, id, Some("2023-06-30"), "2026-06-30", 1).unwrap_err(), "valuation_date_taken");
+        assert_eq!(write_valuation(&mut conn, id, Some("2020-01-01"), "2020-01-02", 1).unwrap_err(), "not_found");
+        assert_eq!(write_valuation(&mut conn, id, None, "2026-02-30", 1).unwrap_err(), "invalid_date");
+        assert_eq!(write_valuation(&mut conn, id, None, "30.06.2026", 1).unwrap_err(), "invalid_date");
+        assert_eq!(write_valuation(&mut conn, id, None, "2026-07-31", -1).unwrap_err(), "invalid_valuation_value");
+        assert_eq!(write_valuation(&mut conn, 999, None, "2026-07-31", 1).unwrap_err(), "not_found");
+
+        let before = values(&conn, id);
+        let mut log = crate::commands::UndoLog::default();
+        let token = log.push("anna", remove_valuation(&mut conn, id, "2026-06-30").unwrap());
+        assert_eq!(values(&conn, id).len(), 1);
+        assert_eq!(remove_valuation(&mut conn, id, "2026-06-30").unwrap_err(), "not_found");
+        assert_eq!(log.undo(&mut conn, "anna", token).unwrap(), "valuation");
+        assert_eq!(values(&conn, id), before);
+
+        let token = log.push("anna", remove_valuation(&mut conn, id, "2026-06-30").unwrap());
+        write_valuation(&mut conn, id, None, "2026-06-30", 5).unwrap();
+        assert_eq!(log.undo(&mut conn, "anna", token).unwrap_err(), "undo_expired");
+    }
+
+    #[test]
+    fn capitalised_amounts_add_to_the_latest_manual_valuation() {
+        let mut conn = setup();
+        let id = write_asset(&conn, None, &flat("Flat")).unwrap();
+        assert_eq!(asset_value(&conn, id, "2026-12-31").unwrap(), None);
+        conn.execute_batch(&format!(
+            "INSERT INTO asset_valuations (asset_id, date, value, source) VALUES
+                ({id}, '2023-01-10', 500000, 'capitalised'),
+                ({id}, '2024-06-30', 300000, 'capitalised'),
+                ({id}, '2026-03-15', 1850000, 'capitalised');"
+        ))
+        .unwrap();
+        assert_eq!(asset_value(&conn, id, "2023-12-31").unwrap(), Some((500000, "2023-01-10".into())));
+        write_valuation(&mut conn, id, None, "2024-06-30", 66000000).unwrap();
+        assert_eq!(asset_value(&conn, id, "2024-06-30").unwrap(), Some((66000000, "2024-06-30".into())));
+        assert_eq!(asset_value(&conn, id, "2026-03-31").unwrap(), Some((67850000, "2026-03-15".into())));
+        write_valuation(&mut conn, id, None, "2026-06-30", 72000000).unwrap();
+        assert_eq!(asset_value(&conn, id, "2026-12-31").unwrap(), Some((72000000, "2026-06-30".into())));
+        assert_eq!(asset_value(&conn, id, "2022-12-31").unwrap(), None);
+        assert_eq!(values(&conn, id)[2..4], [("2024-06-30".into(), 66000000, "manual".into()), ("2024-06-30".into(), 300000, "capitalised".into())]);
+
+        let listed = &query_assets(&conn, false).unwrap()[0];
+        assert_eq!((listed.value, listed.value_date.as_deref()), (Some(72000000), Some("2026-06-30")));
+    }
+
+    #[test]
+    fn latest_valuations_count_into_net_worth() {
+        let mut conn = setup();
+        conn.execute_batch("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-01-01', 4.0), ('EUR', '2026-06-01', 4.5);").unwrap();
+        let worth = |conn: &Connection, date: &str| crate::commands::net_worth(conn, date).unwrap();
+        let flat_id = write_asset(&conn, None, &flat("Flat")).unwrap();
+        let villa = write_asset(&conn, None, &AssetInput { currency: "EUR".into(), ..flat("Villa") }).unwrap();
+        let empty = write_asset(&conn, None, &flat("Plot")).unwrap();
+        assert_eq!(worth(&conn, "2026-12-31"), (0, false));
+
+        write_valuation(&mut conn, flat_id, None, "2026-02-01", 50000000).unwrap();
+        write_valuation(&mut conn, flat_id, None, "2026-05-01", 55000000).unwrap();
+        write_valuation(&mut conn, villa, None, "2026-03-01", 10000000).unwrap();
+        assert_eq!(worth(&conn, "2026-01-31"), (0, false));
+        assert_eq!(worth(&conn, "2026-02-28"), (50000000, false));
+        assert_eq!(worth(&conn, "2026-04-30"), (50000000 + 40000000, false));
+        assert_eq!(worth(&conn, "2026-06-30"), (55000000 + 45000000, false));
+
+        archive_asset(&conn, villa, true).unwrap();
+        conn.execute("UPDATE assets SET archived_at = '2026-06-15 10:00:00' WHERE id = ?1", params![villa]).unwrap();
+        assert_eq!(worth(&conn, "2026-06-14"), (55000000 + 45000000, false));
+        assert_eq!(worth(&conn, "2026-06-15"), (55000000, false));
+        archive_asset(&conn, empty, true).unwrap();
+        assert_eq!(worth(&conn, "2026-06-30"), (55000000, false));
     }
 }

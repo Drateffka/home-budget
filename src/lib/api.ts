@@ -81,9 +81,17 @@ export interface Asset {
   currency: string;
   notes: string;
   archived: boolean;
+  value: number | null;
+  value_date: string | null;
 }
 
-export type AssetInput = Omit<Asset, 'id' | 'archived'>;
+export type AssetInput = Omit<Asset, 'id' | 'archived' | 'value' | 'value_date'>;
+
+export interface Valuation {
+  date: string;
+  value: number;
+  source: 'manual' | 'capitalised';
+}
 
 export interface Category {
   id: number;
@@ -242,6 +250,10 @@ export const api = {
   createAsset: (input: AssetInput) => invoke<number>('create_asset', { input }),
   updateAsset: (id: number, input: AssetInput) => invoke<void>('update_asset', { id, input }),
   setAssetArchived: (id: number, archived: boolean) => invoke<void>('set_asset_archived', { id, archived }),
+  listAssetValuations: (assetId: number) => invoke<Valuation[]>('list_asset_valuations', { assetId }),
+  saveAssetValuation: (assetId: number, originalDate: string | null, date: string, value: number) =>
+    invoke<void>('save_asset_valuation', { assetId, originalDate, date, value }),
+  deleteAssetValuation: (assetId: number, date: string) => invoke<number>('delete_asset_valuation', { assetId, date }),
   listCategories: () => invoke<Category[]>('list_categories'),
   createCategory: (kind: string, name: string, expenseClass: string | null) =>
     invoke<number>('create_category', { kind, name, expenseClass }),

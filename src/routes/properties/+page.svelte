@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency } from '$lib/api';
-  import { app, refresh } from '$lib/app.svelte';
-  import { amountInput, dateLabel, money, parseAmount } from '$lib/format';
+  import { api, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type Valuation } from '$lib/api';
+  import { app, refresh, toastDeleted } from '$lib/app.svelte';
+  import { amountInput, dateLabel, money, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from '$lib/components/Icon.svelte';
@@ -20,6 +20,10 @@
   let error = $state('');
   let nameInput: HTMLInputElement | undefined = $state();
   let opener: HTMLElement | null = null;
+  let history = $state<{ asset: Asset; items: Valuation[]; editing: string | null; dateText: string; valueText: string } | null>(null);
+  let historyError = $state('');
+  let valuationDateInput: HTMLInputElement | undefined = $state();
+  let valuationValueInput: HTMLInputElement | undefined = $state();
 
   const enabled = $derived(app.settings.module_properties === '1');
 
@@ -33,6 +37,15 @@
     });
   });
 
+  $effect(() => {
+    void app.version;
+    const id = history?.asset.id;
+    if (id === undefined) return;
+    api.listAssetValuations(id).then((items) => {
+      if (history?.asset.id === id) history.items = items;
+    });
+  });
+
   const byName = (a: Asset, b: Asset) => a.name.localeCompare(b.name, intlLocale());
   const properties = $derived(assets.filter((a) => kinds.includes(a.kind) && a.role !== 'vehicle').sort(byName));
   const active = $derived(properties.filter((a) => !a.archived));
@@ -42,9 +55,93 @@
     ...(showArchived ? [{ key: 'archived', items: archived }] : []),
   ].filter((g) => g.items.length > 0));
 
+  function amount(minor: number, currency: string) {
+    return money(minor, currency, minor % 100 === 0 ? 0 : 2);
+  }
+
   function price(asset: Asset) {
-    if (asset.purchase_price === null) return '–';
-    return money(asset.purchase_price, asset.currency, asset.purchase_price % 100 === 0 ? 0 : 2);
+    return asset.purchase_price === null ? '–' : amount(asset.purchase_price, asset.currency);
+  }
+
+  function valuationAmount(valuation: Valuation, currency: string) {
+    if (valuation.source === 'manual') return amount(valuation.value, currency);
+    return signedMoney(valuation.value, currency, valuation.value % 100 === 0 ? 0 : 2);
+  }
+
+  async function openHistory(asset: Asset) {
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    historyError = '';
+    const items = await api.listAssetValuations(asset.id);
+    const prefill = items.length === 0 && asset.purchase_price !== null;
+    history = {
+      asset,
+      items,
+      editing: null,
+      dateText: prefill ? (asset.purchase_date ?? today()) : today(),
+      valueText: prefill ? amountInput(asset.purchase_price) : '',
+    };
+    await tick();
+    valuationDateInput?.focus();
+  }
+
+  function closeHistory() {
+    history = null;
+    opener?.focus();
+    opener = null;
+  }
+
+  async function startNewValuation() {
+    if (!history) return;
+    history.editing = null;
+    history.dateText = today();
+    history.valueText = '';
+    historyError = '';
+    await tick();
+    valuationDateInput?.focus();
+  }
+
+  async function editValuation(valuation: Valuation) {
+    if (!history) return;
+    history.editing = valuation.date;
+    history.dateText = valuation.date;
+    history.valueText = amountInput(valuation.value);
+    historyError = '';
+    await tick();
+    valuationValueInput?.focus();
+  }
+
+  async function saveValuation() {
+    if (!history) return;
+    const value = parseAmount(history.valueText.trim());
+    if (value === null || value < 0) {
+      historyError = t('error.invalid_valuation_value');
+      return;
+    }
+    if (!history.dateText) {
+      historyError = t('error.invalid_date');
+      return;
+    }
+    try {
+      await api.saveAssetValuation(history.asset.id, history.editing, history.dateText, value);
+      toast.success(t('properties.valuations.saved'));
+      refresh();
+      await startNewValuation();
+    } catch (e) {
+      historyError = errorText(e);
+    }
+  }
+
+  async function deleteValuation(valuation: Valuation) {
+    if (!history) return;
+    try {
+      const token = await api.deleteAssetValuation(history.asset.id, valuation.date);
+      toastDeleted(t('properties.valuations.deleted', { date: dateLabel(valuation.date) }), token);
+      refresh();
+      if (history.editing === valuation.date) await startNewValuation();
+      else valuationDateInput?.focus();
+    } catch (e) {
+      toast.error(errorText(e));
+    }
   }
 
   async function openEditor(asset: Asset | null) {
@@ -113,9 +210,13 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (editor && event.key === 'Escape') {
+    if (event.key !== 'Escape') return;
+    if (editor) {
       event.preventDefault();
       closeEditor();
+    } else if (history) {
+      event.preventDefault();
+      closeHistory();
     }
   }
 </script>
@@ -160,6 +261,7 @@
             <thead>
               <tr>
                 <th scope="col">{t('properties.name')}</th>
+                <th scope="col" class="num-col">{t('properties.value')}</th>
                 <th scope="col">{t('properties.purchase_date')}</th>
                 <th scope="col" class="num-col">{t('properties.purchase_price')}</th>
                 <th scope="col" class="actions-col"><span class="visually-hidden">{t('properties.actions')}</span></th>
@@ -176,6 +278,17 @@
                       </span>
                     </div>
                   </th>
+                  <td class="num-col value-cell">
+                    <button class="value-btn" type="button" onclick={() => openHistory(asset)}>
+                      <span class="visually-hidden">{t('properties.valuations_named', { name: asset.name })}</span>
+                      {#if asset.value !== null && asset.value_date}
+                        <span class="value num">{amount(asset.value, asset.currency)}</span>
+                        <span class="sub muted num">{t('properties.value_as_of', { date: dateLabel(asset.value_date) })}</span>
+                      {:else}
+                        <span class="add-value"><Icon name="plus" size={14} stroke={2} />{t('properties.add_valuation')}</span>
+                      {/if}
+                    </button>
+                  </td>
                   <td class="num">{asset.purchase_date ? dateLabel(asset.purchase_date) : '–'}</td>
                   <td class="num num-col">{price(asset)}</td>
                   <td class="actions-col">
@@ -234,6 +347,76 @@
           <button class="btn primary" type="submit">{t('common.save')}</button>
         </div>
       </form>
+    </div>
+  </div>
+{/if}
+
+{#if history}
+  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeHistory()}>
+    <Toasts docked />
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="valuations-dialog-title">
+      <div class="history">
+        <h2 id="valuations-dialog-title">{t('properties.valuations_named', { name: history.asset.name })}</h2>
+        <p class="hint muted">{t('properties.valuations.hint')}</p>
+        <form
+          class="valuation-form"
+          aria-label={history.editing ? t('properties.valuations.edit') : t('properties.valuations.new')}
+          onsubmit={(e) => { e.preventDefault(); saveValuation(); }}
+        >
+          <div class="valuation-fields">
+            <label class="field">{t('properties.valuations.date')}<input class="input" type="date" bind:this={valuationDateInput} bind:value={history.dateText} required /></label>
+            <label class="field">{t('properties.valuations.value', { currency: history.asset.currency })}<input class="input num" bind:this={valuationValueInput} bind:value={history.valueText} use:amountMask inputmode="decimal" required /></label>
+          </div>
+          {#if historyError}<p class="error" role="alert">{historyError}</p>{/if}
+          <div class="valuation-buttons">
+            {#if history.editing}<button class="btn" type="button" onclick={startNewValuation}>{t('properties.valuations.cancel_edit')}</button>{/if}
+            <button class="btn primary" type="submit">{history.editing ? t('common.save') : t('common.add')}</button>
+          </div>
+        </form>
+        <section class="history-list" aria-labelledby="valuations-history-title">
+          <h3 id="valuations-history-title">{t('properties.valuations.history')}</h3>
+          {#if history.items.length === 0}
+            <p class="muted empty-history">{t('properties.valuations.empty')}</p>
+          {:else}
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{t('properties.valuations.date')}</th>
+                  <th scope="col"><span class="visually-hidden">{t('properties.kind')}</span></th>
+                  <th scope="col" class="num-col">{t('properties.value')}</th>
+                  <th scope="col" class="actions-col"><span class="visually-hidden">{t('properties.actions')}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each history.items as valuation (`${valuation.date}-${valuation.source}`)}
+                  <tr class:editing={valuation.source === 'manual' && history.editing === valuation.date}>
+                    <th scope="row" class="num date-cell">{dateLabel(valuation.date)}</th>
+                    <td>
+                      {#if valuation.source === 'capitalised'}
+                        <span class="badge">{t('properties.valuations.source.capitalised')}</span>
+                      {:else}
+                        <span class="muted">{t('properties.valuations.source.manual')}</span>
+                      {/if}
+                    </td>
+                    <td class="num num-col strong">{valuationAmount(valuation, history.asset.currency)}</td>
+                    <td class="actions-col">
+                      {#if valuation.source === 'manual'}
+                        <div class="actions">
+                          <button class="btn ghost icon-btn" type="button" aria-label={t('properties.valuations.edit_named', { date: dateLabel(valuation.date) })} title={t('common.edit')} onclick={() => editValuation(valuation)}><Icon name="edit" size={16} /></button>
+                          <button class="btn ghost icon-btn" type="button" aria-label={t('properties.valuations.delete_named', { date: dateLabel(valuation.date) })} title={t('common.delete')} onclick={() => deleteValuation(valuation)}><Icon name="trash" size={16} /></button>
+                        </div>
+                      {/if}
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          {/if}
+        </section>
+        <div class="dialog-actions">
+          <button class="btn" type="button" onclick={closeHistory}>{t('common.close')}</button>
+        </div>
+      </div>
     </div>
   </div>
 {/if}
@@ -305,6 +488,7 @@
   .table-card {
     padding: 0;
     overflow-x: auto;
+    container-type: inline-size;
   }
 
   table {
@@ -314,7 +498,7 @@
   }
 
   thead th {
-    padding: 12px 12px;
+    padding: 12px 8px;
     text-align: left;
     font-size: 12px;
     font-weight: 600;
@@ -332,7 +516,7 @@
 
   tbody td,
   tbody th {
-    padding: 10px 12px;
+    padding: 10px 8px;
     vertical-align: middle;
   }
 
@@ -350,7 +534,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    min-width: 0;
+    min-width: 100px;
   }
 
   .name {
@@ -388,6 +572,13 @@
     gap: 4px;
     justify-content: flex-end;
     white-space: nowrap;
+  }
+
+  @container (max-width: 760px) {
+    .actions {
+      flex-direction: column;
+      align-items: stretch;
+    }
   }
 
   .small-btn {
@@ -463,6 +654,142 @@
     font: inherit;
     font-size: 14px;
     resize: vertical;
+  }
+
+  .value-cell {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  .value-btn {
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    max-width: 100%;
+    padding: 6px;
+    margin-right: -6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    text-align: right;
+    cursor: pointer;
+  }
+
+  .value-btn:hover {
+    background: var(--accent-soft);
+  }
+
+  .value-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .value-btn .value {
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--line);
+    text-underline-offset: 3px;
+  }
+
+  .value-btn .sub {
+    white-space: nowrap;
+  }
+
+  .add-value {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent-ink);
+    white-space: nowrap;
+  }
+
+  .history {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .history h3 {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .history .hint {
+    margin: -6px 0 0;
+  }
+
+  .valuation-form {
+    gap: 10px;
+  }
+
+  .valuation-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .valuation-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .history-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .empty-history {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .history-list thead th:first-child,
+  .history-list .date-cell {
+    padding-left: 0;
+  }
+
+  .history-list .actions-col {
+    padding-right: 0;
+  }
+
+  .date-cell {
+    text-align: left;
+    font-weight: 400;
+  }
+
+  .strong {
+    font-weight: 700;
+  }
+
+  tr.editing {
+    background: var(--accent-soft);
+  }
+
+  .badge {
+    display: inline-flex;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    white-space: nowrap;
+  }
+
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
   }
 
   .dialog-actions {

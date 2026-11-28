@@ -100,7 +100,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-073 | Profile photo | S | Besides the Odi avatars and initials, a profile can use the user's own picture (choose an image file, crop to a circle, stored inside the profile so export/import keeps it); shown in the picker and the sidebar | Done |
 | BBB-031 | Mockups: Properties, Asset detail, Bills control | M | Screens drawn on the design canvas in "Sage" and accepted | Done |
 | BBB-032 | Assets management | M | With the Properties module on: add/edit/archive properties with kind, role (own use / rental), purchase date and price, notes | Done |
-| BBB-033 | Asset valuations | S | Valuation history per asset; latest value counts into net worth | In progress |
+| BBB-033 | Asset valuations | S | Valuation history per asset; latest value counts into net worth | In test |
 | BBB-034 | Asset field on transactions | M | Quick add and split lines get an optional "Property" field, visible only when the module is on and at least one asset exists; suggested from the last transaction with the same description | To do |
 | BBB-035 | Properties view | M | List of properties with this month's costs, income and result; own-use homes show monthly cost of living | To do |
 | BBB-036 | Asset detail page | L | Per property: category x month matrix, monthly P&L (rental), capex shown separately, yield (rental), cost comparison between properties | To do |

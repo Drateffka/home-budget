@@ -88,6 +88,12 @@ Rules enforced in `src-tauri/src/assets.rs` (BBB-032): name trimmed, required an
 | source | TEXT | `manual` / `capitalised` (from a capital expense line) |
 | | | PK (asset_id, date, source) |
 
+Rules (BBB-033, `src-tauri/src/assets.rs`): `manual` rows are entered by the user, at most one per asset and date; `capitalised` rows are amounts added by capital expense lines flagged "increases asset value" (BBB-037) and are increments, not full values.
+
+- **Asset value on day d** (`asset_value`) = the latest `manual` value dated on or before d, plus the `capitalised` amounts dated after that manual valuation and on or before d. A capitalised amount on the same date as a manual valuation is treated as included in it. With no manual valuation on or before d: the sum of capitalised amounts up to d. With no rows at all: no value (the asset adds nothing to net worth). The purchase price is not a valuation and no valuation is created automatically.
+- Commands: `list_asset_valuations(asset_id)` (all rows, newest first, manual before capitalised on the same date), `save_asset_valuation(asset_id, original_date, date, value)` (add when `original_date` is null, otherwise move/update that manual row), `delete_asset_valuation(asset_id, date)` (manual only, returns an undo token, BBB-026). `list_assets` returns `value` and `value_date` (the latest value over all dates and the date of the newest row it uses).
+- Errors: `not_found` (asset or manual valuation), `invalid_date` (not a real `YYYY-MM-DD`), `invalid_valuation_value` (negative), `valuation_date_taken` (another manual valuation on that date). Future dates are allowed; they count from their date on. Valuations of archived assets can still be edited. No schema change.
+
 Investment accounts get market-value updates in `account_valuations(account_id, date, value)`, which has the same shape.
 
 ### transactions
@@ -312,7 +318,7 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
   The amount still owed is the absolute value; the UI shows it as a positive number. The loan is archived automatically when the balance reaches 0.
 - **Net worth on day d**, in base currency (ADR-0010, ADR-0015):
   - `+` base valuations of all non-archived account balances, loans included (`lent` positive, `borrowed` negative);
-  - `+` the latest asset valuations dated on or before d;
+  - `+` asset value on day d (see asset_valuations) x `rate(asset currency, d)`, for assets not archived on d (`archived_at` empty or its date after d);
   - `-` remaining leasing obligations.
 - **Remaining leasing obligation on day d** = (instalments_total - instalments due by d) x instalment + buyout_amount; 0 after `ended_at`.
 - **Vehicle fuel consumption** (l/100 km) = litres of all fuel lines after a full-tank fill up to and including the next full-tank fill / km between their odometer readings x 100; average over the selected period.

@@ -53,7 +53,7 @@ pub struct UndoLog {
 }
 
 impl UndoLog {
-    fn push(&mut self, profile: &str, deleted: Deleted) -> u64 {
+    pub(crate) fn push(&mut self, profile: &str, deleted: Deleted) -> u64 {
         self.next += 1;
         self.entries.push(UndoEntry { token: self.next, profile: profile.to_string(), deleted });
         if self.entries.len() > UNDO_LIMIT {
@@ -66,7 +66,7 @@ impl UndoLog {
         Ok(self.entries.iter().position(|e| e.token == token && e.profile == profile).ok_or("undo_expired")?)
     }
 
-    fn undo(&mut self, conn: &mut Connection, profile: &str, token: u64) -> Res<&'static str> {
+    pub(crate) fn undo(&mut self, conn: &mut Connection, profile: &str, token: u64) -> Res<&'static str> {
         let index = self.position(profile, token)?;
         let result = restore(conn, &self.entries[index].deleted);
         if !matches!(&result, Err(e) if e == "undo_blocked") {
@@ -128,7 +128,12 @@ fn restore(conn: &mut Connection, deleted: &Deleted) -> Res<&'static str> {
     Ok(deleted.kind)
 }
 
-fn delete_with_undo(state: &State<Db>, remove: impl FnOnce(&mut Connection) -> Res<Deleted>) -> Res<u64> {
+pub(crate) fn deleted_rows(kind: &'static str, table: &'static str, columns: &[&str], values: Vec<Vec<Value>>) -> Deleted {
+    let rows = Rows { table, columns: columns.iter().map(|c| c.to_string()).collect(), values };
+    Deleted { kind, rows: vec![rows], occurrences: Vec::new() }
+}
+
+pub(crate) fn delete_with_undo(state: &State<Db>, remove: impl FnOnce(&mut Connection) -> Res<Deleted>) -> Res<u64> {
     let mut active = state.active.lock().map_err(err)?;
     let active = active.as_mut().ok_or("no_profile")?;
     let deleted = remove(&mut active.conn)?;
@@ -927,7 +932,7 @@ pub fn suggest(state: State<Db>, prefix: String) -> Res<Vec<Suggestion>> {
     })
 }
 
-fn net_worth(conn: &Connection, date: &str) -> rusqlite::Result<(i64, bool)> {
+pub(crate) fn net_worth(conn: &Connection, date: &str) -> rusqlite::Result<(i64, bool)> {
     let mut total = 0i64;
     let mut missing_rate = false;
     let mut stmt = conn.prepare("SELECT id, currency FROM accounts WHERE opening_date <= ?1")?;
@@ -941,14 +946,11 @@ fn net_worth(conn: &Connection, date: &str) -> rusqlite::Result<(i64, bool)> {
             None => {}
         }
     }
-    let mut stmt = conn.prepare(
-        "SELECT a.currency, (SELECT value FROM asset_valuations v WHERE v.asset_id = a.id AND v.date <= ?1 ORDER BY date DESC LIMIT 1)
-         FROM assets a WHERE a.archived_at IS NULL",
-    )?;
-    let assets: Vec<(String, Option<i64>)> =
+    let mut stmt = conn.prepare("SELECT id, currency FROM assets WHERE archived_at IS NULL OR substr(archived_at, 1, 10) > ?1")?;
+    let assets: Vec<(i64, String)> =
         stmt.query_map(params![date], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-    for (currency, value) in assets {
-        if let Some(value) = value {
+    for (id, currency) in assets {
+        if let Some((value, _)) = crate::assets::asset_value(conn, id, date)? {
             match db::rate_to_base(conn, &currency, date)? {
                 Some(rate) => total += (value as f64 * rate).round() as i64,
                 None => missing_rate = true,

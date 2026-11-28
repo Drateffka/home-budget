@@ -353,3 +353,16 @@ None of the first candidates were accepted. New candidates based on the owner's 
 ## 2026-11-28 - Retest of BBB-032 (tester)
 
 BBB-032 (properties management, 01d5f16) retested: `npm run check` 0 errors, `cargo test` 75/75, E2E `properties.spec.ts` 13/13 and `layout.spec.ts` 8/8. Error codes from `assets.rs` all have `error.*` keys in both languages. Status Done; PROP-13 (dark theme) stays in the owner's manual checks.
+
+## 2026-11-28 (BBB-033)
+
+- **Valuation history per property** in a dialog opened from the new "Wartość" / "Value" column of the properties list (the value cell is the button, so the row keeps two action buttons and fits 960x640). No detail page and no chart (BBB-036, BBB-070).
+- **Latest value rule:** the latest manual valuation dated on or before the day plus the capitalised amounts dated after it; same-day capitalised amounts count as included in the manual valuation; without a manual valuation, the sum of capitalised amounts; without rows, no value. Capitalised rows are increments (the accepted mockup shows "+18 500 zł"), so BBB-037 only has to insert them. Implemented once in `assets::asset_value` and used by both the list and `net_worth`.
+- **Net worth and archiving:** an archived asset now drops out of net worth from its archive date on (`date(archived_at) > d` keeps it), as the Assets panel acceptance criterion says, instead of from all dates. Months before the archive keep the asset.
+- **One manual valuation per date:** adding a second one on the same date, or moving one onto a taken date, is refused with `valuation_date_taken` instead of a silent overwrite. Value must be >= 0 (`invalid_valuation_value`); dates must be real `YYYY-MM-DD` (`invalid_date`); future dates are allowed.
+- **Delete with undo** (BBB-026) instead of a confirmation, because the existing undo log takes the deleted row as is; the undo fails with "This can no longer be undone." when a new valuation took the same date meanwhile.
+- **No automatic valuation from the purchase price:** a purchase price is history, not a current value. When a property has no valuations yet, the form opens prefilled with the purchase date and price so one click on "Add" records it.
+- Capitalised rows are listed read-only with the badge "Zwiększa wartość" / "Increases value"; they cannot be edited or deleted on this page.
+- No schema change.
+- **Layout fix after E2E (PROP-12, VAL-13):** the properties tables use 8 px cell padding, the name keeps at least 100 px, and when a table is narrower than 760 px (e.g. 960x640 beside the sidebar) the Edit and Archive buttons stack vertically, so long names and up to 9-digit amounts fit without horizontal scrolling.
+- E2E for BBB-033: VAL-01..13 in `e2e/properties.spec.ts` (BBB-032 tests adjusted for the Value column), properties spec 26/26 after the 960x640 fix; smoke and layout 14/14.
