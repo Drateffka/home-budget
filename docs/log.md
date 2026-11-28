@@ -166,3 +166,7 @@ None of the first candidates were accepted. New candidates based on the owner's 
 ## 2026-11-28 (TST-006)
 
 - **Planned-only categories:** `list_categories` also returns `plans` (number of budget plan rows referencing the category). Settings offers Delete only when a category has no transaction lines, no budget plans and no recurring rule templates; otherwise Archive and Merge, as for categories with transactions (merge keeps dropping the source category's plans). The usage label adds " · plan" / " · recurring" (pl: " · plan" / " · cykliczna") when the category has no lines but is used by a plan or a rule.
+
+## 2026-11-28 (TST-007)
+
+- **Unique account names:** `create_account` and `update_account` refuse a name that another account already has, compared after trimming and ignoring case (e.g. "PKO" and " pko "), with the error code `account_name_taken` ("An account with this name already exists." / "Konto o tej nazwie już istnieje."). Renaming an account to its own name (in any case) still works. The `UNIQUE` constraint on `accounts.name` stays as the last line of defence and its violation is mapped to the same code. Other user-facing `UNIQUE` constraints need no change: budget plans delete the existing row before inserting, tags are not used yet, categories have no `UNIQUE` constraint.

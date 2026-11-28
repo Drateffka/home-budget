@@ -78,92 +78,92 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 
 ## Phase 3: Stabilisation and distribution, v0.0.3
 
-| Key | Title | Size | Done when |
-|---|---|---|---|
-| BBB-023 | First push and tagged release | S | `v0.0.3` tag builds both installers in CI; the macOS app is installed on a family MacBook following the Gatekeeper steps |
-| BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first |
-| BBB-025 | Search across all months | S | Search in the Month view can switch to "all months" and shows the month of each result |
-| BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds |
-| BBB-027 | Polish installer | S | The Windows installer and uninstaller speak Polish (English selectable) |
-| BBB-028 | Account safeguards | S | Archiving an account with a non-zero balance warns; an account without transactions can be deleted |
-| BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) |
-| BBB-030 | Fixes from the v0.0.2 manual test | - | All TST items found in v0.0.2 are fixed or moved |
-| BBB-068 | Profiles | L | At start a Netflix-style picker shows profile tiles (avatar + name) and "Add profile"; each profile is a separate SQLite file (app data dir `profiles/<id>/budget.db`, registry `profiles.json` with id, name, avatar, created); the existing `budget.db` is migrated into the first profile; switch profile from the sidebar; option "show the picker on start" (default on; off = open the last profile); backups per profile (ADR-0019) |
-| BBB-071 | Success toasts | S | Successful actions (backup made, backup restored, CSV exported, NBP rates fetched, settings saved) show a visible toast for a few seconds, not only a small text line; errors stay visible until closed; one shared toast component, later reused by BBB-026 (undo) |
-| BBB-069 | Profile export, import and delete | M | Export a profile to a single file (`.bbb`, a SQLite copy); import such a file as a new profile (name editable); delete a profile only after a confirmation dialog in which the user types the profile name; deletion removes the profile file (a last backup is kept in the backups folder) |
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-023 | First push and tagged release | S | `v0.0.3` tag builds both installers in CI; the macOS app is installed on a family MacBook following the Gatekeeper steps | To do |
+| BBB-024 | Onboarding wizard | M | After the language: base currency, first accounts with opening balances, review of default categories; the app can be used without visiting Accounts first | To do |
+| BBB-025 | Search across all months | S | Search in the Month view can switch to "all months" and shows the month of each result | To do |
+| BBB-026 | Undo after delete | S | Deleting a transaction, account or category shows a toast with "Undo" for a few seconds | To do |
+| BBB-027 | Polish installer | S | The Windows installer and uninstaller speak Polish (English selectable) | To do |
+| BBB-028 | Account safeguards | S | Archiving an account with a non-zero balance warns; an account without transactions can be deleted | To do |
+| BBB-029 | Backup folder choice | S | Settings lets the owner pick the backup folder (e.g. OneDrive) | To do |
+| BBB-030 | Fixes from the v0.0.2 manual test | - | All TST items found in v0.0.2 are fixed or moved | To do |
+| BBB-068 | Profiles | L | At start a Netflix-style picker shows profile tiles (avatar + name) and "Add profile"; each profile is a separate SQLite file (app data dir `profiles/<id>/budget.db`, registry `profiles.json` with id, name, avatar, created); the existing `budget.db` is migrated into the first profile; switch profile from the sidebar; option "show the picker on start" (default on; off = open the last profile); backups per profile (ADR-0019) | To do |
+| BBB-071 | Success toasts | S | Successful actions (backup made, backup restored, CSV exported, NBP rates fetched, settings saved) show a visible toast for a few seconds, not only a small text line; errors stay visible until closed; one shared toast component, later reused by BBB-026 (undo) | In progress |
+| BBB-069 | Profile export, import and delete | M | Export a profile to a single file (`.bbb`, a SQLite copy); import such a file as a new profile (name editable); delete a profile only after a confirmation dialog in which the user types the profile name; deletion removes the profile file (a last backup is kept in the backups folder) | To do |
 
 ## Phase 4: Assets and properties, v0.1.0
 
-| Key | Title | Size | Done when |
-|---|---|---|---|
-| BBB-031 | Mockups: Properties, Asset detail, Bills control | M | Screens drawn on the design canvas in "Sage" and accepted |
-| BBB-032 | Assets management | M | With the Properties module on: add/edit/archive properties with kind, role (own use / rental), purchase date and price, notes |
-| BBB-033 | Asset valuations | S | Valuation history per asset; latest value counts into net worth |
-| BBB-034 | Asset field on transactions | M | Quick add and split lines get an optional "Property" field, visible only when the module is on and at least one asset exists; suggested from the last transaction with the same description |
-| BBB-035 | Properties view | M | List of properties with this month's costs, income and result; own-use homes show monthly cost of living |
-| BBB-036 | Asset detail page | L | Per property: category x month matrix, monthly P&L (rental), capex shown separately, yield (rental), cost comparison between properties |
-| BBB-037 | Capitalised capex | S | A capital expense on a rental property can be marked "increases value" and is added to its valuation |
-| BBB-038 | Filter by asset | S | Month view and dashboard can be filtered to one property |
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-031 | Mockups: Properties, Asset detail, Bills control | M | Screens drawn on the design canvas in "Sage" and accepted | To do |
+| BBB-032 | Assets management | M | With the Properties module on: add/edit/archive properties with kind, role (own use / rental), purchase date and price, notes | To do |
+| BBB-033 | Asset valuations | S | Valuation history per asset; latest value counts into net worth | To do |
+| BBB-034 | Asset field on transactions | M | Quick add and split lines get an optional "Property" field, visible only when the module is on and at least one asset exists; suggested from the last transaction with the same description | To do |
+| BBB-035 | Properties view | M | List of properties with this month's costs, income and result; own-use homes show monthly cost of living | To do |
+| BBB-036 | Asset detail page | L | Per property: category x month matrix, monthly P&L (rental), capex shown separately, yield (rental), cost comparison between properties | To do |
+| BBB-037 | Capitalised capex | S | A capital expense on a rental property can be marked "increases value" and is added to its valuation | To do |
+| BBB-038 | Filter by asset | S | Month view and dashboard can be filtered to one property | To do |
 
 ## Phase 5: Bills control, v0.2.0
 
-| Key | Title | Size | Done when |
-|---|---|---|---|
-| BBB-039 | Bill schedules | M | From a property page: "expect this bill" with category, frequency (monthly, every 2 months, quarterly, yearly), due day, expected amount or 12-month average |
-| BBB-040 | Bills board | M | Per property and period: paid / missing / unusual amount (over 20% from average); widget on the dashboard with what is missing this month |
-| BBB-041 | Bills from recurring transactions | S | A recurring transaction can be linked to a bill schedule so confirming it marks the bill as paid |
-| BBB-042 | Bill price trends | S | Chart of a bill over time per property (e.g. gas in flat 2 vs flat 3) |
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-039 | Bill schedules | M | From a property page: "expect this bill" with category, frequency (monthly, every 2 months, quarterly, yearly), due day, expected amount or 12-month average | To do |
+| BBB-040 | Bills board | M | Per property and period: paid / missing / unusual amount (over 20% from average); widget on the dashboard with what is missing this month | To do |
+| BBB-041 | Bills from recurring transactions | S | A recurring transaction can be linked to a bill schedule so confirming it marks the bill as paid | To do |
+| BBB-042 | Bill price trends | S | Chart of a bill over time per property (e.g. gas in flat 2 vs flat 3) | To do |
 
 ## Phase 6: Vehicles, v0.3.0
 
-| Key | Title | Size | Done when |
-|---|---|---|---|
-| BBB-043 | Vehicles module | M | With the module on: vehicles as assets (role vehicle), vehicle field on transactions; fuel defaults to the only vehicle |
-| BBB-044 | Fuel log | M | Fuel expenses get optional litres, odometer and "full tank"; consumption l/100 km and price per litre are computed |
-| BBB-045 | Vehicle page | M | Costs by category per month and year, cost per km, fuel charts |
-| BBB-046 | Vehicle reminders | M | Insurance, inspection, oil service, tyres by date and/or mileage; overdue and upcoming shown on the dashboard |
-| BBB-047 | Vehicle comparison | S | Two or more vehicles side by side: monthly cost, cost per km, consumption |
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-043 | Vehicles module | M | With the module on: vehicles as assets (role vehicle), vehicle field on transactions; fuel defaults to the only vehicle | To do |
+| BBB-044 | Fuel log | M | Fuel expenses get optional litres, odometer and "full tank"; consumption l/100 km and price per litre are computed | To do |
+| BBB-045 | Vehicle page | M | Costs by category per month and year, cost per km, fuel charts | To do |
+| BBB-046 | Vehicle reminders | M | Insurance, inspection, oil service, tyres by date and/or mileage; overdue and upcoming shown on the dashboard | To do |
+| BBB-047 | Vehicle comparison | S | Two or more vehicles side by side: monthly cost, cost per km, consumption | To do |
 
 ## Phase 7: Loans, leasing and net worth, v0.4.0
 
-| Key | Title | Size | Done when |
-|---|---|---|---|
-| BBB-048 | Loans view | M | Open loans in both directions with counterparty, remaining amount, last repayment, due date; settled loans archive themselves |
-| BBB-049 | Loan actions | S | "Repayment" shortcut (transfer pre-filled), interest as income/expense, "Write off" turns the rest into an expense |
-| BBB-050 | Leasing contracts | M | Contract on a vehicle (instalment, count, start, buyout); instalments as a recurring expense; remaining obligation on the vehicle page and in net worth |
-| BBB-051 | Net worth panel | M | Accounts + assets - liabilities, structure by type, history at month ends |
-| BBB-052 | Net worth change breakdown | M | Monthly change split into result, capex and valuation changes (assets, FX, investments) |
-| BBB-053 | Investment account valuations | S | Market value updates for brokerage/IKE accounts; contributions vs unrealised gain |
-| BBB-070 | Valuation history and capital gains/losses | M | Extends BBB-033 and BBB-053. Any asset (property, vehicle, gold, other) and any investment account (e.g. total value of shares) can get a value on a chosen date; value-over-time chart; unrealised gain/loss = latest value - cost basis (purchase price + capital outlays, or contributions for investment accounts); realised gain/loss when an asset is sold (sale price recorded); totals on the net worth panel |
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-048 | Loans view | M | Open loans in both directions with counterparty, remaining amount, last repayment, due date; settled loans archive themselves | To do |
+| BBB-049 | Loan actions | S | "Repayment" shortcut (transfer pre-filled), interest as income/expense, "Write off" turns the rest into an expense | To do |
+| BBB-050 | Leasing contracts | M | Contract on a vehicle (instalment, count, start, buyout); instalments as a recurring expense; remaining obligation on the vehicle page and in net worth | To do |
+| BBB-051 | Net worth panel | M | Accounts + assets - liabilities, structure by type, history at month ends | To do |
+| BBB-052 | Net worth change breakdown | M | Monthly change split into result, capex and valuation changes (assets, FX, investments) | To do |
+| BBB-053 | Investment account valuations | S | Market value updates for brokerage/IKE accounts; contributions vs unrealised gain | To do |
+| BBB-070 | Valuation history and capital gains/losses | M | Extends BBB-033 and BBB-053. Any asset (property, vehicle, gold, other) and any investment account (e.g. total value of shares) can get a value on a chosen date; value-over-time chart; unrealised gain/loss = latest value - cost basis (purchase price + capital outlays, or contributions for investment accounts); realised gain/loss when an asset is sold (sale price recorded); totals on the net worth panel | To do |
 
 ## Phase 8: Goals and reporting, v0.5.0
 
-| Key | Title | Size | Done when |
-|---|---|---|---|
-| BBB-054 | Goals | M | With the module on: goals with target, optional date and account; allocations; progress and "at this pace: done by" |
-| BBB-055 | Goal contributions in the budget | S | Planned monthly contributions per goal in the Budget view |
-| BBB-056 | Tags | S | Free tags on transactions (e.g. "holiday 2027"), filter and totals by tag |
-| BBB-057 | Reports | M | Year over year, category drill-down (click a chart to see transactions), custom date range |
-| BBB-058 | Forecast | M | Expected balance for the coming months from recurring transactions and bill schedules (open question 5) |
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-054 | Goals | M | With the module on: goals with target, optional date and account; allocations; progress and "at this pace: done by" | To do |
+| BBB-055 | Goal contributions in the budget | S | Planned monthly contributions per goal in the Budget view | To do |
+| BBB-056 | Tags | S | Free tags on transactions (e.g. "holiday 2027"), filter and totals by tag | To do |
+| BBB-057 | Reports | M | Year over year, category drill-down (click a chart to see transactions), custom date range | To do |
+| BBB-058 | Forecast | M | Expected balance for the coming months from recurring transactions and bill schedules (open question 5) | To do |
 
 ## Phase 9: Imports, v0.6.0
 
-| Key | Title | Size | Done when |
-|---|---|---|---|
-| BBB-059 | Bank CSV formats analysis | S | The owner's sample files analysed; one import profile per bank documented |
-| BBB-060 | CSV import wizard | L | File, column mapping (saved profile), preview, duplicates detection, import as a batch that can be undone |
-| BBB-061 | Import rules | M | Auto-category (and property/vehicle) by description; offered after a manual choice; managed in Settings |
-| BBB-062 | Import of the old Excel file | M | The owner's real anonymised Excel imports accounts, categories, transactions and plans |
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-059 | Bank CSV formats analysis | S | The owner's sample files analysed; one import profile per bank documented | To do |
+| BBB-060 | CSV import wizard | L | File, column mapping (saved profile), preview, duplicates detection, import as a batch that can be undone | To do |
+| BBB-061 | Import rules | M | Auto-category (and property/vehicle) by description; offered after a manual choice; managed in Settings | To do |
+| BBB-062 | Import of the old Excel file | M | The owner's real anonymised Excel imports accounts, categories, transactions and plans | To do |
 
 ## Phase 10: Release, v1.0.0
 
-| Key | Title | Size | Done when |
-|---|---|---|---|
-| BBB-063 | Performance check | S | 10 years of generated data: every screen opens in under a second |
-| BBB-064 | Accessibility and keyboard pass | S | All actions reachable by keyboard; contrast checked in both themes |
-| BBB-065 | In-app help | M | Short guide in Polish and English (first steps, modules, backups) |
-| BBB-066 | Updates | M | Decide and implement how family members get new versions (Tauri updater from GitHub Releases or manual) |
-| BBB-067 | Code signing decision | S | Decision recorded (stay unsigned or buy certificates) |
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-063 | Performance check | S | 10 years of generated data: every screen opens in under a second | To do |
+| BBB-064 | Accessibility and keyboard pass | S | All actions reachable by keyboard; contrast checked in both themes | To do |
+| BBB-065 | In-app help | M | Short guide in Polish and English (first steps, modules, backups) | To do |
+| BBB-066 | Updates | M | Decide and implement how family members get new versions (Tauri updater from GitHub Releases or manual) | To do |
+| BBB-067 | Code signing decision | S | Decision recorded (stay unsigned or buy certificates) | To do |
 
 ## Bugs
 
@@ -175,7 +175,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-004 | Deleting a category used by a recurring template silently breaks recurring transactions | 0.0.2 | 0.0.3 | In test |
 | TST-005 | Editing a transaction recaptures its exchange rate and changes history | 0.0.2 | 0.0.3 | In test |
 | TST-006 | Category with only a budget plan offers Delete, which then fails | 0.0.2 | 0.0.3 | In test |
-| TST-007 | Duplicate account name shows a raw database error | 0.0.2 | | In progress |
+| TST-007 | Duplicate account name shows a raw database error | 0.0.2 | 0.0.3 | In test |
 | TST-008 | Copy budget from previous month overwrites without confirmation | 0.0.2 | 0.0.3 | In test |
 | TST-009 | Quick-add dialog is taller than the window and needs scrolling | 0.0.2 | 0.0.3 | In test |
 

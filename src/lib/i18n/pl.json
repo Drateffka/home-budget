@@ -64,6 +64,7 @@
   "error.lines_sum_mismatch": "Suma pozycji nie zgadza się z kwotą.",
   "error.category_kind_mismatch": "Kategoria nie pasuje do rodzaju transakcji.",
   "error.name_required": "Podaj nazwę.",
+  "error.account_name_taken": "Konto o tej nazwie już istnieje.",
   "error.category_in_use": "Ta kategoria ma transakcje, plan lub transakcję cykliczną. Możesz ją zarchiwizować albo scalić z inną.",
   "error.loan_direction_required": "Wybierz kierunek pożyczki.",
   "error.invalid_rate": "Kurs musi być większy od zera.",

@@ -211,36 +211,65 @@ fn validate_account(input: &AccountInput) -> Res<()> {
     Ok(())
 }
 
+fn ensure_account_name_free(conn: &Connection, id: Option<i64>, name: &str) -> Res<()> {
+    let wanted = name.trim().to_lowercase();
+    let mut stmt = conn.prepare("SELECT id, name FROM accounts").map_err(err)?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))).map_err(err)?;
+    for row in rows {
+        let (other_id, other_name) = row.map_err(err)?;
+        if Some(other_id) != id && other_name.trim().to_lowercase() == wanted {
+            return Err("account_name_taken".into());
+        }
+    }
+    Ok(())
+}
+
+fn account_error(error: rusqlite::Error) -> String {
+    let text = error.to_string();
+    if text.contains("UNIQUE constraint failed: accounts.name") { "account_name_taken".into() } else { text }
+}
+
+fn write_account(conn: &Connection, id: Option<i64>, input: &AccountInput) -> Res<i64> {
+    validate_account(input)?;
+    ensure_account_name_free(conn, id, &input.name)?;
+    match id {
+        Some(id) => {
+            conn.execute(
+                "UPDATE accounts SET name = ?2, type = ?3, loan_direction = ?4, counterparty = ?5, due_date = ?6, currency = ?7,
+                        opening_balance = ?8, opening_date = ?9, notes = ?10 WHERE id = ?1",
+                params![
+                    id, input.name.trim(), input.account_type, input.loan_direction, input.counterparty, input.due_date,
+                    input.currency, input.opening_balance, input.opening_date, input.notes
+                ],
+            )
+            .map_err(account_error)?;
+            Ok(id)
+        }
+        None => {
+            conn.execute(
+                "INSERT INTO accounts (name, type, loan_direction, counterparty, due_date, currency, opening_balance, opening_date, notes, sort_order)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM accounts))",
+                params![
+                    input.name.trim(), input.account_type, input.loan_direction, input.counterparty, input.due_date,
+                    input.currency, input.opening_balance, input.opening_date, input.notes
+                ],
+            )
+            .map_err(account_error)?;
+            Ok(conn.last_insert_rowid())
+        }
+    }
+}
+
 #[tauri::command]
 pub fn create_account(state: State<Db>, input: AccountInput) -> Res<i64> {
-    validate_account(&input)?;
-    with_db(&state, |conn| {
-        conn.execute(
-            "INSERT INTO accounts (name, type, loan_direction, counterparty, due_date, currency, opening_balance, opening_date, notes, sort_order)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM accounts))",
-            params![
-                input.name.trim(), input.account_type, input.loan_direction, input.counterparty, input.due_date,
-                input.currency, input.opening_balance, input.opening_date, input.notes
-            ],
-        )?;
-        Ok(conn.last_insert_rowid())
-    })
+    let conn = state.conn.lock().map_err(err)?;
+    write_account(&conn, None, &input)
 }
 
 #[tauri::command]
 pub fn update_account(state: State<Db>, id: i64, input: AccountInput) -> Res<()> {
-    validate_account(&input)?;
-    with_db(&state, |conn| {
-        conn.execute(
-            "UPDATE accounts SET name = ?2, type = ?3, loan_direction = ?4, counterparty = ?5, due_date = ?6, currency = ?7,
-                    opening_balance = ?8, opening_date = ?9, notes = ?10 WHERE id = ?1",
-            params![
-                id, input.name.trim(), input.account_type, input.loan_direction, input.counterparty, input.due_date,
-                input.currency, input.opening_balance, input.opening_date, input.notes
-            ],
-        )?;
-        Ok(())
-    })
+    let conn = state.conn.lock().map_err(err)?;
+    write_account(&conn, Some(id), &input).map(|_| ())
 }
 
 #[tauri::command]
@@ -1086,6 +1115,46 @@ mod tests {
         conn.execute("INSERT INTO budgets (month, category_id, planned) VALUES ('2026-02', ?1, 30000)", params![food]).unwrap();
         copy_budget_plan(&mut conn, "2026-02", "2026-03").unwrap();
         assert_eq!(planned(&conn, "2026-03"), Some(30000));
+    }
+
+    fn account_input(name: &str) -> AccountInput {
+        AccountInput {
+            name: name.into(),
+            account_type: "current".into(),
+            loan_direction: None,
+            counterparty: None,
+            due_date: None,
+            currency: "PLN".into(),
+            opening_balance: 0,
+            opening_date: "2026-01-01".into(),
+            notes: String::new(),
+        }
+    }
+
+    #[test]
+    fn duplicate_account_name_is_rejected_ignoring_case_and_spaces() {
+        let conn = setup();
+        assert_eq!(write_account(&conn, None, &account_input("PKO")).unwrap_err(), "account_name_taken");
+        assert_eq!(write_account(&conn, None, &account_input(" pko ")).unwrap_err(), "account_name_taken");
+        let id = write_account(&conn, None, &account_input("mBank")).unwrap();
+        assert!(id > 3);
+    }
+
+    #[test]
+    fn rename_to_existing_account_name_is_rejected_but_own_name_works() {
+        let conn = setup();
+        assert_eq!(write_account(&conn, Some(2), &account_input("Pko")).unwrap_err(), "account_name_taken");
+        write_account(&conn, Some(1), &account_input(" pko ")).unwrap();
+        let name: String = conn.query_row("SELECT name FROM accounts WHERE id = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(name, "pko");
+        write_account(&conn, Some(2), &account_input("Revolut")).unwrap();
+    }
+
+    #[test]
+    fn unique_violation_on_account_name_maps_to_code() {
+        let conn = setup();
+        let error = conn.execute("INSERT INTO accounts (name, type, currency, opening_date) VALUES ('PKO', 'current', 'PLN', '2026-01-01')", []).unwrap_err();
+        assert_eq!(account_error(error), "account_name_taken");
     }
 
     #[test]
