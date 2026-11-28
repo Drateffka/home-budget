@@ -357,14 +357,13 @@
     </div>
 
     <div class="foot">
-      <span class="hint">{t('tx.shortcut')}</span>
       <div class="actions">
         {#if editing}
           <button class="btn danger" type="button" onclick={removeTransaction}><Icon name="trash" size={16} />{t('common.delete')}</button>
         {:else}
-          <button class="btn" type="button" title="Ctrl+Enter" onclick={() => save(true)}>{t('tx.save_next')}</button>
+          <button class="btn" type="button" aria-keyshortcuts="Control+Enter" onclick={() => save(true)}>{t('tx.save_next')} <span class="key" aria-hidden="true">(Ctrl+Enter)</span></button>
         {/if}
-        <button class="btn primary" type="button" title="Enter" onclick={() => save(false)} disabled={saving}>{t('common.save')}</button>
+        <button class="btn primary" type="button" aria-keyshortcuts="Enter" onclick={() => save(false)} disabled={saving}>{t('common.save')} <span class="key" aria-hidden="true">(Enter)</span></button>
       </div>
     </div>
   </div>
@@ -423,16 +422,16 @@
   .foot {
     flex: none;
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: center;
     gap: 12px;
     padding: 14px 24px 18px;
     border-top: 1px solid var(--line);
   }
 
-  .foot .hint {
-    min-width: 0;
-    text-wrap: balance;
+  .key {
+    font-weight: 500;
+    opacity: 0.75;
   }
 
   .actions {
