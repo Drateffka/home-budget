@@ -381,3 +381,7 @@ BBB-033 (property valuations, 1d1a70c) retested: `npm run check` 0 errors, `carg
 - No schema change.
 - Coordinator defaults for the developer's open questions (owner away): the property suggestion fills in only when a description suggestion is picked, like the category; new split lines start with no property; property names in the month search go with BBB-038; the Vehicles module decides later whether it reuses this field.
 - E2E for BBB-034: PASSET-01..13 in `e2e/asset-field.spec.ts` 13/13 after fixing the missing space before " · " in the month row; transactions 19/19, layout 8/8, search 7/7, properties 26/26. A pre-existing Esc issue in Quick add found on the way is TST-022.
+
+## 2026-11-29 - Retest of BBB-034 (tester)
+
+BBB-034 (property field on transactions, c79e26e) retested: `npm run check` 0 errors, `cargo test` 84/84, E2E `asset-field.spec.ts` 13/13, `transactions.spec.ts` 19/19, `search.spec.ts` 7/7. The new error codes `unknown_asset` and `asset_archived` are translated in both languages. Status Done; PASSET-14 (dark theme) goes to the owner's manual checks. TST-022 row corrected: found in 0.0.3 (the current version), "Fixed in" empty until fixed.

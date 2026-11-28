@@ -101,8 +101,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-031 | Mockups: Properties, Asset detail, Bills control | M | Screens drawn on the design canvas in "Sage" and accepted | Done |
 | BBB-032 | Assets management | M | With the Properties module on: add/edit/archive properties with kind, role (own use / rental), purchase date and price, notes | Done |
 | BBB-033 | Asset valuations | S | Valuation history per asset; latest value counts into net worth | Done |
-| BBB-034 | Asset field on transactions | M | Quick add and split lines get an optional "Property" field, visible only when the module is on and at least one asset exists; suggested from the last transaction with the same description | In test |
-| BBB-035 | Properties view | M | List of properties with this month's costs, income and result; own-use homes show monthly cost of living | To do |
+| BBB-034 | Asset field on transactions | M | Quick add and split lines get an optional "Property" field, visible only when the module is on and at least one asset exists; suggested from the last transaction with the same description | Done |
+| BBB-035 | Properties view | M | List of properties with this month's costs, income and result; own-use homes show monthly cost of living | In progress |
 | BBB-036 | Asset detail page | L | Per property: category x month matrix, monthly P&L (rental), capex shown separately, yield (rental), cost comparison between properties | To do |
 | BBB-037 | Capitalised capex | S | A capital expense on a rental property can be marked "increases value" and is added to its valuation | To do |
 | BBB-038 | Filter by asset | S | Month view and dashboard can be filtered to one property | To do |
@@ -192,7 +192,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-019 | "Exchange rates" sits inside the CSV export section of Settings | 0.0.3 | 0.0.3 | Done |
 | TST-020 | KPI bar wraps into two rows when the net worth value is long | 0.0.3 | 0.0.3 | Done |
 | TST-021 | Help tour footer sometimes ends below the dialog in Polish at 960x640 | 0.0.3 | 0.1.0 | Done |
-| TST-022 | Esc does not close Quick add after focus leaves the dialog | 0.1.0 | 0.1.0 | To do |
+| TST-022 | Esc does not close Quick add after focus leaves the dialog | 0.0.3 |  | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
