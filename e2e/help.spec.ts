@@ -179,8 +179,12 @@ async function expectInViewport(page: Page, locator: Locator) {
 }
 
 async function expectInside(inner: Locator, outer: Locator) {
-  const a = (await inner.boundingBox())!;
-  const b = (await outer.boundingBox())!;
+  const container = (await outer.elementHandle())!;
+  const [a, b] = await inner.evaluate((element, other) => {
+    const box = (rect: DOMRect) => ({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
+    return [box(element.getBoundingClientRect()), box((other as Element).getBoundingClientRect())];
+  }, container);
+  await container.dispose();
   expect(a.x).toBeGreaterThanOrEqual(b.x - 0.5);
   expect(a.y).toBeGreaterThanOrEqual(b.y - 0.5);
   expect(a.x + a.width).toBeLessThanOrEqual(b.x + b.width + 0.5);

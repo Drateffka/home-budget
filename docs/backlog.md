@@ -191,7 +191,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-018 | Quick-add shortcut hint wraps in the middle of "Ctrl+Enter adds another" | 0.0.3 | 0.0.3 | Done |
 | TST-019 | "Exchange rates" sits inside the CSV export section of Settings | 0.0.3 | 0.0.3 | Done |
 | TST-020 | KPI bar wraps into two rows when the net worth value is long | 0.0.3 | 0.0.3 | Done |
-| TST-021 | Help tour footer sometimes ends below the dialog in Polish at 960x640 | 0.0.3 | | To do |
+| TST-021 | Help tour footer sometimes ends below the dialog in Polish at 960x640 | 0.0.3 | | In test |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
