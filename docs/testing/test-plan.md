@@ -98,6 +98,7 @@ Test data sets:
 | ACC-22 | P2 | E2E | BBB-028. New account without transactions | Card shows "Delete", no "Archive"; Cancel on the confirm keeps it; OK deletes it ("Account Spare deleted."), no "Show archived", net worth and quick-add accounts without it |
 | ACC-23 | P1 | E2E | BBB-028. Archive PKO (balance 900,00 after an expense) | "Archive" shown, no "Delete"; confirm "PKO has a balance of ...900.00. Archive anyway? Archived accounts still count in history but are hidden from lists."; Cancel: not archived, no toast; OK: "Account PKO archived.", hidden, "Show archived (1)"; Restore: "Account PKO restored." |
 | ACC-24 | P2 | E2E | BBB-028. Account with a transaction and balance 0,00, Archive, then Restore | No confirmation; "Account Wallet archived."; hidden; Restore gives "Account Wallet restored." and it is back in quick add |
+| ACC-25 | P2 | E2E | TST-014. Delete unused account "PKO", create "pko", Undo on the first toast | "This can no longer be undone.", no "Restored."; exactly one account named pko in any case ("pko"); net worth unchanged |
 
 ### 5.3 Categories (BBB-011)
 
@@ -147,6 +148,7 @@ Test data sets:
 | TX-25b | P2 | E2E | BBB-026. Cancel the delete confirmation | Transaction kept, no "Transaction deleted." toast |
 | TX-26 | P2 | E2E | BBB-026. Delete a transaction and do not undo | Toast with "Undo" still there after 6 s, gone within 11 s; transaction stays deleted after navigating |
 | TX-27 | P2 | E2E | BBB-026. Delete a transaction, "Switch profile", open the same profile | Undo no longer possible (toast gone, or Undo gives "This can no longer be undone."); transaction stays deleted |
+| TX-28 | P1 | E2E | TST-013. Category "Cinema" with transaction T; delete T, delete "Cinema" in Settings; Undo on T's toast; Undo on the category toast; Undo on the error toast | Error toast "Restore the deleted category or account first, then try again." with its own Undo, no "Restored."; category restored ("Restored."); retry restores T with category Cinema and the net worth |
 
 ### 5.5 Split lines (BBB-017, ADR-0007)
 
@@ -205,6 +207,9 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | MON-12 | P2 | E2E | BBB-025. Kind filters on All months results | Counts from the results (All 4, Expenses 3, Income 1, Transfers 0); Income shows only the income row under its month |
 | MON-13 | P3 | E2E | BBB-025. All months with an empty query | Hint "Type a description, category, account or amount to search all months."; no rows |
 | MON-14 | P2 | E2E | BBB-025. Click an All months result from another month, edit and save | "Edit transaction" with its description, amount and date; after saving, the results show the new description and All months stays selected |
+| MON-15 | P2 | E2E | TST-015. All months with results for "birthday"; `search_transactions` made to fail (`no_profile`, `window.fetch` wrapped in the page); type "żabka"; restore `fetch`, type "kiosk" and "żabka" | Error toast "No profile is open. Choose a profile first."; previous results stay (not blank, no "Nothing matches"); later searches show their results |
+| MON-15b | P3 | E2E | TST-015. As MON-15 with the first search failing | Error toast; after restoring `fetch` the next search shows results |
+| MON-16 | P2 | E2E | TST-015. `list_transactions` made to fail; Previous month; restore `fetch`, navigate the months | Error toast "No profile is open. Choose a profile first."; previously loaded rows stay; next loads show the right months' rows |
 
 ### 5.8 Budget (BBB-014)
 
@@ -250,6 +255,8 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | BAK-10 | P1 | E2E | BBB-029. Settings > Backups, group "Backup folder" (`BBB_E2E_DIALOG_PATH` = a new folder): Change folder… with copy on; add a transaction; Back up now; Use default folder with copy off; Change folder… again; restore a copied backup | Default path `<BBB_DATA_DIR>\Bad Boy Budget\backups\<id>` marked "(default)", no "Use default folder", copy checked; change: "Backups will be saved in: <path>. Copied N existing backups.", originals unchanged in the default folder, list shows the new folder; backup written only to the new folder; back to default: toast without "Copied", nothing copied, list from the default folder; restore from the custom folder works (transaction gone, `-before-restore` in the custom folder) |
 | BAK-11 | P2 | E2E | BBB-029. Change folder… to a path whose parent is a file | Error toast "Cannot save files in this folder. Choose another one."; path still the default (also after a restart); Back up now still writes to the default folder |
 | BAK-12 | P1 | E2E | BBB-029. Custom folder holding `notes.txt`, `photo.db`, `backup-manual.db`, `backup-2020-01-01.db`, `old-backup-...db` and 30 app-named old backups; change to it, Back up now | Exactly 30 app backups kept, the oldest app-named ones removed; other files untouched and never listed; list shows 30 entries |
+| BAK-13 | P1 | E2E | TST-011. Profiles "My budget" and "Jan" both choose the same custom folder `OneDrive\Budget`; 30 old app-named backups seeded in Jan's subfolder; Back up now in each; restore in "My budget" | Files land in `<custom>\<profile id>\` (none directly in `<custom>`); each Settings list shows only its own subfolder; "My budget"'s backup leaves Jan's 30 files untouched, Jan's backup prunes only his subfolder to 30; restoring in "My budget" writes `-before-restore` in its own subfolder, Jan's files and data (account, transactions) unchanged |
+| BAK-14 | P1 | E2E | TST-012. Custom folder chosen; close the app, delete today's backups, replace the custom folder with a plain file; reopen the profile (has an account); then recreate the folder and reopen Settings | One new backup in the default `backups\<id>`; persistent warning toast (`.toast.warning`, role alert) "The backup folder <custom>\<id> is not available. Today's backup was saved in the default folder <default>." still shown after 6 s; Settings shows the effective path and `backup-folder-unavailable` with the documented text; after the folder is back the warning line is gone |
 
 ### 5.11 CSV export (BBB-020)
 

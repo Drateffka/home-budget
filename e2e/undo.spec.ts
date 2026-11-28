@@ -163,3 +163,61 @@ test('CAT-11 deleting a category in Settings offers Undo, which brings the categ
   const gifts = quickAdd(page).getByRole('button', { name: 'Gifts', exact: true }).or(quickAdd(page).getByLabel('Other categories').locator('option', { hasText: /^Gifts$/ }));
   await expect(gifts.first()).toBeAttached();
 });
+
+test('TX-28 Undo of a transaction whose category was deleted after it is blocked, kept, and works after the category is restored (TST-013)', async ({ page }) => {
+  await startWithAccount(page, { name: 'PKO', balance: '1000' });
+  await goTo(page, 'Settings');
+  await page.getByLabel('Category name').fill('Cinema');
+  await page.getByRole('button', { name: 'New category' }).click();
+  await expect(categoryRow(page, 'Cinema')).toBeVisible();
+  await addTransaction(page, { amount: '30', category: 'Cinema', description: 'Movie night' });
+  answerDialogs(page);
+
+  await deleteTransaction(page, 'Movie night');
+  const txToast = statusToast(page, 'Transaction deleted.');
+  await expect(txToast).toBeVisible();
+  await goTo(page, 'Settings');
+  await page.getByRole('button', { name: 'Delete: Cinema', exact: true }).click();
+  const catToast = statusToast(page, 'Category Cinema deleted.');
+  await expect(catToast).toBeVisible();
+  await expect(categoryRow(page, 'Cinema')).toHaveCount(0);
+
+  await txToast.getByRole('button', { name: 'Undo', exact: true }).click();
+  const blocked = page.getByRole('alert').filter({ hasText: 'Restore the deleted category or account first, then try again.' });
+  await expect(blocked).toBeVisible();
+  await expect(blocked.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+  await expect(statusToast(page, 'Restored.')).toHaveCount(0);
+
+  await catToast.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(statusToast(page, 'Restored.')).toBeVisible();
+  await expect(categoryRow(page, 'Cinema')).toBeVisible();
+
+  await blocked.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(blocked).toHaveCount(0);
+  await expect(statusToast(page, 'Restored.').first()).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await goTo(page, 'Month');
+  await expect(page.getByRole('button', { name: /Movie night/ })).toContainText('Cinema');
+  await expect(page.getByRole('button', { name: /Movie night/ })).toContainText('30.00');
+  await expect(kpi(page, 'Net worth')).toContainText('970');
+});
+
+test('ACC-25 Undo of a deleted account after an account with the same name in another letter case was created says it can no longer be undone (TST-014)', async ({ page }) => {
+  await startWithAccount(page, { name: 'Main', balance: '1000' });
+  await createAccount(page, { name: 'PKO', balance: '50' });
+  await expect(accountCard(page, 'PKO')).toBeVisible();
+  answerDialogs(page);
+  await accountCard(page, 'PKO').getByRole('button', { name: 'Delete' }).click();
+  const toast = statusToast(page, 'Account PKO deleted.');
+  await expect(toast).toBeVisible();
+  await createAccount(page, { name: 'pko' });
+  await expect(page.getByRole('form', { name: 'New account' })).toBeHidden();
+  await expect(accountCard(page, 'pko')).toHaveCount(1);
+  await toast.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'This can no longer be undone.' })).toBeVisible();
+  await expect(statusToast(page, 'Restored.')).toHaveCount(0);
+  await expect(page.locator('.card.account strong', { hasText: /^pko$/i })).toHaveCount(1);
+  await expect(accountCard(page, 'PKO')).toHaveCount(0);
+  await expect(accountCard(page, 'pko')).toHaveCount(1);
+  await expect(kpi(page, 'Net worth')).toContainText('1,000');
+});

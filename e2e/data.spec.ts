@@ -1,9 +1,9 @@
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, expect } from './fixtures';
 import type { App } from './fixtures';
 import type { Page } from '@playwright/test';
-import { addTransaction, createAccount, firstOfMonth, goTo, kpi, openProfileAfterRestart, profileFolder, quickAdd, startApp, startWithAccount } from './helpers';
+import { addTransaction, createAccount, firstOfMonth, goTo, kpi, lastProfile, openProfile, openProfileAfterRestart, profileFolder, quickAdd, skipOnboarding, startApp, startWithAccount } from './helpers';
 
 async function setPlan(page: Page, category: string, value: string) {
   const field = page.getByLabel(`Plan: ${category}`, { exact: true });
@@ -247,11 +247,12 @@ async function startWithBackupsAndDialogPath(app: App, dialogPath: string) {
   await goTo(app.page, 'Settings');
 }
 
-test('BAK-10 backup folder: default path, change with copy, back up and restore there, back to default (BBB-029)', async ({ app }) => {
-  const custom = app.file('OneDrive', 'Budget backups');
-  await startWithBackupsAndDialogPath(app, custom);
+test('BAK-10 backup folder: default path, change with copy into <chosen>/<profile id>, back up and restore there, back to default (BBB-029, TST-011)', async ({ app }) => {
+  const chosen = app.file('OneDrive', 'Budget backups');
+  await startWithBackupsAndDialogPath(app, chosen);
   const page = app.page;
   const defaultDir = profileFolder(app, 'backups');
+  const custom = join(chosen, lastProfile(app).id);
   const group = backupFolderGroup(page);
   const shownPath = page.getByTestId('backup-folder-path');
   await expect(shownPath).toHaveText(defaultDir);
@@ -270,6 +271,7 @@ test('BAK-10 backup folder: default path, change with copy, back up and restore 
   await expect(group).not.toContainText('(default)');
   await expect(group.getByRole('button', { name: 'Use default folder' })).toBeVisible();
   expect(appBackups(custom)).toEqual(originals);
+  expect(appBackups(chosen)).toEqual([]);
   expect(sizes(defaultDir)).toEqual(originalSizes);
   await expect(page.locator('.backup')).toHaveCount(originals.length);
 
@@ -278,6 +280,7 @@ test('BAK-10 backup folder: default path, change with copy, back up and restore 
   await expect(page.getByRole('status').filter({ hasText: new RegExp(`Backup saved: ${escapeRegExp(custom)}\\\\backup-\\d{4}-\\d{2}-\\d{2}-\\d{6}\\.db`) })).toBeVisible();
   await expect(page.locator('.backup')).toHaveCount(originals.length + 1);
   expect(appBackups(custom)).toHaveLength(originals.length + 1);
+  expect(appBackups(chosen)).toEqual([]);
   expect(sizes(defaultDir)).toEqual(originalSizes);
 
   await copy.uncheck();
@@ -299,6 +302,7 @@ test('BAK-10 backup folder: default path, change with copy, back up and restore 
   await page.locator('.backup', { hasText: originals[originals.length - 1] }).getByRole('button', { name: 'Restore' }).click();
   await expect(page.getByRole('status').filter({ hasText: `Backup ${originals[originals.length - 1]} restored.` })).toBeVisible();
   expect(appBackups(custom).filter((name) => name.endsWith('-before-restore.db'))).toHaveLength(1);
+  expect(appBackups(chosen)).toEqual([]);
   expect(sizes(defaultDir)).toEqual(originalSizes);
   await goTo(page, 'Month');
   await expect(page.getByRole('button', { name: /After backup/ })).toHaveCount(0);
@@ -329,12 +333,13 @@ test('BAK-11 an unwritable backup folder shows an error and keeps the current fo
   await expect(app.page.getByTestId('backup-folder-path')).toHaveText(defaultDir);
 });
 
-test('BAK-12 a custom backup folder lists and prunes only the app backups, other files stay (BBB-029)', async ({ app }) => {
-  const custom = app.file('Shared');
-  mkdirSync(custom, { recursive: true });
-  await startWithBackupsAndDialogPath(app, custom);
+test('BAK-12 a custom backup folder lists and prunes only the app backups, other files stay (BBB-029, TST-011)', async ({ app }) => {
+  const chosen = app.file('Shared');
+  await startWithBackupsAndDialogPath(app, chosen);
   const page = app.page;
   const defaultDir = profileFolder(app, 'backups');
+  const custom = join(chosen, lastProfile(app).id);
+  mkdirSync(custom, { recursive: true });
   const sample = join(defaultDir, appBackups(defaultDir)[0]);
   const foreign = ['notes.txt', 'photo.db', 'backup-manual.db', 'backup-2020-01-01.db', 'old-backup-2020-01-01-000000.db'];
   for (const name of foreign) copyFileSync(sample, join(custom, name));
@@ -362,4 +367,155 @@ test('BAK-12 a custom backup folder lists and prunes only the app backups, other
   if (await showAll.count()) await showAll.click();
   await expect(page.locator('.backup')).toHaveCount(30);
   for (const name of foreign) await expect(page.locator('.backup', { hasText: name })).toHaveCount(0);
+});
+
+async function switchToNewProfile(page: Page, name: string) {
+  await page.getByRole('navigation').getByRole('button', { name: 'Switch profile' }).click();
+  await page.getByRole('button', { name: 'Add profile', exact: true }).click();
+  const dialog = page.getByRole('form', { name: 'New profile' });
+  await dialog.getByLabel('Profile name').fill(name);
+  await dialog.getByRole('radio', { name: 'English', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Create profile' }).click();
+  await expect(dialog).toBeHidden();
+  await skipOnboarding(page);
+  await page.getByRole('form', { name: 'New account' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('form', { name: 'New account' })).toBeHidden();
+}
+
+async function switchTo(page: Page, name: string) {
+  await page.getByRole('navigation').getByRole('button', { name: 'Switch profile' }).click();
+  await openProfile(page, name);
+}
+
+async function listedBackups(page: Page, count: number) {
+  const showAll = page.getByRole('button', { name: /^Show all/ });
+  if (count > 5) await showAll.click();
+  await expect(page.locator('.backup')).toHaveCount(count);
+  return (await page.locator('.backup').allInnerTexts()).join('\n');
+}
+
+test('BAK-13 two profiles sharing one custom backup folder list, prune and restore only their own backups (TST-011)', async ({ app }) => {
+  test.setTimeout(120_000);
+  const shared = app.file('OneDrive', 'Budget');
+  await startWithAccount(app.page, { name: 'PKO', balance: '1000' });
+  await addTransaction(app.page, { amount: '12', category: 'Food', description: 'Anna bread' });
+  const anna = lastProfile(app);
+  app.env.BBB_E2E_DIALOG_PATH = shared;
+  await app.restart();
+  await openProfileAfterRestart(app);
+  const page = app.page;
+  const annaDefault = profileFolder(app, 'backups', anna.id);
+  await expect.poll(() => (existsSync(annaDefault) ? appBackups(annaDefault).length : 0)).toBe(1);
+  await goTo(page, 'Settings');
+  await backupFolderGroup(page).getByRole('button', { name: 'Change folder…' }).click();
+  const annaDir = join(shared, anna.id);
+  await expect(page.getByTestId('backup-folder-path')).toHaveText(annaDir);
+  expect(appBackups(annaDir)).toHaveLength(1);
+
+  await switchToNewProfile(page, 'Jan');
+  const jan = lastProfile(app);
+  expect(jan.id).not.toBe(anna.id);
+  const janDir = join(shared, jan.id);
+  mkdirSync(janDir, { recursive: true });
+  const sample = join(annaDefault, appBackups(annaDefault)[0]);
+  const fakes = Array.from({ length: 30 }, (_, i) => `backup-2020-01-01-0000${String(i).padStart(2, '0')}.db`);
+  for (const name of fakes) copyFileSync(sample, join(janDir, name));
+
+  await switchTo(page, 'My budget');
+  await goTo(page, 'Settings');
+  await expect(page.getByTestId('backup-folder-path')).toHaveText(annaDir);
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(page.getByRole('status').filter({ hasText: new RegExp(`Backup saved: ${escapeRegExp(annaDir)}\\\\backup-`) })).toBeVisible();
+  const annaFiles = appBackups(annaDir);
+  expect(annaFiles).toHaveLength(2);
+  expect(appBackups(janDir)).toEqual(fakes);
+  const annaList = await listedBackups(page, 2);
+  for (const name of annaFiles) expect(annaList).toContain(name);
+  expect(annaList).not.toContain('backup-2020-01-01');
+
+  await switchTo(page, 'Jan');
+  await goTo(page, 'Accounts & rates');
+  await createAccount(page, { name: 'mBank', balance: '50' });
+  await expect(page.getByRole('form', { name: 'New account' })).toBeHidden();
+  await addTransaction(page, { amount: '7', category: 'Food', description: 'Jan coffee' });
+  await goTo(page, 'Settings');
+  await backupFolderGroup(page).getByRole('button', { name: 'Change folder…' }).click();
+  await expect(page.getByTestId('backup-folder-path')).toHaveText(janDir);
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(page.getByRole('status').filter({ hasText: new RegExp(`Backup saved: ${escapeRegExp(janDir)}\\\\backup-`) })).toBeVisible();
+  const janFiles = appBackups(janDir);
+  expect(janFiles).toHaveLength(30);
+  expect(janFiles).not.toContain(fakes[0]);
+  expect(appBackups(annaDir)).toEqual(annaFiles);
+  expect(appBackups(shared)).toEqual([]);
+  const janList = await listedBackups(page, 30);
+  for (const name of annaFiles) expect(janList).not.toContain(name);
+
+  await switchTo(page, 'My budget');
+  await addTransaction(page, { amount: '99', category: 'Food', description: 'Anna after' });
+  await goTo(page, 'Settings');
+  const annaBackupNow = annaFiles[annaFiles.length - 1];
+  const janBefore = sizes(janDir);
+  page.once('dialog', (d) => d.accept());
+  await page.locator('.backup', { hasText: annaBackupNow }).getByRole('button', { name: 'Restore' }).click();
+  await expect(page.getByRole('status').filter({ hasText: `Backup ${annaBackupNow} restored.` })).toBeVisible();
+  expect(appBackups(annaDir).filter((name) => name.endsWith('-before-restore.db'))).toHaveLength(1);
+  expect(sizes(janDir)).toEqual(janBefore);
+  await goTo(page, 'Month');
+  await expect(page.getByRole('button', { name: /Anna bread/ })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /Anna after/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Jan coffee/ })).toHaveCount(0);
+
+  await switchTo(page, 'Jan');
+  await goTo(page, 'Month');
+  await expect(page.getByRole('button', { name: /Jan coffee/ })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /Anna bread/ })).toHaveCount(0);
+  await goTo(page, 'Accounts & rates');
+  await expect(page.locator('.card.account')).toHaveCount(1);
+  await expect(page.locator('.card.account', { hasText: 'mBank' })).toBeVisible();
+});
+
+test('BAK-14 an unavailable custom folder: the daily backup goes to the default folder, a warning stays, Settings shows it until the folder is back (TST-012)', async ({ app }) => {
+  const chosen = app.file('Removable', 'Budget');
+  await startWithAccount(app.page);
+  const profile = lastProfile(app);
+  const defaultDir = profileFolder(app, 'backups', profile.id);
+  const custom = join(chosen, profile.id);
+  app.env.BBB_E2E_DIALOG_PATH = chosen;
+  await app.restart();
+  await openProfileAfterRestart(app);
+  await goTo(app.page, 'Settings');
+  await backupFolderGroup(app.page).getByRole('button', { name: 'Change folder…' }).click();
+  await expect(app.page.getByTestId('backup-folder-path')).toHaveText(custom);
+  await expect(app.page.getByTestId('backup-folder-unavailable')).toHaveCount(0);
+
+  await app.close();
+  for (const name of readdirSync(defaultDir)) rmSync(join(defaultDir, name));
+  rmSync(chosen, { recursive: true, force: true });
+  writeFileSync(chosen, 'not a folder');
+  await app.launch();
+  await openProfileAfterRestart(app);
+  const page = app.page;
+
+  await expect.poll(() => appBackups(defaultDir).length).toBe(1);
+  const warning = page.locator('.toast.warning');
+  await expect(warning).toHaveCount(1);
+  await expect(warning).toHaveAttribute('role', 'alert');
+  await expect(warning).toContainText(`The backup folder ${custom} is not available. Today's backup was saved in the default folder ${defaultDir}.`);
+  await page.waitForTimeout(6000);
+  await expect(warning).toBeVisible();
+
+  await goTo(page, 'Settings');
+  await expect(page.getByTestId('backup-folder-path')).toHaveText(custom);
+  await expect(page.getByTestId('backup-folder-unavailable')).toBeVisible();
+  await expect(page.getByTestId('backup-folder-unavailable')).toHaveText(
+    'This folder is not available right now (drive disconnected, OneDrive offline or no write access). Daily backups are saved in the default folder until it is back.',
+  );
+
+  rmSync(chosen);
+  mkdirSync(chosen);
+  await goTo(page, 'Month');
+  await goTo(page, 'Settings');
+  await expect(page.getByTestId('backup-folder-path')).toHaveText(custom);
+  await expect(page.getByTestId('backup-folder-unavailable')).toHaveCount(0);
 });

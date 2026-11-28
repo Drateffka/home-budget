@@ -144,3 +144,74 @@ test('MON-12 MON-14 kind filters apply to All months results; clicking a result 
   await expect(scope(page, 'All months')).toHaveAttribute('aria-pressed', 'true');
   await expectRows(page, ['ŻABKA Stara']);
 });
+
+async function failCommand(page: Page, command: string) {
+  await page.evaluate((name) => {
+    const w = window as unknown as { __bbbFetch?: typeof fetch };
+    w.__bbbFetch ??= window.fetch;
+    const original = w.__bbbFetch;
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith(`/${name}`)) {
+        return Promise.resolve(new Response(JSON.stringify('no_profile'), { headers: { 'Tauri-Response': 'error', 'Content-Type': 'application/json' } }));
+      }
+      return original(input, init);
+    };
+  }, command);
+}
+
+async function restoreFetch(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __bbbFetch?: typeof fetch };
+    if (w.__bbbFetch) window.fetch = w.__bbbFetch;
+  });
+}
+
+test('MON-15 an All months search that fails shows the error, keeps the previous results and the next search works (TST-015)', async ({ page }) => {
+  await seedHistory(page);
+  await scope(page, 'All months').click();
+  await search(page, 'birthday');
+  await expectRows(page, ['Birthday']);
+
+  await failCommand(page, 'search_transactions');
+  await search(page, 'żabka');
+  const error = page.getByRole('alert').filter({ hasText: 'No profile is open. Choose a profile first.' });
+  await expect(error).toBeVisible();
+  await expectRows(page, ['Birthday']);
+  await expect(page.getByText('Nothing matches the search.')).toHaveCount(0);
+
+  await restoreFetch(page);
+  await search(page, 'kiosk');
+  await expectRows(page, ['Kiosk']);
+  await search(page, 'żabka');
+  await expectRows(page, ['ŻABKA Nowa']);
+});
+
+test('MON-15b a failed All months search with no previous results shows the error and the list is usable again (TST-015)', async ({ page }) => {
+  await seedHistory(page);
+  await scope(page, 'All months').click();
+  await failCommand(page, 'search_transactions');
+  await search(page, 'birthday');
+  await expect(page.getByRole('alert').filter({ hasText: 'No profile is open. Choose a profile first.' })).toBeVisible();
+  await restoreFetch(page);
+  await search(page, 'gifts');
+  await expectRows(page, ['Birthday']);
+});
+
+test('MON-16 a failed month load shows an error toast, keeps the loaded data and the next load works (TST-015)', async ({ page }) => {
+  await seedHistory(page);
+  await expectRows(page, ['Bread']);
+  await failCommand(page, 'list_transactions');
+  await page.getByRole('button', { name: 'Previous month', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'No profile is open. Choose a profile first.' })).toBeVisible();
+  await expectRows(page, ['Bread']);
+
+  await restoreFetch(page);
+  await page.getByRole('button', { name: 'Previous month', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(monthHeading(2));
+  await expectRows(page, ['ŻABKA Nowa']);
+  await page.getByRole('button', { name: 'Next month', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(monthHeading(1));
+  await expect(rows(page)).toHaveCount(2);
+  expect((await rows(page).locator('.what strong').allInnerTexts()).sort()).toEqual(['Kiosk', 'Monthly pay']);
+});
