@@ -671,6 +671,7 @@ pub struct LineRow {
     category_name: Option<String>,
     asset_id: Option<i64>,
     asset_name: Option<String>,
+    increases_asset_value: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -678,6 +679,8 @@ pub struct LineInput {
     pub amount: i64,
     pub category_id: Option<i64>,
     pub asset_id: Option<i64>,
+    #[serde(default)]
+    pub increases_asset_value: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -763,7 +766,7 @@ fn read_transactions(conn: &Connection, month: Option<&str>) -> rusqlite::Result
     })?;
     let mut list: Vec<TransactionRow> = rows.collect::<rusqlite::Result<_>>()?;
     let mut line_stmt = conn.prepare(
-        "SELECT l.amount, l.category_id, c.name, l.asset_id, s.name FROM transaction_lines l
+        "SELECT l.amount, l.category_id, c.name, l.asset_id, s.name, l.increases_asset_value FROM transaction_lines l
          LEFT JOIN categories c ON c.id = l.category_id
          LEFT JOIN assets s ON s.id = l.asset_id WHERE l.transaction_id = ?1 ORDER BY l.id",
     )?;
@@ -776,6 +779,7 @@ fn read_transactions(conn: &Connection, month: Option<&str>) -> rusqlite::Result
                     category_name: r.get(2)?,
                     asset_id: r.get(3)?,
                     asset_name: r.get(4)?,
+                    increases_asset_value: r.get(5)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -877,8 +881,8 @@ pub fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &Transac
     if input.kind != "transfer" {
         for line in &input.lines {
             tx.execute(
-                "INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id) VALUES (?1, ?2, ?3, ?4)",
-                params![id, line.amount, line.category_id, line.asset_id],
+                "INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id, increases_asset_value) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, line.amount, line.category_id, line.asset_id, line.increases_asset_value],
             )
             .map_err(err)?;
         }
@@ -914,8 +918,37 @@ fn ensure_assets_assignable(conn: &Connection, id: Option<i64>, input: &Transact
     Ok(())
 }
 
+fn ensure_value_increases_allowed(conn: &Connection, input: &TransactionInput) -> Res<()> {
+    if input.kind == "transfer" {
+        return Ok(());
+    }
+    for line in input.lines.iter().filter(|l| l.increases_asset_value) {
+        let asset_currency: Option<String> = conn
+            .query_row(
+                "SELECT a.currency FROM assets a, categories c
+                 WHERE a.id = ?1 AND a.role = 'rental' AND c.id = ?2 AND c.kind = 'expense' AND c.expense_class = 'capital'",
+                params![line.asset_id, line.category_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(err)?;
+        let Some(asset_currency) = asset_currency.filter(|_| input.kind == "expense") else {
+            return Err("value_increase_not_allowed".into());
+        };
+        let account_currency: Option<String> = conn
+            .query_row("SELECT currency FROM accounts WHERE id = ?1", params![input.account_id], |r| r.get(0))
+            .optional()
+            .map_err(err)?;
+        if account_currency.as_deref() != Some(asset_currency.as_str()) && db::rate_to_base(conn, &asset_currency, &input.date).map_err(err)?.is_none() {
+            return Err("missing_asset_rate".into());
+        }
+    }
+    Ok(())
+}
+
 pub fn save_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
     ensure_assets_assignable(conn, id, input)?;
+    ensure_value_increases_allowed(conn, input)?;
     write_transaction(conn, id, input)
 }
 
@@ -934,7 +967,7 @@ pub fn delete_transaction(state: State<Db>, id: i64) -> Res<u64> {
     delete_with_undo(&state, |conn| remove_transaction(conn, id))
 }
 
-fn remove_transaction(conn: &mut Connection, id: i64) -> Res<Deleted> {
+pub(crate) fn remove_transaction(conn: &mut Connection, id: i64) -> Res<Deleted> {
     let tx = conn.transaction().map_err(err)?;
     let rows = vec![
         rows_of(&tx, "transactions", "id", id)?,
@@ -1233,7 +1266,7 @@ mod tests {
     }
 
     fn add(conn: &mut Connection, kind: &str, date: &str, account: i64, to: Option<i64>, amount: i64, amount_to: Option<i64>, cat: Option<i64>) -> Res<i64> {
-        let lines = cat.map(|c| vec![LineInput { amount, category_id: Some(c), asset_id: None }]).unwrap_or_default();
+        let lines = cat.map(|c| vec![LineInput { amount, category_id: Some(c), asset_id: None, increases_asset_value: false }]).unwrap_or_default();
         let input = TransactionInput {
             kind: kind.into(),
             date: date.into(),
@@ -1316,7 +1349,7 @@ mod tests {
             to_account_id: None,
             amount: 100,
             amount_to: None,
-            lines: vec![LineInput { amount: 100, category_id: Some(category_id), asset_id: None }],
+            lines: vec![LineInput { amount: 100, category_id: Some(category_id), asset_id: None, increases_asset_value: false }],
         };
         conn.execute(
             "INSERT INTO recurring_rules (template, frequency, interval, day, start_date, auto_confirm, last_generated)
@@ -1410,7 +1443,7 @@ mod tests {
             to_account_id: None,
             amount: 1000,
             amount_to: None,
-            lines: vec![LineInput { amount: 1000, category_id: Some(food), asset_id: None }],
+            lines: vec![LineInput { amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
         }
     }
 
@@ -1580,7 +1613,7 @@ mod tests {
             to_account_id: None,
             amount,
             amount_to: None,
-            lines: vec![LineInput { amount, category_id: Some(cat), asset_id: None }],
+            lines: vec![LineInput { amount, category_id: Some(cat), asset_id: None, increases_asset_value: false }],
         };
         write_transaction(conn, None, &input).unwrap()
     }
@@ -1649,8 +1682,8 @@ mod tests {
             amount: 3000,
             amount_to: None,
             lines: vec![
-                LineInput { amount: 1000, category_id: Some(food), asset_id: None },
-                LineInput { amount: 2000, category_id: Some(health), asset_id: None },
+                LineInput { amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false },
+                LineInput { amount: 2000, category_id: Some(health), asset_id: None, increases_asset_value: false },
             ],
         };
         let id = write_transaction(&mut conn, None, &input).unwrap();
@@ -1809,7 +1842,7 @@ mod tests {
             to_account_id: None,
             amount: lines.iter().map(|(amount, _)| amount).sum(),
             amount_to: None,
-            lines: lines.into_iter().map(|(amount, asset_id)| LineInput { amount, category_id: Some(food), asset_id }).collect(),
+            lines: lines.into_iter().map(|(amount, asset_id)| LineInput { amount, category_id: Some(food), asset_id, increases_asset_value: false }).collect(),
         }
     }
 
@@ -1884,7 +1917,7 @@ mod tests {
             to_account_id: Some(3),
             amount: 500,
             amount_to: None,
-            lines: vec![LineInput { amount: 500, category_id: None, asset_id: Some(2) }],
+            lines: vec![LineInput { amount: 500, category_id: None, asset_id: Some(2), increases_asset_value: true }],
         };
         let id = save_transaction(&mut conn, None, &input).unwrap();
         assert!(line_assets(&conn, id).is_empty());

@@ -104,7 +104,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-034 | Asset field on transactions | M | Quick add and split lines get an optional "Property" field, visible only when the module is on and at least one asset exists; suggested from the last transaction with the same description | Done |
 | BBB-035 | Properties view | M | List of properties with this month's costs, income and result; own-use homes show monthly cost of living | Done |
 | BBB-036 | Asset detail page | L | Per property: category x month matrix, monthly P&L (rental), capex shown separately, yield (rental), cost comparison between properties | Done |
-| BBB-037 | Capitalised capex | S | A capital expense on a rental property can be marked "increases value" and is added to its valuation | In progress |
+| BBB-037 | Capitalised capex | S | A capital expense on a rental property can be marked "increases value" and is added to its valuation | In test |
 | BBB-038 | Filter by asset | S | Month view and dashboard can be filtered to one property | To do |
 
 ## Phase 5: Bills control, v0.2.0

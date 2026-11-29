@@ -76,16 +76,13 @@ pub fn asset_value(conn: &Connection, asset_id: i64, date: &str) -> rusqlite::Re
         )
         .optional()?;
     let after = manual.as_ref().map_or("", |(manual_date, _)| manual_date.as_str());
-    let (added, last_added): (Option<i64>, Option<String>) = conn.query_row(
-        "SELECT SUM(value), MAX(date) FROM asset_valuations
-         WHERE asset_id = ?1 AND source = 'capitalised' AND date <= ?2 AND date > ?3",
-        params![asset_id, date, after],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    Ok(match (manual, added, last_added) {
-        (Some((manual_date, value)), added, last_added) => Some((value + added.unwrap_or(0), last_added.unwrap_or(manual_date))),
-        (None, Some(added), Some(last_added)) => Some((added, last_added)),
-        _ => None,
+    let increments: Vec<Valuation> = capitalised(conn, asset_id, date)?.into_iter().filter(|v| v.date.as_str() > after).collect();
+    let added: i64 = increments.iter().map(|v| v.value).sum();
+    let last_added = increments.iter().map(|v| v.date.clone()).max();
+    Ok(match (manual, last_added) {
+        (Some((manual_date, value)), last_added) => Some((value + added, last_added.unwrap_or(manual_date))),
+        (None, Some(last_added)) => Some((added, last_added)),
+        (None, None) => None,
     })
 }
 
@@ -94,14 +91,71 @@ pub struct Valuation {
     date: String,
     value: i64,
     source: String,
+    line_id: Option<i64>,
+    transaction_id: Option<i64>,
+    description: Option<String>,
+    category: Option<String>,
+}
+
+fn stored(date: String, value: i64, source: String) -> Valuation {
+    Valuation { date, value, source, line_id: None, transaction_id: None, description: None, category: None }
+}
+
+fn in_asset_currency(conn: &Connection, line: (i64, f64, &str), asset_currency: &str, date: &str) -> rusqlite::Result<Option<i64>> {
+    let (amount, rate_to_base, account_currency) = line;
+    if account_currency == asset_currency {
+        return Ok(Some(amount));
+    }
+    let rate = crate::db::rate_to_base(conn, asset_currency, date)?;
+    Ok(rate.map(|rate| (amount as f64 * rate_to_base / rate).round() as i64))
+}
+
+fn capitalised(conn: &Connection, asset_id: i64, until: &str) -> rusqlite::Result<Vec<Valuation>> {
+    let mut stmt = conn.prepare(
+        "SELECT date, value FROM asset_valuations WHERE asset_id = ?1 AND source = 'capitalised' AND date <= ?2",
+    )?;
+    let mut found: Vec<Valuation> = stmt
+        .query_map(params![asset_id, until], |r| Ok(stored(r.get(0)?, r.get(1)?, "capitalised".into())))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut stmt = conn.prepare(
+        "SELECT l.id, t.id, t.date, t.description, c.name, l.amount, t.rate_to_base, acc.currency, a.currency
+         FROM transaction_lines l
+         JOIN transactions t ON t.id = l.transaction_id
+         JOIN accounts acc ON acc.id = t.account_id
+         JOIN categories c ON c.id = l.category_id
+         JOIN assets a ON a.id = l.asset_id
+         WHERE l.asset_id = ?1 AND l.increases_asset_value = 1 AND l.to_account_id IS NULL AND t.kind = 'expense'
+           AND c.kind = 'expense' AND c.expense_class = 'capital' AND a.role = 'rental' AND t.date <= ?2",
+    )?;
+    let lines: Vec<(i64, i64, String, String, String, i64, f64, String, String)> = stmt
+        .query_map(params![asset_id, until], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    for (line_id, transaction_id, date, description, category, amount, rate, account_currency, asset_currency) in lines {
+        if let Some(value) = in_asset_currency(conn, (amount, rate, &account_currency), &asset_currency, &date)? {
+            found.push(Valuation {
+                date,
+                value,
+                source: "capitalised".into(),
+                line_id: Some(line_id),
+                transaction_id: Some(transaction_id),
+                description: Some(description),
+                category: Some(category),
+            });
+        }
+    }
+    Ok(found)
 }
 
 fn query_valuations(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<Valuation>> {
-    let mut stmt = conn.prepare(
-        "SELECT date, value, source FROM asset_valuations WHERE asset_id = ?1 ORDER BY date DESC, source DESC",
-    )?;
-    let rows = stmt.query_map(params![asset_id], |r| Ok(Valuation { date: r.get(0)?, value: r.get(1)?, source: r.get(2)? }))?;
-    rows.collect()
+    let mut stmt = conn.prepare("SELECT date, value FROM asset_valuations WHERE asset_id = ?1 AND source = 'manual'")?;
+    let mut rows: Vec<Valuation> = stmt
+        .query_map(params![asset_id], |r| Ok(stored(r.get(0)?, r.get(1)?, "manual".into())))?
+        .collect::<rusqlite::Result<_>>()?;
+    rows.extend(capitalised(conn, asset_id, LAST_DATE)?);
+    rows.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.source.cmp(&a.source)).then_with(|| b.line_id.cmp(&a.line_id)));
+    Ok(rows)
 }
 
 fn ensure_asset(conn: &Connection, asset_id: i64) -> Res<()> {
@@ -397,6 +451,7 @@ pub struct CapexLine {
     description: String,
     category: String,
     amount: i64,
+    increases_value: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -433,7 +488,8 @@ fn average(total: i64) -> i64 {
 
 fn query_property_detail(conn: &Connection, asset_id: i64, month: &str) -> Res<PropertyDetail> {
     ensure_asset(conn, asset_id)?;
-    let currency: String = conn.query_row("SELECT currency FROM assets WHERE id = ?1", params![asset_id], |r| r.get(0)).map_err(err)?;
+    let (currency, role): (String, String) =
+        conn.query_row("SELECT currency, role FROM assets WHERE id = ?1", params![asset_id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?;
     let months: Vec<String> = (0..DETAIL_MONTHS).map(|i| crate::commands::shift_month(month, i - DETAIL_MONTHS + 1)).collect();
     let (from, to) = (months[0].clone(), months[months.len() - 1].clone());
     let index = |m: &str| months.iter().position(|x| x == m);
@@ -473,7 +529,7 @@ fn query_property_detail(conn: &Connection, asset_id: i64, month: &str) -> Res<P
 
     let mut stmt = conn
         .prepare(
-            "SELECT v.transaction_id, v.date, t.description, c.name, v.month, v.base_amount
+            "SELECT v.transaction_id, v.date, t.description, c.name, v.month, v.base_amount, v.increases_asset_value
              FROM line_values v JOIN transactions t ON t.id = v.transaction_id JOIN categories c ON c.id = v.category_id
              WHERE v.asset_id = ?1 AND v.month BETWEEN ?2 AND ?3 AND v.category_kind = 'expense' AND v.expense_class = 'capital'
              ORDER BY v.date DESC, v.line_id DESC",
@@ -481,16 +537,16 @@ fn query_property_detail(conn: &Connection, asset_id: i64, month: &str) -> Res<P
         .map_err(err)?;
     let mut capex = vec![0; size];
     let mut capex_lines = Vec::new();
-    let found: Vec<(i64, String, String, String, String, i64)> = stmt
-        .query_map(params![asset_id, from, to], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+    let found: Vec<(i64, String, String, String, String, i64, bool)> = stmt
+        .query_map(params![asset_id, from, to], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))
         .map_err(err)?
         .collect::<rusqlite::Result<_>>()
         .map_err(err)?;
-    for (transaction_id, date, description, category, line_month, amount) in found {
+    for (transaction_id, date, description, category, line_month, amount, flagged) in found {
         if let Some(i) = index(&line_month) {
             capex[i] += amount;
         }
-        capex_lines.push(CapexLine { transaction_id, date, description, category, amount });
+        capex_lines.push(CapexLine { transaction_id, date, description, category, amount, increases_value: flagged && role == "rental" });
     }
 
     let result: Vec<i64> = income.iter().zip(&costs).map(|(i, c)| i - c).collect();
@@ -942,5 +998,202 @@ mod tests {
         write_valuation(&mut conn, villa, Some("2026-02-01"), "2026-02-01", 0).unwrap();
         let detail = query_property_detail(&conn, villa, "2026-11").unwrap();
         assert_eq!((detail.value_base, detail.yield_rate), (Some(0), None));
+    }
+
+    use crate::commands::{LineInput, TransactionInput, remove_transaction, save_transaction};
+
+    struct Capex {
+        rental: i64,
+        home: i64,
+        repair: i64,
+        gas: i64,
+        rent: i64,
+        pln: i64,
+    }
+
+    fn capex_setup(conn: &Connection) -> Capex {
+        Capex {
+            rental: write_asset(conn, None, &flat("Flat")).unwrap(),
+            home: write_asset(conn, None, &AssetInput { role: "own_use".into(), ..flat("Home") }).unwrap(),
+            repair: category_of(conn, "expense", Some("capital"), "Renovation"),
+            gas: category_of(conn, "expense", Some("operating"), "Gas"),
+            rent: category_of(conn, "income", None, "Rent"),
+            pln: account_in(conn, "Main", "PLN"),
+        }
+    }
+
+    fn line(amount: i64, category: i64, asset: Option<i64>, flag: bool) -> LineInput {
+        LineInput { amount, category_id: Some(category), asset_id: asset, increases_asset_value: flag }
+    }
+
+    fn spend(kind: &str, date: &str, account: i64, lines: Vec<LineInput>) -> TransactionInput {
+        TransactionInput {
+            kind: kind.into(),
+            date: date.into(),
+            description: "Bathroom".into(),
+            account_id: account,
+            to_account_id: None,
+            amount: lines.iter().map(|l| l.amount).sum(),
+            amount_to: None,
+            lines,
+        }
+    }
+
+    fn increments(conn: &Connection, asset_id: i64) -> Vec<(String, i64, Option<String>)> {
+        query_valuations(conn, asset_id)
+            .unwrap()
+            .into_iter()
+            .filter(|v| v.source == "capitalised")
+            .map(|v| (v.date, v.value, v.description))
+            .collect()
+    }
+
+    fn line_flags(conn: &Connection, transaction_id: i64) -> Vec<bool> {
+        let mut stmt = conn.prepare("SELECT increases_asset_value FROM transaction_lines WHERE transaction_id = ?1 ORDER BY id").unwrap();
+        stmt.query_map(params![transaction_id], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    #[test]
+    fn value_increase_is_allowed_only_on_capital_lines_of_rental_properties() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        let refused = |conn: &mut Connection, input: TransactionInput| save_transaction(conn, None, &input).unwrap_err();
+        let not_allowed = "value_increase_not_allowed";
+        assert_eq!(refused(&mut conn, spend("expense", "2026-03-15", c.pln, vec![line(100, c.gas, Some(c.rental), true)])), not_allowed);
+        assert_eq!(refused(&mut conn, spend("expense", "2026-03-15", c.pln, vec![line(100, c.repair, None, true)])), not_allowed);
+        assert_eq!(refused(&mut conn, spend("expense", "2026-03-15", c.pln, vec![line(100, c.repair, Some(c.home), true)])), not_allowed);
+        assert_eq!(refused(&mut conn, spend("income", "2026-03-15", c.pln, vec![line(100, c.rent, Some(c.rental), true)])), not_allowed);
+        let mixed = vec![line(100, c.repair, Some(c.rental), false), line(50, c.gas, Some(c.rental), true)];
+        assert_eq!(refused(&mut conn, spend("expense", "2026-03-15", c.pln, mixed)), not_allowed);
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+
+        let lines = vec![line(1850000, c.repair, Some(c.rental), true), line(5000, c.gas, Some(c.rental), false)];
+        let id = save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, lines)).unwrap();
+        assert_eq!(line_flags(&conn, id), vec![true, false]);
+        assert_eq!(increments(&conn, c.rental), vec![("2026-03-15".into(), 1850000, Some("Bathroom".into()))]);
+    }
+
+    #[test]
+    fn flagged_lines_raise_the_value_from_their_date() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        write_valuation(&mut conn, c.rental, None, "2026-01-31", 66000000).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, vec![line(1850000, c.repair, Some(c.rental), true)])).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-04-02", c.pln, vec![line(210000, c.repair, Some(c.rental), false)])).unwrap();
+        assert_eq!(asset_value(&conn, c.rental, "2026-03-14").unwrap(), Some((66000000, "2026-01-31".into())));
+        assert_eq!(asset_value(&conn, c.rental, "2026-03-15").unwrap(), Some((67850000, "2026-03-15".into())));
+        assert_eq!(asset_value(&conn, c.rental, "2026-12-31").unwrap(), Some((67850000, "2026-03-15".into())));
+        let listed = query_assets(&conn, false).unwrap().into_iter().find(|a| a.id == c.rental).unwrap();
+        assert_eq!((listed.value, listed.value_date.as_deref()), (Some(67850000), Some("2026-03-15")));
+        assert_eq!(crate::commands::net_worth(&conn, "2026-02-28").unwrap().0, 66000000);
+        assert_eq!(crate::commands::net_worth(&conn, "2026-03-31").unwrap().0, 66000000);
+        assert_eq!(crate::commands::net_worth(&conn, "2026-04-30").unwrap().0, 66000000 - 210000);
+
+        let detail = query_property_detail(&conn, c.rental, "2026-04").unwrap();
+        let marked: Vec<(i64, bool)> = detail.capex_lines.iter().map(|l| (l.amount, l.increases_value)).collect();
+        assert_eq!(marked, vec![(210000, false), (1850000, true)]);
+        assert_eq!((detail.value, detail.totals.capex, detail.totals.costs), (Some(67850000), 2060000, 0));
+        assert_eq!(query_property_month(&conn, "2026-03").unwrap().totals.rental_capex, 1850000);
+
+        write_valuation(&mut conn, c.rental, None, "2026-03-15", 70000000).unwrap();
+        assert_eq!(asset_value(&conn, c.rental, "2026-03-31").unwrap(), Some((70000000, "2026-03-15".into())));
+        write_valuation(&mut conn, c.rental, Some("2026-03-15"), "2026-06-30", 72000000).unwrap();
+        assert_eq!(asset_value(&conn, c.rental, "2026-05-31").unwrap(), Some((67850000, "2026-03-15".into())));
+        assert_eq!(asset_value(&conn, c.rental, "2026-06-30").unwrap(), Some((72000000, "2026-06-30".into())));
+        assert_eq!(increments(&conn, c.rental).len(), 1);
+    }
+
+    #[test]
+    fn a_flagged_line_without_a_manual_valuation_is_the_value() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, vec![line(1850000, c.repair, Some(c.rental), true)])).unwrap();
+        assert_eq!(asset_value(&conn, c.rental, "2026-03-14").unwrap(), None);
+        assert_eq!(asset_value(&conn, c.rental, "2026-03-15").unwrap(), Some((1850000, "2026-03-15".into())));
+    }
+
+    #[test]
+    fn two_flagged_lines_on_one_day_both_count() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        write_valuation(&mut conn, c.rental, None, "2026-01-31", 1000000).unwrap();
+        let split = vec![line(30000, c.repair, Some(c.rental), true), line(20000, c.repair, Some(c.rental), true), line(5000, c.repair, Some(c.rental), false)];
+        save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, split)).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, vec![line(7000, c.repair, Some(c.rental), true)])).unwrap();
+        assert_eq!(asset_value(&conn, c.rental, "2026-03-15").unwrap(), Some((1057000, "2026-03-15".into())));
+        let listed: Vec<i64> = increments(&conn, c.rental).into_iter().map(|v| v.1).collect();
+        assert_eq!(listed, vec![7000, 20000, 30000]);
+        let all = query_valuations(&conn, c.rental).unwrap();
+        assert_eq!(all.last().map(|v| v.source.as_str()), Some("manual"));
+        assert!(all.iter().filter(|v| v.source == "capitalised").all(|v| v.line_id.is_some() && v.transaction_id.is_some()));
+    }
+
+    #[test]
+    fn editing_deleting_and_undoing_the_transaction_moves_the_increase() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        let input = spend("expense", "2026-03-15", c.pln, vec![line(1850000, c.repair, Some(c.rental), true)]);
+        let id = save_transaction(&mut conn, None, &input).unwrap();
+        assert_eq!(increments(&conn, c.rental).len(), 1);
+
+        save_transaction(&mut conn, Some(id), &spend("expense", "2026-03-20", c.pln, vec![line(900000, c.repair, Some(c.rental), true)])).unwrap();
+        assert_eq!(increments(&conn, c.rental), vec![("2026-03-20".into(), 900000, Some("Bathroom".into()))]);
+        save_transaction(&mut conn, Some(id), &spend("expense", "2026-03-20", c.pln, vec![line(900000, c.repair, Some(c.rental), false)])).unwrap();
+        assert!(increments(&conn, c.rental).is_empty());
+        assert_eq!(asset_value(&conn, c.rental, "2026-12-31").unwrap(), None);
+
+        save_transaction(&mut conn, Some(id), &input).unwrap();
+        let mut log = crate::commands::UndoLog::default();
+        let token = log.push("anna", remove_transaction(&mut conn, id).unwrap());
+        assert!(increments(&conn, c.rental).is_empty());
+        log.undo(&mut conn, "anna", token).unwrap();
+        assert_eq!(line_flags(&conn, id), vec![true]);
+        assert_eq!(asset_value(&conn, c.rental, "2026-12-31").unwrap(), Some((1850000, "2026-03-15".into())));
+
+        conn.execute("UPDATE categories SET expense_class = 'operating' WHERE id = ?1", params![c.repair]).unwrap();
+        assert!(increments(&conn, c.rental).is_empty());
+        conn.execute("UPDATE categories SET expense_class = 'capital' WHERE id = ?1", params![c.repair]).unwrap();
+        conn.execute("UPDATE assets SET role = 'own_use' WHERE id = ?1", params![c.rental]).unwrap();
+        assert!(increments(&conn, c.rental).is_empty());
+        assert!(!query_property_detail(&conn, c.rental, "2026-03").unwrap().capex_lines[0].increases_value);
+    }
+
+    #[test]
+    fn foreign_currency_increases_are_converted_to_the_property_currency() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        conn.execute_batch("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-01-01', 4.0), ('EUR', '2026-03-01', 4.25);").unwrap();
+        let villa = write_asset(&conn, None, &AssetInput { currency: "EUR".into(), ..flat("Villa") }).unwrap();
+        let loft = write_asset(&conn, None, &AssetInput { currency: "USD".into(), ..flat("Loft") }).unwrap();
+        let eur = account_in(&conn, "Euro", "EUR");
+
+        save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, vec![line(850000, c.repair, Some(villa), true)])).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-02-10", eur, vec![line(12345, c.repair, Some(villa), true)])).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-02-10", eur, vec![line(10000, c.repair, Some(c.rental), true)])).unwrap();
+        let villa_rows: Vec<(String, i64)> = increments(&conn, villa).into_iter().map(|v| (v.0, v.1)).collect();
+        assert_eq!(villa_rows, vec![("2026-03-15".into(), 200000), ("2026-02-10".into(), 12345)]);
+        assert_eq!(increments(&conn, c.rental).into_iter().map(|v| v.1).collect::<Vec<_>>(), vec![40000]);
+        assert_eq!(asset_value(&conn, villa, "2026-03-31").unwrap(), Some((212345, "2026-03-15".into())));
+
+        let refused = save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, vec![line(1000, c.repair, Some(loft), true)]));
+        assert_eq!(refused.unwrap_err(), "missing_asset_rate");
+        save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, vec![line(1000, c.repair, Some(loft), false)])).unwrap();
+    }
+
+    #[test]
+    fn archived_properties_keep_their_increases() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        let input = spend("expense", "2026-03-15", c.pln, vec![line(1850000, c.repair, Some(c.rental), true)]);
+        let id = save_transaction(&mut conn, None, &input).unwrap();
+        archive_asset(&conn, c.rental, true).unwrap();
+        conn.execute("UPDATE assets SET archived_at = '2026-06-15 10:00:00' WHERE id = ?1", params![c.rental]).unwrap();
+        assert_eq!(save_transaction(&mut conn, None, &input).unwrap_err(), "asset_archived");
+        save_transaction(&mut conn, Some(id), &spend("expense", "2026-03-16", c.pln, vec![line(1850000, c.repair, Some(c.rental), true)])).unwrap();
+        assert_eq!(increments(&conn, c.rental).len(), 1);
+        let archived = query_assets(&conn, true).unwrap().into_iter().find(|a| a.id == c.rental).unwrap();
+        assert_eq!(archived.value, Some(1850000));
+        assert_eq!(crate::commands::net_worth(&conn, "2026-06-14").unwrap().0, 0);
+        assert_eq!(crate::commands::net_worth(&conn, "2026-06-15").unwrap().0, -1850000);
     }
 }

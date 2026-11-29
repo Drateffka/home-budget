@@ -480,12 +480,15 @@
                 </tr>
               </thead>
               <tbody>
-                {#each history.items as valuation (`${valuation.date}-${valuation.source}`)}
+                {#each history.items as valuation (`${valuation.date}-${valuation.source}-${valuation.line_id ?? ''}`)}
                   <tr class:editing={valuation.source === 'manual' && history.editing === valuation.date}>
                     <th scope="row" class="num date-cell">{dateLabel(valuation.date)}</th>
                     <td>
                       {#if valuation.source === 'capitalised'}
                         <span class="badge">{t('properties.valuations.source.capitalised')}</span>
+                        {#if valuation.description || valuation.category}
+                          <span class="muted capitalised-from">{valuation.description || valuation.category}</span>
+                        {/if}
                       {:else}
                         <span class="muted">{t('properties.valuations.source.manual')}</span>
                       {/if}
@@ -959,6 +962,13 @@
 
   tr.editing {
     background: var(--accent-soft);
+  }
+
+  .capitalised-from {
+    display: block;
+    margin-top: 4px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
   }
 
   .badge {

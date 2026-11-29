@@ -858,11 +858,12 @@ async function assetId(page: Page, name: string) {
 
 async function storedValuations(page: Page, name: string) {
   const id = await assetId(page, name);
-  return page.evaluate(
+  const rows = (await page.evaluate(
     async (assetId) =>
       (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke('list_asset_valuations', { assetId }),
     id,
-  ) as Promise<{ date: string; value: number; source: string }[]>;
+  )) as { date: string; value: number; source: string }[];
+  return rows.map(({ date, value, source }) => ({ date, value, source }));
 }
 
 function seed(app: App, statements: (db: DatabaseSync) => void) {

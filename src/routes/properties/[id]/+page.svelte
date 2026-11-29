@@ -234,6 +234,7 @@
             <h2 id="property-capex-title">{t('property.capex_title')}</h2>
           </div>
           <p class="muted small hint">{t('property.capex_hint')}</p>
+          {#if rental}<p class="muted small hint">{t('property.capex_hint_increases')}</p>{/if}
           {#if current.capex_lines.length === 0}
             <p class="muted empty-note">{t('property.capex_empty')}</p>
           {:else}
@@ -252,6 +253,7 @@
                     <th scope="row">
                       <span class="line-name">{line.description || line.category}</span>
                       {#if line.description}<span class="muted small block">{line.category}</span>{/if}
+                      {#if line.increases_value}<span class="badge"><Icon name="up" size={12} stroke={2.5} />{t('property.increases_value')}</span>{/if}
                     </th>
                     <td class="num num-col">{base(line.amount)}</td>
                   </tr>
@@ -510,6 +512,21 @@
 
   .num-col {
     text-align: right;
+  }
+
+  .badge {
+    display: flex;
+    width: fit-content;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    white-space: nowrap;
+    margin-top: 4px;
   }
 
   .strong {

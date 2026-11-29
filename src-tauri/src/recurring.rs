@@ -264,32 +264,37 @@ fn find_rule(conn: &Connection, rule_id: i64) -> Res<Rule> {
     Ok(load_rules(conn).map_err(err)?.into_iter().find(|r| r.id == rule_id).ok_or("not_found")?)
 }
 
+fn template_of(conn: &Connection, transaction_id: i64) -> rusqlite::Result<TransactionInput> {
+    let mut template: TransactionInput = conn.query_row(
+        "SELECT kind, date, description, account_id, to_account_id, amount, amount_to FROM transactions WHERE id = ?1",
+        params![transaction_id],
+        |r| {
+            Ok(TransactionInput {
+                kind: r.get(0)?,
+                date: r.get(1)?,
+                description: r.get(2)?,
+                account_id: r.get(3)?,
+                to_account_id: r.get(4)?,
+                amount: r.get(5)?,
+                amount_to: r.get(6)?,
+                lines: Vec::new(),
+            })
+        },
+    )?;
+    let mut stmt = conn.prepare("SELECT amount, category_id, asset_id, increases_asset_value FROM transaction_lines WHERE transaction_id = ?1 ORDER BY id")?;
+    template.lines = stmt
+        .query_map(params![transaction_id], |r| Ok(LineInput { amount: r.get(0)?, category_id: r.get(1)?, asset_id: r.get(2)?, increases_asset_value: r.get(3)? }))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(template)
+}
+
 #[tauri::command]
 pub fn create_recurring(state: State<Db>, transaction_id: i64, frequency: String, interval: i64, auto_confirm: bool) -> Res<i64> {
     if !["weekly", "monthly", "yearly"].contains(&frequency.as_str()) || interval < 1 {
         return Err("invalid_frequency".into());
     }
     with_db(&state, |conn| {
-        let mut template: TransactionInput = conn.query_row(
-            "SELECT kind, date, description, account_id, to_account_id, amount, amount_to FROM transactions WHERE id = ?1",
-            params![transaction_id],
-            |r| {
-                Ok(TransactionInput {
-                    kind: r.get(0)?,
-                    date: r.get(1)?,
-                    description: r.get(2)?,
-                    account_id: r.get(3)?,
-                    to_account_id: r.get(4)?,
-                    amount: r.get(5)?,
-                    amount_to: r.get(6)?,
-                    lines: Vec::new(),
-                })
-            },
-        )?;
-        let mut stmt = conn.prepare("SELECT amount, category_id, asset_id FROM transaction_lines WHERE transaction_id = ?1 ORDER BY id")?;
-        template.lines = stmt
-            .query_map(params![transaction_id], |r| Ok(LineInput { amount: r.get(0)?, category_id: r.get(1)?, asset_id: r.get(2)? }))?
-            .collect::<rusqlite::Result<_>>()?;
+        let template = template_of(conn, transaction_id)?;
         let (_, _, day) = dates::parse(&template.date);
         let json = serde_json::to_string(&template).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
         conn.execute(
@@ -356,7 +361,7 @@ mod tests {
         crate::db::seed_categories(&conn, "pl").unwrap();
         let category: i64 = conn.query_row("SELECT id FROM categories WHERE name = 'Rachunki'", [], |r| r.get(0)).unwrap();
         let mut template = rule("monthly", 1, "2026-08-01", None).template;
-        template.lines = vec![LineInput { amount: 100, category_id: Some(category), asset_id: None }];
+        template.lines = vec![LineInput { amount: 100, category_id: Some(category), asset_id: None, increases_asset_value: false }];
         conn.execute_batch(
             "INSERT INTO accounts (id, name, type, currency, opening_balance, opening_date) VALUES (1, 'PKO', 'current', 'PLN', 0, '2026-01-01');",
         )
@@ -447,6 +452,37 @@ mod tests {
         let rule = load(&conn);
         assert_eq!(describe(&conn, &rule.template).unwrap(), (None, "PLN".to_string(), None));
         assert_eq!(due_dates(&rule, TODAY).len(), 3);
+    }
+
+    #[test]
+    fn recurring_copies_keep_the_value_increase_flag() {
+        let mut conn = setup(false);
+        conn.execute_batch(
+            "INSERT INTO categories (id, kind, expense_class, name) VALUES (90, 'expense', 'capital', 'Renovation');
+             INSERT INTO assets (id, kind, role, name, currency) VALUES (7, 'real_estate', 'rental', 'Flat', 'PLN');
+             INSERT INTO transactions (id, kind, date, description, account_id, amount, rate_to_base) VALUES (50, 'expense', '2026-08-01', 'Kitchen', 1, 700, 1.0);
+             INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id, increases_asset_value) VALUES (50, 500, 90, 7, 1), (50, 200, 90, 7, 0);",
+        )
+        .unwrap();
+        let template = template_of(&conn, 50).unwrap();
+        assert_eq!(template.lines.iter().map(|l| l.increases_asset_value).collect::<Vec<_>>(), vec![true, false]);
+        let mut r = load(&conn);
+        r.template = template;
+        let id = generate(&mut conn, &mut r, "2026-09-01").unwrap();
+        let flags: Vec<bool> = conn
+            .prepare("SELECT increases_asset_value FROM transaction_lines WHERE transaction_id = ?1 ORDER BY id")
+            .unwrap()
+            .query_map(params![id], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(flags, vec![true, false]);
+
+        let legacy: TransactionInput = serde_json::from_str(
+            r#"{"kind":"expense","date":"2026-08-01","description":"","account_id":1,"to_account_id":null,"amount":100,"amount_to":null,"lines":[{"amount":100,"category_id":90,"asset_id":7}]}"#,
+        )
+        .unwrap();
+        assert!(!legacy.lines[0].increases_asset_value);
     }
 
     #[test]

@@ -17,6 +17,7 @@
   let amountToText = $state(editing?.amount_to ? amountInput(editing.amount_to) : '');
   let categoryId = $state<number | null>(editing?.lines[0]?.category_id ?? null);
   let assetId = $state<number | null>(editing?.lines[0]?.asset_id ?? null);
+  let increasesValue = $state(editing?.lines.length === 1 && !!editing.lines[0].increases_asset_value);
   let assetTouched = $state(editing?.lines.some((l) => l.asset_id !== null) ?? false);
   let accountId = $state<number | null>(editing?.account_id ?? null);
   let toAccountId = $state<number | null>(editing?.to_account_id ?? null);
@@ -29,9 +30,9 @@
   let amountField: HTMLInputElement | undefined = $state();
   let descriptionField: HTMLInputElement | undefined = $state();
   let suggestionsStyle = $state('');
-  let splitLines = $state<{ categoryId: number | null; assetId: number | null; amountText: string }[]>(
+  let splitLines = $state<{ categoryId: number | null; assetId: number | null; increasesValue: boolean; amountText: string }[]>(
     editing && editing.lines.length > 1
-      ? editing.lines.map((l) => ({ categoryId: l.category_id, assetId: l.asset_id, amountText: amountInput(l.amount) }))
+      ? editing.lines.map((l) => ({ categoryId: l.category_id, assetId: l.asset_id, increasesValue: !!l.increases_asset_value, amountText: amountInput(l.amount) }))
       : [],
   );
   let repeat = $state('none');
@@ -44,14 +45,15 @@
   function startSplit() {
     const amount = parseAmount(amountText);
     splitLines = [
-      { categoryId, assetId, amountText: amount ? amountInput(amount) : '' },
-      { categoryId: null, assetId: null, amountText: '' },
+      { categoryId, assetId, increasesValue, amountText: amount ? amountInput(amount) : '' },
+      { categoryId: null, assetId: null, increasesValue: false, amountText: '' },
     ];
   }
 
   function stopSplit() {
     categoryId = splitLines[0]?.categoryId ?? null;
     assetId = splitLines[0]?.assetId ?? null;
+    increasesValue = splitLines[0]?.increasesValue ?? false;
     splitLines = [];
   }
 
@@ -64,6 +66,22 @@
       .sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, intlLocale())),
   );
   const showAssets = $derived(propertiesOn && assetOptions.length > 0);
+  function canIncreaseValue(lineCategoryId: number | null, lineAssetId: number | null) {
+    return (
+      kind === 'expense' &&
+      categories.some((c) => c.id === lineCategoryId && c.expense_class === 'capital') &&
+      assets.some((a) => a.id === lineAssetId && a.role === 'rental')
+    );
+  }
+
+  $effect(() => {
+    if (!loaded) return;
+    if (increasesValue && !canIncreaseValue(categoryId, assetId)) increasesValue = false;
+    for (const line of splitLines) {
+      if (line.increasesValue && !canIncreaseValue(line.categoryId, line.assetId)) line.increasesValue = false;
+    }
+  });
+
   const kindCategories = $derived(categories.filter((c) => c.kind === kind && !c.archived));
   const frequent = $derived([...kindCategories].sort((a, b) => b.usage - a.usage || a.sort_order - b.sort_order).slice(0, 8));
   const others = $derived(kindCategories.filter((c) => !frequent.some((f) => f.id === c.id)));
@@ -139,6 +157,7 @@
     description = '';
     categoryId = null;
     assetId = null;
+    increasesValue = false;
     assetTouched = false;
     splitLines = [];
     repeat = 'none';
@@ -172,8 +191,13 @@
         kind === 'transfer'
           ? []
           : splitting
-            ? splitLines.map((l) => ({ amount: parseAmount(l.amountText) ?? 0, category_id: l.categoryId, asset_id: l.assetId }))
-            : [{ amount, category_id: categoryId, asset_id: assetId }],
+            ? splitLines.map((l) => ({
+                amount: parseAmount(l.amountText) ?? 0,
+                category_id: l.categoryId,
+                asset_id: l.assetId,
+                increases_asset_value: l.increasesValue && canIncreaseValue(l.categoryId, l.assetId),
+              }))
+            : [{ amount, category_id: categoryId, asset_id: assetId, increases_asset_value: increasesValue && canIncreaseValue(categoryId, assetId) }],
     };
     if (splitting && remaining !== 0) {
       error = t('error.lines_sum_mismatch');
@@ -271,10 +295,16 @@
               {/if}
               <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask inputmode="decimal" autocomplete="off" />
               <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} disabled={splitLines.length <= 2} onclick={() => splitLines.splice(i, 1)}><Icon name="close" size={16} /></button>
+              {#if showAssets && canIncreaseValue(line.categoryId, line.assetId)}
+                <label class="check line-check">
+                  <input type="checkbox" aria-label={t('tx.line_increases_value', { n: i + 1 })} bind:checked={line.increasesValue} />
+                  <span aria-hidden="true">{t('tx.increases_value')}</span>
+                </label>
+              {/if}
             </div>
           {/each}
           <div class="field-head">
-            <button class="link" type="button" onclick={() => splitLines.push({ categoryId: null, assetId: null, amountText: remaining > 0 ? amountInput(remaining) : '' })}>+ {t('tx.add_line')}</button>
+            <button class="link" type="button" onclick={() => splitLines.push({ categoryId: null, assetId: null, increasesValue: false, amountText: remaining > 0 ? amountInput(remaining) : '' })}>+ {t('tx.add_line')}</button>
             <span class="num" class:expense={remaining !== 0}>{t('tx.remaining', { amount: amountInput(remaining) })}</span>
           </div>
         </div>
@@ -311,6 +341,12 @@
               <option value={null}>{t('tx.asset_none')}</option>
               {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
             </select>
+          </label>
+        {/if}
+        {#if showAssets && canIncreaseValue(categoryId, assetId)}
+          <label class="check">
+            <input type="checkbox" aria-describedby="increases-value-hint" bind:checked={increasesValue} />
+            <span>{t('tx.increases_value')} <small class="hint" id="increases-value-hint" aria-hidden="true">{t('tx.increases_value_hint')}</small></span>
           </label>
         {/if}
       {/if}
@@ -591,6 +627,11 @@
 
   .split-row.with-asset {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 110px 40px;
+  }
+
+  .line-check {
+    grid-column: 1 / -1;
+    font-size: 12px;
   }
 
   .check {

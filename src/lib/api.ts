@@ -91,6 +91,10 @@ export interface Valuation {
   date: string;
   value: number;
   source: 'manual' | 'capitalised';
+  line_id: number | null;
+  transaction_id: number | null;
+  description: string | null;
+  category: string | null;
 }
 
 export interface PropertyMonthRow {
@@ -129,6 +133,7 @@ export interface CapexLine {
   description: string;
   category: string;
   amount: number;
+  increases_value: boolean;
 }
 
 export interface PropertyComparisonRow {
@@ -176,6 +181,7 @@ export interface Line {
   category_name?: string | null;
   asset_id: number | null;
   asset_name?: string | null;
+  increases_asset_value?: boolean;
 }
 
 export interface Transaction {
