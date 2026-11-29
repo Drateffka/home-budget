@@ -1035,3 +1035,9 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 ## 2026-11-29 (developer: TST-040)
 
 - "Increases property value" is offered for own-use properties too (owner's decision of the second manual test), still only on capital expense lines; vehicles and other asset kinds stay excluded. Own-use values use the same rule as rentals (latest valuation plus flagged capex on or after its date); cost of living still counts operating costs only. ADR-0008 updated: the "no capex" note for own use no longer applies to the value increase.
+
+## 2026-11-29 (tester: retest of batch B, round 2)
+
+- Batch B: TST-033 (06897fe), TST-040 (7277360), BBB-094 (cec03ff), tests 647c412; debug exe of 21:58 (newer than the changed sources, unchanged during the run). `npm run check` 0/0, `cargo test` 203/203.
+- E2E: asset-field 7/7, capex-value 3/3, property-filter 3/3, property-disposal 5/5, properties 5/5, property-detail 4/4.
+- TST-033, TST-040, BBB-094 -> Done.

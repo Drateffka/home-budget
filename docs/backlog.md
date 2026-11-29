@@ -122,7 +122,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-089 | Slim down the E2E suite | M | Owner decision 2026-11-29. The suite (314 tests, about 60 min) is cut to the important flows and money/data correctness, following the tester's audit (about 85 tests in about 13 files, recorded in docs/log.md): drop per-language and per-feature 960x640 variants, repeated dialog mechanics, restart checks and UI tests of logic covered by Rust unit tests; merge tests with the same setup. Exceptions: keep the whole layout spec (960x640). Remove every test written only for an accepted bug fix (TST); its Rust unit test stays. Add a fast script that compares the keys of pl.json and en.json (no E2E) and run it in npm run check. test-plan.md updated to match; full run green | Done |
 | BBB-092 | Links to category editing | S | Owner manual test 2026-11-29 (round 2). Quick add (and the recurring rule dialog) and the bill schedule dialog have a small link or icon next to the category field that opens the matching category editor (general categories in Settings > Finances; property categories in the property categories editor). Nothing typed so far is lost silently (either kept or the user is asked) | Done |
 | BBB-093 | Quick add field order: property before category, amount last | S | Owner manual test 2026-11-29 (round 2). In Quick add, the rule dialog and split lines the Property field comes before the category (a property changes the category list, not the other way round). The amount moves to the bottom of the form, after the other fields and before Repeat and the save buttons; in a split the total amount is at the bottom too. Initial focus and Tab order follow the new order; Enter and Ctrl+Enter keep working; the layout still fits 960x640 | Done |
-| BBB-094 | Property filter: empty means everything, "All properties" means property costs only | S | Owner manual test 2026-11-29 (round 2). The property filter in the month view and on the dashboard is empty by default (placeholder like "Nieruchomość: dowolna" / "Property: any") and then shows everything. The option "Wszystkie nieruchomości" / "All properties" shows only transactions (and split parts) assigned to any property, without food and other general items; a single property works as now. Dashboard figures follow the same rule (margin instead of savings rate, as for one property) | In test |
+| BBB-094 | Property filter: empty means everything, "All properties" means property costs only | S | Owner manual test 2026-11-29 (round 2). The property filter in the month view and on the dashboard is empty by default (placeholder like "Nieruchomość: dowolna" / "Property: any") and then shows everything. The option "Wszystkie nieruchomości" / "All properties" shows only transactions (and split parts) assigned to any property, without food and other general items; a single property works as now. Dashboard figures follow the same rule (margin instead of savings rate, as for one property) | Done |
 
 ## Phase 5: Bills control, v0.2.0
 
@@ -226,14 +226,14 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | 0.1.0 | Done |
 | TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | 0.1.0 | Done |
 | TST-032 | A toast moves above a confirmation dialog and never disappears | 0.0.3 | 0.1.0 | Done |
-| TST-033 | Capital expense on the day of a valuation does not increase the value | 0.0.3 | | In test |
+| TST-033 | Capital expense on the day of a valuation does not increase the value | 0.0.3 | 0.1.0 | Done |
 | TST-034 | Bill trend sums payments by transaction date, not by assigned period | 0.0.3 | | To do |
 | TST-035 | Bill trend gives one property different colours in different bills | 0.0.3 | | To do |
 | TST-036 | 12-month average divides by 12 for a bill that started recently | 0.0.3 | | To do |
 | TST-037 | Bill schedules table repeats the month in the status column header | 0.0.3 | 0.1.0 | Done |
 | TST-038 | Custom currency form: Cancel and Add buttons have uneven widths | 0.0.3 | 0.1.0 | Done |
 | TST-039 | Delete confirmations are wordy and the object's name blends in | 0.0.3 | 0.1.0 | Done |
-| TST-040 | Value increase is not offered for own-use properties | 0.0.3 | | In test |
+| TST-040 | Value increase is not offered for own-use properties | 0.0.3 | 0.1.0 | Done |
 | TST-041 | Wide windows: pages and Help stop short of the window width | 0.0.3 | 0.1.0 | Done |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
