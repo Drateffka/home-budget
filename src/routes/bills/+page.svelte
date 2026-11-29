@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, type BillCell, type BillPayment, type BillsBoard, type BillsBoardRow, type BillStatus as Status } from '$lib/api';
-  import { app, matchesProperty, propertyFilter, refresh } from '$lib/app.svelte';
+  import { api, type BillCell, type BillHistoryPayment, type BillPayment, type BillsBoard, type BillsBoardRow, type BillStatus as Status } from '$lib/api';
+  import { app, matchesProperty, openQuickAdd, propertyFilter, refresh } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import BillTrend from '$lib/components/BillTrend.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -19,6 +19,9 @@
   let selected = $state<{ scheduleId: number; month: string } | null>(null);
   let busy = $state(false);
   let detailsHeading = $state<HTMLHeadingElement | null>(null);
+  let history = $state<{ assetId: number; categoryId: number } | null>(null);
+  let historyPayments = $state<BillHistoryPayment[] | null>(null);
+  let historyHeading = $state<HTMLHeadingElement | null>(null);
 
   const enabled = $derived(app.settings.module_properties === '1');
   const assetId = $derived(propertyFilter());
@@ -30,6 +33,22 @@
     let current = true;
     api.billsBoard(month, periods, today()).then((result) => {
       if (current) board = result;
+    });
+    return () => {
+      current = false;
+    };
+  });
+
+  $effect(() => {
+    void app.version;
+    const chosen = history;
+    if (!chosen) {
+      historyPayments = null;
+      return;
+    }
+    let current = true;
+    api.billHistory(chosen.assetId, chosen.categoryId, today()).then((result) => {
+      if (current) historyPayments = result;
     });
     return () => {
       current = false;
@@ -81,6 +100,8 @@
     return row && cell ? { row, cell } : null;
   });
 
+  const historyRow = $derived(history ? (board?.rows ?? []).find((r) => r.asset_id === history?.assetId && r.category_id === history?.categoryId) ?? null : null);
+
   function showYear(index: number) {
     return index === 0 || months[index].endsWith('-01');
   }
@@ -110,6 +131,33 @@
   function choose(row: BillsBoardRow, cell: BillCell) {
     const same = selected?.scheduleId === row.schedule_id && selected.month === cell.month;
     selected = same ? null : { scheduleId: row.schedule_id, month: cell.month };
+    if (selected) history = null;
+  }
+
+  function historyOpen(row: BillsBoardRow) {
+    return history?.assetId === row.asset_id && history.categoryId === row.category_id;
+  }
+
+  async function chooseHistory(row: BillsBoardRow) {
+    if (historyOpen(row)) {
+      history = null;
+      return;
+    }
+    selected = null;
+    historyPayments = null;
+    history = { assetId: row.asset_id, categoryId: row.category_id };
+    await tick();
+    historyHeading?.focus();
+  }
+
+  async function openTransaction(payment: BillHistoryPayment) {
+    try {
+      const found = (await api.listTransactions(payment.date.slice(0, 7))).find((tx) => tx.id === payment.transaction_id);
+      if (found) openQuickAdd(found);
+      else toast.error(t('bills.transaction_missing'));
+    } catch (e) {
+      toast.error(errorText(e));
+    }
   }
 
   async function confirmRecurring(row: BillsBoardRow, cell: BillCell) {
@@ -149,7 +197,7 @@
     if (period) assignPayment(row, payment, period);
   }
 
-  function paymentParams(payment: BillPayment) {
+  function paymentParams(payment: BillPayment | BillHistoryPayment) {
     return { date: dateLabel(payment.date), amount: base(payment.amount) };
   }
 
@@ -255,12 +303,20 @@
                   {@const last = row.cells[row.cells.length - 1]}
                   <tr class:issue={attention(row)}>
                     <th scope="row" class="sticky">
-                      <span class="bill-name">{row.category_name}</span>
+                      <button
+                        class="bill-name"
+                        class:open={historyOpen(row)}
+                        type="button"
+                        aria-label={t('bills.history_title', { bill: row.category_name, property: row.asset_name })}
+                        aria-expanded={historyOpen(row)}
+                        aria-controls="bills-details"
+                        onclick={() => chooseHistory(row)}>{row.category_name}</button
+                      >
                       <span class="muted small block"><a href="/properties/{row.asset_id}">{row.asset_name}</a> · {rule(row)}</span>
                     </th>
                     <td class="num num-col">{last ? expectedText(row, last) : '–'}</td>
                     {#each row.cells as cell (cell.month)}
-                      <td class="month-col">
+                      <td class="month-col" class:clickable={cell.status !== 'none'}>
                         {#if cell.status === 'none'}
                           <span title={t('bills.tooltip.none')}><BillStatus status="none" compact /><span class="visually-hidden">{cellLabel(row, cell)}</span></span>
                         {:else}
@@ -279,8 +335,40 @@
         {/if}
       </section>
 
-      <section id="bills-details" class="card details" aria-live="polite" aria-label={t('bills.details')} hidden={!details}>
-        {#if details}
+      <section id="bills-details" class="card details" aria-live="polite" aria-label={history ? t('bills.history') : t('bills.details')} hidden={!details && !(history && historyRow)}>
+        {#if history && historyRow}
+          <div class="section-head">
+            <h2 tabindex="-1" bind:this={historyHeading}>{t('bills.history_title', { bill: historyRow.category_name, property: historyRow.asset_name })}</h2>
+            <button class="btn ghost icon" type="button" aria-label={t('bills.close_history')} title={t('bills.close_history')} onclick={() => (history = null)}><Icon name="close" size={18} /></button>
+          </div>
+          <p class="muted small note">{t('bills.history_hint', { currency: app.baseCurrency })}</p>
+          {#if historyPayments && historyPayments.length === 0}
+            <p class="muted">{t('bills.history_empty')}</p>
+          {:else if historyPayments}
+            <div class="payments">
+              <ul>
+                {#each historyPayments as payment (payment.transaction_id)}
+                  <li>
+                    <span class="payment-text">
+                      <span class="num">{dateLabel(payment.date)}</span>
+                      {#if payment.description}<span>{payment.description}</span>{/if}
+                      <span class="num amount">{base(payment.amount)}</span>
+                      {#if payment.period}
+                        <span class="period">{t('bills.history_period', { month: monthLabel(payment.period) })}</span>
+                      {:else}
+                        <span class="period muted" title={t('bills.history_no_period_note')}>{t('bills.history_no_period')}</span>
+                      {/if}
+                      {#if payment.manual}<span class="manual small">{t('bills.payment_manual')}</span>{/if}
+                    </span>
+                    <span class="payment-actions">
+                      <button class="btn" type="button" aria-label={t('bills.open_transaction_label', paymentParams(payment))} onclick={() => openTransaction(payment)}>{t('bills.open_transaction')}</button>
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/if}
+        {:else if details}
           {@const { row, cell } = details}
           <div class="section-head">
             <h2 tabindex="-1" bind:this={detailsHeading}>{t('bills.details_title', { bill: row.category_name, property: row.asset_name, month: monthLabel(cell.month) })}</h2>
@@ -556,7 +644,28 @@
   }
 
   .bill-name {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
     font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: transparent;
+    text-underline-offset: 3px;
+  }
+
+  .bill-name:hover,
+  .bill-name.open {
+    text-decoration-color: currentColor;
+  }
+
+  .bill-name:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .num-col {
@@ -569,10 +678,21 @@
     min-width: 60px;
   }
 
-  .cell {
+  tbody td.clickable {
     padding: 2px;
+    height: 1px;
+  }
+
+  .cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    min-height: 40px;
+    padding: 4px;
     border: 2px solid transparent;
-    border-radius: 999px;
+    border-radius: 8px;
     background: transparent;
     cursor: pointer;
     line-height: 0;
@@ -661,6 +781,10 @@
 
   .amount {
     font-weight: 600;
+  }
+
+  .period {
+    font-size: 13px;
   }
 
   .manual {

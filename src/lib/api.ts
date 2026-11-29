@@ -252,6 +252,15 @@ export interface BillPayment {
   manual: boolean;
 }
 
+export interface BillHistoryPayment {
+  transaction_id: number;
+  date: string;
+  description: string;
+  amount: number;
+  period: string | null;
+  manual: boolean;
+}
+
 export interface BillsBoardRow {
   schedule_id: number;
   asset_id: number;
@@ -512,6 +521,8 @@ export const api = {
   setBillPaymentPeriod: (scheduleId: number, transactionId: number, period: string | null) =>
     invoke<void>('set_bill_payment_period', { scheduleId, transactionId, period }),
   billTrend: (month: string, months: number) => invoke<BillTrend>('bill_trend', { month, months }),
+  billHistory: (assetId: number, categoryId: number, today: string) =>
+    invoke<BillHistoryPayment[]>('bill_history', { assetId, categoryId, today }),
   listCategories: () => invoke<Category[]>('list_categories'),
   createCategory: (kind: string, name: string, expenseClass: string | null, scope: 'general' | 'property' = 'general') =>
     invoke<number>('create_category', { kind, name, expenseClass, scope }),

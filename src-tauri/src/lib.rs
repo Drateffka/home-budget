@@ -116,6 +116,7 @@ pub fn run() {
             bills::acknowledge_bill_problems,
             bills::set_bill_payment_period,
             bills::bill_trend,
+            bills::bill_history,
             commands::list_categories,
             commands::create_category,
             commands::update_category,

@@ -998,6 +998,55 @@ pub fn bill_trend(state: State<Db>, month: String, months: i64) -> Res<BillTrend
     with_conn(&state, |conn| trend(conn, &month, months))
 }
 
+#[derive(Serialize, Debug, PartialEq)]
+pub struct BillHistoryPayment {
+    transaction_id: i64,
+    date: String,
+    description: String,
+    amount: i64,
+    period: Option<String>,
+    manual: bool,
+}
+
+pub fn history(conn: &Connection, asset_id: i64, category_id: i64, today: &str) -> Res<Vec<BillHistoryPayment>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT v.transaction_id, MIN(v.date), t.description, SUM(v.base_amount)
+             FROM line_values v JOIN transactions t ON t.id = v.transaction_id
+             WHERE v.asset_id = ?1 AND v.category_id = ?2 AND v.category_kind = 'expense' AND v.expense_class = 'operating'
+             GROUP BY v.transaction_id
+             ORDER BY MIN(v.date) DESC, v.transaction_id DESC",
+        )
+        .map_err(err)?;
+    let mut entries: Vec<BillHistoryPayment> = stmt
+        .query_map(params![asset_id, category_id], |r| {
+            Ok(BillHistoryPayment { transaction_id: r.get(0)?, date: r.get(1)?, description: r.get(2)?, amount: r.get(3)?, period: None, manual: false })
+        })
+        .map_err(err)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(err)?;
+    let latest = entries.first().map_or(today, |e| e.date.as_str().max(today))[0..7].to_string();
+    let schedules = board_schedules(conn, "0000-01", "9999-12", Some(asset_id))?;
+    for schedule in schedules.iter().filter(|s| s.category_id == category_id) {
+        let ledger = ledger(conn, schedule, std::slice::from_ref(&latest), today)?;
+        for period in &ledger.periods {
+            for &(index, manual) in &period.assigned {
+                let transaction_id = ledger.payments[index].transaction_id;
+                if let Some(entry) = entries.iter_mut().find(|e| e.transaction_id == transaction_id && e.period.is_none()) {
+                    entry.period = Some(period.month.clone());
+                    entry.manual = manual;
+                }
+            }
+        }
+    }
+    Ok(entries)
+}
+
+#[tauri::command]
+pub fn bill_history(state: State<Db>, asset_id: i64, category_id: i64, today: String) -> Res<Vec<BillHistoryPayment>> {
+    with_conn(&state, |conn| history(conn, asset_id, category_id, &today))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1999,6 +2048,34 @@ mod tests {
         assert_eq!(series(&trend(&conn, "2026-11", 3).unwrap(), flat, gas), [Some(30000), Some(54000), Some(55000)]);
         set_skip(&conn, id, "2026-10", true).unwrap();
         assert_eq!(series(&trend(&conn, "2026-11", 3).unwrap(), flat, gas), [Some(30000), Some(54000), Some(55000)]);
+    }
+
+    #[test]
+    fn the_history_lists_payments_newest_first_with_the_board_periods() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let studio = asset(&conn, "Studio", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        schedule(&conn, bill(studio, gas));
+        let early = spend(&conn, "2025-06-01", pln, 1.0, 40000, gas, Some(flat));
+        let moved = spend(&conn, "2026-09-08", pln, 1.0, 54000, gas, Some(flat));
+        let on_time = spend(&conn, "2026-10-05", pln, 1.0, 54000, gas, Some(flat));
+        let ahead = spend(&conn, "2026-10-25", pln, 1.0, 53000, gas, Some(flat));
+        spend(&conn, "2026-10-06", pln, 1.0, 54000, gas, Some(studio));
+        spend(&conn, "2026-10-07", pln, 1.0, 9000, water, Some(flat));
+        set_payment_period(&conn, id, moved, Some("2026-08")).unwrap();
+
+        let shown = history(&conn, flat, gas, "2026-11-17").unwrap();
+        assert_eq!(shown.iter().map(|p| p.transaction_id).collect::<Vec<_>>(), vec![ahead, on_time, moved, early]);
+        let periods: Vec<(Option<&str>, bool)> = shown.iter().map(|p| (p.period.as_deref(), p.manual)).collect();
+        assert_eq!(periods, vec![(Some("2026-11"), false), (Some("2026-10"), false), (Some("2026-08"), true), (None, false)]);
+        assert_eq!((shown[0].amount, shown[0].date.as_str()), (53000, "2026-10-25"));
+        let on_board = board(&conn, "2026-11", 4, "2026-11-17", None).unwrap();
+        assert_eq!(payments_of(&on_board, id, "2026-11"), vec![(ahead, false)]);
+        assert_eq!(payments_of(&on_board, id, "2026-08"), vec![(moved, true)]);
     }
 
     fn payments_of(board: &BillsBoard, schedule_id: i64, month: &str) -> Vec<(i64, bool)> {
