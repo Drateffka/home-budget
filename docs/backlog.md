@@ -217,7 +217,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-028 | Ctrl+Enter does nothing after a failed save until a mouse click | 0.0.3 | | In test |
 | TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | | In progress |
 | TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | | In test |
-| TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | | To do |
+| TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | | In progress |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
@@ -432,6 +432,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** Properties list, the explanation under the table ("Kwoty za wybrany miesiąc w walucie bazowej...").
 - **Expected:** the text is aligned with the content of the page and fully visible.
 - **Actual:** the text is cut off on the left as if inside an invisible frame.
+- **Resolution:** not reproduced as clipping: rendered with mocked data in Edge at 960x640, 1100, 1280, 1366, 1536 and 1920 px wide, the note starts at the tables' left edge and nothing is hidden or overflows. The visible fault is `max-width: 720px` on `p.note`: on a wide window the text wraps inside a 720 px box on the left while the tables span up to 1216 px, which reads as text boxed in on the left. The limit is removed, so the note runs the full width of the tables (1216 px at 1536 px, unchanged 664 px at 960 px). Spec and log updated.
 
 ## Ideas (not planned yet)
 

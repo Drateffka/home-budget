@@ -820,3 +820,11 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - **UI:** the details panel lists "Płatności w tym okresie" / "Payments in this period" with a "Przypisz do okresu…" / "Assign to period…" select (two due periods before and after) and, for a moved payment, the tag "przypisana ręcznie" / "assigned by hand" and "Przywróć automatyczne" / "Back to automatic". After a change focus goes to the details heading.
 - ADR-0022 (BBB-086) now plans migration 0007.
 - Checks: `cargo test` 161 passed, `npm run check` 0 errors; no E2E (batch rule). E2E expectations unchanged as far as read: BOARD-02's two half payments stay in one period; bills-board, recurring-bills and bill-schedules seed one payment per period.
+
+## 2026-11-29 (TST-031)
+
+- **Finding:** no clipping could be reproduced. The Properties list was rendered from the dev server with mocked Tauri calls in Edge (rental, own-use and sold groups, Polish) at 960x640, 1100, 1280, 1366, 1536 and 1920 px wide. The note always started at x = 264, the same as the tables, and no wrapper clips or scrolls it: `.page` and `.main` have no overflow and the document never scrolls sideways.
+- **Cause taken:** `p.note` had `max-width: 720px`. On a wide window the text wraps in a 720 px column on the left under tables up to 1216 px wide, which looks like an invisible frame. The limit is removed, so the note runs the full width of the tables; at 960 px it is unchanged (664 px).
+- If the owner saw letters really hidden at the left edge, that needs a screenshot and the window size: it did not happen in any of the widths above.
+- Checks: `npm run check` 0 errors, no Rust change; no E2E (batch rule).
+
