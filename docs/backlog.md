@@ -106,8 +106,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-036 | Asset detail page | L | Per property: category x month matrix, monthly P&L (rental), capex shown separately, yield (rental), cost comparison between properties | Done |
 | BBB-037 | Capitalised capex | S | A capital expense on a rental property can be marked "increases value" and is added to its valuation | Done |
 | BBB-038 | Filter by asset | S | Month view and dashboard can be filtered to one property | Done |
-| BBB-074 | Sell or hand over a property instead of archiving | M | Owner decision 2026-11-29: "Archive" on a property is replaced by two actions. "Sell" asks for the date, the price and the account; the money goes to that account and the property leaves net worth from the sale date. "Hand over" (e.g. a gift) asks only for the date; no money moves and the property leaves net worth from that date. Sold and handed-over properties keep their history (detail page, past months, transactions) and are listed in their own group with the date. Existing archived properties are migrated or shown as handed over | To do |
-| BBB-075 | README: unblocking the Windows installer | S | The Windows part of the README (PL and EN) describes what worked on the client's laptop: in Edge the hidden "Keep anyway" option (under the "..." menu of the download), then file Properties > "Unblock" before running the setup, which then starts without a SmartScreen warning | In test |
+| BBB-074 | Sell or hand over a property instead of archiving | M | Owner decision 2026-11-29: "Archive" on a property is replaced by two actions. "Sell" asks for the date, the price and the account; the money goes to that account and the property leaves net worth from the sale date. "Hand over" (e.g. a gift) asks only for the date; no money moves and the property leaves net worth from that date. Sold and handed-over properties keep their history (detail page, past months, transactions) and are listed in their own group with the date. Existing archived properties are migrated or shown as handed over | In progress |
+| BBB-075 | README: unblocking the Windows installer | S | The Windows part of the README (PL and EN) describes what worked on the client's laptop: in Edge the hidden "Keep anyway" option (under the "..." menu of the download), then file Properties > "Unblock" before running the setup, which then starts without a SmartScreen warning | Done |
 
 ## Phase 5: Bills control, v0.2.0
 
@@ -195,8 +195,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-020 | KPI bar wraps into two rows when the net worth value is long | 0.0.3 | 0.0.3 | Done |
 | TST-021 | Help tour footer sometimes ends below the dialog in Polish at 960x640 | 0.0.3 | 0.1.0 | Done |
 | TST-022 | Esc does not close Quick add after focus leaves the dialog | 0.0.3 | 0.1.0 | Done |
-| TST-023 | A valuation can be dated in the future | 0.0.3 |  | In test |
-| TST-024 | Skipping the accounts step still opens the new account form | 0.0.3 |  | In test |
+| TST-023 | A valuation can be dated in the future | 0.0.3 | 0.1.0 | Done |
+| TST-024 | Skipping the accounts step still opens the new account form | 0.0.3 | 0.1.0 | Done |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
