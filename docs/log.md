@@ -463,6 +463,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-036: Strona nieruchomości: po kliknięciu nazwy widać 12 miesięcy do wybranego miesiąca: przychody i koszty w podziale na kategorie i miesiące, wynik i rentowność (najem) albo koszt utrzymania i średnią (własne), osobną listę nakładów inwestycyjnych i porównanie kosztów z innymi nieruchomościami.
   - BBB-037: Nakład inwestycyjny na nieruchomość na wynajem można oznaczyć jako „Zwiększa wartość nieruchomości”: kwota dolicza się do wyceny od dnia transakcji (lista, historia wycen, majątek netto, rentowność).
   - BBB-038: Filtr nieruchomości w widoku miesiąca i na panelu: pokazuje tylko transakcje wybranej nieruchomości (przy podziale liczą się tylko jej pozycje), wyszukiwanie znajduje też nazwy nieruchomości, a strona nieruchomości ma przycisk „Pokaż transakcje”.
+  - TST-022: Poprawka: Esc zamyka okno szybkiego dodawania także po kliknięciu podpowiedzi opisu albo po nieudanym zapisie.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -474,7 +475,13 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-036: Property page: clicking a name shows the 12 months up to the selected month: income and costs by category and month, result and yield (rental) or cost of living and average (own use), a separate list of capital outlays and a cost comparison with other properties.
   - BBB-037: A capital outlay on a rental property can be marked “Increases property value”: the amount is added to its valuation from the transaction date (list, valuation history, net worth, yield).
   - BBB-038: Property filter on the month view and the dashboard: shows only the chosen property's transactions (for splits only its lines count), search also finds property names, and the property page has a "Show transactions" button.
+  - TST-022: Fix: Esc closes Quick add also after picking a description suggestion or after a failed save.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
 BBB-038 (property filter, 02161dd) and b833d69 (Properties module no longer marked "in preparation") retested in the phase-end full run at 5718448: `npm run check` 0 errors, `cargo test` 99/99, all 18 E2E specs green, 228/228, run one spec per command: asset-field 13, capex-value 13, data 15, help 11, layout 8, onboarding 15, photo 12, profiles 20, properties 27, property-detail 17, property-filter 11, property-month 15, recurring 6, search 7, smoke 6, toasts 4, transactions 19, undo 9. Phase 4 adds no migration (the last one is 0003, already checked on a copy of real data). BBB-038 Done. Phase 4 moves to In test: every ticket is Done, and it waits for the owner's manual checks (dark theme PROP-13, VAL-14, PASSET-14, PMON-16, PDET-18, CAPX-14, PFLT-12; dashboard DSH-01..03 by hand) and for the version bump at the release she decides on.
+
+## 2026-11-29 (TST-022)
+
+Esc closes Quick add wherever focus is: the handler moved from the dialog element to the window while the dialog is open. Before, clicking a description suggestion (the button disappears) or a failed save (Save briefly disabled) dropped focus to the page body and Esc never reached the dialog. Focus is now also kept in the dialog: after a suggestion it goes to the description field, after a failed save back to the element that had it, else the amount field. The Properties page Esc handler (property and valuations dialogs) skips while Quick add is open, so one Esc closes only Quick add. The `N` shortcut was already blocked while Quick add is open. Spec: keyboard line added under Quick-add dialog.
+- E2E for TST-022: TX-30..32 in `e2e/transactions.spec.ts` (22/22), PROP-14 and VAL-15 in `e2e/properties.spec.ts` (29/29), PASSET-07/09/12 now close with Esc (asset-field 13/13). Open, not in scope: Quick add has no focus return to its opener; one Esc closes Quick add even with the suggestion list open.

@@ -283,3 +283,103 @@ test('ACC-24 an account with transactions and a zero balance archives without as
   await expect(quickAdd(page).getByLabel('From account').locator('option', { hasText: 'Wallet' })).toHaveCount(1);
   expect(dialogs.messages).toEqual([]);
 });
+
+function saveButton(page: Page) {
+  return quickAdd(page).getByRole('button', { name: 'Save', exact: true });
+}
+
+async function pickDescriptionSuggestion(page: Page, typed: string, description: string) {
+  const dialog = quickAdd(page);
+  await dialog.getByLabel('Description').fill(typed);
+  const suggestion = dialog.locator('.suggestions').getByRole('button', { name: description, exact: true });
+  await expect(suggestion).toBeVisible();
+  await suggestion.click();
+  await expect(suggestion).toBeHidden();
+  await expect(dialog.getByLabel('Description')).toHaveValue(description);
+}
+
+function focusedTag(page: Page) {
+  return page.evaluate(() => document.activeElement?.tagName ?? null);
+}
+
+test('TX-30 Esc closes quick add after a description suggestion was picked; Ctrl+Enter still saves (TST-022)', async ({ page }) => {
+  await startWithAccount(page);
+  await addTransaction(page, { amount: '90', category: 'Bills', description: 'Water bill' });
+
+  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
+  const dialog = quickAdd(page);
+  await expect(dialog).toBeVisible();
+  await pickDescriptionSuggestion(page, 'Wat', 'Water bill');
+  await expect(dialog.getByLabel('Description')).toBeFocused();
+  await expect(dialog.getByLabel('Amount')).toHaveValue(/^90([.,]00)?$/);
+  await page.keyboard.press('Control+Enter');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Amount')).toHaveValue('');
+  await expect(dialog.getByLabel('Amount')).toBeFocused();
+
+  await pickDescriptionSuggestion(page, 'Wat', 'Water bill');
+  await expect(dialog.getByLabel('Description')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await goTo(page, 'Month');
+  await expect(page.getByRole('button', { name: /Water bill/ })).toHaveCount(2);
+  await expect(kpi(page, 'Expenses')).toContainText('180');
+});
+
+test('TX-31 Esc closes quick add after a failed save; focus stays in the dialog and nothing is saved (TST-022)', async ({ page }) => {
+  await startApp(page);
+  await createAccount(page, { name: 'Revolut', currency: 'EUR' });
+  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
+  const dialog = quickAdd(page);
+  await fillTransaction(page, { amount: '10', category: 'Food', description: 'No rate' });
+  await saveButton(page).click();
+  await expect(dialog.getByRole('alert')).toContainText('no exchange rate');
+  await expect(saveButton(page)).toBeEnabled();
+  await expect(saveButton(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  await page.keyboard.press('n');
+  await expect(dialog).toBeVisible();
+  await fillTransaction(page, { amount: '20', category: 'Food', description: 'No rate again' });
+  await dialog.getByLabel('Amount').focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('no exchange rate');
+  await expect(dialog.getByLabel('Amount')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  await goTo(page, 'Month');
+  await expect(page.getByText('No transactions this month')).toBeVisible();
+  await expect(page.getByRole('button', { name: /No rate/ })).toHaveCount(0);
+});
+
+test('TX-32 Esc closes the new and the edit dialog when focus has fallen back to the page body (TST-022)', async ({ page }) => {
+  await startWithAccount(page);
+  await page.keyboard.press('n');
+  const dialog = quickAdd(page);
+  await expect(dialog).toBeVisible();
+  await page.keyboard.type('15');
+  await dialog.getByLabel('Description').fill('Not saved');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  expect(await focusedTag(page)).toBe('BODY');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  await addTransaction(page, { amount: '40', category: 'Food', description: 'Lunch' });
+  await goTo(page, 'Month');
+  await page.getByRole('button', { name: /Lunch/ }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit transaction' });
+  await expect(edit).toBeVisible();
+  await edit.getByLabel('Amount').fill('99');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  expect(await focusedTag(page)).toBe('BODY');
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeHidden();
+
+  await expect(page.getByRole('button', { name: /Not saved/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /Lunch/ })).toContainText('40.00');
+  await expect(kpi(page, 'Net worth')).toContainText('960');
+});

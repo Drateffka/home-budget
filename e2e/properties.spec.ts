@@ -1363,3 +1363,52 @@ test('VAL-13 at 960x640 long values fit in the list and in the valuations dialog
   expect(await shownValue(page, longName)).toEqual({ value: '9 999 999,99 zł', asOf: 'z 30.06.2025' });
   await expectListFits(page, [longName, 'Działka']);
 });
+
+function polishQuickAdd(page: Page) {
+  return page.getByRole('dialog', { name: 'Nowa transakcja', exact: true });
+}
+
+test('PROP-14 with Quick add opened over the property dialog, the first Esc closes only Quick add, the second the property dialog (TST-022)', async ({ page }) => {
+  await startWithModule(page);
+  const header = headerAddButton(page);
+  await header.click();
+  const dialog = propertyDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Nazwa', { exact: true }).fill('Nie zapisuj');
+  await dialog.getByRole('button', { name: 'Anuluj', exact: true }).focus();
+  await page.keyboard.press('n');
+  const quick = polishQuickAdd(page);
+  await expect(quick).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(quick).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Nazwa', { exact: true })).toHaveValue('Nie zapisuj');
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await listAssets(page)).toEqual([]);
+});
+
+test('VAL-15 with Quick add opened over the valuations dialog, the first Esc closes only Quick add, the second the valuations dialog (TST-022)', async ({ page }) => {
+  await startWithModule(page);
+  await addProperty(page, garage);
+  const t = valuationTexts.pl;
+  const dialog = await openValuations(page, garage.name);
+  await valuationValue(dialog).fill('12345');
+  await dialog.getByRole('button', { name: t.close, exact: true }).focus();
+  await page.keyboard.press('n');
+  const quick = polishQuickAdd(page);
+  await expect(quick).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(quick).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(valuationValue(dialog)).toHaveValue('12345');
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await storedValuations(page, garage.name)).toEqual([]);
+});

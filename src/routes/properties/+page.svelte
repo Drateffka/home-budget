@@ -251,7 +251,7 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || app.quickAdd.open) return;
     if (editor) {
       event.preventDefault();
       closeEditor();

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { api, type Account, type Asset, type Category, type Frequency, type Kind, type Suggestion } from '$lib/api';
   import { app, closeQuickAdd, refresh, toastDeleted } from '$lib/app.svelte';
   import { amountInput, currentMonth, parseAmount, today } from '$lib/format';
@@ -29,6 +30,7 @@
   let loaded = $state(false);
   let amountField: HTMLInputElement | undefined = $state();
   let descriptionField: HTMLInputElement | undefined = $state();
+  let dialog: HTMLDivElement | undefined = $state();
   let suggestionsStyle = $state('');
   let splitLines = $state<{ categoryId: number | null; assetId: number | null; increasesValue: boolean; amountText: string }[]>(
     editing && editing.lines.length > 1
@@ -149,6 +151,7 @@
     accountId = s.account_id;
     if (!amountText) amountText = amountInput(s.amount);
     suggestions = [];
+    descriptionField?.focus();
   }
 
   function reset() {
@@ -203,6 +206,7 @@
       error = t('error.lines_sum_mismatch');
       return;
     }
+    const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     saving = true;
     try {
       const id = editing ? await api.updateTransaction(editing.id, input) : await api.createTransaction(input);
@@ -219,6 +223,15 @@
     } finally {
       saving = false;
     }
+    if (!error) return;
+    await tick();
+    keepFocusInDialog(focused);
+  }
+
+  function keepFocusInDialog(preferred: HTMLElement | null) {
+    if (!dialog || dialog.contains(document.activeElement)) return;
+    if (preferred?.isConnected && dialog.contains(preferred)) preferred.focus();
+    else amountField?.focus();
   }
 
   async function removeTransaction() {
@@ -237,22 +250,25 @@
     return asset.archived ? t('tx.asset_archived', { name: asset.name }) : asset.name;
   }
 
+  function onWindowKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    closeQuickAdd();
+  }
+
   function onKeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      closeQuickAdd();
-    } else if (event.key === 'Enter' && !(event.target instanceof HTMLSelectElement) && !(event.target instanceof HTMLButtonElement)) {
+    if (event.key === 'Enter' && !(event.target instanceof HTMLSelectElement) && !(event.target instanceof HTMLButtonElement)) {
       event.preventDefault();
       save(event.ctrlKey || event.metaKey);
     }
   }
 </script>
 
-<svelte:window onresize={placeSuggestions} />
+<svelte:window onresize={placeSuggestions} onkeydown={onWindowKeydown} />
 
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeQuickAdd()}>
   <Toasts docked />
-  <div class="dialog" role="dialog" aria-modal="true" aria-label={editing ? t('tx.edit') : t('tx.new')} tabindex="-1" onkeydown={onKeydown}>
+  <div class="dialog" bind:this={dialog} role="dialog" aria-modal="true" aria-label={editing ? t('tx.edit') : t('tx.new')} tabindex="-1" onkeydown={onKeydown}>
     <div class="head">
       <h2>{editing ? t('tx.edit') : t('tx.new')}</h2>
       <button class="btn icon ghost" type="button" aria-label={t('common.close')} title="Esc" onclick={closeQuickAdd}><Icon name="close" size={18} stroke={2} /></button>

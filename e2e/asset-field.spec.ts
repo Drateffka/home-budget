@@ -118,6 +118,12 @@ async function closeDialog(page: Page) {
   await expect(dialog).toBeHidden();
 }
 
+async function closeWithEscape(page: Page) {
+  const dialog = page.getByRole('dialog', { name: /^(New transaction|Edit transaction|Nowa transakcja|Edytuj transakcję)$/ });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+}
+
 async function saveAndClose(dialog: Locator, language: Language = 'en') {
   await dialog.getByRole('button', { name: texts[language].save, exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -431,7 +437,8 @@ test('PASSET-07 a suggestion never overwrites the user choice or the property of
   await pickSuggestion(dialog, 'Wat', 'Water bill');
   await expect(dialog.getByRole('button', { name: 'Bills', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(selected(propertySelect(dialog))).toHaveText('Flat');
-  await closeDialog(page);
+  await expect(dialog.getByLabel('Description')).toBeFocused();
+  await closeWithEscape(page);
 
   dialog = await openQuickAdd(page);
   await propertySelect(dialog).selectOption({ label: 'House' });
@@ -515,7 +522,8 @@ test('PASSET-09 an archived or unknown property is refused with a translated err
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText(texts.en.archivedError);
   await expect(dialog).toBeVisible();
-  await closeDialog(page);
+  await expect(dialog.getByRole('button', { name: 'Save', exact: true })).toBeFocused();
+  await closeWithEscape(page);
 
   expect(await invokeResult(page, 'create_transaction', { input: expenseInput(account, 'Unknown', [{ amount: 1000, category_id: bills, asset_id: 9999 }]) })).toBe('unknown_asset');
   expect(await invokeResult(page, 'create_transaction', { input: expenseInput(account, 'Archived', [{ amount: 1000, category_id: bills, asset_id: flat }]) })).toBe('asset_archived');
@@ -693,7 +701,8 @@ test('PASSET-12 Polish labels, split selects, Month row, archived suffix and err
   await propertySelect(dialog, 'pl').selectOption({ label: 'Mieszkanie' });
   await dialog.getByRole('button', { name: 'Zapisz', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText(texts.pl.archivedError);
-  await closeDialog(page);
+  await expect(dialog.getByRole('button', { name: 'Zapisz', exact: true })).toBeFocused();
+  await closeWithEscape(page);
 
   dialog = await openEdit(page, 'Czynsz');
   await expect(selected(propertySelect(dialog, 'pl'))).toHaveText('Mieszkanie (zarchiwizowana)');

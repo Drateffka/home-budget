@@ -192,7 +192,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-019 | "Exchange rates" sits inside the CSV export section of Settings | 0.0.3 | 0.0.3 | Done |
 | TST-020 | KPI bar wraps into two rows when the net worth value is long | 0.0.3 | 0.0.3 | Done |
 | TST-021 | Help tour footer sometimes ends below the dialog in Polish at 960x640 | 0.0.3 | 0.1.0 | Done |
-| TST-022 | Esc does not close Quick add after focus leaves the dialog | 0.0.3 |  | To do |
+| TST-022 | Esc does not close Quick add after focus leaves the dialog | 0.0.3 |  | In test |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
@@ -333,6 +333,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** open Quick add, type a description and click a description suggestion (the suggestion button disappears), or press Save when the save fails (Save is disabled for a moment); then press Esc.
 - **Expected:** Esc closes Quick add wherever the focus is while it is open.
 - **Actual:** nothing happens; the Esc handler sits on the dialog element, so once focus has fallen back to the page body the key never reaches it and the scrim stays.
+- **Resolution:** Esc is now handled on the window while Quick add is open, so it closes the dialog wherever focus is (the Properties page ignores Esc while Quick add is open, so only Quick add closes). Focus also stays in the dialog: picking a suggestion moves it to the description field, and after a failed save it returns to the element that had it (the Save button) or to the amount field.
 
 ## Ideas (not planned yet)
 
