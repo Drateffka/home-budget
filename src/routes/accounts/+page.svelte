@@ -299,8 +299,10 @@
         <form class="custom-form" aria-label={t('accounts.add_custom')} onsubmit={(e) => { e.preventDefault(); addCustomCurrency(); }}>
           <input class="input code-input" bind:this={customCodeField} bind:value={customCode} aria-label={t('accounts.custom_code')} placeholder="ABC" maxlength="3" autocomplete="off" oninput={() => (customCode = customCode.toUpperCase())} onkeydown={closeCustomOnEscape} />
           <input class="input" bind:value={customName} aria-label={t('accounts.custom_name')} placeholder={t('accounts.custom_name')} maxlength="40" autocomplete="off" onkeydown={closeCustomOnEscape} />
-          <button class="btn small-btn primary" type="submit">{t('common.add')}</button>
-          <button class="btn small-btn" type="button" onclick={() => (customOpen = false)}>{t('common.cancel')}</button>
+          <div class="custom-actions">
+            <button class="btn small-btn primary" type="submit">{t('common.add')}</button>
+            <button class="btn small-btn" type="button" onclick={() => (customOpen = false)}>{t('common.cancel')}</button>
+          </div>
         </form>
       {:else}
         <button class="btn ghost small-btn add-custom" type="button" onclick={openCustom}><Icon name="plus" size={14} stroke={2} />{t('accounts.add_custom')}</button>
@@ -491,6 +493,13 @@
   .custom-form {
     display: grid;
     grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .custom-actions {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
 

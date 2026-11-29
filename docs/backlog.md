@@ -231,7 +231,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-035 | Bill trend gives one property different colours in different bills | 0.0.3 | | To do |
 | TST-036 | 12-month average divides by 12 for a bill that started recently | 0.0.3 | | To do |
 | TST-037 | Bill schedules table repeats the month in the status column header | 0.0.3 | | In test |
-| TST-038 | Custom currency form: Cancel and Add buttons have uneven widths | 0.0.3 | | To do |
+| TST-038 | Custom currency form: Cancel and Add buttons have uneven widths | 0.0.3 | | In test |
 | TST-039 | Delete confirmations are wordy and the object's name blends in | 0.0.3 | | To do |
 | TST-040 | Value increase is not offered for own-use properties | 0.0.3 | | To do |
 | TST-041 | Wide windows: pages and Help stop short of the window width | 0.0.3 | | To do |
