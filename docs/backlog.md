@@ -228,7 +228,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-032 | A toast moves above a confirmation dialog and never disappears | 0.0.3 | 0.1.0 | Done |
 | TST-033 | Capital expense on the day of a valuation does not increase the value | 0.0.3 | 0.1.0 | Done |
 | TST-034 | Bill trend sums payments by transaction date, not by assigned period | 0.0.3 | | In test |
-| TST-035 | Bill trend gives one property different colours in different bills | 0.0.3 | | To do |
+| TST-035 | Bill trend gives one property different colours in different bills | 0.0.3 | | In test |
 | TST-036 | 12-month average divides by 12 for a bill that started recently | 0.0.3 | | In test |
 | TST-037 | Bill schedules table repeats the month in the status column header | 0.0.3 | 0.1.0 | Done |
 | TST-038 | Custom currency form: Cancel and Add buttons have uneven widths | 0.0.3 | 0.1.0 | Done |

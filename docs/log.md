@@ -503,6 +503,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-094: Filtr nieruchomości jest domyślnie pusty i pokazuje wszystko; „Wszystkie nieruchomości” pokazuje tylko koszty i przychody przypisane do nieruchomości, także na panelu.
   - TST-034: Poprawka: trend rachunków liczy wpłatę w okresie, który opłaca (jak na tablicy rachunków), a nie w miesiącu daty transakcji.
   - TST-036: Poprawka: średnia z 12 miesięcy dla nowego rachunku dzieli przez okresy, które już minęły lub są zapłacone, a nie przez 12.
+  - TST-035: Poprawka: w trendzie rachunków nieruchomość ma ten sam kolor, styl linii i znacznik przy każdym rachunku.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -554,6 +555,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-094: The property filter is empty by default and shows everything; "All properties" shows only costs and income assigned to properties, on the dashboard too.
   - TST-034: Fix: bill trends count a payment in the period it pays (as on the bills board), not in the month of the transaction date.
   - TST-036: Fix: the 12-month average of a new bill divides by the periods already due or paid, not by 12.
+  - TST-035: Fix: in bill trends a property has the same colour, line style and marker in every bill.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 

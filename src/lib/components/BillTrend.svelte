@@ -37,12 +37,17 @@
   const categoryId = $derived(categories.some((c) => c.category_id === chosen) ? chosen : (categories[0]?.category_id ?? null));
   const categoryName = $derived(categories.find((c) => c.category_id === categoryId)?.category_name ?? '');
   const months = $derived(trend?.months ?? []);
-  const lines = $derived.by(() => {
-    const all = (trend?.series ?? []).filter((s) => s.category_id === categoryId);
-    return all
-      .map((s, index) => ({ ...s, color: `var(--series-${(index % 6) + 1})`, dash: dashes[index % 6], shape: shapes[index % 6] }))
-      .filter((s) => matchesProperty(assetId, s.asset_id));
-  });
+  const styleSlots = $derived([...new Set((trend?.series ?? []).map((s) => s.asset_id))].sort((a, b) => a - b));
+  const lines = $derived.by(() =>
+    (trend?.series ?? [])
+      .filter((s) => s.category_id === categoryId && matchesProperty(assetId, s.asset_id))
+      .map((s) => {
+        const rank = styleSlots.indexOf(s.asset_id);
+        const slot = rank % 6;
+        const variant = (slot + Math.floor(rank / 6)) % 6;
+        return { ...s, color: `var(--series-${slot + 1})`, dash: dashes[variant], shape: shapes[variant] };
+      }),
+  );
   const hasPayments = $derived(lines.some((s) => s.values.some((v) => v !== null)));
 
   const plotWidth = $derived(Math.max(width - pad.left - pad.right, 80));
