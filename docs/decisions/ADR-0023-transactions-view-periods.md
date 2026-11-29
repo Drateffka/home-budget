@@ -1,7 +1,7 @@
 # ADR-0023: Transactions view: periods, search fallback and filters
 
 - **Date:** 2026-11-29
-- **Status:** Proposed (2026-11-29)
+- **Status:** Accepted (2026-11-29, tester for the owner; year budget rule changed on acceptance)
 - **Backlog:** BBB-096, BBB-095 (owner and tester decisions: `docs/log.md`, "tester: owner's second manual test")
 
 ## Context
@@ -31,8 +31,8 @@ The owner wants a month picker, a whole-year view, a step-by-step search fallbac
   - income, operating, capital, result and cash flow are sums;
   - savings rate = year cash flow / year income (not an average of monthly rates), `None` when income is 0;
   - net worth at 31 Dec of Y, change against 31 Dec of Y-1 (two `net_worth` calls, not 24). For the current year this is the period end, the same rule the month view already uses for the current month, so the year and its December agree;
-  - planned = sum of monthly plans; left in budget = sum of `planned - expenses` over months that have a plan only, so months before the first plan do not show as overspending.
-- New `year_budget(year) -> Vec<BudgetRow>`: loops `budget_rows` over the 12 months; per category planned = sum of plans, actual = sum of actuals in the months where that category has a plan (same rule as the KPI); `previous_actual` and `average` are 0. The page hides the budget card when no row has a plan; a hint says "Plans and expenses of months with a plan".
+  - planned = sum of monthly plans; left in budget = planned minus the whole year's expenses (all 12 months, not only months with a plan, so no spending is hidden; same rule as the year budget card).
+- New `year_budget(year) -> Vec<BudgetRow>`: loops `budget_rows` over the 12 months; per category planned = sum of all monthly plans in the year, actual = the whole year's actual (not only the months with a plan, which would hide spending); `previous_actual` and `average` are 0. The card says how many months have a plan: "Plan na <n> z 12 miesięcy" / "Plan for <n> of 12 months". It is hidden when no month in the year has a plan.
 - `search_transactions` is unchanged (all years, limit 200).
 
 ### 3. Search fallback
@@ -63,7 +63,7 @@ The route stays `/month` (links from properties, bills and tests keep working); 
 
 ## Tests
 
-- Rust: `list_transactions` with a year; `list_accounts` with `from_month` (opening at the previous year end, archived account with movement still listed); `year_total` (sums, savings rate from sums, net worth at both year ends, left in budget only over planned months); `year_budget` (sums, months-with-plan rule, year without plans).
+- Rust: `list_transactions` with a year; `list_accounts` with `from_month` (opening at the previous year end, archived account with movement still listed); `year_total` (sums, savings rate from sums, net worth at both year ends, left in budget against the whole year); `year_budget` (sums of plans, whole-year actuals, count of months with a plan, year without plans).
 - E2E (test writer, key flows only): (1) picker: switch year, pick a month, Esc closes; (2) whole year: transactions of two months listed, KPI shows the year sums, budget card shows summed plans and is hidden for a year without plans, a transaction added in year mode appears; (3) whole year on Transactions, Budget shows one month, back on Transactions still the year; (4) search fallback month, year, all years with the texts and the back link; (5) category + account + date filters combined, chips, split shown as part, clear all.
 
 ## Order
@@ -80,5 +80,5 @@ BBB-096 first (period model, commands, fallback), then BBB-095 (the date range d
 None blocking. Defaults she may want to check in the manual test:
 
 1. "Without KPI" for all-years results is read as "no side panel"; the global top bar stays (it is on every page and today's All months keeps it too).
-2. Year budget and "left in budget" count only months that have a plan.
+2. Year budget: plans summed over the months that have one, actuals over the whole year, and the card shows "Plan for <n> of 12 months" (tester's change on acceptance; the draft counted actuals of planned months only).
 3. KPIs do not follow the filters; the visible totals line answers "how much on X".

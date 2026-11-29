@@ -1057,3 +1057,15 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Bill problem acknowledgement key = schedule id + period month + status (`bill_acknowledgements`, migration 0009). A new bill, a new period or a changed status (missing <-> unusual) counts again; a different unusual amount in the same period and the same status coming back for the same period after it was resolved stay acknowledged (rows are only removed with their schedule).
 - The sidebar badge and the dashboard card count only unacknowledged missing/unusual cells of the selected month; the Bills page banner lists those of its 6 months (property filter applied) and "OK, widzę" / "OK, got it" acknowledges exactly the listed ones.
 - The pre-migration backup is now named after the first pending migration (`-before-0009` from version 8) instead of the last known one; the same name as before for a single pending migration.
+
+## 2026-11-29 (tester: retest of batch C, round 2)
+
+- Batch C: TST-034 (f6d1382), TST-036 (5157345), TST-035 (8f8b6c8), BBB-090 (44f9e39, migration 0009), BBB-091 (f4cf62c), tests 89e04dd; debug exe of 22:36 (newer than the changed sources, unchanged during the run). `npm run check` 0/0, `cargo test` 215/215.
+- E2E: bills-board 6/6, bill-schedules 3/3, bill-trends 1/1, recurring-bills 2/2, property-filter 3/3.
+- Upgrade check with the real program on a read-only copy of the owner's two real profiles (separate `BBB_DATA_DIR`): the last profile went v2 -> v9 in one open with one backup named after the first pending migration (`-before-0003`), integrity ok, no foreign key errors, transactions and amounts unchanged, no page errors; the unopened profile stayed v2. Copy deleted (older leftover copies from 2026-11-28 in the tester's scratchpad deleted as well).
+- TST-034, 035, 036, BBB-090, 091 -> Done.
+- ADR-0023 (BBB-096) reviewed: accepted with one change to the year budget: the plan is the sum of the monthly plans of the year, the actual is the whole year, and the card says for how many months there is a plan (counting actuals only in planned months would hide spending). Other defaults accepted: top bar in all-years results as in today's All months; KPI bar and side panel ignore the BBB-095 filters.
+
+## 2026-11-29 (developer: ADR-0023 accepted)
+
+- ADR-0023 (Transactions view: month picker, whole year, search fallback, filters) accepted by the tester for the owner, with one change: the year budget sums all monthly plans per category and compares them with the whole year's actuals, and says how many months have a plan ("Plan na 3 z 12 miesięcy" / "Plan for 3 of 12 months"); hidden when no month has a plan. "Left in budget" in the year KPI uses the same rule. Defaults kept: the top bar stays for all-years results; the KPI bar and the side panel ignore the BBB-095 filters.
