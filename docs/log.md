@@ -485,3 +485,7 @@ BBB-038 (property filter, 02161dd) and b833d69 (Properties module no longer mark
 
 Esc closes Quick add wherever focus is: the handler moved from the dialog element to the window while the dialog is open. Before, clicking a description suggestion (the button disappears) or a failed save (Save briefly disabled) dropped focus to the page body and Esc never reached the dialog. Focus is now also kept in the dialog: after a suggestion it goes to the description field, after a failed save back to the element that had it, else the amount field. The Properties page Esc handler (property and valuations dialogs) skips while Quick add is open, so one Esc closes only Quick add. The `N` shortcut was already blocked while Quick add is open. Spec: keyboard line added under Quick-add dialog.
 - E2E for TST-022: TX-30..32 in `e2e/transactions.spec.ts` (22/22), PROP-14 and VAL-15 in `e2e/properties.spec.ts` (29/29), PASSET-07/09/12 now close with Esc (asset-field 13/13). Open, not in scope: Quick add has no focus return to its opener; one Esc closes Quick add even with the suggestion list open.
+
+## 2026-11-29 - Retest of TST-022 (tester)
+
+TST-022 (Esc in Quick add, a32be5c) retested: `npm run check` 0 errors, E2E `transactions.spec.ts` 22/22, `properties.spec.ts` 29/29, `asset-field.spec.ts` 13/13. Code read: the window-level Esc handler exists only while Quick add is mounted, the properties page ignores Esc while Quick add is open, and N is blocked while Help is open, so one Esc closes one layer. Status Done.
