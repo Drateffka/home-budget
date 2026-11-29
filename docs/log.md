@@ -430,3 +430,7 @@ BBB-036 (property detail page, aeccf0b) retested: `npm run check` 0 errors, `car
 - Recurring templates copy the flag; older templates without the field load with the flag off.
 - Coordinator defaults for the developer's open questions (owner away): a manual valuation on the same day as a flagged outlay counts as already including it; an outlay in another currency than the property's is converted at the rate on the transaction date, so adding older rates later can shift it.
 - E2E for BBB-037: CAPX-01..13 in `e2e/capex-value.spec.ts` 13/13 (after the new `missing_asset_rate` error); properties 26/26 (valuation helper now ignores the new row fields), asset-field 13/13, property-detail 17/17, transactions 19/19, layout 8/8, recurring 6/6.
+
+## 2026-11-29 - Retest of BBB-037 (tester)
+
+BBB-037 (capital outlays that increase a property's value, 46ff9b4) retested: `npm run check` 0 errors, `cargo test` 96/96, E2E `capex-value.spec.ts` 13/13, `properties.spec.ts` 26/26, `recurring.spec.ts` 6/6. PROP-07, which the developer saw fail once, passed 5/5 with `--repeat-each=5`. It is not filed as a bug; if it fails again, it gets a TST ticket. The new error codes `missing_asset_rate` and `value_increase_not_allowed` are translated in both languages. Status Done; CAPX-14 (dark theme) goes to the owner's manual checks.
