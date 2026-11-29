@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { page } from '$app/state';
   import { api, type Account, type Asset, type BillCell, type BillFrequency, type BillSchedule, type Category, type Disposal, type PropertyDetail } from '$lib/api';
-  import { app, refresh, showPropertyTransactions, toastDeleted } from '$lib/app.svelte';
+  import { app, openCategoryEditor, refresh, showPropertyTransactions, toastDeleted } from '$lib/app.svelte';
   import { amountInput, currentMonth, dateLabel, money, moneyShort, monthLabel, monthShort, parseAmount, shiftMonth, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
@@ -37,6 +37,7 @@
   let billAverage = $state<number | null>(null);
   let billCategoryInput: HTMLSelectElement | undefined = $state();
   let billOpener: HTMLElement | null = null;
+  let billPristine = '';
   let accounts = $state<Account[]>([]);
   let disposer = $state<{ asset: Asset; disposal: Disposal; dateText: string; priceText: string; accountId: number | null; note: string } | null>(null);
   let disposerError = $state('');
@@ -203,6 +204,7 @@
           fixed: false,
           amountText: '',
         };
+    billPristine = JSON.stringify(billEditor);
     await tick();
     billCategoryInput?.focus();
   }
@@ -211,6 +213,13 @@
     billEditor = null;
     billOpener?.focus();
     billOpener = null;
+  }
+
+  async function editBillCategories() {
+    if (JSON.stringify(billEditor) !== billPristine && !(await ask({ title: t('confirm.discard_for_categories_title'), confirmLabel: t('confirm.discard') }))) return;
+    billEditor = null;
+    billOpener = null;
+    openCategoryEditor('property');
   }
 
   function wholeNumber(value: number | null) {
@@ -658,11 +667,15 @@
           <span class="muted small" id="bill-dialog-subtitle">{asset?.name}</span>
         </div>
         <div class="category-row">
-          <label class="field">{t('property.bill_category')}
-            <select class="input" bind:this={billCategoryInput} bind:value={billEditor.categoryId} required>
+          <div class="field">
+            <div class="field-head">
+              <label for="bill-category">{t('property.bill_category')}</label>
+              <button class="link" type="button" onclick={editBillCategories}>{t('tx.edit_categories')}</button>
+            </div>
+            <select class="input" id="bill-category" bind:this={billCategoryInput} bind:value={billEditor.categoryId} required>
               {#each billCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
             </select>
-          </label>
+          </div>
           <label class="field">{t('property.bill_grace')}<input class="input num" type="number" min="0" max="60" step="1" inputmode="numeric" bind:value={billEditor.graceDays} required aria-describedby="bill-grace-hint" /></label>
         </div>
         {#if billCategories.length === 0}<p class="muted small form-hint">{t('property.bill_no_categories')}</p>{/if}
@@ -1169,7 +1182,26 @@
   .category-row {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: end;
     gap: 12px;
+  }
+
+  .field-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--accent-ink);
+    font-weight: 600;
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: underline;
   }
 
   .bills {

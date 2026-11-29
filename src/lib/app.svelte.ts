@@ -1,3 +1,4 @@
+import { goto } from '$app/navigation';
 import { api, photoAvatar, type AccountInput, type DailyBackup, type Profile, type RecurringRule, type Transaction } from './api';
 import { currentMonth, today } from './format';
 import { photoBytes } from './photo';
@@ -240,4 +241,17 @@ export function openRuleEdit(rule: RecurringRule) {
 
 export function closeQuickAdd() {
   app.quickAdd = { open: false, editing: null, rule: null };
+}
+
+export type CategoryScope = 'general' | 'property';
+
+export async function openCategoryEditor(scope: CategoryScope) {
+  const id = scope === 'property' ? 'property-categories' : 'categories';
+  closeQuickAdd();
+  await goto('/settings/finance');
+  setTimeout(() => {
+    const heading = document.getElementById(id);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: 'center' });
+  });
 }

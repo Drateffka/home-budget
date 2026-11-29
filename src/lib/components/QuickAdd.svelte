@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { api, type Account, type Asset, type BillSchedule, type Category, type Frequency, type Kind, type Suggestion } from '$lib/api';
-  import { app, closeQuickAdd, refresh, toastDeleted } from '$lib/app.svelte';
+  import { app, closeQuickAdd, openCategoryEditor, refresh, toastDeleted, type CategoryScope } from '$lib/app.svelte';
   import { amountInput, billNames, currentMonth, parseAmount, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
@@ -45,6 +45,8 @@
   let repeat = $state(rule ? `${rule.frequency}.${rule.interval}` : 'none');
   let repeatAuto = $state(rule?.auto_confirm ?? false);
   let repeatUntil = $state(rule?.end_date ?? '');
+  let accountTouched = $state(false);
+  const pristine = formState();
 
   const repeatOptions = ['none', 'weekly.1', 'weekly.2', 'monthly.1', 'monthly.2', 'monthly.3', 'monthly.6', 'yearly.1'].filter(
     (option) => !rule || option !== 'none',
@@ -52,6 +54,16 @@
   const title = $derived(rule ? t('recurring.edit_title') : editing ? t('tx.edit') : t('tx.new'));
   const splitting = $derived(splitLines.length > 0);
   const remaining = $derived((parseAmount(amountText) ?? 0) - splitLines.reduce((sum, l) => sum + (parseAmount(l.amountText) ?? 0), 0));
+
+  function formState() {
+    return JSON.stringify({ kind, amountText, amountToText, categoryId, assetId, increasesValue, toAccountId, date, description, splitLines, repeat, repeatAuto, repeatUntil });
+  }
+
+  async function editCategories() {
+    const touched = accountTouched || formState() !== pristine;
+    if (touched && !(await ask({ title: t('confirm.discard_for_categories_title'), confirmLabel: t('confirm.discard') }))) return;
+    openCategoryEditor(editorScope);
+  }
 
   function startSplit() {
     const amount = parseAmount(amountText);
@@ -80,6 +92,9 @@
 
   const usable = $derived(accounts.filter((a) => !a.archived || a.id === rule?.template.account_id));
   const propertiesOn = $derived(app.settings.module_properties === '1');
+  const editorScope = $derived<CategoryScope>(
+    propertiesOn && kind === 'expense' && (splitting ? splitLines.some((l) => l.assetId !== null) : assetId !== null) ? 'property' : 'general',
+  );
   const keptAssetIds = new Set((source?.lines ?? []).map((l) => l.asset_id).filter((id) => id !== null));
   const assetOptions = $derived(
     assets
@@ -400,7 +415,10 @@
         <div class="field">
           <div class="field-head">
             {t('tx.category')}
-            <button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>
+            <span class="head-links">
+              <button class="link" type="button" onclick={editCategories}>{t('tx.edit_categories')}</button>
+              <button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>
+            </span>
           </div>
           {#each splitLines as line, i (i)}
             <div class="split-row" class:with-asset={showAssets}>
@@ -442,7 +460,10 @@
         <div class="field">
           <div class="field-head">
             {t('tx.recent_categories')}
-            <button class="link" type="button" onclick={startSplit}>{t('tx.split_link')}</button>
+            <span class="head-links">
+              <button class="link" type="button" onclick={editCategories}>{t('tx.edit_categories')}</button>
+              <button class="link" type="button" onclick={startSplit}>{t('tx.split_link')}</button>
+            </span>
           </div>
           <div class="chips">
             {#each frequent as category (category.id)}
@@ -475,7 +496,7 @@
       <div class="row">
         <label class="field">
           {kind === 'income' ? t('tx.to_account') : t('tx.from_account')}
-          <select class="input" bind:value={accountId}>
+          <select class="input" bind:value={accountId} onchange={() => (accountTouched = true)}>
             {#each usable as account (account.id)}
               <option value={account.id}>{account.name} · {account.currency}</option>
             {/each}
@@ -727,6 +748,11 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
+  }
+
+  .head-links {
+    display: flex;
+    gap: 14px;
   }
 
   .link {

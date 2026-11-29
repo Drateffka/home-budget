@@ -127,7 +127,7 @@
 <div class="editor">
   <div class="cat-head">
     <div class="cat-title">
-      <svelte:element this={`h${headingLevel}`} tabindex="-1" bind:this={heading}>{title}</svelte:element>
+      <svelte:element this={`h${headingLevel}`} id={scope === 'property' ? 'property-categories' : 'categories'} tabindex="-1" bind:this={heading}>{title}</svelte:element>
       {#if scope === 'general'}
         <div class="segmented" role="tablist" aria-label={t('settings.cat_kind')}>
           <button type="button" role="tab" aria-selected={kind === 'expense'} onclick={() => (kind = 'expense')}>{t('budget.expenses')}</button>
