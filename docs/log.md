@@ -993,3 +993,10 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Upgrade check with the real program: a read-only copy of the owner's two real profiles was opened by the debug exe on a separate `BBB_DATA_DIR`. The last profile went v2 -> v8 in one open, made `backup-...-before-0008.db` first, integrity ok, no foreign key errors; transactions and amounts identical to the backup; the "Nieruchomości" group row and 10 default property categories were added (Wyposażenie and Remonty capital). The unopened profile stayed v2. The copy was deleted.
 - Full slim suite at the end of the fix round, one spec per command: 90/90 in 21 specs, no kills.
 - BBB-086 -> Done. All items of phases 4 and 5 are Done; phases 4 and 5 -> In test, waiting for the owner's second manual test.
+
+## 2026-11-29 (tester: owner's second manual test)
+
+- Owner's remarks from the second manual test turned into TST-032..041 (bugs) and BBB-090..096 (features). All of them go into the next release; the owner leaves the team to work alone and the release still waits for her approval.
+- Owner decisions: "OK, got it" on the Bills page acknowledges missing bills and unusual amounts alike (they come back only as a new problem); a search with no results falls back step by step (month, then the whole year, then all years); delete confirmations use the neutral "Czy na pewno chcesz usunąć ...?" without the undo sentence; the value increase is offered for own-use properties too.
+- Tester decisions where the owner offered a choice: the month view is renamed "Transakcje" / "Transactions" (it also lists transfers); the whole-year view is a state of the Transactions page only, other pages keep a single month.
+- Work order, one batch at a time with E2E once per batch: A UI polish (TST-032, 037, 038, 039, 041, BBB-092, 093); B properties (TST-033, 040, BBB-094); C bills (TST-034, 035, 036, BBB-090, 091); D transactions view (BBB-095, 096); full slim suite at the end. Questions that block a ticket go to "Open questions for the owner" in docs/backlog.md.

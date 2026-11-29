@@ -27,8 +27,8 @@
 | 1 | 0.0.1 | Foundation | Done |
 | 2 | 0.0.2 | Everyday use | Done |
 | 3 | 0.0.3 | Stabilisation and distribution | Done |
-| 4 | 0.1.0 | Assets and properties | In test |
-| 5 | 0.2.0 | Bills control | In test |
+| 4 | 0.1.0 | Assets and properties | In progress |
+| 5 | 0.2.0 | Bills control | In progress |
 | 6 | 0.3.0 | Vehicles | To do |
 | 7 | 0.4.0 | Loans, leasing and net worth | To do |
 | 8 | 0.5.0 | Goals and reporting | To do |
@@ -120,6 +120,9 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-085 | Property types | M | Owner manual test 2026-11-29. "Kind" with the single option "Property" is replaced by a property type: apartment, house, semi-detached house, plot by default ("mieszkanie / dom / bliźniak / działka"), editable (add, rename, remove unused) in Settings (finance part) and in the Properties module. Existing properties get a sensible default | Done |
 | BBB-086 | Property cost categories | L | Owner manual test 2026-11-29 and decision of the same day. Property costs use their own category list, editable in the Properties module and in Settings: by default rent/service charge ("czynsz"), heating, electricity, gas, water, internet, equipment, repairs, insurance, tax; the list can mark a category as capital expense (BBB-037). Bill schedules use only this list. In Quick add and split lines, choosing a property switches the category list to the property categories. These costs still count as expenses (expenses, result, savings rate, KPI); the budget shows them as one "Nieruchomości" / "Properties" line. The rule "a category used by a bill cannot be deleted" moves to this list. Design note (ADR) with the data model and the migration of existing property transactions and bill schedules before coding | Done |
 | BBB-089 | Slim down the E2E suite | M | Owner decision 2026-11-29. The suite (314 tests, about 60 min) is cut to the important flows and money/data correctness, following the tester's audit (about 85 tests in about 13 files, recorded in docs/log.md): drop per-language and per-feature 960x640 variants, repeated dialog mechanics, restart checks and UI tests of logic covered by Rust unit tests; merge tests with the same setup. Exceptions: keep the whole layout spec (960x640). Remove every test written only for an accepted bug fix (TST); its Rust unit test stays. Add a fast script that compares the keys of pl.json and en.json (no E2E) and run it in npm run check. test-plan.md updated to match; full run green | Done |
+| BBB-092 | Links to category editing | S | Owner manual test 2026-11-29 (round 2). Quick add (and the recurring rule dialog) and the bill schedule dialog have a small link or icon next to the category field that opens the matching category editor (general categories in Settings > Finances; property categories in the property categories editor). Nothing typed so far is lost silently (either kept or the user is asked) | To do |
+| BBB-093 | Quick add field order: property before category, amount last | S | Owner manual test 2026-11-29 (round 2). In Quick add, the rule dialog and split lines the Property field comes before the category (a property changes the category list, not the other way round). The amount moves to the bottom of the form, after the other fields and before Repeat and the save buttons; in a split the total amount is at the bottom too. Initial focus and Tab order follow the new order; Enter and Ctrl+Enter keep working; the layout still fits 960x640 | To do |
+| BBB-094 | Property filter: empty means everything, "All properties" means property costs only | S | Owner manual test 2026-11-29 (round 2). The property filter in the month view and on the dashboard is empty by default (placeholder like "Nieruchomość: dowolna" / "Property: any") and then shows everything. The option "Wszystkie nieruchomości" / "All properties" shows only transactions (and split parts) assigned to any property, without food and other general items; a single property works as now. Dashboard figures follow the same rule (margin instead of savings rate, as for one property) | To do |
 
 ## Phase 5: Bills control, v0.2.0
 
@@ -130,6 +133,10 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-041 | Bills from recurring transactions | S | A recurring transaction can be linked to a bill schedule so confirming it marks the bill as paid | Done |
 | BBB-042 | Bill price trends | S | Chart of a bill over time per property (e.g. gas in flat 2 vs flat 3) | Done |
 | BBB-087 | Bills board: tooltips instead of a legend | S | Owner manual test 2026-11-29. The legend under the bills board is removed; each status icon has its text as a tooltip and as an accessible name, so the status is still not shown by colour alone | Done |
+| BBB-090 | Bills: acknowledge problems to clear the badge | M | Owner manual test 2026-11-29 (round 2). and decision of the same day. When the bills board has problems the user has not acknowledged yet (missing bills and unusual amounts), a banner at the top of the Bills page lists them with a button "OK, widzę" / "OK, got it". The button acknowledges all of them: the sidebar badge and the banner drop them, the board keeps showing their statuses. The badge and the banner come back only for a new problem (another bill or another period, or a status that changed). Acknowledgements are stored in the profile | To do |
+| BBB-091 | Bills board: payment history per bill and property | M | Owner manual test 2026-11-29 (round 2). Clicking a bill row (bill x property) opens the list of all past payments of that bill (date, amount, assigned period, link to the transaction). Clicking a status cell opens the details of that one period as now; the whole cell is clickable, not only the icon | To do |
+| BBB-095 | Month view: filter by category, account and dates | M | Owner manual test 2026-11-29 (round 2). Besides the kind filter, the month view (later Transactions) can be filtered by expense categories, income categories, accounts and a date range chosen with a slider within the shown period; filters combine, show what is active and can be cleared at once | To do |
+| BBB-096 | Transactions view: month picker, whole year and search fallback | L | Owner manual test 2026-11-29 (round 2). and decision of the same day. (a) Clicking the month name opens a month picker: a 4x3 grid of months with a year switch at the top, months only. (b) Under the grid a "Cały rok" / "Whole year" button. (c) The whole-year view lists the year's transactions, the KPI bar shows the year (sums), the side panel shows summed budgets (hidden when the year has no budget) and account balances for the year; transactions can be added as usual. (d) The "This month / All months" switch is removed; when a search finds nothing in the shown month the view says so ("Brak takich transakcji w okresie ...") with a link that searches the whole year; when the year finds nothing too, a link searches all years (results list without KPI and budget, like today's All months). (e) The tab is renamed "Transakcje" / "Transactions". Other pages keep using a single month | To do |
 
 ## Phase 6: Vehicles, v0.3.0
 
@@ -218,6 +225,16 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | 0.1.0 | Done |
 | TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | 0.1.0 | Done |
 | TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | 0.1.0 | Done |
+| TST-032 | A toast moves above a confirmation dialog and never disappears | 0.0.3 | | To do |
+| TST-033 | Capital expense on the day of a valuation does not increase the value | 0.0.3 | | To do |
+| TST-034 | Bill trend sums payments by transaction date, not by assigned period | 0.0.3 | | To do |
+| TST-035 | Bill trend gives one property different colours in different bills | 0.0.3 | | To do |
+| TST-036 | 12-month average divides by 12 for a bill that started recently | 0.0.3 | | To do |
+| TST-037 | Bill schedules table repeats the month in the status column header | 0.0.3 | | To do |
+| TST-038 | Custom currency form: Cancel and Add buttons have uneven widths | 0.0.3 | | To do |
+| TST-039 | Delete confirmations are wordy and the object's name blends in | 0.0.3 | | To do |
+| TST-040 | Value increase is not offered for own-use properties | 0.0.3 | | To do |
+| TST-041 | Wide windows: pages and Help stop short of the window width | 0.0.3 | | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
@@ -433,6 +450,82 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Expected:** the text is aligned with the content of the page and fully visible.
 - **Actual:** the text is cut off on the left as if inside an invisible frame.
 - **Resolution:** not reproduced as clipping: rendered with mocked data in Edge at 960x640, 1100, 1280, 1366, 1536 and 1920 px wide, the note starts at the tables' left edge and nothing is hidden or overflows. The visible fault is `max-width: 720px` on `p.note`: on a wide window the text wraps inside a 720 px box on the left while the tables span up to 1216 px, which reads as text boxed in on the left. The limit is removed, so the note runs the full width of the tables (1216 px at 1536 px, unchanged 664 px at 960 px). Spec and log updated.
+
+### TST-032 (P2, BBB-012, TST-026)
+
+- **Found by:** the owner, manual test 2026-11-29 (round 2).
+- **Steps:** With a toast visible in the bottom-right corner, open a confirmation dialog (e.g. delete a custom currency in Accounts, or add a property with a name that already exists).
+- **Expected:** Toasts stay in their corner (or under the dialog) and disappear as usual.
+- **Actual:** The toast jumps to the top right, above the dialog, and never disappears. Probably the same for every dialog opened while a toast is visible.
+
+### TST-033 (P2, BBB-037)
+
+- **Found by:** the owner, manual test 2026-11-29 (round 2).
+- **Steps:** A rental property with a valuation dated D; add a capital expense on the same property dated D with "Increases value".
+- **Expected:** The value on D is the valuation plus the expense, as for an expense on any other day.
+- **Actual:** The expense is not added when the valuation and the expense have the same date.
+
+### TST-034 (P2, BBB-042, TST-029)
+
+- **Found by:** the owner, manual test 2026-11-29 (round 2).
+- **Steps:** A bill paid ahead or late (a payment assigned to another period, automatically or by hand); open "Trend rachunków".
+- **Expected:** The chart and its table use the period each payment is assigned to, as the board does.
+- **Actual:** Amounts are summed by the month of the transaction date.
+
+### TST-035 (P3, BBB-042)
+
+- **Found by:** the owner, manual test 2026-11-29 (round 2).
+- **Steps:** Several properties, some without a given bill (e.g. no gas in a new flat); switch the bill in "Trend rachunków".
+- **Expected:** A property has the same colour, line style and marker in every bill.
+- **Actual:** Colours depend on the position in the current bill's list, so the same property changes colour.
+
+### TST-036 (P2, BBB-039)
+
+- **Found by:** the owner, manual test 2026-11-29 (round 2).
+- **Steps:** A bill schedule with "12-month average" whose first period is e.g. November; a few payments since then.
+- **Expected:** The average divides by the periods that were due (or paid) in those 12 months.
+- **Actual:** It divides by 12, so the expected amount and the unusual-amount check are far too low.
+
+### TST-037 (P3, BBB-039)
+
+- **Found by:** the owner, manual test 2026-11-29 (round 2).
+- **Steps:** Property page, card "Rachunki".
+- **Expected:** The column is called "Stan" / "Status"; the month is already shown at the top.
+- **Actual:** The header reads e.g. "Stan, Październik 2026".
+
+### TST-038 (P3, BBB-082)
+
+- **Found by:** the owner, manual test 2026-11-29 (round 2).
+- **Steps:** Accounts, add a custom currency.
+- **Expected:** The two buttons share the row equally.
+- **Actual:** "Anuluj" stretches to the width of the name field and "Dodaj" is squeezed to the width of the code field.
+
+### TST-039 (P3, TST-026)
+
+- **Found by:** the owner, manual test 2026-11-29 (round 2).
+- **Steps:** Delete a transaction; archive or delete an account.
+- **Expected:** A short question, e.g. "Czy na pewno chcesz usunąć transakcję?" (owner's choice, neutral form), with the name of the object (account, category, rule...) visually emphasised. No sentence about undo being available for a few seconds.
+- **Actual:** The text includes the undo sentence, and the account name looks like the rest of the text. Applies to every confirmation in the app.
+
+### TST-040 (P2, BBB-037)
+
+- **Found by:** the owner, manual test 2026-11-29 (round 2).
+- **Steps:** A capital expense on a property for own use.
+- **Expected:** "Zwiększa wartość nieruchomości" is offered for own-use properties too (a user may move out and sell, and may track the value of a home they live in). Still not for operating costs.
+- **Actual:** The field is shown only for rental properties.
+
+### TST-041 (P2, BBB-009, BBB-065)
+
+- **Found by:** the owner, manual test 2026-11-29 (round 2).
+- **Steps:** Maximise the window on a large (e.g. 24-inch) screen; open pages and Help.
+- **Expected:** Page content uses the width of the window (in line with the KPI bar), and the Help dialog (especially "Co nowego") is wider, sized in % of the window.
+- **Actual:** Content ends where the KPI values start in the top bar; Help is very narrow. Small windows look fine and must stay so (960x640).
+
+## Open questions for the owner
+
+Questions that block a ticket while the owner is away. The ticket waits; the rest goes on.
+
+- (none yet)
 
 ## Ideas (not planned yet)
 
