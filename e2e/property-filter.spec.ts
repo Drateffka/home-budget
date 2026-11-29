@@ -124,7 +124,7 @@ async function choose(page: Page, label: string, language: Language = 'en') {
 }
 
 async function openMonth(page: Page, language: Language = 'en', offset = 0) {
-  await goTo(page, language === 'en' ? 'Month' : 'Miesiąc');
+  await goTo(page, language === 'en' ? 'Transactions' : 'Transakcje');
   await expect(page.getByRole('heading', { level: 1, name: monthName(offset, language), exact: true })).toBeVisible();
 }
 

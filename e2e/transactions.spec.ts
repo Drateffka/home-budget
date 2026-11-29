@@ -13,7 +13,7 @@ test('TX-01 expense updates balance and KPI', async ({ page }) => {
   await addTransaction(page, { amount: '12.50', category: 'Food', description: 'Bread' });
   await expect(kpi(page, 'Expenses')).toContainText('13');
   await expect(page.locator('.card.account', { hasText: 'PKO' })).toContainText('987.50');
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /Bread/ })).toContainText('12.50');
 });
 
@@ -53,7 +53,7 @@ test('TX-06 quick add validation: amount mask, missing category and split lines 
   await expect(dialog.getByRole('alert')).toHaveText('The lines do not add up to the amount.');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByText('No transactions this month')).toBeVisible();
 });
 
@@ -80,7 +80,7 @@ test('TX-08 keyboard only: the dialog opens in the description, fields run descr
   await dialog.getByLabel('Amount').fill('30');
   await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /First/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /Second/ })).toBeVisible();
 });
@@ -88,7 +88,7 @@ test('TX-08 keyboard only: the dialog opens in the description, fields run descr
 test('TX-16 delete a transaction restores the balance', async ({ page }) => {
   await startWithAccount(page);
   await addTransaction(page, { amount: '100', category: 'Food', description: 'To delete' });
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await page.getByRole('button', { name: /To delete/ }).click();
   await quickAdd(page).getByRole('button', { name: 'Delete' }).click();
   await acceptConfirm(page, { title: 'Delete this transaction?', button: 'Delete' });
@@ -101,7 +101,7 @@ test('TX-22 double click on Save creates one transaction', async ({ page }) => {
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
   await fillTransaction(page, { amount: '5', category: 'Food', description: 'Once' });
   await quickAdd(page).getByRole('button', { name: 'Save', exact: true }).dblclick();
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /Once/ })).toHaveCount(1);
 });
 
@@ -158,7 +158,7 @@ test('SPL-01 a split 60 + 40 is saved as two lines; editing keeps its lines and 
   await expect(dialog.getByText(/Left to assign: 0/)).toBeVisible();
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /Shop/ })).toContainText('2 lines');
   await page.getByRole('button', { name: /Shop/ }).click();
   await expect(dialog.getByLabel('Line 1 amount')).toHaveValue('60.00');

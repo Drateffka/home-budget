@@ -7,7 +7,7 @@ type Language = 'en' | 'pl';
 const texts = {
   en: {
     nav: 'Properties',
-    month: 'Month',
+    month: 'Transactions',
     dashboard: 'Dashboard',
     settings: 'Settings',
     toggle: /^Properties/,
@@ -48,7 +48,7 @@ const texts = {
   },
   pl: {
     nav: 'Nieruchomości',
-    month: 'Miesiąc',
+    month: 'Transakcje',
     dashboard: 'Panel',
     settings: 'Ustawienia',
     toggle: /^Nieruchomości/,

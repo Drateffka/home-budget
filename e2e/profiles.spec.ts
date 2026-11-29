@@ -241,7 +241,7 @@ async function expectSourceData(page: Page) {
   await goTo(page, 'Accounts & rates');
   await expect(page.locator('.card.account')).toHaveCount(1);
   await expect(page.locator('.card.account', { hasText: 'PKO' })).toBeVisible();
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /Bread of A/ })).toHaveCount(1);
 }
 
@@ -326,7 +326,7 @@ test('PRF-04 data, backups and exports are separate per profile; switching from 
   await expect(page.locator('.card.account')).toHaveCount(1);
   await expect(page.locator('.card.account', { hasText: 'mBank' })).toBeVisible();
   await expect(page.locator('.card.account', { hasText: 'PKO' })).toHaveCount(0);
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /Bread of A/ })).toHaveCount(0);
   const second = lastProfile(app);
   expect(second.id).not.toBe(first.id);
@@ -347,7 +347,7 @@ test('PRF-04 data, backups and exports are separate per profile; switching from 
   await openProfile(page, 'My budget');
   await expect(sidebar(page).getByText('My budget', { exact: true })).toBeVisible();
   expect(readRegistry(app).last_profile).toBe(first.id);
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /Bread of A/ })).toHaveCount(1);
   await goTo(page, 'Accounts & rates');
   await expect(page.locator('.card.account')).toHaveCount(1);

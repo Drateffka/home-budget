@@ -103,7 +103,8 @@ function downgradeToVersion7(path: string, asset: number, descriptions: string[]
   try {
     const placeholders = descriptions.map(() => '?').join(', ');
     db.prepare(`UPDATE transaction_lines SET asset_id = ? WHERE transaction_id IN (SELECT id FROM transactions WHERE description IN (${placeholders}))`).run(asset, ...descriptions);
-    db.exec(`DROP VIEW line_values;
+    db.exec(`DROP TABLE bill_acknowledgements;
+      DROP VIEW line_values;
       DELETE FROM categories WHERE scope <> 'general';
       ALTER TABLE categories DROP COLUMN scope;
       ${lineValuesV7}
@@ -209,7 +210,7 @@ test('PCAT-06 "Edit categories" in Quick add opens the matching editor; with typ
   await startWithAccount(page);
   await setModule(page, true);
   await createProperty(page, 'Flat');
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   const dialog = quickAdd(page);
   const discardConfirm = { title: 'Are you sure you want to discard what you entered and open the category editor?', button: 'Discard' };
 
@@ -268,7 +269,7 @@ test('PCAT-04 an existing version 7 profile opens after the update: a before-000
   page = app.page;
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(kpi(page, 'Expenses')).toHaveText(expensesBefore);
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   const meta = (description: string) => page.locator('button.row').filter({ has: page.locator('.what strong', { hasText: new RegExp(`^${description}$`) }) }).locator('.what small');
   await expect(meta('Power')).toHaveText('Electricity · Flat');
   await expect(meta('Fees')).toHaveText('Bills · Flat');
@@ -280,7 +281,7 @@ test('PCAT-04 an existing version 7 profile opens after the update: a before-000
   const created = readdirSync(backups).filter((f) => /^backup-.+-before-0008\.db$/.test(f));
   expect(created).toHaveLength(1);
   expect(readVersion(join(backups, created[0]))).toEqual({ version: 7, transactions: 3 });
-  expect(readVersion(path)).toEqual({ version: 8, transactions: 3 });
+  expect(readVersion(path)).toEqual({ version: 9, transactions: 3 });
   expect(storedLines(path)).toEqual([
     { description: 'Bread', amount: 4_000, category: 'Food', scope: 'general' },
     { description: 'Fees', amount: 5_000, category: 'Bills', scope: 'property' },

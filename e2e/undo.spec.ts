@@ -28,7 +28,7 @@ function cancelButton(page: Page) {
 }
 
 async function deleteTransaction(page: Page, description: string) {
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await page.getByRole('button', { name: new RegExp(description) }).click();
   await quickAdd(page).getByRole('button', { name: 'Delete' }).click();
   await acceptConfirm(page, deleteTransactionConfirm);
@@ -36,7 +36,7 @@ async function deleteTransaction(page: Page, description: string) {
 }
 
 async function openDeleteFromQuickAdd(page: Page, description: string) {
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await page.getByRole('button', { name: new RegExp(description) }).click();
   await expect(quickAdd(page)).toBeVisible();
   const opener = quickAdd(page).getByRole('button', { name: 'Delete', exact: true });
@@ -48,7 +48,7 @@ async function openDeleteFromQuickAdd(page: Page, description: string) {
 async function startWithExpense(page: Page) {
   await startWithAccount(page, { name: 'PKO', balance: '1000' });
   await addTransaction(page, { amount: '100', category: 'Food', description: 'To delete' });
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /To delete/ })).toBeVisible();
   await expect(kpi(page, 'Net worth')).toContainText('900');
   await expect(kpi(page, 'Expenses')).toContainText('100');
@@ -172,7 +172,7 @@ test('TX-28 Undo of a transaction whose category was deleted after it is blocked
   await expect(blocked).toHaveCount(0);
   await expect(statusToast(page, 'Restored.').first()).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /Movie night/ })).toContainText('Cinema');
   await expect(page.getByRole('button', { name: /Movie night/ })).toContainText('30.00');
   await expect(kpi(page, 'Net worth')).toContainText('970');
@@ -228,7 +228,7 @@ test('CONF-01 the confirmation is an in-app modal alertdialog: named, focus kept
   await expect(dialog).toHaveCount(0);
   await expect(accountCard(page, 'Spare')).toBeVisible();
 
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /To delete/ })).toHaveCount(1);
   await expect(page.getByRole('status').filter({ hasText: /deleted/ })).toHaveCount(0);
 });
@@ -278,7 +278,7 @@ test('CONF-09 deleting a recurring transaction asks with its own message; Cancel
   await page.getByRole('button', { name: 'Delete: Rent', exact: true }).click();
   await acceptConfirm(page, expected);
   await expect(rule).toHaveCount(0);
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /Rent/ })).toHaveCount(1);
 });
 
@@ -354,7 +354,7 @@ test('GEN-15 toasts raised while the quick-add dialog is open sit under it and n
   await buttons[2].click();
   await expect(dialog).toBeHidden();
 
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /First under toasts/ })).toContainText('12.50');
   await expect(page.getByRole('button', { name: /Second under toasts/ })).toContainText('7.00');
 });

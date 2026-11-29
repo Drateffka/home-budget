@@ -9,8 +9,8 @@ function pendingBox(page: Page) {
 test('REC-02 a monthly rule started 3 months ago shows 3 pending items; Add confirms the oldest, Skip on the newest keeps the older ones', async ({ page }) => {
   await startWithAccount(page);
   await addTransaction(page, { amount: '50', category: 'Bills', description: 'Rent', date: firstOfMonth(3), repeat: 'Every month' });
-  await expect(page.getByRole('status').filter({ hasText: 'Earlier occurrences wait for confirmation in the Month view: 3.' })).toBeVisible();
-  await goTo(page, 'Month');
+  await expect(page.getByRole('status').filter({ hasText: 'Earlier occurrences wait for confirmation in the Transactions view: 3.' })).toBeVisible();
+  await goTo(page, 'Transactions');
   const rows = pendingBox(page).locator('.pending-row');
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText(firstOfMonth(2));
@@ -32,11 +32,11 @@ test('REC-06 automatic rule fills missed months once on start', async ({ app }) 
   await expect(app.page.getByRole('status').filter({ hasText: 'Earlier occurrences added too: 2.' })).toBeVisible();
   await app.restart();
   await openProfileAfterRestart(app);
-  await goTo(app.page, 'Month');
+  await goTo(app.page, 'Transactions');
   await expect(app.page.getByRole('button', { name: /Phone/ })).toHaveCount(1);
   await app.restart();
   await openProfileAfterRestart(app);
-  await goTo(app.page, 'Month');
+  await goTo(app.page, 'Transactions');
   await expect(app.page.getByRole('button', { name: /Phone/ })).toHaveCount(1);
   await openFinanceSettings(app.page);
   await expect(app.page.locator('.rule', { hasText: 'Phone' })).toBeVisible();
@@ -45,7 +45,7 @@ test('REC-06 automatic rule fills missed months once on start', async ({ app }) 
 test('REC-25 a rule opened by its name gets a new amount that the next occurrences use; a last date in Quick add stops a rule', async ({ page }) => {
   await startWithAccount(page);
   await addTransaction(page, { amount: '50', category: 'Bills', description: 'Rent', date: firstOfMonth(2), repeat: 'Every month' });
-  await expect(page.getByRole('status').filter({ hasText: 'Earlier occurrences wait for confirmation in the Month view: 2.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Earlier occurrences wait for confirmation in the Transactions view: 2.' })).toBeVisible();
 
   await openFinanceSettings(page);
   const ruleButton = page.getByRole('button', { name: 'Edit: Rent', exact: true });
@@ -61,7 +61,7 @@ test('REC-25 a rule opened by its name gets a new amount that the next occurrenc
   await expect(ruleButton).toBeFocused();
   await expect(page.locator('.rule', { hasText: 'Rent' }).locator('strong.num')).toContainText('80.00');
 
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   const rows = pendingBox(page).locator('.pending-row');
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText(firstOfMonth(1));

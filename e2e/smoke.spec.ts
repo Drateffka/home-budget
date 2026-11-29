@@ -85,7 +85,7 @@ test('GEN-02 English start seeds English categories, shows the version and the s
   await expect(page.getByText('You have no accounts yet.')).toBeVisible();
   const nav = page.getByRole('navigation');
   await expect(nav.getByText(`version ${appVersion}`)).toBeVisible();
-  for (const name of ['Dashboard', 'Month', 'Budget', 'Accounts & rates', 'Import', 'Settings']) {
+  for (const name of ['Dashboard', 'Transactions', 'Budget', 'Accounts & rates', 'Import', 'Settings']) {
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   }
   await expect(nav.getByRole('link')).toHaveCount(6);

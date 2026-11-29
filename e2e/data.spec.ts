@@ -46,7 +46,7 @@ test('CAT-07 merge moves transactions and archives the source; a category with o
   await page.getByRole('button', { name: 'Archive: Food', exact: true }).click();
   await expect(page.locator('.cat.archived', { hasText: 'Food' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await goTo(page, 'Month');
+  await goTo(page, 'Transactions');
   await expect(page.getByRole('button', { name: /Flowers/ })).toContainText('Other');
 });
 
@@ -107,7 +107,7 @@ test('BAK-01 BAK-03 BAK-04 daily backup, manual backup and restore', async ({ ap
   await acceptConfirm(app.page, restoreConfirm);
   await expect(app.page.getByText(/restored/)).toBeVisible();
   await expect(app.page.locator('.backup', { hasText: 'before-restore' })).toHaveCount(1);
-  await goTo(app.page, 'Month');
+  await goTo(app.page, 'Transactions');
   await expect(app.page.getByRole('button', { name: /After backup/ })).toHaveCount(0);
   await goTo(app.page, 'Settings');
   await app.page.getByRole('button', { name: 'Back up now' }).click();
