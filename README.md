@@ -20,8 +20,11 @@ Pliki instalacyjne są na stronie **Releases** tego repozytorium: https://github
 
 1. Pobierz **`Bad Boy Budget_<wersja>_x64-setup.exe`** (zalecany; np. `Bad Boy Budget_0.0.3_x64-setup.exe`).
    - Dla administratorów są też pliki MSI, po jednym na język: `Bad Boy Budget_<wersja>_x64_pl-PL.msi` i `Bad Boy Budget_<wersja>_x64_en-US.msi`.
-2. Uruchom pobrany plik. Wybierz język instalatora (polski lub angielski) i przejdź przez kolejne kroki.
-3. Aplikacja nie jest podpisana cyfrowo, więc Windows może pokazać okno "System Windows ochronił ten komputer" (SmartScreen). Kliknij **"Więcej informacji"**, a potem **"Uruchom mimo to"**. Trzeba to zrobić tylko raz.
+2. Aplikacja nie jest podpisana cyfrowo, więc przeglądarka i Windows ostrzegają przed plikiem. Na laptopie, na którym to sprawdziliśmy, zadziałało tak:
+   - **Edge:** jeśli pobieranie zostało zablokowane, najedź na plik na liście pobranych, kliknij **"..."** (więcej akcji), wybierz **"Zachowaj"**, potem **"Pokaż więcej"** i **"Zachowaj mimo to"**.
+   - **Odblokowanie pliku:** w Eksploratorze plików kliknij pobrany plik prawym przyciskiem > **Właściwości**. Na karcie **Ogólne**, na dole przy "Zabezpieczenia", zaznacz **"Odblokuj"** i kliknij **OK**.
+3. Uruchom pobrany plik. Po odblokowaniu instalator startuje bez okna SmartScreen. Wybierz język instalatora (polski lub angielski) i przejdź przez kolejne kroki.
+   - Jeśli mimo to pojawi się okno "System Windows ochronił ten komputer", kliknij **"Więcej informacji"**, a potem **"Uruchom mimo to"**.
 4. Uruchom Bad Boy Budget z menu Start.
 
 Nic więcej nie trzeba instalować. Silnik okna (WebView2) jest w Windows 10/11, a gdy go brakuje, instalator go pobierze.
@@ -80,8 +83,11 @@ The installers are on the **Releases** page of this repository: https://github.c
 
 1. Download **`Bad Boy Budget_<version>_x64-setup.exe`** (recommended; for example `Bad Boy Budget_0.0.3_x64-setup.exe`).
    - For administrators there are also MSI files, one per language: `Bad Boy Budget_<version>_x64_pl-PL.msi` and `Bad Boy Budget_<version>_x64_en-US.msi`.
-2. Run the downloaded file. Choose the installer language (Polish or English) and follow the steps.
-3. The app is not code-signed, so Windows may show "Windows protected your PC" (SmartScreen). Click **"More info"**, then **"Run anyway"**. This is needed only once.
+2. The app is not code-signed, so the browser and Windows warn about the file. On the laptop where we checked it, this worked:
+   - **Edge:** if the download is blocked, hover over the file in the downloads list, click **"..."** (more actions), choose **"Keep"**, then **"Show more"** and **"Keep anyway"**.
+   - **Unblock the file:** in File Explorer right-click the downloaded file > **Properties**. On the **General** tab, at the bottom next to "Security", tick **"Unblock"** and click **OK**.
+3. Run the downloaded file. Once unblocked, the setup starts without a SmartScreen window. Choose the installer language (Polish or English) and follow the steps.
+   - If "Windows protected your PC" still appears, click **"More info"**, then **"Run anyway"**.
 4. Start Bad Boy Budget from the Start menu.
 
 Nothing else needs to be installed. The window engine (WebView2) is part of Windows 10/11, and the installer downloads it if it is missing.
