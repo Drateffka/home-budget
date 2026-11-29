@@ -191,6 +191,37 @@ export interface BillScheduleInput {
   active_from: string;
 }
 
+export type BillStatus = 'none' | 'paid' | 'unusual' | 'missing' | 'pending' | 'skipped';
+
+export interface BillCell {
+  month: string;
+  status: BillStatus;
+  due_date: string | null;
+  deadline: string | null;
+  paid: number | null;
+  expected: number;
+}
+
+export interface BillsBoardRow {
+  schedule_id: number;
+  asset_id: number;
+  asset_name: string;
+  category_id: number;
+  category_name: string;
+  frequency: BillFrequency;
+  due_day: number;
+  grace_days: number;
+  expected_amount: number | null;
+  active_to: string | null;
+  cells: BillCell[];
+}
+
+export interface BillsBoard {
+  schedules: number;
+  months: string[];
+  rows: BillsBoardRow[];
+}
+
 export interface RemovedSchedule {
   token: number | null;
   ended: string | null;
@@ -371,6 +402,9 @@ export const api = {
   createBillSchedule: (input: BillScheduleInput) => invoke<number>('create_bill_schedule', { input }),
   updateBillSchedule: (id: number, input: BillScheduleInput) => invoke<void>('update_bill_schedule', { id, input }),
   removeBillSchedule: (id: number, today: string) => invoke<RemovedSchedule>('remove_bill_schedule', { id, today }),
+  billsBoard: (month: string, periods: number, today: string, assetId: number | null = null) =>
+    invoke<BillsBoard>('bills_board', { month, periods, today, assetId }),
+  setBillSkip: (scheduleId: number, month: string, skipped: boolean) => invoke<void>('set_bill_skip', { scheduleId, month, skipped }),
   listCategories: () => invoke<Category[]>('list_categories'),
   createCategory: (kind: string, name: string, expenseClass: string | null) =>
     invoke<number>('create_category', { kind, name, expenseClass }),

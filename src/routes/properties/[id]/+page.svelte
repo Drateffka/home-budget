@@ -1,11 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { page } from '$app/state';
-  import { api, type Asset, type BillFrequency, type BillSchedule, type Category, type PropertyDetail } from '$lib/api';
+  import { api, type Asset, type BillCell, type BillFrequency, type BillSchedule, type Category, type PropertyDetail } from '$lib/api';
   import { app, refresh, showPropertyTransactions, toastDeleted } from '$lib/app.svelte';
   import { amountInput, currentMonth, dateLabel, money, moneyShort, monthLabel, monthShort, parseAmount, shiftMonth, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
+  import BillStatus from '$lib/components/BillStatus.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
   import { toast } from '$lib/toast.svelte';
@@ -29,6 +30,7 @@
   let loaded = $state(false);
   let bills = $state<{ assetId: number; items: BillSchedule[] } | null>(null);
   let categories = $state<Category[]>([]);
+  let billCells = $state<{ month: string; cells: Map<number, BillCell> } | null>(null);
   let billEditor = $state<BillForm | null>(null);
   let billError = $state('');
   let billAverage = $state<number | null>(null);
@@ -72,6 +74,20 @@
     api.listBillSchedules(id, month, today()).then((items) => {
       if (id === assetId) bills = { assetId: id, items };
     });
+  });
+
+  $effect(() => {
+    void app.version;
+    const month = app.month;
+    const id = assetId;
+    if (!enabled || !Number.isInteger(id)) return;
+    let current = true;
+    api.billsBoard(month, 1, today(), id).then((board) => {
+      if (current) billCells = { month, cells: new Map(board.rows.map((row) => [row.schedule_id, row.cells[0]])) };
+    });
+    return () => {
+      current = false;
+    };
   });
 
   $effect(() => {
@@ -494,6 +510,7 @@
                 <tr>
                   <th scope="col">{t('property.bills_bill')}</th>
                   <th scope="col" class="num-col">{t('property.bills_expected')}</th>
+                  <th scope="col" class="status-col">{t('property.bills_status', { month: monthLabel(app.month) })}</th>
                   <th scope="col" class="actions-col"><span class="visually-hidden">{t('property.bills_actions')}</span></th>
                 </tr>
               </thead>
@@ -510,6 +527,13 @@
                         <span class="muted small block">{t('property.bill_average_short')}</span>
                       {:else}
                         <span class="strong">{amount(bill.expected_amount, app.baseCurrency)}</span>
+                      {/if}
+                    </td>
+                    <td class="status-col">
+                      {#if billCells?.month === app.month}
+                        {@const cell = billCells.cells.get(bill.id)}
+                        <BillStatus status={cell?.status ?? 'none'} />
+                        {#if cell?.due_date}<span class="muted small block">{t('dashboard.bills_due', { date: dateLabel(cell.due_date) })}</span>{/if}
                       {/if}
                     </td>
                     <td class="actions-col">
@@ -1010,6 +1034,10 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
+  }
+
+  .status-col {
+    white-space: nowrap;
   }
 
   .visually-hidden {

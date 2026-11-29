@@ -74,7 +74,8 @@ Under the logo: the active profile (avatar and name) with a "Switch profile" lin
 Items:
 
 - always: Dashboard, Month, Budget, Accounts, Import, Settings, and an "Add" button (shortcut `N`);
-- with the matching module on: Properties ("Nieruchomości" / "Properties", between Accounts and Import, BBB-032), Vehicles, Loans, Goals.
+- with the matching module on: Properties ("Nieruchomości" / "Properties", between Accounts and Import, BBB-032), Bills ("Rachunki" / "Bills", right after Properties, BBB-040; only while at least one bill schedule exists), Vehicles, Loans, Goals.
+- Bills badge (BBB-040): a round badge with the number of bills that are missing or have an unusual amount in the month selected at the top (all properties, the property filter does not apply). Screen readers get it in the link name: "Rachunki (do sprawdzenia: 3)" / "Bills (3 need attention)", for 1 "Bills (1 needs attention)". No badge at 0. It follows the selected month and every data change.
 
 Bottom area: Settings with a help button ("?" icon, accessible name "Pomoc" / "Help") to its right.
 
@@ -258,8 +259,8 @@ Implemented for properties (BBB-036, route `/properties/<id>`): opened from the 
   - "Oczekiwana kwota" / "Expected amount": radio "Średnia z 12 miesięcy: ≈ <amount>" / "12-month average: ≈ <amount>" (default; "Średnia z 12 miesięcy (brak wydatków w tym okresie)" / "12-month average (no expenses in this period)" when it is 0) or "Stała kwota" / "Fixed amount" with the field "Kwota (<base currency>)" / "Amount (<base currency>)"; the hint names the 12 months used (the page period);
   - "Zapisz" / "Save" shows the toast "Zapisano rachunek." / "Bill saved."; errors show in the dialog; Esc, "Anuluj" / "Cancel" or a click outside close it and focus returns to the opener;
   - remove: a schedule whose first due date is before today is ended, not deleted: after the confirm "Zakończyć rachunek „<category>”? ..." / "End the bill “<category>”? ..." it gets `active_to` = today, disappears from the card and the toast says "Zakończono rachunek: <category>, ostatni dzień <date>." / "Bill ended: <category>, last day <date>."; any other schedule is deleted at once with the undo toast "Usunięto rachunek: <category>." / "Bill removed: <category>.";
-  - bill status (paid / missing / unusual), the bills board, the dashboard widget and the sidebar badge come with BBB-040.
-- Not yet: bill status (BBB-040), the valuation chart (BBB-070), links from single matrix cells to transactions.
+  - BBB-040: a column "Stan, <month>" / "Status, <month>" (the month selected at the top) shows each listed bill's status for that month (see Bills control) with "termin <date>" / "due <date>" below it when the month has a due date; a bill with no period in that month (e.g. it starts later) shows "Brak terminu w tym miesiącu" / "Not due this month". An archived property's page shows the statuses of its bills too, although the board, the badge and the dashboard leave archived properties out.
+- Not yet: the valuation chart (BBB-070), links from single matrix cells to transactions, a bill warning on the properties list.
 
 General description (all roles):
 
@@ -289,10 +290,22 @@ Visible once at least one bill schedule exists.
 - Filters: missing only, unusual only.
 - Schedule editor per asset: category, frequency, due day, expected amount (or 12-month average), grace days. Implemented on the property detail page (BBB-039, see Asset detail). The unusual threshold stays a fixed 20% and there is no "every 6 months" frequency (the schema has no column or value for them).
 
+Built in BBB-040 (route `/bills`, Properties module on; with the module off it shows the Properties "module off" note):
+
+- **Statuses** for each bill and month (rules in the data model, "Bill status"): "Zapłacone" / "Paid", "Brakuje" / "Missing" (no expense in the category on the property by the due date plus the grace days), "Nietypowa kwota" / "Unusual amount" (paid, but more than 20% away from the expected amount: the fixed amount, or the 12-month average before the period), "Przed terminem" / "Not yet due", "Nie dotyczy" / "Not applicable" (marked by the user), "Brak terminu w tym miesiącu" / "Not due this month". A bill counts as paid when an expense line is dated in its period: from the day after the previous period's deadline (due date + grace days) to this period's deadline. So a bill due on the 28th and paid on the 3rd of the next month with 7 grace days counts for its own month; one paid after the deadline counts for the next period. Amounts in the base currency.
+- **Header:** "Kontrola rachunków" / "Bills control" with a summary for the selected month "<Month year> – zapłacone: n, brakujące: n, z nietypową kwotą: n, przed terminem: n" / "<Month year> – paid: n, missing: n, unusual amount: n, not yet due: n", and the property filter (BBB-038; note "Tylko: <name>. Plakietka w panelu bocznym liczy wszystkie nieruchomości." / "Only <name>. The badge in the sidebar counts all properties.").
+- **Filters** (button group "Filtr rachunków" / "Bill filter", pressed state): "Wszystkie (n)" / "All (n)", "Tylko brakujące (n)" / "Missing only (n)", "Tylko nietypowe (n)" / "Unusual only (n)": a bill is listed when any of the six shown months has that status.
+- **Table** "Rachunki z ostatnich 6 miesięcy" / "Bills over the last 6 months" (hint about the period, the base currency and choosing a cell): columns "Nieruchomość · rachunek" / "Property · bill" (category name, below it the property name as a link to its page and the rule, e.g. "co miesiąc, do 15."), "Oczekiwana" / "Expected" (for the selected month: the fixed amount, "≈ <average>", or "brak średniej" / "no average yet"), then the 6 months ending with the month selected at the top (short name, year under the first month and January; full name for screen readers). The KPI bar arrows move the window. Rows whose selected month is missing or unusual are tinted. Each cell shows an icon and a short text ("OK", "brak" / "missing", "kwota" / "amount", "n/d" / "n/a"; a clock for not yet due; a dashed empty box for no due date), so status never relies on colour alone. Every cell with a due date is a button named "<bill>, <property>, <Month year>: <status>" that opens the details panel. Only bills of active properties whose range overlaps the 6 months are listed. On a narrow window the table scrolls sideways inside its card with the first column fixed; the page does not.
+- **Legend** under the table (a list "Legenda" / "Legend") with all six statuses.
+- **Details** (region "Szczegóły" / "Details", heading "<bill> · <property>, <Month year>", close button "Zamknij szczegóły" / "Close details"): "Stan" / "Status", "Termin" / "Due date", "Brakujący po" / "Missing after" (due date + grace days), "Zapłacono" / "Paid" (sum, "–" when nothing), "Oczekiwano" / "Expected" (with "średnia z 12 mies. przed okresem" / "12-month average before the period" for an average), the button "Nie dotyczy w tym okresie" / "Not applicable this period" (missing, unusual and not yet due months) or "Przywróć ten okres" / "Count this period again" (marked months), and a link to the property. Marking shows the toast "Oznaczono jako „nie dotyczy”: <bill> · <property>, <Month year>." / "Marked not applicable: ..."; unmarking "Rachunek znów się liczy: ..." / "Counted again: ...". A marked month is no longer missing or unusual anywhere (board, badge, dashboard).
+- **Empty states:** no schedules: "Nie ma jeszcze oczekiwanych rachunków. Dodaj je na stronie nieruchomości przyciskiem „Oczekuj tego rachunku”." / "No expected bills yet. Add them on a property page with “Expect this bill”." with "Przejdź do nieruchomości" / "Go to properties"; none in the 6 months (or for the filtered property): "Brak oczekiwanych rachunków w tych miesiącach." / "No expected bills in these months."; none for the filter: "Żaden rachunek nie pasuje do filtra." / "No bill matches the filter."
+- **Dashboard** (BBB-040): with the Properties module on, a card "Brakujące rachunki w tym miesiącu" / "Missing bills this month" (hint "<Month year>: brakujące i z nietypową kwotą" / "<Month year>: missing and with an unusual amount", link "Wszystkie rachunki" / "All bills" to the board) between the KPI cards and the charts lists the selected month's missing bills first, then the unusual ones: status, property (link) · bill, "termin <date>" / "due <date>". It follows the property filter and is hidden when nothing is missing or unusual.
+- Not built: adding a schedule from the board (the mockup's "Oczekuj nowego rachunku" and side editor; schedules are edited on the property page), the bill warning on the properties list rows (coordinator decision: skipped).
+
 Acceptance criteria:
 
-- [ ] Missing and unusual bills are also counted in a badge on the sidebar item.
-- [ ] Marking a bill as "not applicable this period" removes the alert.
+- [x] Missing and unusual bills are also counted in a badge on the sidebar item (BBB-040, selected month).
+- [x] Marking a bill as "not applicable this period" removes the alert (BBB-040).
 
 ### Loans (ADR-0015, module Loans and leasing)
 

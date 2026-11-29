@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { api, type CategoryMonth, type MonthSummary } from '$lib/api';
+  import { api, type BillsBoard, type CategoryMonth, type MonthSummary } from '$lib/api';
   import { app, propertyFilter } from '$lib/app.svelte';
+  import BillStatus from '$lib/components/BillStatus.svelte';
   import PropertyFilter from '$lib/components/PropertyFilter.svelte';
-  import { moneyShort, monthShort, percent, signedMoney } from '$lib/format';
+  import { dateLabel, moneyShort, monthLabel, monthShort, percent, signedMoney, today } from '$lib/format';
   import { intlLocale, t } from '$lib/i18n/index.svelte';
 
   let summaries = $state<MonthSummary[]>([]);
   let categoryMonths = $state<CategoryMonth[]>([]);
+  let bills = $state<BillsBoard | null>(null);
 
   const year = $derived(Number(app.month.slice(0, 4)));
   const assetId = $derived(propertyFilter());
@@ -26,6 +28,29 @@
       current = false;
     };
   });
+
+  $effect(() => {
+    void app.version;
+    const month = app.month;
+    if (app.settings.module_properties !== '1') {
+      bills = null;
+      return;
+    }
+    let current = true;
+    api.billsBoard(month, 1, today()).then((board) => {
+      if (current) bills = board;
+    });
+    return () => {
+      current = false;
+    };
+  });
+
+  const billAlerts = $derived(
+    (bills?.rows ?? [])
+      .filter((row) => assetId === null || row.asset_id === assetId)
+      .flatMap((row) => row.cells.filter((cell) => cell.status === 'missing' || cell.status === 'unusual').map((cell) => ({ row, cell })))
+      .sort((a, b) => Number(b.cell.status === 'missing') - Number(a.cell.status === 'missing')),
+  );
 
   const lastIndex = $derived.by(() => {
     let last = -1;
@@ -120,6 +145,25 @@
       </div>
     {/if}
   </div>
+
+  {#if app.settings.module_properties === '1' && billAlerts.length > 0}
+    <section class="card bills" aria-labelledby="dashboard-bills-title">
+      <div class="section-head">
+        <h2 id="dashboard-bills-title">{t('dashboard.bills_title')}</h2>
+        <a href="/bills" class="small">{t('dashboard.bills_all')}</a>
+      </div>
+      <span class="muted small">{t('dashboard.bills_hint', { month: monthLabel(app.month) })}</span>
+      <ul class="bill-list">
+        {#each billAlerts as { row, cell } (row.schedule_id)}
+          <li>
+            <span class="status"><BillStatus status={cell.status} /></span>
+            <span><a href="/properties/{row.asset_id}">{row.asset_name}</a> · <strong>{row.category_name}</strong></span>
+            <span class="muted small due">{cell.due_date ? t('dashboard.bills_due', { date: dateLabel(cell.due_date) }) : ''}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
 
   {#if active.length === 0}
     <div class="card empty">{filtered ? t('dashboard.empty_property', { year }) : t('dashboard.empty')}</div>
@@ -223,6 +267,36 @@
 
   .kpis.filtered {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .bills {
+    gap: 10px;
+  }
+
+  .bill-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .bill-list li {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+  }
+
+  .status {
+    justify-self: start;
+  }
+
+  .due {
+    white-space: nowrap;
   }
 
   .head-tools {

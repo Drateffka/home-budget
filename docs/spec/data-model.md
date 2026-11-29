@@ -171,6 +171,15 @@ Value increase rules (BBB-037): `LineInput.increases_asset_value` (default false
 | grace_days | INTEGER | default 7 |
 | active_from, active_to | TEXT | `active_from` = `YYYY-MM-01` of the first period (the anchor); `active_to` = last active day, NULL while active (BBB-039) |
 
+### bill_skips (BBB-040, migration 0004)
+
+| column | type | notes |
+|---|---|---|
+| schedule_id | INTEGER FK -> bill_schedules, ON DELETE CASCADE | |
+| period | TEXT | `YYYY-MM`, the due month marked "not applicable" |
+
+Primary key `(schedule_id, period)`. A row exists only while the period is marked; deleting a schedule removes its rows (undo of that delete restores the schedule without them).
+
 ### leasing_contracts (ADR-0015, module Loans and leasing)
 
 | column | type | notes |
@@ -278,6 +287,7 @@ erDiagram
     accounts ||--o{ account_valuations : "market value"
     assets ||--o{ bill_schedules : "expected bills"
     categories ||--o{ bill_schedules : "bill type"
+    bill_schedules ||--o{ bill_skips : "not applicable periods"
     categories ||--o{ budgets : "plan"
     goals ||--o{ budgets : "planned contribution"
     goals ||--o{ goal_allocations : "allocations"
@@ -359,10 +369,15 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
   - `create_bill_schedule(input)`, `update_bill_schedule(id, input)`: `active_to` is kept; the asset cannot change (an `asset_id` other than the schedule's gives `bill_asset_mismatch`, an unknown id `not_found`).
   - `remove_bill_schedule(id, today)` returns `{ token, ended }`: a schedule in use gets `active_to = today` (kept for the bill history; `ended` = that date, an already ended one keeps its date); otherwise the row is deleted and `token` is an undo token for `undo_delete`.
   - Categories: `list_categories` returns `bills` (number of schedules, ended ones too) next to `usage`, `plans` and `rules`; `delete_category` counts bill schedules as usage (`category_in_use`); `merge_category` moves them to the target category, but is refused with `merge_bill_conflict` (nothing changed) when an asset has a schedule in the source and one in the target category whose ranges overlap, so the one-schedule-per-asset-and-category rule always holds.
-- **Bill status for (schedule, period)** (BBB-040):
-  - `paid` when a matching line (asset, category) is dated in the period;
-  - `missing` when there is none by the due day + `grace_days`;
-  - `unusual` when the paid amount differs by more than 20% from the 12-month average.
+- **Bill status for (schedule, month)** (BBB-040, `src-tauri/src/bills.rs`):
+  - A month M has a status only when it is a due month of the schedule (anchor rule above) and its due date is not after `active_to`; otherwise `none` (no due date).
+  - Deadline of a due month = its due date (`due_day` clamped to the month's last day) + `grace_days`.
+  - Period window (by transaction date, inclusive): from the day after the previous period's deadline to this period's deadline. The previous period is the month `M - step`, taken as a virtual period with the same rule even before `active_from` (so the first period's window has the same length as the others). Consecutive windows touch without overlapping or leaving gaps: a payment within grace, even in the next month (due the 28th, paid the 3rd with 7 grace days), counts for its own period; a payment after the deadline counts for the next period.
+  - Matching lines: `line_values` rows with the schedule's asset and category, `category_kind = 'expense'`, `expense_class = 'operating'`, `date` in the window (same line source as the 12-month average: base currency via the stored rate, transfers and capital lines never count). `paid` = their base sum.
+  - `expected` = `expected_amount` when set, else the average before the window: the base sum of matching lines dated in the 12 months before the window start (`window start - 12 months .. window start - 1 day`) divided by the number of periods in 12 months (12, 6, 4 or 1), rounded. The period being judged never pulls its own reference. (The schedule list and the property page still show the month-based `average` from BBB-039.)
+  - Status, first match wins: `skipped` (a `bill_skips` row for (schedule, M)); `unusual` (at least one line and `expected > 0` and `|paid - expected| x 100 > expected x 20`; exactly 20% is not unusual, an expected 0 never is); `paid` (at least one line); `missing` (`today` > deadline, deadline = due date + `grace_days`); `pending` (not paid, deadline not passed).
+  - `bills_board(month, periods, today, asset_id?)` returns `{ schedules, months, rows }`: `schedules` = number of all schedules (any property, ended or not; drives the sidebar item), `months` = the `periods` months ending with `month` (clamped to 1..24), `rows` = schedules of non-archived properties whose range overlaps those months (with `asset_id`: only that property's schedules, archived or not, used by the property page), sorted by property name and category name, each with `cells` per month: `month`, `status`, `due_date`, `deadline` (the window end), `paid` (null without lines), `expected`. Error `invalid_date` for a bad month.
+  - `set_bill_skip(schedule_id, month, skipped)`: `skipped = true` inserts the row (idempotent) and is refused with `bill_not_due` when M is not a due month of the schedule (also before `active_from` or after `active_to`); `false` deletes it (idempotent, no check). `not_found` for an unknown schedule, `invalid_date` for a bad month.
 - **Goal progress** = sum of `goal_allocations` for the goal.
 - **Left in budget** = planned expenses - expenses in the month.
 - **Left to allocate** = planned income - planned expenses - planned goal contributions.

@@ -1,0 +1,458 @@
+<script lang="ts">
+  import { api, type BillCell, type BillsBoard, type BillsBoardRow, type BillStatus as Status } from '$lib/api';
+  import { app, propertyFilter, refresh } from '$lib/app.svelte';
+  import BillStatus from '$lib/components/BillStatus.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+  import PropertyFilter from '$lib/components/PropertyFilter.svelte';
+  import { dateLabel, moneyShort, monthLabel, monthShort, today } from '$lib/format';
+  import { errorText, t } from '$lib/i18n/index.svelte';
+  import { toast } from '$lib/toast.svelte';
+
+  type Filter = 'all' | 'missing' | 'unusual';
+
+  const periods = 6;
+  const legend: Status[] = ['paid', 'missing', 'unusual', 'skipped', 'pending', 'none'];
+
+  let board = $state<BillsBoard | null>(null);
+  let filter = $state<Filter>('all');
+  let selected = $state<{ scheduleId: number; month: string } | null>(null);
+  let busy = $state(false);
+
+  const enabled = $derived(app.settings.module_properties === '1');
+  const assetId = $derived(propertyFilter());
+
+  $effect(() => {
+    void app.version;
+    const month = app.month;
+    if (!enabled) return;
+    let current = true;
+    api.billsBoard(month, periods, today()).then((result) => {
+      if (current) board = result;
+    });
+    return () => {
+      current = false;
+    };
+  });
+
+  const rows = $derived((board?.rows ?? []).filter((row) => assetId === null || row.asset_id === assetId));
+  const months = $derived(board?.months ?? []);
+  const has = (row: BillsBoardRow, status: Status) => row.cells.some((cell) => cell.status === status);
+  const counts = $derived({ all: rows.length, missing: rows.filter((r) => has(r, 'missing')).length, unusual: rows.filter((r) => has(r, 'unusual')).length });
+  const shown = $derived.by(() => {
+    const chosen = filter;
+    return chosen === 'all' ? rows : rows.filter((row) => has(row, chosen));
+  });
+  const summary = $derived.by(() => {
+    const last = rows.map((row) => row.cells[row.cells.length - 1]?.status);
+    const count = (status: Status) => last.filter((s) => s === status).length;
+    return { paid: count('paid'), missing: count('missing'), unusual: count('unusual'), pending: count('pending') };
+  });
+  const filters = $derived<{ key: Filter; label: string }[]>([
+    { key: 'all', label: t('bills.filter_all', { count: counts.all }) },
+    { key: 'missing', label: t('bills.filter_missing', { count: counts.missing }) },
+    { key: 'unusual', label: t('bills.filter_unusual', { count: counts.unusual }) },
+  ]);
+
+  const details = $derived.by(() => {
+    if (!selected) return null;
+    const row = rows.find((r) => r.schedule_id === selected?.scheduleId);
+    const cell = row?.cells.find((c) => c.month === selected?.month);
+    return row && cell ? { row, cell } : null;
+  });
+
+  function showYear(index: number) {
+    return index === 0 || months[index].endsWith('-01');
+  }
+
+  function rule(row: BillsBoardRow) {
+    return t('property.bill_rule', { frequency: t(`property.bill_frequency.${row.frequency}`), day: row.due_day });
+  }
+
+  function attention(row: BillsBoardRow) {
+    const last = row.cells[row.cells.length - 1]?.status;
+    return last === 'missing' || last === 'unusual';
+  }
+
+  function base(minor: number) {
+    return moneyShort(minor, app.baseCurrency);
+  }
+
+  function expectedText(row: BillsBoardRow, cell: BillCell) {
+    if (row.expected_amount !== null) return base(cell.expected);
+    return cell.expected > 0 ? `≈ ${base(cell.expected)}` : t('bills.average_none');
+  }
+
+  function cellLabel(row: BillsBoardRow, cell: BillCell) {
+    return t('bills.cell_label', { bill: row.category_name, property: row.asset_name, month: monthLabel(cell.month), status: t(`bills.status.${cell.status}`) });
+  }
+
+  function choose(row: BillsBoardRow, cell: BillCell) {
+    const same = selected?.scheduleId === row.schedule_id && selected.month === cell.month;
+    selected = same ? null : { scheduleId: row.schedule_id, month: cell.month };
+  }
+
+  async function toggleSkip(row: BillsBoardRow, cell: BillCell) {
+    if (busy) return;
+    busy = true;
+    const skipped = cell.status !== 'skipped';
+    try {
+      await api.setBillSkip(row.schedule_id, cell.month, skipped);
+      const params = { bill: `${row.category_name} · ${row.asset_name}`, month: monthLabel(cell.month) };
+      toast.success(t(skipped ? 'bills.skipped_done' : 'bills.unskipped_done', params));
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div class="page">
+  <div class="page-head">
+    <div class="title">
+      <h1>{t('bills.title')}</h1>
+      {#if enabled && rows.length > 0}
+        <span class="muted">{t('bills.summary', { month: monthLabel(app.month), ...summary })}</span>
+      {/if}
+    </div>
+    {#if enabled}<PropertyFilter note="filter.bills_note" />{/if}
+  </div>
+
+  {#if !enabled}
+    <div class="card notice">
+      <p>{t('properties.module_off')}</p>
+      <a class="btn" href="/settings">{t('properties.open_settings')}</a>
+    </div>
+  {:else if board}
+    {#if board.schedules === 0}
+      <section class="card empty-state">
+        <span class="empty-icon"><Icon name="bill" size={30} /></span>
+        <p class="muted">{t('bills.empty')}</p>
+        <a class="btn primary" href="/properties">{t('bills.go_properties')}</a>
+      </section>
+    {:else}
+      <div class="segmented" role="group" aria-label={t('bills.filter')}>
+        {#each filters as item (item.key)}
+          <button type="button" aria-pressed={filter === item.key} onclick={() => (filter = item.key)}>{item.label}</button>
+        {/each}
+      </div>
+
+      <section class="card board" aria-labelledby="bills-table-title">
+        <div class="section-head">
+          <h2 id="bills-table-title">{t('bills.table')}</h2>
+        </div>
+        <p class="muted small hint">{t('bills.hint', { currency: app.baseCurrency })}</p>
+        {#if rows.length === 0}
+          <p class="muted empty-note">{t('bills.empty_period')}</p>
+        {:else if shown.length === 0}
+          <p class="muted empty-note">{t('bills.empty_filter')}</p>
+        {:else}
+          <div class="board-scroll">
+            <table aria-labelledby="bills-table-title">
+              <thead>
+                <tr>
+                  <th scope="col" class="sticky">{t('bills.col_bill')}</th>
+                  <th scope="col" class="num-col">{t('bills.col_expected')}</th>
+                  {#each months as month, i (month)}
+                    <th scope="col" class="month-col">
+                      <span aria-hidden="true">{monthShort(month)}{#if showYear(i)}<small>{month.slice(0, 4)}</small>{/if}</span>
+                      <span class="visually-hidden">{monthLabel(month)}</span>
+                    </th>
+                  {/each}
+                </tr>
+              </thead>
+              <tbody>
+                {#each shown as row (row.schedule_id)}
+                  {@const last = row.cells[row.cells.length - 1]}
+                  <tr class:issue={attention(row)}>
+                    <th scope="row" class="sticky">
+                      <span class="bill-name">{row.category_name}</span>
+                      <span class="muted small block"><a href="/properties/{row.asset_id}">{row.asset_name}</a> · {rule(row)}</span>
+                    </th>
+                    <td class="num num-col">{last ? expectedText(row, last) : '–'}</td>
+                    {#each row.cells as cell (cell.month)}
+                      <td class="month-col">
+                        {#if cell.status === 'none'}
+                          <span title={t('bills.status.none')}><BillStatus status="none" compact /><span class="visually-hidden">{cellLabel(row, cell)}</span></span>
+                        {:else}
+                          {@const open = selected?.scheduleId === row.schedule_id && selected.month === cell.month}
+                          <button class="cell" class:open type="button" title={t(`bills.legend.${cell.status}`)} aria-label={cellLabel(row, cell)} aria-expanded={open} aria-controls="bills-details" onclick={() => choose(row, cell)}>
+                            <BillStatus status={cell.status} compact />
+                          </button>
+                        {/if}
+                      </td>
+                    {/each}
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
+
+        <div class="legend" role="list" aria-label={t('bills.legend')}>
+          {#each legend as status (status)}
+            <span class="legend-item" role="listitem"><BillStatus {status} compact />{t(`bills.legend.${status}`)}</span>
+          {/each}
+        </div>
+      </section>
+
+      <section id="bills-details" class="card details" aria-live="polite" aria-label={t('bills.details')} hidden={!details}>
+        {#if details}
+          {@const { row, cell } = details}
+          <div class="section-head">
+            <h2>{t('bills.details_title', { bill: row.category_name, property: row.asset_name, month: monthLabel(cell.month) })}</h2>
+            <button class="btn ghost icon" type="button" aria-label={t('bills.close_details')} title={t('bills.close_details')} onclick={() => (selected = null)}><Icon name="close" size={18} /></button>
+          </div>
+          <dl>
+            <div><dt>{t('bills.detail_status')}</dt><dd><BillStatus status={cell.status} /></dd></div>
+            {#if cell.due_date}
+              <div><dt>{t('bills.detail_due')}</dt><dd>{dateLabel(cell.due_date)}</dd></div>
+            {/if}
+            {#if cell.deadline}
+              <div><dt>{t('bills.detail_deadline')}</dt><dd>{dateLabel(cell.deadline)}</dd></div>
+            {/if}
+            <div><dt>{t('bills.detail_paid')}</dt><dd class="num">{cell.paid === null ? '–' : base(cell.paid)}</dd></div>
+            <div>
+              <dt>{t('bills.detail_expected')}</dt>
+              <dd class="num">{expectedText(row, cell)}{#if row.expected_amount === null}<span class="muted small block">{t('bills.average_note')}</span>{/if}</dd>
+            </div>
+          </dl>
+          {#if cell.status === 'none'}<p class="muted">{t('bills.detail_none')}</p>{/if}
+          <div class="detail-actions">
+            {#if cell.status !== 'none' && cell.status !== 'paid'}
+              <button class="btn" type="button" disabled={busy} onclick={() => toggleSkip(row, cell)}>{cell.status === 'skipped' ? t('bills.unskip') : t('bills.skip')}</button>
+            {/if}
+            <a class="btn ghost" href="/properties/{row.asset_id}"><Icon name="property" size={18} />{row.asset_name}</a>
+          </div>
+        {/if}
+      </section>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .title {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .notice p {
+    margin: 0;
+  }
+
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
+    padding: 40px 20px;
+  }
+
+  .empty-state p {
+    margin: 0;
+    max-width: 480px;
+    line-height: 1.5;
+  }
+
+  .empty-icon {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    display: grid;
+    place-items: center;
+  }
+
+  .segmented {
+    align-self: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .segmented button {
+    white-space: nowrap;
+  }
+
+  .board,
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .hint,
+  .empty-note {
+    margin: 0;
+    line-height: 1.5;
+  }
+
+  .small {
+    font-size: 12px;
+  }
+
+  .block {
+    display: block;
+  }
+
+  .board-scroll {
+    position: relative;
+    overflow-x: auto;
+    margin: 0 -8px;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  thead th {
+    padding: 8px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    vertical-align: bottom;
+  }
+
+  thead th small {
+    display: block;
+    font-size: 10px;
+    font-weight: 500;
+  }
+
+  tbody tr {
+    border-top: 1px solid var(--line);
+  }
+
+  tbody th,
+  tbody td {
+    padding: 6px 8px;
+    vertical-align: middle;
+  }
+
+  tbody th {
+    text-align: left;
+    font-weight: 500;
+  }
+
+  th.sticky {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--surface);
+    min-width: 170px;
+    max-width: 240px;
+    overflow-wrap: anywhere;
+  }
+
+  tr.issue,
+  tr.issue th.sticky {
+    background: var(--issue-row);
+  }
+
+  .bill-name {
+    font-weight: 700;
+  }
+
+  .num-col {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .month-col {
+    text-align: center;
+    min-width: 60px;
+  }
+
+  .cell {
+    padding: 2px;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: transparent;
+    cursor: pointer;
+    line-height: 0;
+  }
+
+  .cell:hover,
+  .cell.open {
+    border-color: var(--accent);
+  }
+
+  .cell:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .details[hidden] {
+    display: none;
+  }
+
+  dl {
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 12px 20px;
+  }
+
+  dt {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }
+
+  dd {
+    margin: 0;
+    font-weight: 600;
+  }
+
+  .detail-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+</style>

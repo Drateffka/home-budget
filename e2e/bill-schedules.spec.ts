@@ -18,7 +18,7 @@ const texts = {
     add: 'Expect this bill',
     newTitle: 'Expect this bill',
     editTitle: 'Edit bill',
-    columns: ['Bill', 'Expected amount', 'Actions'],
+    columns: (month: string) => ['Bill', 'Expected amount', `Status, ${month}`, 'Actions'],
     category: 'Category',
     grace: 'Grace days',
     graceHint: 'How many days after the due day to wait before the bill counts as missing.',
@@ -63,7 +63,7 @@ const texts = {
     add: 'Oczekuj tego rachunku',
     newTitle: 'Oczekuj tego rachunku',
     editTitle: 'Zmień rachunek',
-    columns: ['Rachunek', 'Oczekiwana kwota', 'Akcje'],
+    columns: (month: string) => ['Rachunek', 'Oczekiwana kwota', `Stan, ${month}`, 'Akcje'],
     category: 'Kategoria',
     grace: 'Dni tolerancji',
     graceHint: 'Ile dni po terminie poczekać, zanim rachunek zostanie uznany za brakujący.',
@@ -563,7 +563,7 @@ test('BILL-04 a fixed amount, due day 31 and a later first period; rows sorted b
   ];
   await expect.poll(() => billRows(page)).toEqual(rows);
   const columns = await billsCard(page).getByRole('columnheader').allTextContents();
-  expect(columns.map((c) => c.trim())).toEqual(en.columns);
+  expect(columns.map((c) => c.trim())).toEqual(en.columns(monthLabel(0)));
 
   const stored = await schedules(page, flat);
   expect(stored.map((s) => [s.category_name, s.frequency, s.due_day, s.grace_days, s.expected_amount, s.active_from, s.active_to])).toEqual([
@@ -969,7 +969,7 @@ test('BILL-13 bills in Polish: card, dialog, rule lines, amounts, errors and toa
     ['Prąd', pl.rule('bimonthly', 20, 'Styczeń 2026'), '540 zł'],
     ['Rachunki', pl.rule('monthly', 10, monthLabel(0, 'pl')), '≈ 231 zł', pl.averageShort],
   ]);
-  expect((await card.getByRole('columnheader').allTextContents()).map((c) => c.trim())).toEqual(pl.columns);
+  expect((await card.getByRole('columnheader').allTextContents()).map((c) => c.trim())).toEqual(pl.columns(monthLabel(0, 'pl')));
 
   dialog = await openNew(page, 'pl');
   await fillBill(dialog, { category: 'Rachunki' }, 'pl');

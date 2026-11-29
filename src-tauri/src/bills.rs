@@ -30,8 +30,12 @@ pub fn due_date(active_from: &str, frequency: &str, due_day: i64, month: &str) -
     if offset < 0 || offset % step != 0 {
         return None;
     }
+    Some(clamped_due(month, due_day))
+}
+
+fn clamped_due(month: &str, due_day: i64) -> String {
     let (year, mon, _) = dates::parse(month);
-    Some(dates::format(year, mon, due_day.clamp(1, dates::days_in_month(year, mon))))
+    dates::format(year, mon, due_day.clamp(1, dates::days_in_month(year, mon)))
 }
 
 pub fn twelve_month_average(conn: &Connection, asset_id: i64, category_id: i64, frequency: &str, month: &str) -> Res<i64> {
@@ -311,6 +315,213 @@ pub fn remove_bill_schedule(state: State<Db>, id: i64, today: String) -> Res<Rem
     Ok(RemovedSchedule { token: Some(token), ended: None })
 }
 
+const UNUSUAL_PERCENT: i64 = 20;
+const MAX_BOARD_PERIODS: i64 = 24;
+
+struct BoardSchedule {
+    id: i64,
+    asset_id: i64,
+    asset_name: String,
+    category_id: i64,
+    category_name: String,
+    frequency: String,
+    due_day: i64,
+    expected_amount: Option<i64>,
+    grace_days: i64,
+    active_from: String,
+    active_to: Option<String>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct BillCell {
+    month: String,
+    status: &'static str,
+    due_date: Option<String>,
+    deadline: Option<String>,
+    paid: Option<i64>,
+    expected: i64,
+}
+
+#[derive(Serialize, Debug)]
+pub struct BoardRow {
+    schedule_id: i64,
+    asset_id: i64,
+    asset_name: String,
+    category_id: i64,
+    category_name: String,
+    frequency: String,
+    due_day: i64,
+    grace_days: i64,
+    expected_amount: Option<i64>,
+    active_to: Option<String>,
+    cells: Vec<BillCell>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct BillsBoard {
+    schedules: i64,
+    months: Vec<String>,
+    rows: Vec<BoardRow>,
+}
+
+fn is_unusual(paid: i64, expected: i64) -> bool {
+    expected > 0 && (paid - expected).abs() * 100 > expected * UNUSUAL_PERCENT
+}
+
+fn due_in(schedule: &BoardSchedule, month: &str) -> Option<String> {
+    let due = due_date(&schedule.active_from, &schedule.frequency, schedule.due_day, month)?;
+    match &schedule.active_to {
+        Some(end) if due.as_str() > end.as_str() => None,
+        _ => Some(due),
+    }
+}
+
+fn matching_lines(conn: &Connection, schedule: &BoardSchedule, from: &str, to: &str) -> Res<(i64, i64)> {
+    conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(base_amount), 0) FROM line_values
+         WHERE asset_id = ?1 AND category_id = ?2 AND category_kind = 'expense' AND expense_class = 'operating'
+           AND date BETWEEN ?3 AND ?4",
+        params![schedule.asset_id, schedule.category_id, from, to],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .map_err(err)
+}
+
+fn period_cell(conn: &Connection, schedule: &BoardSchedule, month: &str, today: &str) -> Res<BillCell> {
+    let step = step_months(&schedule.frequency).ok_or("invalid_frequency")?;
+    let window_start = dates::add_days(&clamped_due(&shift_month(month, -(step as i32)), schedule.due_day), schedule.grace_days + 1);
+    let window_end = dates::add_days(&clamped_due(month, schedule.due_day), schedule.grace_days);
+    let expected = match schedule.expected_amount {
+        Some(amount) => amount,
+        None => {
+            let (_, total) = matching_lines(conn, schedule, &dates::add_months(&window_start, -AVERAGE_MONTHS, dates::parse(&window_start).2), &dates::add_days(&window_start, -1))?;
+            (total as f64 / (AVERAGE_MONTHS / step) as f64).round() as i64
+        }
+    };
+    let Some(due) = due_in(schedule, month) else {
+        return Ok(BillCell { month: month.to_string(), status: "none", due_date: None, deadline: None, paid: None, expected });
+    };
+    let deadline = window_end;
+    let (lines, paid) = matching_lines(conn, schedule, &window_start, &deadline)?;
+    let skipped: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM bill_skips WHERE schedule_id = ?1 AND period = ?2)",
+            params![schedule.id, month],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    let status = if skipped {
+        "skipped"
+    } else if lines > 0 && is_unusual(paid, expected) {
+        "unusual"
+    } else if lines > 0 {
+        "paid"
+    } else if today > deadline.as_str() {
+        "missing"
+    } else {
+        "pending"
+    };
+    Ok(BillCell {
+        month: month.to_string(),
+        status,
+        due_date: Some(due),
+        deadline: Some(deadline),
+        paid: (lines > 0).then_some(paid),
+        expected,
+    })
+}
+
+fn board_schedules(conn: &Connection, first: &str, last: &str, asset_id: Option<i64>) -> Res<Vec<BoardSchedule>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT b.id, b.asset_id, a.name, b.category_id, c.name, b.frequency, b.due_day, b.expected_amount, b.grace_days,
+                    b.active_from, b.active_to
+             FROM bill_schedules b JOIN assets a ON a.id = b.asset_id JOIN categories c ON c.id = b.category_id
+             WHERE (CASE WHEN ?3 IS NULL THEN a.archived_at IS NULL ELSE b.asset_id = ?3 END) AND substr(b.active_from, 1, 7) <= ?2
+               AND (b.active_to IS NULL OR substr(b.active_to, 1, 7) >= ?1)
+             ORDER BY a.name COLLATE NOCASE, c.name COLLATE NOCASE, b.active_from, b.id",
+        )
+        .map_err(err)?;
+    stmt.query_map(params![first, last, asset_id], |r| {
+        Ok(BoardSchedule {
+            id: r.get(0)?,
+            asset_id: r.get(1)?,
+            asset_name: r.get(2)?,
+            category_id: r.get(3)?,
+            category_name: r.get(4)?,
+            frequency: r.get(5)?,
+            due_day: r.get(6)?,
+            expected_amount: r.get(7)?,
+            grace_days: r.get(8)?,
+            active_from: r.get(9)?,
+            active_to: r.get(10)?,
+        })
+    })
+    .map_err(err)?
+    .collect::<rusqlite::Result<_>>()
+    .map_err(err)
+}
+
+pub fn board(conn: &Connection, month: &str, periods: i64, today: &str, asset_id: Option<i64>) -> Res<BillsBoard> {
+    let month = start_of_month(month)?[0..7].to_string();
+    let periods = periods.clamp(1, MAX_BOARD_PERIODS);
+    let months: Vec<String> = (0..periods).rev().map(|back| shift_month(&month, -(back as i32))).collect();
+    let schedules: i64 = conn.query_row("SELECT COUNT(*) FROM bill_schedules", [], |r| r.get(0)).map_err(err)?;
+    let rows = board_schedules(conn, &months[0], &month, asset_id)?
+        .into_iter()
+        .map(|schedule| {
+            let cells = months.iter().map(|m| period_cell(conn, &schedule, m, today)).collect::<Res<Vec<_>>>()?;
+            Ok(BoardRow {
+                schedule_id: schedule.id,
+                asset_id: schedule.asset_id,
+                asset_name: schedule.asset_name,
+                category_id: schedule.category_id,
+                category_name: schedule.category_name,
+                frequency: schedule.frequency,
+                due_day: schedule.due_day,
+                grace_days: schedule.grace_days,
+                expected_amount: schedule.expected_amount,
+                active_to: schedule.active_to,
+                cells,
+            })
+        })
+        .collect::<Res<Vec<_>>>()?;
+    Ok(BillsBoard { schedules, months, rows })
+}
+
+fn set_skip(conn: &Connection, schedule_id: i64, month: &str, skipped: bool) -> Res<()> {
+    let month = start_of_month(month)?[0..7].to_string();
+    let schedule: Option<(String, String, i64, Option<String>)> = conn
+        .query_row("SELECT active_from, frequency, due_day, active_to FROM bill_schedules WHERE id = ?1", params![schedule_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .optional()
+        .map_err(err)?;
+    let (active_from, frequency, due_day, active_to) = schedule.ok_or("not_found")?;
+    let due = due_date(&active_from, &frequency, due_day, &month);
+    let in_range = due.is_some_and(|due| active_to.is_none_or(|end| due <= end));
+    if skipped && !in_range {
+        return Err("bill_not_due".into());
+    }
+    let sql = if skipped {
+        "INSERT OR IGNORE INTO bill_skips (schedule_id, period) VALUES (?1, ?2)"
+    } else {
+        "DELETE FROM bill_skips WHERE schedule_id = ?1 AND period = ?2"
+    };
+    conn.execute(sql, params![schedule_id, month]).map_err(err)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn bills_board(state: State<Db>, month: String, periods: i64, today: String, asset_id: Option<i64>) -> Res<BillsBoard> {
+    with_conn(&state, |conn| board(conn, &month, periods, &today, asset_id))
+}
+
+#[tauri::command]
+pub fn set_bill_skip(state: State<Db>, schedule_id: i64, month: String, skipped: bool) -> Res<()> {
+    with_conn(&state, |conn| set_skip(conn, schedule_id, &month, skipped))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -565,5 +776,270 @@ mod tests {
         let gas = category(&conn, "expense", Some("operating"), "Gas");
         let id = write_schedule(&conn, None, &bill(flat, gas)).unwrap();
         assert_eq!(write_schedule(&conn, Some(id), &bill(studio, gas)).unwrap_err(), "bill_asset_mismatch");
+    }
+
+    fn statuses(board: &BillsBoard, schedule_id: i64) -> Vec<&'static str> {
+        board.rows.iter().find(|r| r.schedule_id == schedule_id).unwrap().cells.iter().map(|c| c.status).collect()
+    }
+
+    fn cell<'a>(board: &'a BillsBoard, schedule_id: i64, month: &str) -> &'a BillCell {
+        board.rows.iter().find(|r| r.schedule_id == schedule_id).unwrap().cells.iter().find(|c| c.month == month).unwrap()
+    }
+
+    fn schedule(conn: &Connection, input: BillScheduleInput) -> i64 {
+        write_schedule(conn, None, &input).unwrap()
+    }
+
+    #[test]
+    fn monthly_status_covers_paid_unusual_missing_and_pending() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { expected_amount: Some(10000), ..bill(flat, gas) });
+        spend(&conn, "2026-06-03", pln, 1.0, 12001, gas, Some(flat));
+        spend(&conn, "2026-07-17", pln, 1.0, 12000, gas, Some(flat));
+        spend(&conn, "2026-07-18", pln, 1.0, 5000, gas, Some(flat));
+        spend(&conn, "2026-08-17", pln, 1.0, 3000, gas, Some(flat));
+        spend(&conn, "2026-09-09", pln, 1.0, 7999, gas, Some(flat));
+
+        let shown = board(&conn, "2026-11", 6, "2026-11-17", None).unwrap();
+        assert_eq!(shown.months, vec!["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]);
+        assert_eq!(shown.schedules, 1);
+        assert_eq!(statuses(&shown, id), vec!["unusual", "paid", "paid", "unusual", "missing", "pending"]);
+        let august = cell(&shown, id, "2026-08");
+        assert_eq!((august.paid, august.expected), (Some(8000), 10000));
+        let october = cell(&shown, id, "2026-10");
+        assert_eq!((october.due_date.as_deref(), october.deadline.as_deref(), october.paid), (Some("2026-10-10"), Some("2026-10-17"), None));
+        assert_eq!(statuses(&board(&conn, "2026-11", 1, "2026-11-18", None).unwrap(), id), vec!["missing"]);
+        assert_eq!(statuses(&board(&conn, "2026-11", 1, "2026-11-10", None).unwrap(), id), vec!["pending"]);
+        assert_eq!(board(&conn, "2026-11", 0, "2026-11-10", None).unwrap().months, vec!["2026-11"]);
+        assert_eq!(board(&conn, "2026-11", 99, "2026-11-10", None).unwrap().months.len(), 24);
+        assert_eq!(board(&conn, "2026-13", 6, "2026-11-10", None).unwrap_err(), "invalid_date");
+    }
+
+    #[test]
+    fn unusual_boundary_is_exactly_twenty_percent() {
+        assert!(!is_unusual(12000, 10000));
+        assert!(!is_unusual(8000, 10000));
+        assert!(is_unusual(12001, 10000));
+        assert!(is_unusual(7999, 10000));
+        assert!(!is_unusual(50000, 0));
+    }
+
+    #[test]
+    fn longer_frequencies_count_the_months_since_the_previous_due_month() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let waste = category(&conn, "expense", Some("operating"), "Waste");
+        let tax = category(&conn, "expense", Some("operating"), "Property tax");
+        let pln = account(&conn, "PLN");
+        let bimonthly = schedule(&conn, BillScheduleInput { frequency: "bimonthly".into(), due_day: 20, ..bill(flat, gas) });
+        let quarterly = schedule(&conn, BillScheduleInput { frequency: "quarterly".into(), due_day: 15, active_from: "2025-11".into(), expected_amount: Some(8400), ..bill(flat, waste) });
+        let yearly = schedule(&conn, BillScheduleInput { frequency: "yearly".into(), due_day: 15, active_from: "2025-03".into(), expected_amount: Some(41000), ..bill(flat, tax) });
+        spend(&conn, "2026-06-25", pln, 1.0, 54000, gas, Some(flat));
+        spend(&conn, "2026-10-02", pln, 1.0, 54000, gas, Some(flat));
+        spend(&conn, "2026-05-10", pln, 1.0, 8400, waste, Some(flat));
+        spend(&conn, "2026-09-30", pln, 1.0, 8400, waste, Some(flat));
+        spend(&conn, "2025-04-01", pln, 1.0, 41000, tax, Some(flat));
+
+        let shown = board(&conn, "2026-11", 6, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&shown, bimonthly), vec!["none", "paid", "none", "missing", "none", "paid"]);
+        assert_eq!(statuses(&shown, quarterly), vec!["none", "none", "missing", "none", "none", "paid"]);
+        assert_eq!(statuses(&shown, yearly), vec!["none"; 6]);
+        assert_eq!(cell(&shown, quarterly, "2026-08").due_date.as_deref(), Some("2026-08-15"));
+        assert_eq!(cell(&shown, bimonthly, "2026-10").due_date, None);
+        let march = board(&conn, "2026-03", 1, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&march, yearly), vec!["paid"]);
+        assert_eq!(cell(&march, yearly, "2026-03").paid, Some(41000));
+        assert_eq!(statuses(&board(&conn, "2027-03", 1, "2027-03-31", None).unwrap(), yearly), vec!["missing"]);
+    }
+
+    #[test]
+    fn a_payment_within_grace_counts_for_its_own_period_and_a_late_one_for_the_next() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { due_day: 28, grace_days: 7, expected_amount: Some(10000), ..bill(flat, gas) });
+        let late = schedule(&conn, BillScheduleInput { due_day: 28, grace_days: 7, expected_amount: Some(10000), ..bill(flat, water) });
+        spend(&conn, "2026-11-03", pln, 1.0, 10000, gas, Some(flat));
+        spend(&conn, "2026-10-06", pln, 1.0, 10000, water, Some(flat));
+        let shown = board(&conn, "2026-11", 3, "2026-12-10", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["missing", "paid", "missing"]);
+        assert_eq!(cell(&shown, id, "2026-10").deadline.as_deref(), Some("2026-11-04"));
+        assert_eq!(cell(&shown, id, "2026-10").paid, Some(10000));
+        assert_eq!(cell(&shown, id, "2026-11").paid, None);
+        assert_eq!(statuses(&shown, late), vec!["missing", "paid", "missing"]);
+        assert_eq!(cell(&shown, late, "2026-10").paid, Some(10000));
+        spend(&conn, "2026-11-04", pln, 1.0, 10000, water, Some(flat));
+        spend(&conn, "2026-11-05", pln, 1.0, 10000, water, Some(flat));
+        let shown = board(&conn, "2026-11", 3, "2026-12-10", None).unwrap();
+        assert_eq!((cell(&shown, late, "2026-10").paid, cell(&shown, late, "2026-11").paid), (Some(20000), Some(10000)));
+    }
+
+    #[test]
+    fn grace_counts_from_the_clamped_due_date() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let power = category(&conn, "expense", Some("operating"), "Electricity");
+        let id = schedule(&conn, BillScheduleInput { due_day: 31, grace_days: 0, ..bill(flat, power) });
+        let february = |today: &str| board(&conn, "2026-02", 1, today, None).unwrap();
+        assert_eq!(cell(&february("2026-02-28"), id, "2026-02").due_date.as_deref(), Some("2026-02-28"));
+        assert_eq!(statuses(&february("2026-02-28"), id), vec!["pending"]);
+        assert_eq!(statuses(&february("2026-03-01"), id), vec!["missing"]);
+        let graced = schedule(&conn, BillScheduleInput { due_day: 31, grace_days: 3, ..bill(flat, category(&conn, "expense", None, "Water")) });
+        let april = board(&conn, "2026-04", 1, "2026-05-03", None).unwrap();
+        assert_eq!(cell(&april, graced, "2026-04").deadline.as_deref(), Some("2026-05-03"));
+        assert_eq!(statuses(&april, graced), vec!["pending"]);
+        assert_eq!(statuses(&board(&conn, "2026-04", 1, "2026-05-04", None).unwrap(), graced), vec!["missing"]);
+    }
+
+    #[test]
+    fn the_average_reference_leaves_out_the_period_itself() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { expected_amount: None, active_from: "2025-11".into(), ..bill(flat, gas) });
+        for month in 1..=10 {
+            spend(&conn, &format!("2026-{month:02}-05"), pln, 1.0, 12000, gas, Some(flat));
+        }
+        spend(&conn, "2026-11-05", pln, 1.0, 20000, gas, Some(flat));
+        let shown = board(&conn, "2026-11", 1, "2026-11-29", None).unwrap();
+        let november = cell(&shown, id, "2026-11");
+        assert_eq!((november.status, november.expected, november.paid), ("unusual", 10000, Some(20000)));
+        let january = board(&conn, "2026-01", 1, "2026-11-29", None).unwrap();
+        assert_eq!((cell(&january, id, "2026-01").status, cell(&january, id, "2026-01").expected), ("paid", 0));
+        assert_eq!(statuses(&board(&conn, "2025-11", 1, "2026-11-29", None).unwrap(), id), vec!["missing"]);
+    }
+
+    #[test]
+    fn only_operating_lines_of_the_property_and_category_count_in_base_currency() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let studio = asset(&conn, "Studio", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let power = category(&conn, "expense", Some("operating"), "Electricity");
+        let pln = account(&conn, "PLN");
+        let eur = account(&conn, "EUR");
+        let id = schedule(&conn, BillScheduleInput { expected_amount: Some(17000), ..bill(flat, gas) });
+        let other = schedule(&conn, BillScheduleInput { expected_amount: Some(10000), ..bill(flat, power) });
+        spend(&conn, "2026-10-04", eur, 4.25, 4000, gas, Some(flat));
+        spend(&conn, "2026-11-04", pln, 1.0, 10000, gas, Some(studio));
+        spend(&conn, "2026-11-04", pln, 1.0, 10000, power, Some(studio));
+        spend(&conn, "2026-11-04", pln, 1.0, 10000, gas, None);
+        conn.execute(
+            "INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base, to_account_id, amount_to) VALUES ('transfer', '2026-11-04', 'move', ?1, 10000, 1.0, ?2, 10000)",
+            params![pln, eur],
+        )
+        .unwrap();
+        let transfer = conn.last_insert_rowid();
+        conn.execute("INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id) VALUES (?1, 10000, ?2, ?3)", params![transfer, gas, flat]).unwrap();
+        let shown = board(&conn, "2026-11", 2, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["paid", "missing"]);
+        assert_eq!(cell(&shown, id, "2026-10").paid, Some(17000));
+        assert_eq!(statuses(&shown, other), vec!["missing", "missing"]);
+
+        spend(&conn, "2026-11-06", pln, 1.0, 10000, power, Some(flat));
+        conn.execute("UPDATE categories SET expense_class = 'capital' WHERE id = ?1", params![power]).unwrap();
+        assert_eq!(statuses(&board(&conn, "2026-11", 1, "2026-11-29", None).unwrap(), other), vec!["missing"]);
+        conn.execute("UPDATE categories SET expense_class = 'operating' WHERE id = ?1", params![power]).unwrap();
+        assert_eq!(statuses(&board(&conn, "2026-11", 1, "2026-11-29", None).unwrap(), other), vec!["paid"]);
+    }
+
+    #[test]
+    fn marking_a_period_not_applicable_removes_the_alert_and_can_be_undone() {
+        let mut conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { frequency: "bimonthly".into(), ..bill(flat, gas) });
+        spend(&conn, "2026-09-03", pln, 1.0, 54000, gas, Some(flat));
+        set_skip(&conn, id, "2026-11", true).unwrap();
+        set_skip(&conn, id, "2026-11", true).unwrap();
+        set_skip(&conn, id, "2026-09-15", true).unwrap();
+        let shown = board(&conn, "2026-11", 3, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["skipped", "none", "skipped"]);
+        assert_eq!(cell(&shown, id, "2026-11").due_date.as_deref(), Some("2026-11-10"));
+        set_skip(&conn, id, "2026-11", false).unwrap();
+        set_skip(&conn, id, "2026-09", false).unwrap();
+        set_skip(&conn, id, "2026-09", false).unwrap();
+        assert_eq!(statuses(&board(&conn, "2026-11", 3, "2026-11-29", None).unwrap(), id), vec!["paid", "none", "missing"]);
+
+        assert_eq!(set_skip(&conn, id, "2026-10", true).unwrap_err(), "bill_not_due");
+        assert_eq!(set_skip(&conn, id, "2025-11", true).unwrap_err(), "bill_not_due");
+        assert_eq!(set_skip(&conn, 999, "2026-11", true).unwrap_err(), "not_found");
+        assert_eq!(set_skip(&conn, id, "2026-14", true).unwrap_err(), "invalid_date");
+
+        set_skip(&conn, id, "2027-01", true).unwrap();
+        end_if_used(&conn, id, "2026-11-29").unwrap();
+        assert_eq!(set_skip(&conn, id, "2027-03", true).unwrap_err(), "bill_not_due");
+        assert!(set_skip(&conn, id, "2027-01", false).is_ok());
+        let fresh = schedule(&conn, BillScheduleInput { active_from: "2027-01".into(), ..bill(flat, category(&conn, "expense", None, "Water")) });
+        set_skip(&conn, fresh, "2027-01", true).unwrap();
+        let deleted = delete_schedule(&conn, fresh).unwrap();
+        let left: i64 = conn.query_row("SELECT COUNT(*) FROM bill_skips WHERE schedule_id = ?1", params![fresh], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+        let mut log = crate::commands::UndoLog::default();
+        let token = log.push("p", deleted);
+        log.undo(&mut conn, "p", token).unwrap();
+        assert_eq!(statuses(&board(&conn, "2027-01", 1, "2027-01-05", None).unwrap(), fresh), vec!["pending"]);
+    }
+
+    #[test]
+    fn ended_future_and_archived_schedules_follow_their_range() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let sold = asset(&conn, "Sold", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let power = category(&conn, "expense", Some("operating"), "Electricity");
+        let ended = schedule(&conn, bill(flat, gas));
+        conn.execute("UPDATE bill_schedules SET active_to = '2026-09-05' WHERE id = ?1", params![ended]).unwrap();
+        let old = schedule(&conn, bill(flat, power));
+        conn.execute("UPDATE bill_schedules SET active_to = '2026-03-31' WHERE id = ?1", params![old]).unwrap();
+        let later = schedule(&conn, BillScheduleInput { active_from: "2026-10".into(), ..bill(flat, water) });
+        let archived = schedule(&conn, bill(sold, gas));
+        conn.execute("UPDATE assets SET archived_at = datetime('now') WHERE id = ?1", params![sold]).unwrap();
+
+        let shown = board(&conn, "2026-11", 6, "2026-11-29", None).unwrap();
+        assert_eq!(shown.schedules, 4);
+        assert_eq!(shown.rows.iter().map(|r| r.schedule_id).collect::<Vec<_>>(), vec![ended, later]);
+        assert_eq!(statuses(&shown, ended), vec!["missing", "missing", "missing", "none", "none", "none"]);
+        assert_eq!(statuses(&shown, later), vec!["none", "none", "none", "none", "missing", "missing"]);
+        assert!(!shown.rows.iter().any(|r| r.schedule_id == archived || r.schedule_id == old));
+        let own = board(&conn, "2026-11", 1, "2026-11-29", Some(sold)).unwrap();
+        assert_eq!(own.rows.iter().map(|r| r.schedule_id).collect::<Vec<_>>(), vec![archived]);
+        assert_eq!(statuses(&own, archived), vec!["missing"]);
+        let flat_only = board(&conn, "2026-11", 6, "2026-11-29", Some(flat)).unwrap();
+        assert_eq!(flat_only.rows.iter().map(|r| r.schedule_id).collect::<Vec<_>>(), vec![ended, later]);
+        assert_eq!(set_skip(&conn, ended, "2026-09", true).unwrap_err(), "bill_not_due");
+        assert!(set_skip(&conn, ended, "2026-08", true).is_ok());
+        assert!(board(&conn, "2026-11", 1, "2026-11-29", None).unwrap().rows.iter().all(|r| r.schedule_id == later));
+    }
+
+    #[test]
+    fn the_skips_migration_upgrades_a_database_from_version_three() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!("../migrations/0001_initial.sql")).unwrap();
+        conn.execute_batch(include_str!("../migrations/0002_recurring_occurrences.sql")).unwrap();
+        conn.execute_batch(include_str!("../migrations/0003_profile_photo.sql")).unwrap();
+        conn.execute_batch("PRAGMA user_version = 3; INSERT INTO currencies (code, name, is_base) VALUES ('PLN', 'zloty', 1);").unwrap();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        conn.execute(
+            "INSERT INTO bill_schedules (asset_id, category_id, frequency, due_day, expected_amount, grace_days, active_from) VALUES (?1, ?2, 'monthly', 10, NULL, 7, '2026-01-01')",
+            params![flat, gas],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        db::migrate(&conn).unwrap();
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, db::schema_version());
+        set_skip(&conn, id, "2026-11", true).unwrap();
+        assert_eq!(statuses(&board(&conn, "2026-11", 2, "2026-11-29", None).unwrap(), id), vec!["missing", "skipped"]);
     }
 }

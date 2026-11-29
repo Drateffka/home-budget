@@ -1,5 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
+  import { api } from '$lib/api';
+  import { today } from '$lib/format';
   import { t } from '$lib/i18n/index.svelte';
   import { app, helpHasNews, openHelp, openQuickAdd, switchProfile } from '$lib/app.svelte';
   import Avatar from './Avatar.svelte';
@@ -7,12 +9,37 @@
   import Logo from './Logo.svelte';
   import { version } from '../../../package.json';
 
+  let bills = $state({ schedules: 0, attention: 0 });
+
+  const properties = $derived(app.settings.module_properties === '1');
+
+  $effect(() => {
+    void app.version;
+    const month = app.month;
+    if (!properties || !app.profile) return;
+    let current = true;
+    api.billsBoard(month, 1, today()).then(
+      (board) => {
+        if (!current) return;
+        const attention = board.rows.filter((row) => ['missing', 'unusual'].includes(row.cells[0]?.status)).length;
+        bills = { schedules: board.schedules, attention };
+      },
+      () => {
+        if (current) bills = { schedules: 0, attention: 0 };
+      },
+    );
+    return () => {
+      current = false;
+    };
+  });
+
   const items = $derived([
     { href: '/', key: 'nav.dashboard', icon: 'dashboard' },
     { href: '/month', key: 'nav.month', icon: 'month' },
     { href: '/budget', key: 'nav.budget', icon: 'budget' },
     { href: '/accounts', key: 'nav.accounts', icon: 'accounts' },
-    ...(app.settings.module_properties === '1' ? [{ href: '/properties', key: 'nav.properties', icon: 'property' }] : []),
+    ...(properties ? [{ href: '/properties', key: 'nav.properties', icon: 'property' }] : []),
+    ...(properties && bills.schedules > 0 ? [{ href: '/bills', key: 'nav.bills', icon: 'bill' }] : []),
     { href: '/import', key: 'nav.import', icon: 'import' },
   ]);
 
@@ -51,6 +78,10 @@
       <a href={item.href} class:active={active(item.href)} aria-current={active(item.href) ? 'page' : undefined}>
         <Icon name={item.icon} />
         {t(item.key)}
+        {#if item.href === '/bills' && bills.attention > 0}
+          <span class="badge" aria-hidden="true">{bills.attention}</span>
+          <span class="visually-hidden">({t(bills.attention === 1 ? 'nav.bills_attention_one' : 'nav.bills_attention', { count: bills.attention })})</span>
+        {/if}
       </a>
     {/each}
   </div>
@@ -229,6 +260,30 @@
 
   a:hover {
     background: var(--surface);
+  }
+
+  .badge {
+    margin-left: auto;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--bad-bg);
+    color: var(--bad-fg);
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 
   a.active {

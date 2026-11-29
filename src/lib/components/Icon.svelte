@@ -53,6 +53,18 @@
     <circle cx="12" cy="12" r="9" /><path d="M12 7v6M12 16.5h.01" />
   {:else if name === 'help'}
     <circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01" />
+  {:else if name === 'bill'}
+    <path d="M6 2h12v20l-3-2-3 2-3-2-3 2z" /><path d="M9 7h6M9 11h6M9 15h4" />
+  {:else if name === 'paid'}
+    <path d="M5 12l5 5 9-10" />
+  {:else if name === 'missing'}
+    <path d="M12 6v8M12 18h.01" />
+  {:else if name === 'unusual'}
+    <path d="M4 14c3-6 5 4 8-2s5 4 8-2" />
+  {:else if name === 'skipped'}
+    <path d="M6 12h12" />
+  {:else if name === 'pending'}
+    <circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" />
   {:else if name === 'more'}
     <circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" />
   {/if}
