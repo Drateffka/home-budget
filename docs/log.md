@@ -475,7 +475,22 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-025: Poprawka: cykliczna transakcja z datą startu w przeszłości dodaje od razu wszystkie wystąpienia do dziś (albo pokazuje je do potwierdzenia) i mówi o tym komunikatem.
   - TST-026: Poprawka: wszystkie potwierdzenia (usuwanie, archiwizacja, nadpisanie planu, przywrócenie kopii, scalanie i inne) są teraz oknem aplikacji zamiast systemowego okna przeglądarki.
   - TST-027: Poprawka: podział transakcji na pozycje można cofnąć (przycisk przy pozycji działa także przy dwóch pozycjach).
-  - TST-029: Poprawka: rachunek zapłacony po terminie, ale w swoim miesiącu, ma stan „Zapłacone po terminie” zamiast „Brak”.
+  - TST-029: Poprawka: rachunek zapłacony po terminie, ale w swoim okresie, ma stan „Zapłacone po terminie”; wpłata z góry opłaca następny niezapłacony okres, a wpłatę można ręcznie przenieść do innego okresu w szczegółach rachunku.
+  - TST-028: Poprawka: Ctrl+Enter i Enter w szybkim dodawaniu zapisują także po wybraniu kategorii myszą.
+  - TST-030: Poprawka: pasek u góry nie łamie się bez potrzeby; zmiana majątku netto jest teraz pod jego wartością.
+  - TST-031: Poprawka: objaśnienie pod tabelą nieruchomości zajmuje całą szerokość.
+  - BBB-076: Scalanie kategorii jest pod ikoną przy kategorii zamiast stałej listy.
+  - BBB-077: Transakcję cykliczną edytuje się w oknie jak szybkie dodawanie; przy powtarzaniu można podać ostatnią datę.
+  - BBB-078: Kopie zapasowe trafiają zawsze do folderu Dokumenty > Bad Boy Budget > backups; wybór folderu usunięto.
+  - BBB-079: Eksport CSV ma przecinki między polami i kropkę w kwotach.
+  - BBB-080: Przewodnik w Pomocy ma kroki o Nieruchomościach i Rachunkach, gdy moduł jest włączony.
+  - BBB-081: Ustawienia mają dwie części: Aplikacja i Finanse.
+  - BBB-082: Pełna lista walut NBP od początku, także w kreatorze; można dodać własną walutę spoza listy NBP i wpisywać jej kursy.
+  - BBB-083: Sprzedaż i przekazanie nieruchomości są na dole strony nieruchomości; akcje na liście to ikony.
+  - BBB-084: Cena i data zakupu nieruchomości są jej pierwszą wyceną.
+  - BBB-085: Typy nieruchomości (mieszkanie, dom, bliźniak, działka) do edycji w Ustawieniach i w Nieruchomościach.
+  - BBB-086: Kategorie kosztów nieruchomości: osobna lista kategorii przy wydatkach na nieruchomość i jeden wiersz „Nieruchomości” w budżecie i na panelu.
+  - BBB-087: Na tablicy rachunków zamiast legendy są podpowiedzi przy komórkach.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -499,7 +514,22 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-025: Fix: a recurring transaction with a past start date adds every occurrence up to today at once (or lists them for confirmation) and says so in a message.
   - TST-026: Fix: every confirmation (delete, archive, overwrite the plan, restore a backup, merge and others) is now an in-app dialog instead of the browser's native box.
   - TST-027: Fix: a split can be removed again (the line remove button also works with two lines).
-  - TST-029: Fix: a bill paid after the due date but within its month shows "Paid late" instead of "Missing".
+  - TST-029: Fix: a bill paid after the due date but within its period shows "Paid late"; a payment made ahead pays the next unpaid period, and a payment can be moved to another period by hand in the bill details.
+  - TST-028: Fix: Ctrl+Enter and Enter in Quick add also save after a category was picked with the mouse.
+  - TST-030: Fix: the top bar no longer wraps when there is room; the net worth change is now under its value.
+  - TST-031: Fix: the note under the properties table spans the full width.
+  - BBB-076: Category merge sits behind an icon next to the category instead of an always visible list.
+  - BBB-077: A recurring transaction is edited in a dialog like Quick add; a last date can be set when repeating.
+  - BBB-078: Backups always go to Documents > Bad Boy Budget > backups; the folder choice was removed.
+  - BBB-079: The CSV export uses commas between fields and a dot in amounts.
+  - BBB-080: The Help tour has steps for Properties and Bills when the module is on.
+  - BBB-081: Settings have two parts: App and Finances.
+  - BBB-082: The full NBP currency list from the start, also in onboarding; a currency not on the NBP list can be added and its rates entered by hand.
+  - BBB-083: Selling and handing over a property are at the bottom of the property page; list actions are icons.
+  - BBB-084: A property's purchase price and date are its first valuation.
+  - BBB-085: Property types (apartment, house, semi-detached house, plot), editable in Settings and in Properties.
+  - BBB-086: Property cost categories: a separate category list for property expenses and one "Properties" line in the budget and on the dashboard.
+  - BBB-087: The bills board shows tooltips on cells instead of a legend.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -956,3 +986,10 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Checks: `cargo test` 198 passed (new: migration of dev-build data in EN with unchanged totals, PL diacritics and class matching, empty database, new profile seeds PL/EN, backup only with transactions, abort with rollback and backup path, line scope validation, value increase with a capital property category, budget Properties line and one plan, empty group row only with the module on, merge refusals and group row lock, property category creation; dashboard aggregation in the existing property filter test). `npm run check` 0 errors (763 i18n keys). No E2E (batch rule). Not rendered in a browser.
 - **E2E affected (for the test writer):** every spec that books a property expense or creates a bill schedule with a general category now fails with `property_category_required` / `bill_category_invalid`: `asset-field.spec.ts` (addWithProperty with "Bills"/"Housing", split lines with properties, PASSET-06 suggestions), `bill-schedules.spec.ts`, `bill-trends.spec.ts`, `bills-board.spec.ts`, `recurring-bills.spec.ts`, `capex-value.spec.ts`, `property-detail.spec.ts`, `property-disposal.spec.ts`, `property-filter.spec.ts`, `property-month.spec.ts`, `properties.spec.ts` (where it books expenses). Fixes: `invoke('create_category', { kind: 'expense', name, expenseClass, scope: 'property' })`, or use the seeded defaults (EN: Rent and service charge, Heating, Electricity, Gas, Water, Internet, Equipment, Repairs, Insurance, Property tax); note that a fresh EN profile already has property "Gas", "Water", "Electricity", "Heating", so a test that creates a general "Gas" now has two categories of that name. In the UI choose the property first, then the category: `addWithProperty` fills the category before the property, which now clears the category. Dashboard checks of expenses by category / heat map without the filter see one "Properties" item. Budget checks: with the Properties module on the expense table has an extra first row "Properties" ("Plan: Properties"). Settings > Finances with the module on has a second "New category" form and "Category name" field (the property card), so `getByLabel('Category name')` is no longer unique there; scope locators to the card. `profiles.spec.ts` legacy-migration tests: a legacy database with transactions now also gets a `-before-0008` backup in the profile's backup folder.
 - E2E for batch 5 (BBB-086), one build, every slim spec one at a time: 90/90 in about 8 min; new e2e/property-categories.spec.ts (PCAT-01, 03, 04 incl. the v7 -> v8 upgrade with the before-0008 backup); property flows now pick the property before the category. Not in the docs yet, noted: the bill dialog category list is alphabetical; a description suggestion whose category cannot be used fills no category.
+
+## 2026-11-29 (tester: retest of batch 5, end of the fix round)
+
+- BBB-086 at 7f84402, tests 0651b54, debug exe of 18:34 (newer than the changed sources, unchanged during the run). `npm run check` 0/0, `cargo test` 198/198.
+- Upgrade check with the real program: a read-only copy of the owner's two real profiles was opened by the debug exe on a separate `BBB_DATA_DIR`. The last profile went v2 -> v8 in one open, made `backup-...-before-0008.db` first, integrity ok, no foreign key errors; transactions and amounts identical to the backup; the "Nieruchomości" group row and 10 default property categories were added (Wyposażenie and Remonty capital). The unopened profile stayed v2. The copy was deleted.
+- Full slim suite at the end of the fix round, one spec per command: 90/90 in 21 specs, no kills.
+- BBB-086 -> Done. All items of phases 4 and 5 are Done; phases 4 and 5 -> In test, waiting for the owner's second manual test.
