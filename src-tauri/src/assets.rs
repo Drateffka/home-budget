@@ -174,10 +174,13 @@ fn manual_exists(conn: &Connection, asset_id: i64, date: &str) -> Res<bool> {
     .map_err(err)
 }
 
-fn write_valuation(conn: &mut Connection, asset_id: i64, original_date: Option<&str>, date: &str, value: i64) -> Res<()> {
+fn write_valuation(conn: &mut Connection, asset_id: i64, original_date: Option<&str>, date: &str, value: i64, today: &str) -> Res<()> {
     ensure_asset(conn, asset_id)?;
     if !valid_date(date) {
         return Err("invalid_date".into());
+    }
+    if date > today {
+        return Err("valuation_in_future".into());
     }
     if value < 0 {
         return Err("invalid_valuation_value".into());
@@ -350,8 +353,8 @@ pub fn list_asset_valuations(state: State<Db>, asset_id: i64) -> Res<Vec<Valuati
 }
 
 #[tauri::command]
-pub fn save_asset_valuation(state: State<Db>, asset_id: i64, original_date: Option<String>, date: String, value: i64) -> Res<()> {
-    with_conn(&state, |conn| write_valuation(conn, asset_id, original_date.as_deref(), &date, value))
+pub fn save_asset_valuation(state: State<Db>, asset_id: i64, original_date: Option<String>, date: String, value: i64, today: String) -> Res<()> {
+    with_conn(&state, |conn| write_valuation(conn, asset_id, original_date.as_deref(), &date, value, &today))
 }
 
 #[tauri::command]
@@ -615,6 +618,8 @@ mod tests {
     use super::*;
     use crate::db;
 
+    const TODAY: &str = "2026-12-31";
+
     fn setup() -> Connection {
         db::open(std::path::Path::new(":memory:")).unwrap()
     }
@@ -693,21 +698,21 @@ mod tests {
     fn adds_edits_and_deletes_manual_valuations() {
         let mut conn = setup();
         let id = write_asset(&conn, None, &flat("Studio")).unwrap();
-        write_valuation(&mut conn, id, None, "2024-06-30", 66000000).unwrap();
-        write_valuation(&mut conn, id, None, "2026-06-30", 72000000).unwrap();
+        write_valuation(&mut conn, id, None, "2024-06-30", 66000000, TODAY).unwrap();
+        write_valuation(&mut conn, id, None, "2026-06-30", 72000000, TODAY).unwrap();
         assert_eq!(values(&conn, id), vec![("2026-06-30".into(), 72000000, "manual".into()), ("2024-06-30".into(), 66000000, "manual".into())]);
 
-        write_valuation(&mut conn, id, Some("2024-06-30"), "2024-06-30", 65000000).unwrap();
-        write_valuation(&mut conn, id, Some("2024-06-30"), "2023-06-30", 0).unwrap();
+        write_valuation(&mut conn, id, Some("2024-06-30"), "2024-06-30", 65000000, TODAY).unwrap();
+        write_valuation(&mut conn, id, Some("2024-06-30"), "2023-06-30", 0, TODAY).unwrap();
         assert_eq!(values(&conn, id).iter().map(|v| (v.0.as_str(), v.1)).collect::<Vec<_>>(), vec![("2026-06-30", 72000000), ("2023-06-30", 0)]);
 
-        assert_eq!(write_valuation(&mut conn, id, None, "2026-06-30", 1).unwrap_err(), "valuation_date_taken");
-        assert_eq!(write_valuation(&mut conn, id, Some("2023-06-30"), "2026-06-30", 1).unwrap_err(), "valuation_date_taken");
-        assert_eq!(write_valuation(&mut conn, id, Some("2020-01-01"), "2020-01-02", 1).unwrap_err(), "not_found");
-        assert_eq!(write_valuation(&mut conn, id, None, "2026-02-30", 1).unwrap_err(), "invalid_date");
-        assert_eq!(write_valuation(&mut conn, id, None, "30.06.2026", 1).unwrap_err(), "invalid_date");
-        assert_eq!(write_valuation(&mut conn, id, None, "2026-07-31", -1).unwrap_err(), "invalid_valuation_value");
-        assert_eq!(write_valuation(&mut conn, 999, None, "2026-07-31", 1).unwrap_err(), "not_found");
+        assert_eq!(write_valuation(&mut conn, id, None, "2026-06-30", 1, TODAY).unwrap_err(), "valuation_date_taken");
+        assert_eq!(write_valuation(&mut conn, id, Some("2023-06-30"), "2026-06-30", 1, TODAY).unwrap_err(), "valuation_date_taken");
+        assert_eq!(write_valuation(&mut conn, id, Some("2020-01-01"), "2020-01-02", 1, TODAY).unwrap_err(), "not_found");
+        assert_eq!(write_valuation(&mut conn, id, None, "2026-02-30", 1, TODAY).unwrap_err(), "invalid_date");
+        assert_eq!(write_valuation(&mut conn, id, None, "30.06.2026", 1, TODAY).unwrap_err(), "invalid_date");
+        assert_eq!(write_valuation(&mut conn, id, None, "2026-07-31", -1, TODAY).unwrap_err(), "invalid_valuation_value");
+        assert_eq!(write_valuation(&mut conn, 999, None, "2026-07-31", 1, TODAY).unwrap_err(), "not_found");
 
         let before = values(&conn, id);
         let mut log = crate::commands::UndoLog::default();
@@ -718,8 +723,24 @@ mod tests {
         assert_eq!(values(&conn, id), before);
 
         let token = log.push("anna", remove_valuation(&mut conn, id, "2026-06-30").unwrap());
-        write_valuation(&mut conn, id, None, "2026-06-30", 5).unwrap();
+        write_valuation(&mut conn, id, None, "2026-06-30", 5, TODAY).unwrap();
         assert_eq!(log.undo(&mut conn, "anna", token).unwrap_err(), "undo_expired");
+    }
+
+    #[test]
+    fn refuses_manual_valuations_dated_after_today() {
+        let mut conn = setup();
+        let id = write_asset(&conn, None, &flat("Studio")).unwrap();
+        let today = "2026-11-29";
+        assert_eq!(write_valuation(&mut conn, id, None, "2026-11-30", 1, today).unwrap_err(), "valuation_in_future");
+        write_valuation(&mut conn, id, None, today, 70000000, today).unwrap();
+        assert_eq!(write_valuation(&mut conn, id, Some(today), "2027-01-01", 1, today).unwrap_err(), "valuation_in_future");
+
+        conn.execute("INSERT INTO asset_valuations (asset_id, date, value, source) VALUES (?1, '2027-03-01', 80000000, 'manual')", params![id]).unwrap();
+        assert_eq!(values(&conn, id)[0], ("2027-03-01".into(), 80000000, "manual".into()));
+        assert_eq!(write_valuation(&mut conn, id, Some("2027-03-01"), "2027-03-01", 81000000, today).unwrap_err(), "valuation_in_future");
+        write_valuation(&mut conn, id, Some("2027-03-01"), "2026-11-01", 81000000, today).unwrap();
+        assert_eq!(values(&conn, id).iter().map(|v| (v.0.as_str(), v.1)).collect::<Vec<_>>(), vec![("2026-11-29", 70000000), ("2026-11-01", 81000000)]);
     }
 
     #[test]
@@ -735,10 +756,10 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(asset_value(&conn, id, "2023-12-31").unwrap(), Some((500000, "2023-01-10".into())));
-        write_valuation(&mut conn, id, None, "2024-06-30", 66000000).unwrap();
+        write_valuation(&mut conn, id, None, "2024-06-30", 66000000, TODAY).unwrap();
         assert_eq!(asset_value(&conn, id, "2024-06-30").unwrap(), Some((66000000, "2024-06-30".into())));
         assert_eq!(asset_value(&conn, id, "2026-03-31").unwrap(), Some((67850000, "2026-03-15".into())));
-        write_valuation(&mut conn, id, None, "2026-06-30", 72000000).unwrap();
+        write_valuation(&mut conn, id, None, "2026-06-30", 72000000, TODAY).unwrap();
         assert_eq!(asset_value(&conn, id, "2026-12-31").unwrap(), Some((72000000, "2026-06-30".into())));
         assert_eq!(asset_value(&conn, id, "2022-12-31").unwrap(), None);
         assert_eq!(values(&conn, id)[2..4], [("2024-06-30".into(), 66000000, "manual".into()), ("2024-06-30".into(), 300000, "capitalised".into())]);
@@ -757,9 +778,9 @@ mod tests {
         let empty = write_asset(&conn, None, &flat("Plot")).unwrap();
         assert_eq!(worth(&conn, "2026-12-31"), (0, false));
 
-        write_valuation(&mut conn, flat_id, None, "2026-02-01", 50000000).unwrap();
-        write_valuation(&mut conn, flat_id, None, "2026-05-01", 55000000).unwrap();
-        write_valuation(&mut conn, villa, None, "2026-03-01", 10000000).unwrap();
+        write_valuation(&mut conn, flat_id, None, "2026-02-01", 50000000, TODAY).unwrap();
+        write_valuation(&mut conn, flat_id, None, "2026-05-01", 55000000, TODAY).unwrap();
+        write_valuation(&mut conn, villa, None, "2026-03-01", 10000000, TODAY).unwrap();
         assert_eq!(worth(&conn, "2026-01-31"), (0, false));
         assert_eq!(worth(&conn, "2026-02-28"), (50000000, false));
         assert_eq!(worth(&conn, "2026-04-30"), (50000000 + 40000000, false));
@@ -960,8 +981,8 @@ mod tests {
             assert_eq!(summed, row.costs, "{}", row.name);
         }
 
-        write_valuation(&mut conn, rental, None, "2026-06-30", 40000000).unwrap();
-        write_valuation(&mut conn, rental, None, "2026-12-15", 99000000).unwrap();
+        write_valuation(&mut conn, rental, None, "2026-06-30", 40000000, TODAY).unwrap();
+        write_valuation(&mut conn, rental, None, "2026-12-15", 99000000, TODAY).unwrap();
         let detail = query_property_detail(&conn, rental, "2026-11").unwrap();
         assert_eq!((detail.value, detail.value_date.as_deref(), detail.value_base), (Some(40000000), Some("2026-06-30"), Some(40000000)));
         assert!((detail.yield_rate.unwrap() - 791200.0 / 40000000.0).abs() < 1e-12);
@@ -991,11 +1012,11 @@ mod tests {
         let rent = category_of(&conn, "income", None, "Rent");
         let pln = account_in(&conn, "Main", "PLN");
         post(&conn, "income", "2026-10-01", pln, 1.0, &[(1200000, Some(rent), Some(villa))]);
-        write_valuation(&mut conn, villa, None, "2026-02-01", 10000000).unwrap();
+        write_valuation(&mut conn, villa, None, "2026-02-01", 10000000, TODAY).unwrap();
         let detail = query_property_detail(&conn, villa, "2026-11").unwrap();
         assert_eq!((detail.value, detail.value_base), (Some(10000000), Some(40000000)));
         assert!((detail.yield_rate.unwrap() - 0.03).abs() < 1e-12);
-        write_valuation(&mut conn, villa, Some("2026-02-01"), "2026-02-01", 0).unwrap();
+        write_valuation(&mut conn, villa, Some("2026-02-01"), "2026-02-01", 0, TODAY).unwrap();
         let detail = query_property_detail(&conn, villa, "2026-11").unwrap();
         assert_eq!((detail.value_base, detail.yield_rate), (Some(0), None));
     }
@@ -1077,7 +1098,7 @@ mod tests {
     fn flagged_lines_raise_the_value_from_their_date() {
         let mut conn = setup();
         let c = capex_setup(&conn);
-        write_valuation(&mut conn, c.rental, None, "2026-01-31", 66000000).unwrap();
+        write_valuation(&mut conn, c.rental, None, "2026-01-31", 66000000, TODAY).unwrap();
         save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, vec![line(1850000, c.repair, Some(c.rental), true)])).unwrap();
         save_transaction(&mut conn, None, &spend("expense", "2026-04-02", c.pln, vec![line(210000, c.repair, Some(c.rental), false)])).unwrap();
         assert_eq!(asset_value(&conn, c.rental, "2026-03-14").unwrap(), Some((66000000, "2026-01-31".into())));
@@ -1095,9 +1116,9 @@ mod tests {
         assert_eq!((detail.value, detail.totals.capex, detail.totals.costs), (Some(67850000), 2060000, 0));
         assert_eq!(query_property_month(&conn, "2026-03").unwrap().totals.rental_capex, 1850000);
 
-        write_valuation(&mut conn, c.rental, None, "2026-03-15", 70000000).unwrap();
+        write_valuation(&mut conn, c.rental, None, "2026-03-15", 70000000, TODAY).unwrap();
         assert_eq!(asset_value(&conn, c.rental, "2026-03-31").unwrap(), Some((70000000, "2026-03-15".into())));
-        write_valuation(&mut conn, c.rental, Some("2026-03-15"), "2026-06-30", 72000000).unwrap();
+        write_valuation(&mut conn, c.rental, Some("2026-03-15"), "2026-06-30", 72000000, TODAY).unwrap();
         assert_eq!(asset_value(&conn, c.rental, "2026-05-31").unwrap(), Some((67850000, "2026-03-15".into())));
         assert_eq!(asset_value(&conn, c.rental, "2026-06-30").unwrap(), Some((72000000, "2026-06-30".into())));
         assert_eq!(increments(&conn, c.rental).len(), 1);
@@ -1116,7 +1137,7 @@ mod tests {
     fn two_flagged_lines_on_one_day_both_count() {
         let mut conn = setup();
         let c = capex_setup(&conn);
-        write_valuation(&mut conn, c.rental, None, "2026-01-31", 1000000).unwrap();
+        write_valuation(&mut conn, c.rental, None, "2026-01-31", 1000000, TODAY).unwrap();
         let split = vec![line(30000, c.repair, Some(c.rental), true), line(20000, c.repair, Some(c.rental), true), line(5000, c.repair, Some(c.rental), false)];
         save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, split)).unwrap();
         save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, vec![line(7000, c.repair, Some(c.rental), true)])).unwrap();

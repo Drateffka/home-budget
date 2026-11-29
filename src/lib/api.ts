@@ -413,8 +413,8 @@ export const api = {
   updateAsset: (id: number, input: AssetInput) => invoke<void>('update_asset', { id, input }),
   setAssetArchived: (id: number, archived: boolean) => invoke<void>('set_asset_archived', { id, archived }),
   listAssetValuations: (assetId: number) => invoke<Valuation[]>('list_asset_valuations', { assetId }),
-  saveAssetValuation: (assetId: number, originalDate: string | null, date: string, value: number) =>
-    invoke<void>('save_asset_valuation', { assetId, originalDate, date, value }),
+  saveAssetValuation: (assetId: number, originalDate: string | null, date: string, value: number, today: string) =>
+    invoke<void>('save_asset_valuation', { assetId, originalDate, date, value, today }),
   deleteAssetValuation: (assetId: number, date: string) => invoke<number>('delete_asset_valuation', { assetId, date }),
   propertyMonth: (month: string) => invoke<PropertyMonth>('property_month', { month }),
   propertyDetail: (assetId: number, month: string) => invoke<PropertyDetail>('property_detail', { assetId, month }),

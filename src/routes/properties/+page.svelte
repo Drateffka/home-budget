@@ -163,7 +163,7 @@
       return;
     }
     try {
-      await api.saveAssetValuation(history.asset.id, history.editing, history.dateText, value);
+      await api.saveAssetValuation(history.asset.id, history.editing, history.dateText, value, today());
       toast.success(t('properties.valuations.saved'));
       refresh();
       await startNewValuation();
@@ -456,7 +456,7 @@
           onsubmit={(e) => { e.preventDefault(); saveValuation(); }}
         >
           <div class="valuation-fields">
-            <label class="field">{t('properties.valuations.date')}<input class="input" type="date" bind:this={valuationDateInput} bind:value={history.dateText} required /></label>
+            <label class="field">{t('properties.valuations.date')}<input class="input" type="date" bind:this={valuationDateInput} bind:value={history.dateText} max={today()} required /></label>
             <label class="field">{t('properties.valuations.value', { currency: history.asset.currency })}<input class="input num" bind:this={valuationValueInput} bind:value={history.valueText} use:amountMask inputmode="decimal" required /></label>
           </div>
           {#if historyError}<p class="error" role="alert">{historyError}</p>{/if}

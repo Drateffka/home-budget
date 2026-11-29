@@ -519,6 +519,7 @@
   "property.this_one": "(ta nieruchomość)",
   "error.invalid_valuation_value": "Wpisz wartość równą zero lub większą.",
   "error.valuation_date_taken": "Wycena z tą datą już istnieje. Zmień ją na liście poniżej.",
+  "error.valuation_in_future": "Wycena nie może mieć daty z przyszłości.",
   "filter.property": "Nieruchomość",
   "filter.all_properties": "Wszystkie nieruchomości",
   "filter.clear": "Wyczyść filtr nieruchomości",

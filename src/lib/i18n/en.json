@@ -519,6 +519,7 @@
   "property.this_one": "(this property)",
   "error.invalid_valuation_value": "Enter a value of zero or more.",
   "error.valuation_date_taken": "A valuation with this date already exists. Change it in the list below.",
+  "error.valuation_in_future": "A valuation cannot be dated in the future.",
   "filter.property": "Property",
   "filter.all_properties": "All properties",
   "filter.clear": "Clear property filter",
