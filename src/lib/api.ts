@@ -241,6 +241,7 @@ export interface BillCell {
   recurring: { rule_id: number; date: string; description: string } | null;
   payments: BillPayment[];
   move_to: string[];
+  acknowledged: boolean;
 }
 
 export interface BillPayment {
@@ -269,6 +270,16 @@ export interface BillsBoard {
   schedules: number;
   months: string[];
   rows: BillsBoardRow[];
+  problems: BillProblem[];
+}
+
+export interface BillProblem {
+  schedule_id: number;
+  asset_id: number;
+  asset_name: string;
+  category_name: string;
+  month: string;
+  status: 'missing' | 'unusual';
 }
 
 export interface BillTrendSeries {
@@ -495,6 +506,8 @@ export const api = {
   removeBillSchedule: (id: number, today: string) => invoke<RemovedSchedule>('remove_bill_schedule', { id, today }),
   billsBoard: (month: string, periods: number, today: string, assetId: number | null = null) =>
     invoke<BillsBoard>('bills_board', { month, periods, today, assetId }),
+  acknowledgeBillProblems: (problems: { schedule_id: number; month: string; status: string }[]) =>
+    invoke<void>('acknowledge_bill_problems', { problems }),
   setBillSkip: (scheduleId: number, month: string, skipped: boolean) => invoke<void>('set_bill_skip', { scheduleId, month, skipped }),
   setBillPaymentPeriod: (scheduleId: number, transactionId: number, period: string | null) =>
     invoke<void>('set_bill_payment_period', { scheduleId, transactionId, period }),

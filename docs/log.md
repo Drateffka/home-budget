@@ -504,6 +504,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-034: Poprawka: trend rachunków liczy wpłatę w okresie, który opłaca (jak na tablicy rachunków), a nie w miesiącu daty transakcji.
   - TST-036: Poprawka: średnia z 12 miesięcy dla nowego rachunku dzieli przez okresy, które już minęły lub są zapłacone, a nie przez 12.
   - TST-035: Poprawka: w trendzie rachunków nieruchomość ma ten sam kolor, styl linii i znacznik przy każdym rachunku.
+  - BBB-090: Strona Rachunki pokazuje nowe problemy (brak rachunku, nietypowa kwota) z przyciskiem „OK, widzę”; plakietka wraca dopiero przy nowym problemie. Przed aktualizacją bazy powstaje kopia zapasowa.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -556,6 +557,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-034: Fix: bill trends count a payment in the period it pays (as on the bills board), not in the month of the transaction date.
   - TST-036: Fix: the 12-month average of a new bill divides by the periods already due or paid, not by 12.
   - TST-035: Fix: in bill trends a property has the same colour, line style and marker in every bill.
+  - BBB-090: The Bills page lists new problems (missing bill, unusual amount) with an "OK, got it" button; the badge comes back only for a new problem. A backup is made before the database upgrade.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -1047,3 +1049,9 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Batch B: TST-033 (06897fe), TST-040 (7277360), BBB-094 (cec03ff), tests 647c412; debug exe of 21:58 (newer than the changed sources, unchanged during the run). `npm run check` 0/0, `cargo test` 203/203.
 - E2E: asset-field 7/7, capex-value 3/3, property-filter 3/3, property-disposal 5/5, properties 5/5, property-detail 4/4.
 - TST-033, TST-040, BBB-094 -> Done.
+
+## 2026-11-29 (developer: BBB-090)
+
+- Bill problem acknowledgement key = schedule id + period month + status (`bill_acknowledgements`, migration 0009). A new bill, a new period or a changed status (missing <-> unusual) counts again; a different unusual amount in the same period and the same status coming back for the same period after it was resolved stay acknowledged (rows are only removed with their schedule).
+- The sidebar badge and the dashboard card count only unacknowledged missing/unusual cells of the selected month; the Bills page banner lists those of its 6 months (property filter applied) and "OK, widzę" / "OK, got it" acknowledges exactly the listed ones.
+- The pre-migration backup is now named after the first pending migration (`-before-0009` from version 8) instead of the last known one; the same name as before for a single pending migration.

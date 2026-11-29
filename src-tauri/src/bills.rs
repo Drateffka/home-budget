@@ -413,6 +413,7 @@ pub struct BillCell {
     recurring: Option<DueOccurrence>,
     payments: Vec<BillPayment>,
     move_to: Vec<String>,
+    acknowledged: bool,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -444,6 +445,28 @@ pub struct BillsBoard {
     schedules: i64,
     months: Vec<String>,
     rows: Vec<BoardRow>,
+    problems: Vec<BillProblem>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct BillProblem {
+    schedule_id: i64,
+    asset_id: i64,
+    asset_name: String,
+    category_name: String,
+    month: String,
+    status: &'static str,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct BillProblemKey {
+    schedule_id: i64,
+    month: String,
+    status: String,
+}
+
+fn is_problem(status: &str) -> bool {
+    status == "missing" || status == "unusual"
 }
 
 fn is_unusual(paid: i64, expected: i64) -> bool {
@@ -631,6 +654,7 @@ fn period_cell(schedule: &BoardSchedule, ledger: &Ledger, rules: &[BillRule], mo
             recurring: None,
             payments: Vec::new(),
             move_to: Vec::new(),
+            acknowledged: false,
         };
     };
     let deadline = deadline_of(month, schedule.due_day, schedule.grace_days);
@@ -685,6 +709,7 @@ fn period_cell(schedule: &BoardSchedule, ledger: &Ledger, rules: &[BillRule], mo
         recurring,
         payments,
         move_to,
+        acknowledged: false,
     }
 }
 
@@ -729,7 +754,15 @@ pub fn board(conn: &Connection, month: &str, periods: i64, today: &str, asset_id
         .into_iter()
         .map(|schedule| {
             let ledger = ledger(conn, &schedule, &months, today)?;
-            let cells = months.iter().map(|m| period_cell(&schedule, &ledger, &rules, m, today)).collect();
+            let acknowledged = acknowledgements(conn, schedule.id)?;
+            let cells = months
+                .iter()
+                .map(|m| {
+                    let mut cell = period_cell(&schedule, &ledger, &rules, m, today);
+                    cell.acknowledged = is_problem(cell.status) && acknowledged.iter().any(|(period, status)| *period == cell.month && status == cell.status);
+                    cell
+                })
+                .collect();
             Ok(BoardRow {
                 schedule_id: schedule.id,
                 asset_id: schedule.asset_id,
@@ -745,7 +778,49 @@ pub fn board(conn: &Connection, month: &str, periods: i64, today: &str, asset_id
             })
         })
         .collect::<Res<Vec<_>>>()?;
-    Ok(BillsBoard { schedules, months, rows })
+    let problems = open_problems(&rows);
+    Ok(BillsBoard { schedules, months, rows, problems })
+}
+
+fn acknowledgements(conn: &Connection, schedule_id: i64) -> Res<Vec<(String, String)>> {
+    conn.prepare("SELECT period, status FROM bill_acknowledgements WHERE schedule_id = ?1")
+        .and_then(|mut stmt| stmt.query_map(params![schedule_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(err)
+}
+
+fn open_problems(rows: &[BoardRow]) -> Vec<BillProblem> {
+    let mut problems: Vec<BillProblem> = rows
+        .iter()
+        .flat_map(|row| {
+            row.cells.iter().filter(|cell| is_problem(cell.status) && !cell.acknowledged).map(move |cell| BillProblem {
+                schedule_id: row.schedule_id,
+                asset_id: row.asset_id,
+                asset_name: row.asset_name.clone(),
+                category_name: row.category_name.clone(),
+                month: cell.month.clone(),
+                status: cell.status,
+            })
+        })
+        .collect();
+    problems.sort_by(|a, b| b.month.cmp(&a.month));
+    problems
+}
+
+fn acknowledge(conn: &mut Connection, problems: &[BillProblemKey]) -> Res<()> {
+    let tx = conn.transaction().map_err(err)?;
+    for problem in problems {
+        if !is_problem(&problem.status) {
+            return Err("invalid_bill_problem".into());
+        }
+        let month = start_of_month(&problem.month)?[0..7].to_string();
+        schedule_range(&tx, problem.schedule_id)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO bill_acknowledgements (schedule_id, period, status) VALUES (?1, ?2, ?3)",
+            params![problem.schedule_id, month, problem.status],
+        )
+        .map_err(err)?;
+    }
+    tx.commit().map_err(err)
 }
 
 struct ScheduleRange {
@@ -832,6 +907,11 @@ fn set_payment_period(conn: &Connection, schedule_id: i64, transaction_id: i64, 
 #[tauri::command]
 pub fn bills_board(state: State<Db>, month: String, periods: i64, today: String, asset_id: Option<i64>) -> Res<BillsBoard> {
     with_conn(&state, |conn| board(conn, &month, periods, &today, asset_id))
+}
+
+#[tauri::command]
+pub fn acknowledge_bill_problems(state: State<Db>, problems: Vec<BillProblemKey>) -> Res<()> {
+    with_conn(&state, |conn| acknowledge(conn, &problems))
 }
 
 #[tauri::command]
@@ -2137,5 +2217,152 @@ mod tests {
         assert_eq!(payments_of(&moved, id, "2026-10"), vec![(october, false), (second, true)]);
         assert_eq!(payments_of(&moved, id, "2026-11"), vec![(november, false)]);
         assert_eq!(cell(&moved, id, "2026-10").paid, Some(108000));
+    }
+
+    fn key(schedule_id: i64, month: &str, status: &str) -> BillProblemKey {
+        BillProblemKey { schedule_id, month: month.into(), status: status.into() }
+    }
+
+    fn listed(board: &BillsBoard) -> Vec<(i64, String, &'static str)> {
+        board.problems.iter().map(|p| (p.schedule_id, p.month.clone(), p.status)).collect()
+    }
+
+    fn badge(conn: &Connection, month: &str, today: &str) -> usize {
+        board(conn, month, 1, today, None).unwrap().problems.len()
+    }
+
+    fn acknowledge_listed(conn: &mut Connection, board: &BillsBoard) {
+        let keys: Vec<BillProblemKey> = board.problems.iter().map(|p| key(p.schedule_id, &p.month, p.status)).collect();
+        acknowledge(conn, &keys).unwrap();
+    }
+
+    #[test]
+    fn acknowledging_problems_clears_the_badge_and_the_banner_but_keeps_the_statuses() {
+        let mut conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let unusual = schedule(&conn, BillScheduleInput { expected_amount: Some(10000), active_from: "2026-10".into(), ..bill(flat, water) });
+        let missing = schedule(&conn, BillScheduleInput { active_from: "2026-10".into(), ..bill(flat, gas) });
+        spend(&conn, "2026-10-05", pln, 1.0, 10000, water, Some(flat));
+        spend(&conn, "2026-11-05", pln, 1.0, 20000, water, Some(flat));
+        spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
+        let today = "2026-11-29";
+
+        let shown = board(&conn, "2026-11", 2, today, None).unwrap();
+        assert_eq!(statuses(&shown, unusual), vec!["paid", "unusual"]);
+        assert_eq!(statuses(&shown, missing), vec!["paid", "missing"]);
+        assert_eq!(listed(&shown), vec![(missing, "2026-11".into(), "missing"), (unusual, "2026-11".into(), "unusual")]);
+        assert_eq!(badge(&conn, "2026-11", today), 2);
+
+        acknowledge_listed(&mut conn, &shown);
+        let after = board(&conn, "2026-11", 2, today, None).unwrap();
+        assert!(after.problems.is_empty());
+        assert_eq!(badge(&conn, "2026-11", today), 0);
+        assert_eq!(statuses(&after, unusual), vec!["paid", "unusual"]);
+        assert_eq!(statuses(&after, missing), vec!["paid", "missing"]);
+        assert!(cell(&after, missing, "2026-11").acknowledged);
+        assert!(!cell(&after, missing, "2026-10").acknowledged);
+
+        let december = "2026-12-29";
+        spend(&conn, "2026-12-05", pln, 1.0, 10000, water, Some(flat));
+        assert_eq!(listed(&board(&conn, "2026-12", 2, december, None).unwrap()), vec![(missing, "2026-12".into(), "missing")]);
+        assert_eq!(badge(&conn, "2026-12", december), 1);
+
+        let late_gas = spend(&conn, "2026-11-20", pln, 1.0, 90000, gas, Some(flat));
+        let changed = board(&conn, "2026-11", 2, today, None).unwrap();
+        assert_eq!(statuses(&changed, missing), vec!["paid", "unusual"]);
+        assert_eq!(listed(&changed), vec![(missing, "2026-11".into(), "unusual")]);
+        assert_eq!(badge(&conn, "2026-11", today), 1);
+
+        conn.execute("DELETE FROM transaction_lines WHERE transaction_id = ?1", params![late_gas]).unwrap();
+        conn.execute("DELETE FROM transactions WHERE id = ?1", params![late_gas]).unwrap();
+        let back = board(&conn, "2026-11", 2, today, None).unwrap();
+        assert_eq!(statuses(&back, missing), vec!["paid", "missing"]);
+        assert!(back.problems.is_empty());
+    }
+
+    #[test]
+    fn acknowledgements_are_validated_and_removed_with_their_schedule() {
+        let mut conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let id = schedule(&conn, BillScheduleInput { active_from: "2026-10".into(), ..bill(flat, gas) });
+        assert_eq!(acknowledge(&mut conn, &[key(id, "2026-11", "paid")]).unwrap_err(), "invalid_bill_problem");
+        assert_eq!(acknowledge(&mut conn, &[key(id, "2026-11", "missing"), key(999, "2026-11", "missing")]).unwrap_err(), "not_found");
+        let stored = |conn: &Connection| conn.query_row("SELECT COUNT(*) FROM bill_acknowledgements", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(stored(&conn), 0);
+        acknowledge(&mut conn, &[key(id, "2026-11-01", "missing"), key(id, "2026-11", "missing")]).unwrap();
+        assert_eq!(stored(&conn), 1);
+        assert!(board(&conn, "2026-11", 1, "2026-11-29", None).unwrap().problems.is_empty());
+        delete_schedule(&conn, id).unwrap();
+        assert_eq!(stored(&conn), 0);
+    }
+
+    #[test]
+    fn the_acknowledgements_migration_upgrades_a_database_from_version_eight_after_a_backup() {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("bbb-bill-acknowledgements-{nanos}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("budget.db");
+        let (id, flat) = {
+            let conn = Connection::open(&path).unwrap();
+            for sql in [
+                include_str!("../migrations/0001_initial.sql"),
+                include_str!("../migrations/0002_recurring_occurrences.sql"),
+                include_str!("../migrations/0003_profile_photo.sql"),
+                include_str!("../migrations/0004_bill_skips.sql"),
+                include_str!("../migrations/0005_asset_disposal.sql"),
+                include_str!("../migrations/0006_bill_payment_overrides.sql"),
+                include_str!("../migrations/0007_property_types.sql"),
+                include_str!("../migrations/0008_property_categories.sql"),
+            ] {
+                conn.execute_batch(sql).unwrap();
+            }
+            crate::property_categories::migrate_existing(&conn).unwrap();
+            conn.execute_batch("PRAGMA user_version = 8; INSERT INTO currencies (code, name, is_base) VALUES ('PLN', 'zloty', 1);").unwrap();
+            let flat = asset(&conn, "Flat", "real_estate", "rental");
+            let gas = category(&conn, "expense", Some("operating"), "Gas");
+            let pln = account(&conn, "PLN");
+            conn.execute(
+                "INSERT INTO bill_schedules (asset_id, category_id, frequency, due_day, expected_amount, grace_days, active_from) VALUES (?1, ?2, 'monthly', 10, 54000, 7, '2026-09')",
+                params![flat, gas],
+            )
+            .unwrap();
+            let id = conn.last_insert_rowid();
+            set_skip(&conn, id, "2026-09", true).unwrap();
+            spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
+            (id, flat)
+        };
+        let backups = dir.join("backups");
+        let mut conn = db::open_profile(&path, Some(&backups)).unwrap();
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 9);
+        assert_eq!(version, db::schema_version());
+        let table: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'bill_acknowledgements'", [], |r| r.get(0)).unwrap();
+        assert_eq!(table, 1);
+        let transactions: i64 = conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0)).unwrap();
+        assert_eq!(transactions, 1);
+        let shown = board(&conn, "2026-11", 3, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["skipped", "paid", "missing"]);
+        assert_eq!(listed(&shown), vec![(id, "2026-11".into(), "missing")]);
+        assert_eq!(shown.rows[0].asset_id, flat);
+        acknowledge_listed(&mut conn, &shown);
+        assert_eq!(badge(&conn, "2026-11", "2026-11-29"), 0);
+
+        let names: Vec<String> = std::fs::read_dir(&backups).unwrap().filter_map(|f| f.ok()).map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names.len(), 1);
+        assert!(names[0].starts_with("backup-") && names[0].ends_with("-before-0009.db"), "{}", names[0]);
+        let copy = Connection::open(backups.join(&names[0])).unwrap();
+        let copied: i64 = copy.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(copied, 8);
+        let copied_schedules: i64 = copy.query_row("SELECT COUNT(*) FROM bill_schedules", [], |r| r.get(0)).unwrap();
+        assert_eq!(copied_schedules, 1);
+        drop(copy);
+        drop(conn);
+        db::open_profile(&path, Some(&backups)).unwrap();
+        assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

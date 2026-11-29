@@ -38,6 +38,25 @@
 
   const rows = $derived((board?.rows ?? []).filter((row) => matchesProperty(assetId, row.asset_id)));
   const months = $derived(board?.months ?? []);
+  const problemLimit = 4;
+  let problemsExpanded = $state(false);
+  const problems = $derived((board?.problems ?? []).filter((problem) => matchesProperty(assetId, problem.asset_id)));
+  const visibleProblems = $derived(problemsExpanded ? problems : problems.slice(0, problemLimit));
+
+  async function acknowledgeProblems() {
+    if (busy || problems.length === 0) return;
+    busy = true;
+    try {
+      await api.acknowledgeBillProblems(problems.map(({ schedule_id, month, status }) => ({ schedule_id, month, status })));
+      problemsExpanded = false;
+      toast.success(t('bills.ack_done'));
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      busy = false;
+    }
+  }
   const has = (row: BillsBoardRow, status: Status) => row.cells.some((cell) => cell.status === status);
   const counts = $derived({ all: rows.length, missing: rows.filter((r) => has(r, 'missing')).length, unusual: rows.filter((r) => has(r, 'unusual')).length });
   const shown = $derived.by(() => {
@@ -175,6 +194,32 @@
         <a class="btn primary" href="/properties">{t('bills.go_properties')}</a>
       </section>
     {:else}
+      {#if problems.length > 0}
+        <section class="card problems" aria-labelledby="bills-problems-title">
+          <div class="problems-head">
+            <div class="problems-text">
+              <h2 id="bills-problems-title">{t('bills.ack_title', { count: problems.length })}</h2>
+              <p class="muted small">{t('bills.ack_hint')}</p>
+            </div>
+            <button class="btn primary" type="button" disabled={busy} onclick={acknowledgeProblems}>{t('bills.ack_button')}</button>
+          </div>
+          <ul>
+            {#each visibleProblems as problem (`${problem.schedule_id}-${problem.month}-${problem.status}`)}
+              {@const label = t('bills.ack_item', { bill: problem.category_name, property: problem.asset_name, month: monthLabel(problem.month) })}
+              <li>
+                <BillStatus status={problem.status} />
+                <span class="problem-name" title={label}>{label}</span>
+              </li>
+            {/each}
+          </ul>
+          {#if problems.length > problemLimit}
+            <button class="btn ghost more" type="button" aria-expanded={problemsExpanded} onclick={() => (problemsExpanded = !problemsExpanded)}>
+              {problemsExpanded ? t('bills.ack_less') : t('bills.ack_more', { count: problems.length })}
+            </button>
+          {/if}
+        </section>
+      {/if}
+
       <div class="segmented" role="group" aria-label={t('bills.filter')}>
         {#each filters as item (item.key)}
           <button type="button" aria-pressed={filter === item.key} onclick={() => (filter = item.key)}>{item.label}</button>
@@ -347,6 +392,72 @@
     color: var(--accent-ink);
     display: grid;
     place-items: center;
+  }
+
+  .problems {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+    border-color: var(--warn-fg);
+    background: var(--issue-row);
+  }
+
+  .problems-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    flex-wrap: wrap;
+  }
+
+  .problems-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .problems h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .problems-text p {
+    margin: 0;
+    line-height: 1.4;
+  }
+
+  .problems ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 4px 16px;
+  }
+
+  .problems li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 13px;
+  }
+
+  .problem-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .more {
+    align-self: flex-start;
+    min-height: 28px;
+    padding: 2px 8px;
+    font-size: 12px;
   }
 
   .segmented {

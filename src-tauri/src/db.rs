@@ -10,6 +10,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0006_bill_payment_overrides.sql"),
     include_str!("../migrations/0007_property_types.sql"),
     include_str!("../migrations/0008_property_categories.sql"),
+    include_str!("../migrations/0009_bill_acknowledgements.sql"),
 ];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[
@@ -117,7 +118,7 @@ fn backup_before_migration(conn: &Connection, dir: &Path) -> Result<Option<PathB
         return Ok(None);
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("migration_backup_failed|{e}"))?;
-    let suffix = format!("-before-{:04}", schema_version());
+    let suffix = format!("-before-{:04}", version + 1);
     crate::maintenance::write_backup(conn, dir, &suffix).map(Some).map_err(|e| format!("migration_backup_failed|{e}"))
 }
 

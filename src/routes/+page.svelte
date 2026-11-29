@@ -48,7 +48,7 @@
   const billAlerts = $derived(
     (bills?.rows ?? [])
       .filter((row) => matchesProperty(assetId, row.asset_id))
-      .flatMap((row) => row.cells.filter((cell) => cell.status === 'missing' || cell.status === 'unusual').map((cell) => ({ row, cell })))
+      .flatMap((row) => row.cells.filter((cell) => (cell.status === 'missing' || cell.status === 'unusual') && !cell.acknowledged).map((cell) => ({ row, cell })))
       .sort((a, b) => Number(b.cell.status === 'missing') - Number(a.cell.status === 'missing')),
   );
 

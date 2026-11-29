@@ -113,6 +113,7 @@ pub fn run() {
             bills::remove_bill_schedule,
             bills::bills_board,
             bills::set_bill_skip,
+            bills::acknowledge_bill_problems,
             bills::set_bill_payment_period,
             bills::bill_trend,
             commands::list_categories,

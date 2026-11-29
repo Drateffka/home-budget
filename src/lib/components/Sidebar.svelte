@@ -21,8 +21,7 @@
     api.billsBoard(month, 1, today()).then(
       (board) => {
         if (!current) return;
-        const attention = board.rows.filter((row) => ['missing', 'unusual'].includes(row.cells[0]?.status)).length;
-        bills = { schedules: board.schedules, attention };
+        bills = { schedules: board.schedules, attention: board.problems.length };
       },
       () => {
         if (current) bills = { schedules: 0, attention: 0 };
