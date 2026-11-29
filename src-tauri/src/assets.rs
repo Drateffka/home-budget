@@ -225,7 +225,7 @@ fn remove_valuation(conn: &mut Connection, asset_id: i64, date: &str) -> Res<Del
     Ok(deleted_rows("valuation", "asset_valuations", &["asset_id", "date", "value", "source"], vec![row]))
 }
 
-fn valid_date(date: &str) -> bool {
+pub(crate) fn valid_date(date: &str) -> bool {
     let bytes = date.as_bytes();
     let shape = bytes.len() == 10
         && bytes.iter().enumerate().all(|(i, b)| if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() });

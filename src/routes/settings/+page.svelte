@@ -191,6 +191,7 @@
     let label = t('settings.usage', { count: category.usage });
     if (category.usage === 0 && category.plans > 0) label += ` · ${t('settings.usage_plan')}`;
     if (category.usage === 0 && category.rules > 0) label += ` · ${t('settings.usage_recurring')}`;
+    if (category.usage === 0 && category.bills > 0) label += ` · ${t('settings.usage_bill')}`;
     return label;
   }
 </script>
@@ -296,7 +297,7 @@
             {/if}
             <span class="muted num usage">{usageLabel(category)}</span>
             <button class="btn icon ghost" type="button" aria-label="{t('common.rename')}: {category.name}" data-tooltip={t('common.rename')} onclick={() => (renaming = { id: category.id, name: category.name })}><Icon name="edit" size={16} /></button>
-            {#if category.usage > 0 || category.plans > 0 || category.rules > 0}
+            {#if category.usage > 0 || category.plans > 0 || category.rules > 0 || category.bills > 0}
               <select class="input merge" aria-label="{t('settings.merge')} {category.name}" value="" onchange={(e) => merge(category, e.currentTarget.value)}>
                 <option value="">{t('settings.merge')}</option>
                 {#each activeList.filter((c) => c.id !== category.id) as other (other.id)}<option value={other.id}>{other.name}</option>{/each}

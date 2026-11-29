@@ -464,6 +464,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-037: Nakład inwestycyjny na nieruchomość na wynajem można oznaczyć jako „Zwiększa wartość nieruchomości”: kwota dolicza się do wyceny od dnia transakcji (lista, historia wycen, majątek netto, rentowność).
   - BBB-038: Filtr nieruchomości w widoku miesiąca i na panelu: pokazuje tylko transakcje wybranej nieruchomości (przy podziale liczą się tylko jej pozycje), wyszukiwanie znajduje też nazwy nieruchomości, a strona nieruchomości ma przycisk „Pokaż transakcje”.
   - TST-022: Poprawka: Esc zamyka okno szybkiego dodawania także po kliknięciu podpowiedzi opisu albo po nieudanym zapisie.
+  - BBB-039: Rachunki nieruchomości: na stronie nieruchomości „Oczekuj tego rachunku” zapisuje oczekiwany rachunek (kategoria, co miesiąc / co 2 miesiące / co kwartał / co rok, termin, stała kwota albo średnia z 12 miesięcy, dni tolerancji); rachunki można zmieniać, kończyć i usuwać.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -476,6 +477,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-037: A capital outlay on a rental property can be marked “Increases property value”: the amount is added to its valuation from the transaction date (list, valuation history, net worth, yield).
   - BBB-038: Property filter on the month view and the dashboard: shows only the chosen property's transactions (for splits only its lines count), search also finds property names, and the property page has a "Show transactions" button.
   - TST-022: Fix: Esc closes Quick add also after picking a description suggestion or after a failed save.
+  - BBB-039: Property bills: on a property page, "Expect this bill" records an expected bill (category, monthly / every 2 months / quarterly / yearly, due day, a fixed amount or the 12-month average, grace days); bills can be edited, ended and removed.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -489,3 +491,22 @@ Esc closes Quick add wherever focus is: the handler moved from the dialog elemen
 ## 2026-11-29 - Retest of TST-022 (tester)
 
 TST-022 (Esc in Quick add, a32be5c) retested: `npm run check` 0 errors, E2E `transactions.spec.ts` 22/22, `properties.spec.ts` 29/29, `asset-field.spec.ts` 13/13. Code read: the window-level Esc handler exists only while Quick add is mounted, the properties page ignores Esc while Quick add is open, and N is blocked while Help is open, so one Esc closes one layer. Status Done.
+
+## 2026-11-29 (BBB-039)
+
+Bill schedules on the property page (developer; the owner was away, so the simplest defaults were taken and are recorded here):
+
+- No migration. `active_from` is stored as `YYYY-MM-01` and is the anchor month: bimonthly, quarterly and yearly periods count from it (every 2/3/12 months). The dialog asks for "Pierwszy okres" / "First period" (a month, default the current calendar month).
+- Due day 1-31; in a shorter month the due date is the month's last day.
+- 12-month average = this property's operating expenses in the category over the 12 months up to the month selected in the KPI bar (the page period), in the base currency, divided by the number of periods in 12 months (12 / 6 / 4 / 1), rounded. A fixed expected amount is also in the base currency. `expected_amount` NULL means "use the average".
+- One schedule per property and category at any time (overlapping ranges are refused, `bill_schedule_exists`); several categories per property are fine.
+- Only operating expense categories can be expected bills (capital outlays and income are not bills), and only on properties (`real_estate`/`other`, not vehicles); none can be added to an archived property. Vehicle bills wait for the Vehicles module.
+- Remove = delete with undo when the schedule never had a due date before today; otherwise it is ended (`active_to` = today, after a confirm) so BBB-040 can keep the history. Ended schedules are not shown on the property page. Editing keeps `active_to`.
+- Grace days are editable (0-60, default 7). The mockup's "co pół roku" / "every 6 months" frequency and the per-schedule "Nietypowa od (±%)" field are left out: the schema allows four frequencies and ADR-0008 fixes the threshold at 20%.
+- The bills card spans the full width under capital outlays and the comparison (the mockup's half-width card is too narrow at 960 px).
+- Categories: deleting a category used by a schedule is refused (`category_in_use`, the message now also mentions property bills); merging moves schedules to the target category.
+- Open question 1 (granularity) narrowed: for now the four frequencies with a due day, no meter readings or settlement periods; a yearly gas settlement is an ordinary expense line.
+- Not in this ticket: status, bills board, dashboard widget, sidebar badge (BBB-040), recurring link (BBB-041), trends (BBB-042).
+- Fix round after the BBB-039 test writing: Settings counts bill schedules as category usage (label "rachunek" / "bill"; Delete hidden, Merge and Archive offered). A merge that would leave two overlapping schedules for one property and category is refused with `merge_bill_conflict` (simplest safe rule: no automatic ending or dropping of the user's schedules; she ends or removes one on the property page first). `update_bill_schedule` with another `asset_id` now returns `bill_asset_mismatch` instead of `not_found`.
+- Coordinator defaults for BBB-039 (owner away): ended schedules are hidden on the property page; "every 6 months" and a per-schedule "unusual" percentage are left out (would need a migration; the threshold stays at 20% per ADR-0008); vehicle bills wait for the Vehicles module; the first period defaults to the current month.
+- E2E for BBB-039: BILL-01..14 and 16 in `e2e/bill-schedules.spec.ts` 15/15 after the fix round (Settings counts bill schedules as usage, merge_bill_conflict, bill_asset_mismatch); property-detail 17/17, data 15/15, undo 9/9, layout 8/8.

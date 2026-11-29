@@ -1,4 +1,5 @@
 mod assets;
+mod bills;
 mod commands;
 mod dates;
 mod db;
@@ -96,6 +97,11 @@ pub fn run() {
             assets::delete_asset_valuation,
             assets::property_month,
             assets::property_detail,
+            bills::list_bill_schedules,
+            bills::bill_average,
+            bills::create_bill_schedule,
+            bills::update_bill_schedule,
+            bills::remove_bill_schedule,
             commands::list_categories,
             commands::create_category,
             commands::update_category,

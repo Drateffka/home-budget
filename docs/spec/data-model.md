@@ -1,6 +1,6 @@
 # Data model
 
-- **Last change:** 2026-11-29 (BBB-038)
+- **Last change:** 2026-11-29 (BBB-039)
 - **Status:** Draft
 - **Based on:**
   - accepted: [ADR-0002](../decisions/ADR-0002-single-transactions-table.md), [ADR-0003](../decisions/ADR-0003-exchange-rate-history.md), [ADR-0006](../decisions/ADR-0006-transaction-kinds-and-expense-classes.md) to [ADR-0014](../decisions/ADR-0014-simple-by-default.md);
@@ -167,9 +167,9 @@ Value increase rules (BBB-037): `LineInput.increases_asset_value` (default false
 | category_id | INTEGER FK -> categories | |
 | frequency | TEXT | `monthly`, `bimonthly`, `quarterly`, `yearly` |
 | due_day | INTEGER | day of month |
-| expected_amount | INTEGER NULL | NULL = use the 12-month average |
+| expected_amount | INTEGER NULL | NULL = use the 12-month average; base currency |
 | grace_days | INTEGER | default 7 |
-| active_from, active_to | TEXT | |
+| active_from, active_to | TEXT | `active_from` = `YYYY-MM-01` of the first period (the anchor); `active_to` = last active day, NULL while active (BBB-039) |
 
 ### leasing_contracts (ADR-0015, module Loans and leasing)
 
@@ -350,7 +350,16 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
   - `value`, `value_date`: asset value on the last day of the period in the asset currency; `value_base` = value x `rate(asset currency, that day)` (empty without a rate); `yield_rate = totals.result / value_base` when `value_base > 0`;
   - `comparison`: every non-archived asset of kind `real_estate`/`other` with role `rental`/`own_use`, plus the asset itself: operating costs in the period and `average = round(costs / 12)`, sorted by costs descending. Each `costs` equals the sum of `property_month(m).costs` over the 12 months.
 - **Property filter** (BBB-038): `list_transactions(month, asset_id?)` and `search_transactions(query, limit, asset_id?)` return only transactions with at least one row in `line_values` with that `asset_id` (so transfers are never returned); all lines of such a transaction are still returned, each with its own `base_amount = ROUND(amount x rate_to_base)` (same rounding as `line_values`), so the UI can show and sum the property's part of a split. `year_summary(year, asset_id?)` and `category_months(from, to, asset_id?)` sum only `line_values` rows with that `asset_id` (income, operating and capital expenses, result, cash flow, savings rate); net worth and the budget plan in `year_summary` are not filtered. `month_summary` (KPI bar) never takes a filter. Without `asset_id` every command behaves as before. `search_transactions` also matches the asset names of the lines when the setting `module_properties` is `1`. No schema change.
-- **Bill status for (schedule, period)**:
+- **Bill schedules** (BBB-039, commands in `src-tauri/src/bills.rs`, no schema change):
+  - `active_from` is stored as the first day of the first period's month (`YYYY-MM-01`); the UI sends `YYYY-MM`. It is the anchor: a month is a due period when it is not before `active_from` and its distance in months from it is a multiple of the step (monthly 1, bimonthly 2, quarterly 3, yearly 12). The due date of a period is `due_day` clamped to the month's last day (31 -> 30 April, 28/29 February).
+  - Validation: the asset exists (`not_found`) and is a property (kind `real_estate`/`other`, role not `vehicle`, else `bill_asset_invalid`); a new schedule on an archived property is refused (`asset_archived`); the category is a non-archived expense category of class `operating`, except the schedule's own category on update (`bill_category_invalid`); `invalid_frequency`; `due_day` 1..31 (`invalid_due_day`); `expected_amount` NULL or >= 0, in base-currency minor units (`invalid_expected_amount`); `grace_days` 0..60 (`invalid_grace_days`); `active_from` a valid month or date (`invalid_date`).
+  - At most one schedule per asset and category at any time: a schedule whose range `[active_from, active_to or open]` overlaps another one of the same asset and category is refused (`bill_schedule_exists`). After a schedule is ended, a new one for the same category can start in a later month.
+  - 12-month average (`bill_average(asset_id, category_id, frequency, month)` and `average` in the list): the sum of `line_values.base_amount` of operating expense lines with that asset and category in the 12 months `month-11 .. month`, divided by the number of periods in 12 months (12, 6, 4 or 1), rounded. `month` is the month selected in the KPI bar (the detail page period). `expected = expected_amount ?? average`.
+  - `list_bill_schedules(asset_id?, month, today)`: all schedules (ended ones too, with `active_to`) with asset and category names, `average`, `expected` and `in_use` (the first due date is before `today`), sorted by asset name, category name, start.
+  - `create_bill_schedule(input)`, `update_bill_schedule(id, input)`: `active_to` is kept; the asset cannot change (an `asset_id` other than the schedule's gives `bill_asset_mismatch`, an unknown id `not_found`).
+  - `remove_bill_schedule(id, today)` returns `{ token, ended }`: a schedule in use gets `active_to = today` (kept for the bill history; `ended` = that date, an already ended one keeps its date); otherwise the row is deleted and `token` is an undo token for `undo_delete`.
+  - Categories: `list_categories` returns `bills` (number of schedules, ended ones too) next to `usage`, `plans` and `rules`; `delete_category` counts bill schedules as usage (`category_in_use`); `merge_category` moves them to the target category, but is refused with `merge_bill_conflict` (nothing changed) when an asset has a schedule in the source and one in the target category whose ranges overlap, so the one-schedule-per-asset-and-category rule always holds.
+- **Bill status for (schedule, period)** (BBB-040):
   - `paid` when a matching line (asset, category) is dated in the period;
   - `missing` when there is none by the due day + `grace_days`;
   - `unusual` when the paid amount differs by more than 20% from the 12-month average.

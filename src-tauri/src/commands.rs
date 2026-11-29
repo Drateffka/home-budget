@@ -518,6 +518,7 @@ pub struct Category {
     usage: i64,
     plans: i64,
     rules: i64,
+    bills: i64,
 }
 
 const RULES_USING_CATEGORY: &str =
@@ -532,7 +533,8 @@ fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Category>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.archived_at IS NOT NULL,
                 (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id),
-                (SELECT COUNT(*) FROM budgets b WHERE b.category_id = c.id), {RULES_USING_CATEGORY}
+                (SELECT COUNT(*) FROM budgets b WHERE b.category_id = c.id), {RULES_USING_CATEGORY},
+                (SELECT COUNT(*) FROM bill_schedules s WHERE s.category_id = c.id)
          FROM categories c ORDER BY c.kind, c.archived_at IS NOT NULL, c.sort_order, c.name"
     ))?;
     let rows = stmt.query_map([], |r| {
@@ -547,6 +549,7 @@ fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Category>> {
             usage: r.get(7)?,
             plans: r.get(8)?,
             rules: r.get(9)?,
+            bills: r.get(10)?,
         })
     })?;
     rows.collect()
@@ -598,11 +601,12 @@ pub fn delete_category(state: State<Db>, id: i64) -> Res<u64> {
     delete_with_undo(&state, |conn| remove_category(conn, id))
 }
 
-fn remove_category(conn: &mut Connection, id: i64) -> Res<Deleted> {
+pub(crate) fn remove_category(conn: &mut Connection, id: i64) -> Res<Deleted> {
     let used: i64 = conn
         .query_row(
             &format!(
                 "SELECT (SELECT COUNT(*) FROM transaction_lines WHERE category_id = c.id) + (SELECT COUNT(*) FROM budgets WHERE category_id = c.id) + {RULES_USING_CATEGORY}
+                    + (SELECT COUNT(*) FROM bill_schedules WHERE category_id = c.id)
                  FROM categories c WHERE c.id = ?1"
             ),
             params![id],
@@ -621,13 +625,26 @@ fn remove_category(conn: &mut Connection, id: i64) -> Res<Deleted> {
 
 #[tauri::command]
 pub fn merge_category(state: State<Db>, from_id: i64, into_id: i64) -> Res<()> {
-    with_db(&state, |conn| merge(conn, from_id, into_id))
+    with_conn(&state, |conn| merge(conn, from_id, into_id))
 }
 
-fn merge(conn: &mut Connection, from_id: i64, into_id: i64) -> rusqlite::Result<()> {
+const MERGE_BILL_CONFLICT: &str = "SELECT EXISTS (SELECT 1 FROM bill_schedules s JOIN bill_schedules t ON t.asset_id = s.asset_id
+     WHERE s.category_id = ?1 AND t.category_id = ?2
+       AND (s.active_to IS NULL OR s.active_to >= t.active_from) AND (t.active_to IS NULL OR t.active_to >= s.active_from))";
+
+pub(crate) fn merge(conn: &mut Connection, from_id: i64, into_id: i64) -> Res<()> {
+    let conflict: bool = conn.query_row(MERGE_BILL_CONFLICT, params![from_id, into_id], |r| r.get(0)).map_err(err)?;
+    if conflict {
+        return Err("merge_bill_conflict".into());
+    }
+    move_category(conn, from_id, into_id).map_err(err)
+}
+
+fn move_category(conn: &mut Connection, from_id: i64, into_id: i64) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     tx.execute("UPDATE transaction_lines SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
     tx.execute("DELETE FROM budgets WHERE category_id = ?1", params![from_id])?;
+    tx.execute("UPDATE bill_schedules SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
     let rules: Vec<(i64, String)> =
         tx.prepare("SELECT id, template FROM recurring_rules")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (rule_id, json) in rules {

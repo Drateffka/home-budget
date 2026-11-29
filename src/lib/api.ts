@@ -162,6 +162,40 @@ export interface PropertyDetail {
   comparison: PropertyComparisonRow[];
 }
 
+export type BillFrequency = 'monthly' | 'bimonthly' | 'quarterly' | 'yearly';
+
+export interface BillSchedule {
+  id: number;
+  asset_id: number;
+  asset_name: string;
+  category_id: number;
+  category_name: string;
+  frequency: BillFrequency;
+  due_day: number;
+  expected_amount: number | null;
+  grace_days: number;
+  active_from: string;
+  active_to: string | null;
+  average: number;
+  expected: number;
+  in_use: boolean;
+}
+
+export interface BillScheduleInput {
+  asset_id: number;
+  category_id: number;
+  frequency: BillFrequency;
+  due_day: number;
+  expected_amount: number | null;
+  grace_days: number;
+  active_from: string;
+}
+
+export interface RemovedSchedule {
+  token: number | null;
+  ended: string | null;
+}
+
 export interface Category {
   id: number;
   kind: 'income' | 'expense';
@@ -173,6 +207,7 @@ export interface Category {
   usage: number;
   plans: number;
   rules: number;
+  bills: number;
 }
 
 export interface Line {
@@ -329,6 +364,13 @@ export const api = {
   deleteAssetValuation: (assetId: number, date: string) => invoke<number>('delete_asset_valuation', { assetId, date }),
   propertyMonth: (month: string) => invoke<PropertyMonth>('property_month', { month }),
   propertyDetail: (assetId: number, month: string) => invoke<PropertyDetail>('property_detail', { assetId, month }),
+  listBillSchedules: (assetId: number | null, month: string, today: string) =>
+    invoke<BillSchedule[]>('list_bill_schedules', { assetId, month, today }),
+  billAverage: (assetId: number, categoryId: number, frequency: BillFrequency, month: string) =>
+    invoke<number>('bill_average', { assetId, categoryId, frequency, month }),
+  createBillSchedule: (input: BillScheduleInput) => invoke<number>('create_bill_schedule', { input }),
+  updateBillSchedule: (id: number, input: BillScheduleInput) => invoke<void>('update_bill_schedule', { id, input }),
+  removeBillSchedule: (id: number, today: string) => invoke<RemovedSchedule>('remove_bill_schedule', { id, today }),
   listCategories: () => invoke<Category[]>('list_categories'),
   createCategory: (kind: string, name: string, expenseClass: string | null) =>
     invoke<number>('create_category', { kind, name, expenseClass }),

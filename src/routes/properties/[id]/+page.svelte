@@ -1,16 +1,39 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { page } from '$app/state';
-  import { api, type Asset, type PropertyDetail } from '$lib/api';
-  import { app, showPropertyTransactions } from '$lib/app.svelte';
-  import { dateLabel, money, moneyShort, monthLabel, monthShort, signedMoney } from '$lib/format';
-  import { intlLocale, t } from '$lib/i18n/index.svelte';
+  import { api, type Asset, type BillFrequency, type BillSchedule, type Category, type PropertyDetail } from '$lib/api';
+  import { app, refresh, showPropertyTransactions, toastDeleted } from '$lib/app.svelte';
+  import { amountInput, currentMonth, dateLabel, money, moneyShort, monthLabel, monthShort, parseAmount, shiftMonth, signedMoney, today } from '$lib/format';
+  import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
+  import { amountMask } from '$lib/mask';
   import Icon from '$lib/components/Icon.svelte';
+  import Toasts from '$lib/components/Toasts.svelte';
+  import { toast } from '$lib/toast.svelte';
 
   const kinds = ['real_estate', 'other'];
+  const frequencies: BillFrequency[] = ['monthly', 'bimonthly', 'quarterly', 'yearly'];
+
+  type BillForm = {
+    id: number | null;
+    categoryId: number | null;
+    frequency: BillFrequency;
+    dueDay: number | null;
+    graceDays: number | null;
+    startMonth: string;
+    fixed: boolean;
+    amountText: string;
+  };
 
   let asset = $state<Asset | null>(null);
   let detail = $state<PropertyDetail | null>(null);
   let loaded = $state(false);
+  let bills = $state<{ assetId: number; items: BillSchedule[] } | null>(null);
+  let categories = $state<Category[]>([]);
+  let billEditor = $state<BillForm | null>(null);
+  let billError = $state('');
+  let billAverage = $state<number | null>(null);
+  let billCategoryInput: HTMLSelectElement | undefined = $state();
+  let billOpener: HTMLElement | null = null;
 
   const enabled = $derived(app.settings.module_properties === '1');
   const assetId = $derived(Number(page.params.id));
@@ -40,6 +63,42 @@
       },
     );
   });
+
+  $effect(() => {
+    void app.version;
+    const id = assetId;
+    const month = app.month;
+    if (!enabled || !Number.isInteger(id)) return;
+    api.listBillSchedules(id, month, today()).then((items) => {
+      if (id === assetId) bills = { assetId: id, items };
+    });
+  });
+
+  $effect(() => {
+    void app.version;
+    if (!enabled) return;
+    api.listCategories().then((items) => (categories = items));
+  });
+
+  $effect(() => {
+    const id = assetId;
+    const categoryId = billEditor?.categoryId ?? null;
+    const frequency = billEditor?.frequency;
+    const month = app.month;
+    billAverage = null;
+    if (categoryId === null || !frequency) return;
+    api.billAverage(id, categoryId, frequency, month).then((average) => {
+      if (billEditor?.categoryId === categoryId && billEditor.frequency === frequency && id === assetId) billAverage = average;
+    });
+  });
+
+  const activeBills = $derived(bills && bills.assetId === assetId ? bills.items.filter((b) => b.active_to === null) : []);
+  const editedCategoryId = $derived(billEditor && billEditor.id !== null ? (activeBills.find((b) => b.id === billEditor?.id)?.category_id ?? null) : null);
+  const billCategories = $derived(
+    categories
+      .filter((c) => c.kind === 'expense' && c.expense_class !== 'capital' && (!c.archived || c.id === editedCategoryId))
+      .sort((a, b) => a.name.localeCompare(b.name, intlLocale())),
+  );
 
   const current = $derived(detail && asset && detail.asset_id === asset.id && detail.month === app.month ? detail : null);
   const rental = $derived(asset?.role === 'rental');
@@ -86,12 +145,124 @@
     if (asset) showPropertyTransactions(asset.id, month);
   }
 
+  function billRule(bill: BillSchedule) {
+    const rule = t('property.bill_rule', { frequency: t(`property.bill_frequency.${bill.frequency}`), day: bill.due_day });
+    return `${rule} · ${t('property.bill_first', { month: monthLabel(bill.active_from.slice(0, 7)) })}`;
+  }
+
+  function firstFreeCategory() {
+    return billCategories.find((c) => !activeBills.some((b) => b.category_id === c.id))?.id ?? billCategories[0]?.id ?? null;
+  }
+
+  async function openBill(bill: BillSchedule | null) {
+    billOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    billError = '';
+    billEditor = bill
+      ? {
+          id: bill.id,
+          categoryId: bill.category_id,
+          frequency: bill.frequency,
+          dueDay: bill.due_day,
+          graceDays: bill.grace_days,
+          startMonth: bill.active_from.slice(0, 7),
+          fixed: bill.expected_amount !== null,
+          amountText: amountInput(bill.expected_amount),
+        }
+      : {
+          id: null,
+          categoryId: firstFreeCategory(),
+          frequency: 'monthly',
+          dueDay: 10,
+          graceDays: 7,
+          startMonth: currentMonth(),
+          fixed: false,
+          amountText: '',
+        };
+    await tick();
+    billCategoryInput?.focus();
+  }
+
+  function closeBill() {
+    billEditor = null;
+    billOpener?.focus();
+    billOpener = null;
+  }
+
+  function wholeNumber(value: number | null) {
+    return typeof value === 'number' && Number.isInteger(value) ? value : null;
+  }
+
+  async function saveBill() {
+    if (!billEditor || !asset) return;
+    if (billEditor.categoryId === null) {
+      billError = t('error.bill_category_invalid');
+      return;
+    }
+    const dueDay = wholeNumber(billEditor.dueDay);
+    if (dueDay === null || dueDay < 1 || dueDay > 31) {
+      billError = t('error.invalid_due_day');
+      return;
+    }
+    const graceDays = wholeNumber(billEditor.graceDays);
+    if (graceDays === null || graceDays < 0 || graceDays > 60) {
+      billError = t('error.invalid_grace_days');
+      return;
+    }
+    const expected = billEditor.fixed ? parseAmount(billEditor.amountText.trim()) : null;
+    if (billEditor.fixed && (expected === null || expected < 0)) {
+      billError = t('error.invalid_expected_amount');
+      return;
+    }
+    if (!billEditor.startMonth) {
+      billError = t('error.invalid_date');
+      return;
+    }
+    const input = {
+      asset_id: asset.id,
+      category_id: billEditor.categoryId,
+      frequency: billEditor.frequency,
+      due_day: dueDay,
+      expected_amount: expected,
+      grace_days: graceDays,
+      active_from: billEditor.startMonth,
+    };
+    try {
+      if (billEditor.id === null) await api.createBillSchedule(input);
+      else await api.updateBillSchedule(billEditor.id, input);
+      closeBill();
+      toast.success(t('property.bill_saved'));
+      refresh();
+    } catch (e) {
+      billError = errorText(e);
+    }
+  }
+
+  async function removeBill(bill: BillSchedule) {
+    if (bill.in_use && !confirm(t('property.bill_end_confirm', { name: bill.category_name }))) return;
+    try {
+      const removed = await api.removeBillSchedule(bill.id, today());
+      if (removed.token !== null) toastDeleted(t('property.bill_deleted', { name: bill.category_name }), removed.token);
+      else toast.success(t('property.bill_ended', { name: bill.category_name, date: dateLabel(removed.ended ?? today()) }));
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || app.quickAdd.open || !billEditor) return;
+    event.preventDefault();
+    closeBill();
+  }
+
   function purchase(a: Asset) {
     const parts = [a.purchase_date ? dateLabel(a.purchase_date) : null, a.purchase_price === null ? null : amount(a.purchase_price, a.currency)];
     const details = parts.filter((part) => part !== null).join(' · ');
     return details ? t('properties.purchased', { details }) : '';
   }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <div class="page">
   <a class="back" href="/properties"><Icon name="left" size={16} />{t('property.back')}</a>
@@ -309,10 +480,111 @@
             </tbody>
           </table>
         </section>
+
+        <section class="card section bills" aria-labelledby="property-bills-title">
+          <div class="section-head">
+            <h2 id="property-bills-title">{t('property.bills_title')}</h2>
+          </div>
+          <p class="muted small hint">{t('property.bills_hint', { currency: app.baseCurrency })}</p>
+          {#if activeBills.length === 0}
+            <p class="muted empty-note">{t('property.bills_empty')}</p>
+          {:else}
+            <table class="list" aria-labelledby="property-bills-title">
+              <thead>
+                <tr>
+                  <th scope="col">{t('property.bills_bill')}</th>
+                  <th scope="col" class="num-col">{t('property.bills_expected')}</th>
+                  <th scope="col" class="actions-col"><span class="visually-hidden">{t('property.bills_actions')}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each activeBills as bill (bill.id)}
+                  <tr>
+                    <th scope="row">
+                      <span class="line-name">{bill.category_name}</span>
+                      <span class="muted small block">{billRule(bill)}</span>
+                    </th>
+                    <td class="num num-col">
+                      {#if bill.expected_amount === null}
+                        <span class="strong">≈ {base(bill.expected)}</span>
+                        <span class="muted small block">{t('property.bill_average_short')}</span>
+                      {:else}
+                        <span class="strong">{amount(bill.expected_amount, app.baseCurrency)}</span>
+                      {/if}
+                    </td>
+                    <td class="actions-col">
+                      <div class="row-actions">
+                        <button class="btn ghost icon-btn" type="button" aria-label={t('property.bill_edit_named', { name: bill.category_name })} title={t('common.edit')} onclick={() => openBill(bill)}><Icon name="edit" size={16} /></button>
+                        <button class="btn ghost icon-btn" type="button" aria-label={t('property.bill_remove_named', { name: bill.category_name })} title={t('common.delete')} onclick={() => removeBill(bill)}><Icon name="trash" size={16} /></button>
+                      </div>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          {/if}
+          {#if !asset.archived}
+            <button class="btn add-bill" type="button" onclick={() => openBill(null)}><Icon name="plus" size={18} stroke={2} />{t('property.bills_add')}</button>
+          {/if}
+        </section>
       </div>
     {/if}
   {/if}
 </div>
+
+{#if billEditor}
+  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeBill()}>
+    <Toasts docked />
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bill-dialog-title" aria-describedby="bill-dialog-subtitle">
+      <form onsubmit={(e) => { e.preventDefault(); saveBill(); }}>
+        <div class="dialog-head">
+          <h2 id="bill-dialog-title">{billEditor.id === null ? t('property.bill_new') : t('property.bill_edit')}</h2>
+          <span class="muted small" id="bill-dialog-subtitle">{asset?.name}</span>
+        </div>
+        <div class="category-row">
+          <label class="field">{t('property.bill_category')}
+            <select class="input" bind:this={billCategoryInput} bind:value={billEditor.categoryId} required>
+              {#each billCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
+            </select>
+          </label>
+          <label class="field">{t('property.bill_grace')}<input class="input num" type="number" min="0" max="60" step="1" inputmode="numeric" bind:value={billEditor.graceDays} required aria-describedby="bill-grace-hint" /></label>
+        </div>
+        {#if billCategories.length === 0}<p class="muted small form-hint">{t('property.bill_no_categories')}</p>{/if}
+        <p class="muted small form-hint" id="bill-grace-hint">{t('property.bill_grace_hint')}</p>
+        <div class="three">
+          <label class="field">{t('property.bill_frequency')}
+            <select class="input" bind:value={billEditor.frequency}>
+              {#each frequencies as frequency (frequency)}<option value={frequency}>{t(`property.bill_frequency.${frequency}`)}</option>{/each}
+            </select>
+          </label>
+          <label class="field">{t('property.bill_due_day')}<input class="input num" type="number" min="1" max="31" step="1" inputmode="numeric" bind:value={billEditor.dueDay} required aria-describedby="bill-dates-hint" /></label>
+          <label class="field">{t('property.bill_start')}<input class="input" type="month" bind:value={billEditor.startMonth} required aria-describedby="bill-dates-hint" /></label>
+        </div>
+        <p class="muted small form-hint" id="bill-dates-hint">{t('property.bill_dates_hint')}</p>
+        <fieldset class="amount-mode">
+          <legend>{t('property.bill_amount')}</legend>
+          <label class="radio">
+            <input type="radio" name="bill-amount-mode" value={false} bind:group={billEditor.fixed} aria-describedby="bill-average-hint" />
+            {billAverage === null || billAverage === 0 ? t('property.bill_amount_average_none') : t('property.bill_amount_average', { amount: `≈ ${base(billAverage)}` })}
+          </label>
+          <label class="radio">
+            <input type="radio" name="bill-amount-mode" value={true} bind:group={billEditor.fixed} />
+            {t('property.bill_amount_fixed')}
+          </label>
+          {#if billEditor.fixed}
+            <label class="field">{t('property.bill_amount_value', { currency: app.baseCurrency })}<input class="input num" bind:value={billEditor.amountText} use:amountMask inputmode="decimal" required /></label>
+          {/if}
+          <p class="muted small form-hint" id="bill-average-hint">{t('property.bill_average_hint', { from: monthLabel(shiftMonth(app.month, -11)), to: monthLabel(app.month) })}</p>
+        </fieldset>
+        {#if billError}<p class="error" role="alert">{billError}</p>{/if}
+        <div class="dialog-actions">
+          <button class="btn" type="button" onclick={closeBill}>{t('common.cancel')}</button>
+          <button class="btn primary" type="submit">{t('common.save')}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
 
 <style>
   .back {
@@ -608,6 +880,136 @@
 
   .self .bar span {
     background: var(--accent);
+  }
+
+  .actions-col {
+    width: 1%;
+    white-space: nowrap;
+  }
+
+  .list .actions-col:last-child {
+    padding-right: 0;
+  }
+
+  .row-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 2px;
+  }
+
+  .icon-btn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .add-bill {
+    align-self: flex-start;
+  }
+
+  .scrim {
+    position: fixed;
+    inset: 0;
+    background: var(--scrim);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    z-index: 50;
+    padding: 24px;
+  }
+
+  .dialog {
+    width: 560px;
+    max-width: 100%;
+    min-height: 0;
+    overflow-y: auto;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 24px;
+  }
+
+  .dialog form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .dialog-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .dialog h2 {
+    font-size: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  .three {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .form-hint {
+    margin: -6px 0 0;
+    line-height: 1.5;
+  }
+
+  .amount-mode {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .amount-mode legend {
+    padding: 0 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .amount-mode .form-hint {
+    margin: 0;
+  }
+
+  .radio {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .radio input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    flex: none;
+    accent-color: var(--accent);
+  }
+
+  .category-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .bills {
+    grid-column: 1 / -1;
+  }
+
+  .dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
   }
 
   .visually-hidden {
