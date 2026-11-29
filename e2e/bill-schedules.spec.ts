@@ -150,7 +150,14 @@ async function createProperty(page: Page, name: string, kind: 'real_estate' | 'o
 }
 
 async function createCategory(page: Page, kind: 'income' | 'expense', name: string, expenseClass: 'operating' | 'capital' | null = null) {
+  if (kind === 'expense') return propertyCategory(page, name, expenseClass ?? 'operating');
   return invoke<number>(page, 'create_category', { kind, name, expenseClass });
+}
+
+async function propertyCategory(page: Page, name: string, expenseClass: 'operating' | 'capital' = 'operating') {
+  const categories = await invoke<{ id: number; name: string; scope: string; expense_class: string | null }[]>(page, 'list_categories');
+  const seeded = categories.find((c) => c.scope === 'property' && c.name === name && c.expense_class === expenseClass);
+  return seeded?.id ?? invoke<number>(page, 'create_category', { kind: 'expense', name, expenseClass, scope: 'property' });
 }
 
 async function createAccount(page: Page, name: string, currency = 'PLN') {
@@ -345,6 +352,7 @@ async function seedElectricity(page: Page): Promise<Seeded> {
   const renovation = await createCategory(page, 'expense', 'Renovation', 'capital');
   const rent = await createCategory(page, 'income', 'Rent');
   const food = await categoryId(page, 'Food');
+  const bills = await categoryId(page, 'Bills');
   const savings = await createAccount(page, 'Savings');
   await invoke(page, 'set_rate', { currency: 'EUR', date: day(-13, 1), rate: 4.3 });
   const euro = await createAccount(page, 'Euro account', 'EUR');
@@ -360,7 +368,7 @@ async function seedElectricity(page: Page): Promise<Seeded> {
   await record(page, 'expense', account, day(-11, 0), 'Power M-12', [{ amount: 99_900, category: electricity, asset: flat }]);
   await record(page, 'expense', account, day(1, 1), 'Power M+1', [{ amount: 88_800, category: electricity, asset: flat }]);
   await record(page, 'expense', account, day(0, 1), 'Power Flat B', [{ amount: 40_000, category: electricity, asset: flatB }]);
-  await record(page, 'expense', account, day(0, 1), 'Power no property', [{ amount: 25_000, category: electricity, asset: null }]);
+  await record(page, 'expense', account, day(0, 1), 'Power no property', [{ amount: 25_000, category: bills, asset: null }]);
   await invoke(page, 'create_transaction', {
     input: { kind: 'transfer', date: day(-2, 5), description: 'Transfer with a line', account_id: account, to_account_id: savings, amount: 50_000, amount_to: null, lines: [{ amount: 50_000, category_id: electricity, asset_id: flat }] },
   });
@@ -387,10 +395,12 @@ test('BILL-04 a fixed amount, due day 31 and a later first period; rows sorted b
   await expect.poll(() => billRows(page)).toEqual([['Water', en.rule('bimonthly', 31, monthLabel(1)), 'PLN 540']]);
 
   await openNew(page);
-  expect(await selectedText(dialog.getByRole('combobox', { name: en.category, exact: true }))).toBe('Bills');
+  const options = await dialog.getByRole('combobox', { name: en.category, exact: true }).locator('option').allTextContents();
+  expect(options.map((o) => o.trim()).sort()).toEqual(['Electricity', 'Gas', 'Heating', 'Insurance', 'Internet', 'Property tax', 'Rent and service charge', 'Water']);
+  expect(await selectedText(dialog.getByRole('combobox', { name: en.category, exact: true }))).toBe('Electricity');
   await saveBill(page, dialog);
   const rows = [
-    ['Bills', en.rule('monthly', 10, monthLabel(0)), '≈ PLN 0', en.averageShort],
+    ['Electricity', en.rule('monthly', 10, monthLabel(0)), '≈ PLN 0', en.averageShort],
     ['Water', en.rule('bimonthly', 31, monthLabel(1)), 'PLN 540'],
   ];
   await expect.poll(() => billRows(page)).toEqual(rows);
@@ -399,7 +409,9 @@ test('BILL-04 a fixed amount, due day 31 and a later first period; rows sorted b
 
   const stored = await schedules(page, flat);
   expect(stored.map((s) => [s.category_name, s.frequency, s.due_day, s.grace_days, s.expected_amount, s.active_from, s.active_to])).toEqual([
-    ['Bills', 'monthly', 10, 7, null, `${monthKey(0)}-01`, null],
+    ['Electricity', 'monthly', 10, 7, null, `${monthKey(0)}-01`, null],
+
+
     ['Water', 'bimonthly', 31, 0, 54_000, `${monthKey(1)}-01`, null],
   ]);
 

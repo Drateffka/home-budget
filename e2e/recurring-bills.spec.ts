@@ -129,8 +129,11 @@ async function createProperty(page: Page, name: string) {
 }
 
 async function createCategory(page: Page, name: string) {
-  return invoke<number>(page, 'create_category', { kind: 'expense', name, expenseClass: 'operating' });
+  const categories = await invoke<{ id: number; name: string; scope: string; expense_class: string | null }[]>(page, 'list_categories');
+  const seeded = categories.find((c) => c.scope === 'property' && c.name === name && c.expense_class === 'operating');
+  return seeded?.id ?? invoke<number>(page, 'create_category', { kind: 'expense', name, expenseClass: 'operating', scope: 'property' });
 }
+
 
 type Line = [amount: number, category: number, asset: number | null];
 

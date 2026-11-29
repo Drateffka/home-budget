@@ -129,7 +129,7 @@ async function createProperty(page: Page, name: string, options: PropertyOptions
 }
 
 async function createCategory(page: Page, kind: 'income' | 'expense', name: string, expenseClass: 'operating' | 'capital' | null = null) {
-  return invoke<number>(page, 'create_category', { kind, name, expenseClass });
+  return invoke<number>(page, 'create_category', { kind, name, expenseClass, scope: kind === 'expense' ? 'property' : 'general' });
 }
 
 async function saveValuation(page: Page, assetId: number, date: string, value: number) {
@@ -195,7 +195,7 @@ async function setModule(page: Page, on: boolean, language: Language = 'en') {
 
 interface Setup {
   account: number;
-  bills: number;
+  insurance: number;
   renovation: number;
   flat: number;
   home: number;
@@ -218,7 +218,7 @@ async function startEnglish(page: Page, flatName = 'Flat A'): Promise<Setup> {
   const flat = await createProperty(page, flatName);
   const home = await createProperty(page, 'Home', { role: 'own_use' });
   await saveValuation(page, flat, '2024-01-01', 50_000_000);
-  return { account: await accountId(page, 'PKO'), bills: await categoryId(page, 'Bills'), renovation, flat, home };
+  return { account: await accountId(page, 'PKO'), insurance: await categoryId(page, 'Insurance'), renovation, flat, home };
 }
 
 async function openQuickAdd(page: Page, language: Language = 'en') {
@@ -359,9 +359,10 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a rental pr
 
   let dialog = await openQuickAdd(page);
   await amountField(dialog).fill('300');
-  await pickCategory(dialog, 'Renovation');
-  await expect(valueCheckbox(dialog)).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Renovation', exact: true })).toHaveCount(0);
   await propertySelect(dialog).selectOption({ label: 'Flat A' });
+  await expect(valueCheckbox(dialog)).toHaveCount(0);
+  await pickCategory(dialog, 'Renovation');
   await expect(valueCheckbox(dialog)).toBeVisible();
   await expect(valueCheckbox(dialog)).not.toBeChecked();
   await expect(valueCheckbox(dialog)).toHaveAccessibleDescription(texts.en.hint);
@@ -377,7 +378,7 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a rental pr
   await expect(valueCheckbox(dialog)).not.toBeChecked();
 
   await valueCheckbox(dialog).check();
-  await pickCategory(dialog, 'Bills');
+  await pickCategory(dialog, 'Insurance');
   await expect(valueCheckbox(dialog)).toHaveCount(0);
   await pickCategory(dialog, 'Renovation');
   await expect(valueCheckbox(dialog)).not.toBeChecked();
@@ -385,7 +386,10 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a rental pr
   await valueCheckbox(dialog).check();
   await propertySelect(dialog).selectOption({ label: 'No property' });
   await expect(valueCheckbox(dialog)).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Renovation', exact: true })).toHaveCount(0);
   await propertySelect(dialog).selectOption({ label: 'Flat A' });
+  await expect(valueCheckbox(dialog)).toHaveCount(0);
+  await pickCategory(dialog, 'Renovation');
   await expect(valueCheckbox(dialog)).not.toBeChecked();
 
   await dialog.getByRole('tab', { name: 'Income' }).click();
@@ -399,16 +403,16 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a rental pr
 
   dialog = await openQuickAdd(page);
   await amountField(dialog).fill('300');
-  await pickCategory(dialog, 'Renovation');
   await propertySelect(dialog).selectOption({ label: 'Flat A' });
+  await pickCategory(dialog, 'Renovation');
   await valueCheckbox(dialog).check();
   await dialog.getByRole('button', { name: texts.en.split }).click();
   await expect(valueCheckbox(dialog)).toHaveCount(0);
   await expect(lineCheckbox(dialog, 1)).toBeChecked();
   await expect(lineCheckbox(dialog, 2)).toHaveCount(0);
-  await dialog.getByLabel(texts.en.lineCategory(2)).selectOption({ label: 'Renovation' });
-  await expect(lineCheckbox(dialog, 2)).toHaveCount(0);
   await lineProperty(dialog, 2).selectOption({ label: 'Flat A' });
+  await expect(lineCheckbox(dialog, 2)).toHaveCount(0);
+  await dialog.getByLabel(texts.en.lineCategory(2)).selectOption({ label: 'Renovation' });
   await expect(lineCheckbox(dialog, 2)).toBeVisible();
   await expect(lineCheckbox(dialog, 2)).not.toBeChecked();
   await lineCheckbox(dialog, 2).check();
@@ -417,7 +421,7 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a rental pr
   await lineProperty(dialog, 2).selectOption({ label: 'Flat A' });
   await expect(lineCheckbox(dialog, 2)).not.toBeChecked();
 
-  await dialog.getByLabel(texts.en.lineCategory(1)).selectOption({ label: 'Bills' });
+  await dialog.getByLabel(texts.en.lineCategory(1)).selectOption({ label: 'Insurance' });
   await expect(lineCheckbox(dialog, 1)).toHaveCount(0);
   await dialog.getByLabel(texts.en.lineCategory(1)).selectOption({ label: 'Renovation' });
   await expect(lineCheckbox(dialog, 1)).not.toBeChecked();
@@ -435,8 +439,8 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a rental pr
   expect(await listValue(page, 'Flat A')).toEqual({ value: 'PLN 500,000', asOf: 'as of 01/01/2024' });
 
   dialog = await openQuickAdd(page);
-  await fillTransaction(page, { amount: '20000', category: 'Renovation', description: 'New kitchen' });
   await propertySelect(dialog).selectOption({ label: 'Flat A' });
+  await fillTransaction(page, { amount: '20000', category: 'Renovation', description: 'New kitchen' });
   await valueCheckbox(dialog).check();
   await saveAndClose(dialog);
 
@@ -476,18 +480,18 @@ test('CAPX-03 split mode: only the flagged lines count, each as its own history 
   const { flat } = await startEnglish(page);
 
   let dialog = await openQuickAdd(page);
-  await fillTransaction(page, { amount: '16000', category: 'Renovation', description: 'Works' });
   await propertySelect(dialog).selectOption({ label: 'Flat A' });
+  await fillTransaction(page, { amount: '16000', category: 'Renovation', description: 'Works' });
   await valueCheckbox(dialog).check();
   await dialog.getByRole('button', { name: texts.en.split }).click();
   await dialog.getByLabel(texts.en.lineAmount(1)).fill('10000');
-  await dialog.getByLabel(texts.en.lineCategory(2)).selectOption({ label: 'Renovation' });
   await lineProperty(dialog, 2).selectOption({ label: 'Flat A' });
+  await dialog.getByLabel(texts.en.lineCategory(2)).selectOption({ label: 'Renovation' });
   await dialog.getByLabel(texts.en.lineAmount(2)).fill('5000');
   await dialog.getByRole('button', { name: texts.en.addLine }).click();
   await dialog.getByLabel(texts.en.lineAmount(3)).fill('1000');
-  await dialog.getByLabel(texts.en.lineCategory(3)).selectOption({ label: 'Bills' });
   await lineProperty(dialog, 3).selectOption({ label: 'Flat A' });
+  await dialog.getByLabel(texts.en.lineCategory(3)).selectOption({ label: 'Insurance' });
   await expect(lineCheckbox(dialog, 1)).toBeChecked();
   await expect(lineCheckbox(dialog, 2)).not.toBeChecked();
   await expect(lineCheckbox(dialog, 3)).toHaveCount(0);
@@ -532,15 +536,16 @@ test('CAPX-03 split mode: only the flagged lines count, each as its own history 
 });
 
 test('CAPX-10 with the Properties module off the checkbox is hidden and edits keep the stored flags', async ({ page }) => {
-  const { account, renovation, flat, bills } = await startEnglish(page);
+  const { account, renovation, flat, insurance } = await startEnglish(page);
   let dialog = await openQuickAdd(page);
-  await fillTransaction(page, { amount: '20000', category: 'Renovation', description: 'Kitchen' });
   await propertySelect(dialog).selectOption({ label: 'Flat A' });
+  await fillTransaction(page, { amount: '20000', category: 'Renovation', description: 'Kitchen' });
   await valueCheckbox(dialog).check();
   await saveAndClose(dialog);
   await record(page, 'expense', account, today, 'Works', [
     { amount: 300_000, category: renovation, asset: flat, flag: true },
-    { amount: 100_000, category: bills, asset: flat },
+    { amount: 100_000, category: insurance, asset: flat },
+
   ]);
 
   await setModule(page, false);

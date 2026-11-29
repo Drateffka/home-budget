@@ -111,8 +111,10 @@ async function archive(page: Page, id: number) {
   await invoke(page, 'dispose_property', { id, input: { disposal: 'handed_over', date, price: null, account_id: null, note: '' }, today: date });
 }
 
-async function createCategory(page: Page, name: string) {
-  return invoke<number>(page, 'create_category', { kind: 'expense', name, expenseClass: 'operating' });
+async function createCategory(page: Page, name: string, scope: 'general' | 'property' = 'property') {
+  const categories = await invoke<{ id: number; name: string; scope: string; expense_class: string | null }[]>(page, 'list_categories');
+  const seeded = categories.find((c) => c.scope === scope && c.name === name && c.expense_class === 'operating');
+  return seeded?.id ?? invoke<number>(page, 'create_category', { kind: 'expense', name, expenseClass: 'operating', scope });
 }
 
 async function createAccount(page: Page, name: string, currency = 'PLN') {
@@ -325,7 +327,8 @@ async function seedGas(page: Page): Promise<Seeded> {
   const gas = await createCategory(page, 'Gas');
   const water = await createCategory(page, 'Water');
   const heating = await createCategory(page, 'Heating');
-  const groceries = await createCategory(page, 'Groceries');
+  const groceries = await createCategory(page, 'Groceries', 'general');
+  const generalGas = await createCategory(page, 'Gas', 'general');
   const savings = await createAccount(page, 'Savings');
   await invoke(page, 'set_rate', { currency: 'EUR', date: day(-30, 1), rate: 4.3 });
   const euro = await createAccount(page, 'Euro account', 'EUR');
@@ -353,7 +356,8 @@ async function seedGas(page: Page): Promise<Seeded> {
 
   await spend(page, account, lastDay(-12), 'Gas Flat 2 M-12', [[99_900, gas, flat2]]);
   await spend(page, account, day(1, 1), 'Gas Flat 2 M+1', [[88_800, gas, flat2]]);
-  await spend(page, account, day(0, 2), 'Gas without a property', [[30_000, gas, null]]);
+  await spend(page, account, day(0, 2), 'Gas without a property', [[30_000, generalGas, null]]);
+
   await spend(page, account, day(0, 2), 'Gas Flat 4 without a bill', [[50_000, gas, flat4]]);
   await spend(page, account, day(-3, 2), 'Gas Old flat', [[40_000, gas, oldFlat]]);
   await spend(page, account, day(-3, 2), 'Heating Old flat', [[30_000, heating, oldFlat]]);

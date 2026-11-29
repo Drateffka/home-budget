@@ -177,7 +177,7 @@ async function createProperty(page: Page, name: string, options: PropertyOptions
 }
 
 async function createCategory(page: Page, kind: 'income' | 'expense', name: string, expenseClass: 'operating' | 'capital' | null = null) {
-  return invoke<number>(page, 'create_category', { kind, name, expenseClass });
+  return invoke<number>(page, 'create_category', { kind, name, expenseClass, scope: kind === 'expense' ? 'property' : 'general' });
 }
 
 async function saveValuation(page: Page, assetId: number, date: string, value: number) {
@@ -358,8 +358,8 @@ async function openQuickAdd(page: Page) {
 }
 
 async function saveWithProperty(page: Page, dialog: Locator, tx: TransactionData, property: string) {
-  await fillTransaction(page, tx);
   await dialog.getByRole('combobox', { name: texts.en.property }).selectOption({ label: property });
+  await fillTransaction(page, tx);
   await dialog.getByRole('button', { name: texts.en.save, exact: true }).click();
   await expect(dialog).toBeHidden();
 }
@@ -375,11 +375,11 @@ test('PDET-03 rental matrix: income and operating cost categories per month with
   await record(page, 'income', account, day(0, 5), 'Rent 3', [{ amount: 200_000, category: rent, asset: flat }]);
   await record(page, 'income', account, day(0, 6), 'Rent extra', [{ amount: 50_000, category: rent, asset: flat }]);
   await record(page, 'income', account, day(-6, 11), 'Parking', [{ amount: 15_000, category: parking, asset: flat }]);
-  await record(page, 'expense', account, day(-11, 3), 'Water', [{ amount: 30_040, category: category('Bills'), asset: flat }]);
-  await record(page, 'expense', account, day(-6, 3), 'Heating', [{ amount: 120_000, category: category('Bills'), asset: flat }]);
-  await record(page, 'expense', account, day(-3, 3), 'Fees', [{ amount: 250_000, category: category('Housing'), asset: flat }]);
+  await record(page, 'expense', account, day(-11, 3), 'Water', [{ amount: 30_040, category: category('Electricity'), asset: flat }]);
+  await record(page, 'expense', account, day(-6, 3), 'Heating', [{ amount: 120_000, category: category('Electricity'), asset: flat }]);
+  await record(page, 'expense', account, day(-3, 3), 'Fees', [{ amount: 250_000, category: category('Water'), asset: flat }]);
   await record(page, 'income', account, day(0, 5), 'Other flat rent', [{ amount: 999_900, category: rent, asset: other }]);
-  await record(page, 'expense', account, day(-6, 3), 'Other flat bill', [{ amount: 77_700, category: category('Bills'), asset: other }]);
+  await record(page, 'expense', account, day(-6, 3), 'Other flat bill', [{ amount: 77_700, category: category('Electricity'), asset: other }]);
   await record(page, 'expense', account, day(-6, 3), 'No property', [{ amount: 55_500, category: category('Food'), asset: null }]);
 
   await openDetail(page, 'Flat A');
@@ -389,8 +389,8 @@ test('PDET-03 rental matrix: income and operating cost categories per month with
       line('Parking', { [-6]: '150' }, '150'),
       line('Rent', { [-11]: '2,000', [-6]: '2,000', 0: '2,500' }, '6,500'),
       line(texts.en.incomeTotal, { [-11]: '2,000', [-6]: '2,150', 0: '2,500' }, '6,650'),
-      line('Bills', { [-11]: '300', [-6]: '1,200' }, '1,500'),
-      line('Housing', { [-3]: '2,500' }, '2,500'),
+      line('Electricity', { [-11]: '300', [-6]: '1,200' }, '1,500'),
+      line('Water', { [-3]: '2,500' }, '2,500'),
       line(texts.en.costsTotal, { [-11]: '300', [-6]: '1,200', [-3]: '2,500' }, '4,000'),
       line(texts.en.resultRow, { [-11]: '+1,700', [-6]: '+950', [-3]: '−2,500', 0: '+2,500' }, '+2,650'),
     ],
@@ -404,7 +404,7 @@ test('PDET-03 rental matrix: income and operating cost categories per month with
   await page.getByRole('link', { name: texts.en.back, exact: true }).click();
   await page.getByRole('link', { name: 'Flat B', exact: true }).click();
   await expectDetail(page, 'Flat B');
-  await expect.poll(() => matrix(page, texts.en.matrixRental).then((m) => m?.rows.map((r) => r[0]))).toEqual(['Rent', texts.en.incomeTotal, 'Bills', texts.en.costsTotal, texts.en.resultRow]);
+  await expect.poll(() => matrix(page, texts.en.matrixRental).then((m) => m?.rows.map((r) => r[0]))).toEqual(['Rent', texts.en.incomeTotal, 'Electricity', texts.en.costsTotal, texts.en.resultRow]);
   expect(await cards(page)).toMatchObject({ [texts.en.income]: 'PLN 9,999', [texts.en.costs]: 'PLN 777', [texts.en.result]: '+PLN 9,222' });
 });
 
@@ -414,9 +414,9 @@ test('PDET-04 own-use matrix: cost categories and the cost of living row, no inc
   const home = await createProperty(page, 'Home', { role: 'own_use', currency: 'EUR' });
   await createProperty(page, 'Cottage', { role: 'own_use' });
   await saveValuation(page, home, '2024-01-01', 25_000_000);
-  await record(page, 'expense', account, day(-11, 4), 'Gas', [{ amount: 20_000, category: category('Bills'), asset: home }]);
-  await record(page, 'expense', account, day(0, 4), 'Gas now', [{ amount: 25_000, category: category('Bills'), asset: home }]);
-  await record(page, 'expense', account, day(-5, 4), 'Service charge', [{ amount: 100_000, category: category('Housing'), asset: home }]);
+  await record(page, 'expense', account, day(-11, 4), 'Gas', [{ amount: 20_000, category: category('Electricity'), asset: home }]);
+  await record(page, 'expense', account, day(0, 4), 'Gas now', [{ amount: 25_000, category: category('Electricity'), asset: home }]);
+  await record(page, 'expense', account, day(-5, 4), 'Service charge', [{ amount: 100_000, category: category('Water'), asset: home }]);
   await record(page, 'income', account, day(0, 4), 'Sublet room', [{ amount: 100_000, category: category('Other income', 'income'), asset: home }]);
   await record(page, 'expense', account, day(-2, 4), 'Roof', [{ amount: 500_000, category: renovation, asset: home }]);
 
@@ -424,8 +424,8 @@ test('PDET-04 own-use matrix: cost categories and the cost of living row, no inc
   await expect.poll(() => matrix(page, texts.en.matrixOwnUse)).toEqual({
     headers: monthHeaders(),
     rows: [
-      line('Bills', { [-11]: '200', 0: '250' }, '450'),
-      line('Housing', { [-5]: '1,000' }, '1,000'),
+      line('Electricity', { [-11]: '200', 0: '250' }, '450'),
+      line('Water', { [-5]: '1,000' }, '1,000'),
       line(texts.en.costOfLivingRow, { [-11]: '200', [-5]: '1,000', 0: '250' }, '1,450'),
     ],
   });
@@ -460,14 +460,14 @@ test('PDET-11 cost comparison: active properties by 12-month operating costs, av
   await createProperty(page, 'Garage', { kind: 'other' });
   const old = await createProperty(page, 'Old flat');
   const car = await createProperty(page, 'Car', { kind: 'vehicle' });
-  for (const offset of [-11, -5, 0]) await record(page, 'expense', account, day(offset, 7), `Bills ${offset}`, [{ amount: 30_000, category: category('Bills'), asset: flatA }]);
+  for (const offset of [-11, -5, 0]) await record(page, 'expense', account, day(offset, 7), `Bills ${offset}`, [{ amount: 30_000, category: category('Electricity'), asset: flatA }]);
   await record(page, 'expense', account, day(-3, 7), 'Kitchen', [{ amount: 1_000_000, category: renovation, asset: flatA }]);
-  await record(page, 'expense', account, day(-11, 0), 'Too early', [{ amount: 500_000, category: category('Bills'), asset: flatA }]);
+  await record(page, 'expense', account, day(-11, 0), 'Too early', [{ amount: 500_000, category: category('Electricity'), asset: flatA }]);
   await record(page, 'income', account, day(0, 7), 'Rent', [{ amount: 300_000, category: rent, asset: flatA }]);
-  await record(page, 'expense', account, day(-1, 7), 'Fees', [{ amount: 100_000, category: category('Housing'), asset: flatB }]);
-  await record(page, 'expense', account, day(-6, 7), 'Heating', [{ amount: 180_000, category: category('Bills'), asset: home }]);
-  await record(page, 'expense', account, day(-2, 7), 'Electricity', [{ amount: 120_000, category: category('Bills'), asset: home }]);
-  await record(page, 'expense', account, day(-2, 7), 'Old flat bills', [{ amount: 700_000, category: category('Bills'), asset: old }]);
+  await record(page, 'expense', account, day(-1, 7), 'Fees', [{ amount: 100_000, category: category('Water'), asset: flatB }]);
+  await record(page, 'expense', account, day(-6, 7), 'Heating', [{ amount: 180_000, category: category('Electricity'), asset: home }]);
+  await record(page, 'expense', account, day(-2, 7), 'Electricity', [{ amount: 120_000, category: category('Electricity'), asset: home }]);
+  await record(page, 'expense', account, day(-2, 7), 'Old flat bills', [{ amount: 700_000, category: category('Electricity'), asset: old }]);
   await record(page, 'expense', account, day(-2, 7), 'Fuel', [{ amount: 900_000, category: category('Food'), asset: car }]).catch(() => undefined);
   await invoke(page, 'dispose_property', { id: old, input: { disposal: 'handed_over', date: today, price: null, account_id: null, note: '' }, today });
 
@@ -517,8 +517,9 @@ test('PDET-15 Quick add, from the sidebar and with the N key, refreshes the deta
   await page.keyboard.press('n');
   let dialog = quickAdd(page);
   await expect(dialog).toBeVisible();
-  await saveWithProperty(page, dialog, { kind: 'Expense', amount: '120', category: 'Bills', description: 'Water' }, 'Flat A');
-  await expect.poll(() => matrix(page, texts.en.matrixRental).then((m) => rowOf(m, 'Bills'))).toEqual(line('Bills', { 0: '120' }, '120'));
+  await saveWithProperty(page, dialog, { kind: 'Expense', amount: '120', category: 'Electricity', description: 'Water' }, 'Flat A');
+  await expect.poll(() => matrix(page, texts.en.matrixRental).then((m) => rowOf(m, 'Electricity'))).toEqual(line('Electricity'
+, { 0: '120' }, '120'));
   expect(await cards(page)).toMatchObject({ [texts.en.costs]: 'PLN 120', [texts.en.result]: '−PLN 120' });
 
   dialog = await openQuickAdd(page);
@@ -527,7 +528,7 @@ test('PDET-15 Quick add, from the sidebar and with the N key, refreshes the deta
   expect(rowOf(await matrix(page, texts.en.matrixRental), texts.en.resultRow)).toEqual(line(texts.en.resultRow, { 0: '+680' }, '+680'));
 
   dialog = await openQuickAdd(page);
-  await saveWithProperty(page, dialog, { kind: 'Expense', amount: '55', category: 'Bills', description: 'Other flat' }, 'Flat B');
+  await saveWithProperty(page, dialog, { kind: 'Expense', amount: '55', category: 'Electricity', description: 'Other flat' }, 'Flat B');
   await expect.poll(() => tableRows(page, texts.en.compare).then((t) => t.rows.find((r) => r[0].startsWith('Flat B'))?.[2])).toBe('PLN 55');
   expect((await cards(page))[texts.en.costs]).toBe('PLN 120');
 });

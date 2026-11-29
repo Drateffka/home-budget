@@ -126,7 +126,7 @@ async function createProperty(page: Page, name: string, role: Role = 'rental', k
 }
 
 async function createCategory(page: Page, kind: 'income' | 'expense', name: string, expenseClass: 'operating' | 'capital' | null = null) {
-  return invoke<number>(page, 'create_category', { kind, name, expenseClass });
+  return invoke<number>(page, 'create_category', { kind, name, expenseClass, scope: kind === 'expense' ? 'property' : 'general' });
 }
 
 interface Line {
@@ -243,8 +243,8 @@ async function openQuickAdd(page: Page, language: Language = 'en') {
 }
 
 async function saveWithProperty(page: Page, dialog: Locator, tx: TransactionData, property: string) {
-  await fillTransaction(page, tx);
   await dialog.getByRole('combobox', { name: texts.en.property }).selectOption({ label: property });
+  await fillTransaction(page, tx);
   await dialog.getByRole('button', { name: texts.en.save, exact: true }).click();
   await expect(dialog).toBeHidden();
 }
@@ -256,8 +256,8 @@ test('PMON-01 a rental property shows the month income, operating costs and the 
   await createProperty(page, 'Garage', 'rental', 'other');
   await record(page, 'income', account, today, 'Rent January', [{ amount: 200_000, category: rent, asset: flat }]);
   await record(page, 'income', account, firstDay, 'Parking', [{ amount: 50_000, category: rent, asset: flat }]);
-  await record(page, 'expense', account, today, 'Water', [{ amount: 30_000, category: category('Bills'), asset: flat }]);
-  await record(page, 'expense', account, today, 'Fees', [{ amount: 15_040, category: category('Housing'), asset: flat }]);
+  await record(page, 'expense', account, today, 'Water', [{ amount: 30_000, category: category('Water'), asset: flat }]);
+  await record(page, 'expense', account, today, 'Fees', [{ amount: 15_040, category: category('Heating'), asset: flat }]);
 
   await openProperties(page);
   await expect(monthSubtitle(page)).toHaveText(`Month: ${monthLabel(0)}`);
@@ -277,10 +277,10 @@ test('PMON-05 capital outlays are shown separately and never in costs, result or
   const flatB = await createProperty(page, 'Flat B');
   const home = await createProperty(page, 'Home', 'own_use');
   await record(page, 'income', account, today, 'Rent', [{ amount: 250_000, category: rent, asset: flat }]);
-  await record(page, 'expense', account, today, 'Water', [{ amount: 30_000, category: category('Bills'), asset: flat }]);
+  await record(page, 'expense', account, today, 'Water', [{ amount: 30_000, category: category('Water'), asset: flat }]);
   await record(page, 'expense', account, today, 'New kitchen', [
     { amount: 500_000, category: renovation, asset: flat },
-    { amount: 4_000, category: category('Bills'), asset: flatB },
+    { amount: 4_000, category: category('Water'), asset: flatB },
   ]);
   await record(page, 'expense', account, today, 'New roof', [{ amount: 120_000, category: renovation, asset: home }]);
 
@@ -305,7 +305,8 @@ test('PMON-12 Quick add, also opened with N, and editing a property update the f
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 0', 'Rental costs': 'PLN 0', 'Rental result': 'PLN 0' });
 
   let dialog = await openQuickAdd(page);
-  await saveWithProperty(page, dialog, { kind: 'Expense', amount: '120', category: 'Bills', description: 'Water A' }, 'Flat A');
+  await saveWithProperty(page, dialog, { kind: 'Expense', amount: '120', category: 'Water', description: 'Water A' }
+, 'Flat A');
   await expect.poll(() => rowFigures(page, 'Rental', 'Flat A').then((f) => f.cells)).toMatchObject({ Income: 'PLN 0', Costs: 'PLN 120', Result: '−PLN 120' });
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 0', 'Rental costs': 'PLN 120', 'Rental result': '−PLN 120' });
 

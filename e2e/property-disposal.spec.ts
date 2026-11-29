@@ -429,7 +429,7 @@ async function seedFlat(page: Page, account: number) {
   const flat = await createProperty(page, 'Flat A');
   await valuation(page, flat, day(-6, 1), 50_000_000);
   const rent = await createCategory(page, 'income', 'Rent');
-  const bills = await categoryId(page, 'Bills');
+  const bills = await categoryId(page, 'Water');
   await record(page, 'income', account, today, 'Tenant rent', [[200_000, rent, flat]]);
   await record(page, 'expense', account, today, 'Water bill', [[30_000, bills, flat]]);
   return { flat, rent, bills };
@@ -518,7 +518,7 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
   const savings = await createAccount(page, 'Savings');
   const food = await categoryId(page, 'Food');
   await invoke(page, 'set_budget', { month: monthKey(0), categoryId: food, planned: 50_000 });
-  await record(page, 'expense', pko, day(-1, 10), 'Sale fee', [[1_000, bills, null]]);
+  await record(page, 'expense', pko, day(-1, 10), 'Sale fee', [[1_000, await categoryId(page, 'Bills'), null]]);
   await invoke(page, 'create_bill_schedule', {
     input: { asset_id: flat, category_id: bills, frequency: 'monthly', due_day: 28, expected_amount: null, grace_days: 0, active_from: monthKey(-2) },
   });
@@ -676,8 +676,9 @@ test('DISP-08 history: month figures up to the disposal month, the detail page, 
   const home = await createProperty(page, 'Home', 'own_use');
   await valuation(page, flat, day(-6, 1), 50_000_000);
   const rent = await createCategory(page, 'income', 'Rent');
-  const bills = await categoryId(page, 'Bills');
+  const bills = await categoryId(page, 'Water');
   await record(page, 'income', pko, day(-2, 5), 'Rent two months ago', [[200_000, rent, flat]]);
+
   await record(page, 'income', pko, day(-1, 5), 'Rent last month', [[210_000, rent, flat]]);
   await record(page, 'income', pko, day(0, 1), 'Rent this month', [[220_000, rent, flat]]);
   await record(page, 'expense', pko, day(-1, 6), 'Home bills', [[40_000, bills, home]]);

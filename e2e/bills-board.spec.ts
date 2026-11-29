@@ -174,7 +174,9 @@ async function createProperty(page: Page, name: string) {
 }
 
 async function createCategory(page: Page, name: string) {
-  return invoke<number>(page, 'create_category', { kind: 'expense', name, expenseClass: 'operating' });
+  const categories = await invoke<{ id: number; name: string; scope: string; expense_class: string | null }[]>(page, 'list_categories');
+  const seeded = categories.find((c) => c.scope === 'property' && c.name === name && c.expense_class === 'operating');
+  return seeded?.id ?? invoke<number>(page, 'create_category', { kind: 'expense', name, expenseClass: 'operating', scope: 'property' });
 }
 
 type Line = [amount: number, category: number, asset: number | null];
@@ -430,9 +432,10 @@ test('BOARD-02 the badge counts missing and unusual bills of all properties in t
 
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
   const dialog = quickAdd(page);
-  await fillTransaction(page, { amount: '50', category: 'Electricity', date: day(0, 1), description: 'Power B rest' });
   await dialog.getByRole('combobox', { name: /^Property/ }).selectOption({ label: 'Flat B' });
+  await fillTransaction(page, { amount: '50', category: 'Electricity', date: day(0, 1), description: 'Power B rest' });
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+
   await expect(dialog).toBeHidden();
   await expectBadge(page, 1);
   await expect(widget(page)).toBeHidden();

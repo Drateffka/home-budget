@@ -118,8 +118,8 @@ async function saveAndClose(dialog: Locator, language: Language = 'en') {
 
 async function addWithProperty(page: Page, tx: TransactionData, property?: string) {
   const dialog = await openQuickAdd(page);
-  await fillTransaction(page, tx);
   if (property) await propertySelect(dialog).selectOption({ label: property });
+  await fillTransaction(page, tx);
   await saveAndClose(dialog);
 }
 
@@ -216,12 +216,12 @@ test('PASSET-03 a saved property shows in the Month row and is stored', async ({
   await startWithModule(page);
   await createProperty(page, 'Flat');
   await createProperty(page, 'House');
-  await addWithProperty(page, { amount: '120', category: 'Bills', description: 'Electricity' }, 'Flat');
+  await addWithProperty(page, { amount: '120', category: 'Electricity', description: 'Electricity' }, 'Flat');
   await addWithProperty(page, { kind: 'Income', amount: '2500', category: 'Salary', description: 'Rent income' }, 'House');
   await addWithProperty(page, { amount: '15', category: 'Food', description: 'Bread' });
 
   await openMonth(page);
-  await expectMeta(page, 'Electricity', 'Bills · Flat');
+  await expectMeta(page, 'Electricity', 'Electricity · Flat');
   await expectMeta(page, 'Rent income', 'Salary · House');
   await expectMeta(page, 'Bread', 'Food');
 
@@ -235,24 +235,27 @@ test('PASSET-04 editing keeps the property and can change or clear it', async ({
   await startWithModule(page);
   await createProperty(page, 'Flat');
   await createProperty(page, 'House');
-  await addWithProperty(page, { amount: '120', category: 'Bills', description: 'Electricity' }, 'Flat');
+  await addWithProperty(page, { amount: '120', category: 'Electricity', description: 'Electricity' }, 'Flat');
   await openMonth(page);
 
   let dialog = await openEdit(page, 'Electricity');
   await expect(selected(propertySelect(dialog))).toHaveText('Flat');
   await dialog.getByLabel('Description').fill('Electricity May');
   await saveAndClose(dialog);
-  await expectMeta(page, 'Electricity May', 'Bills · Flat');
+  await expectMeta(page, 'Electricity May', 'Electricity · Flat');
 
   dialog = await openEdit(page, 'Electricity May');
   await expect(selected(propertySelect(dialog))).toHaveText('Flat');
   await propertySelect(dialog).selectOption({ label: 'House' });
   await saveAndClose(dialog);
-  await expectMeta(page, 'Electricity May', 'Bills · House');
+  await expectMeta(page, 'Electricity May', 'Electricity · House');
 
   dialog = await openEdit(page, 'Electricity May');
   await expect(selected(propertySelect(dialog))).toHaveText('House');
   await propertySelect(dialog).selectOption({ label: 'No property' });
+  await expect(dialog.locator('.chips .chip[aria-pressed="true"]')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Electricity', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Bills', exact: true }).click();
   await saveAndClose(dialog);
   await expectMeta(page, 'Electricity May', 'Bills');
 });
@@ -263,16 +266,16 @@ test('PASSET-05 split lines have their own property; line 1 takes the single one
   await createProperty(page, 'House');
 
   let dialog = await openQuickAdd(page);
-  await fillTransaction(page, { amount: '100', category: 'Bills', description: 'Insurance' });
   await propertySelect(dialog).selectOption({ label: 'Flat' });
+  await fillTransaction(page, { amount: '100', category: 'Insurance', description: 'Insurance' });
   await dialog.getByRole('button', { name: 'Split into lines' }).click();
   await expect(propertySelect(dialog)).toHaveCount(0);
   await expect(selected(lineSelect(dialog, 1))).toHaveText('Flat');
   await expect(selected(lineSelect(dialog, 2))).toHaveText('No property');
   await expect(lineSelect(dialog, 2).locator('option')).toHaveText(['No property', 'Flat', 'House']);
   await dialog.getByLabel('Line 1 amount').fill('50');
-  await dialog.getByLabel('Line 2 category').selectOption({ label: 'Bills' });
   await lineSelect(dialog, 2).selectOption({ label: 'House' });
+  await dialog.getByLabel('Line 2 category').selectOption({ label: 'Insurance' });
   await dialog.getByLabel('Line 2 amount').fill('30');
   await dialog.getByRole('button', { name: /Add line/ }).click();
   await expect(selected(lineSelect(dialog, 3))).toHaveText('No property');
@@ -290,6 +293,8 @@ test('PASSET-05 split lines have their own property; line 1 takes the single one
   await dialog.getByRole('button', { name: 'Remove line 3' }).click();
   await dialog.getByLabel('Line 2 amount').fill('50');
   await lineSelect(dialog, 2).selectOption({ label: 'No property' });
+  await expect(dialog.getByLabel('Line 2 category').locator('option', { hasText: 'Insurance' })).toHaveCount(0);
+  await dialog.getByLabel('Line 2 category').selectOption({ label: 'Bills' });
   await saveAndClose(dialog);
   await expectMeta(page, 'Insurance', '2 lines · Flat');
 
@@ -308,28 +313,29 @@ test('PASSET-06 a description suggestion fills the category and the property of 
   await startWithModule(page);
   await createProperty(page, 'Flat');
   await createProperty(page, 'House');
-  await addWithProperty(page, { amount: '90', category: 'Bills', description: 'Water bill' }, 'Flat');
-  await addWithProperty(page, { amount: '95', category: 'Bills', description: 'Water bill' }, 'House');
-  await addWithProperty(page, { amount: '60', category: 'Bills', description: 'Gas bill' }, 'Flat');
+  await addWithProperty(page, { amount: '90', category: 'Water', description: 'Water bill' }, 'Flat');
+  await addWithProperty(page, { amount: '95', category: 'Water', description: 'Water bill' }, 'House');
+  await addWithProperty(page, { amount: '60', category: 'Gas', description: 'Gas bill' }, 'Flat');
   await addWithProperty(page, { amount: '15', category: 'Food', description: 'Bread' });
 
-  await addWithProperty(page, { amount: '40', category: 'Bills', description: 'Internet' }, 'Flat');
+  await addWithProperty(page, { amount: '40', category: 'Internet', description: 'Internet' }, 'Flat');
   await addWithProperty(page, { amount: '30', category: 'Food', description: 'Lunch' });
   let dialog = await openQuickAdd(page);
   await dialog.getByLabel('Description').fill('Water bill');
   await page.waitForTimeout(500);
   await expect(dialog.locator('.suggestions')).toHaveCount(0);
   await expect(selected(propertySelect(dialog))).toHaveText('No property');
-  await expect(dialog.getByRole('button', { name: 'Bills', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(dialog.locator('.chips .chip[aria-pressed="true"]')).toHaveCount(0);
   await closeDialog(page);
 
   dialog = await openQuickAdd(page);
   await pickSuggestion(dialog, 'Wat', 'Water bill');
-  await expect(dialog.getByRole('button', { name: 'Bills', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: 'Water', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(selected(propertySelect(dialog))).toHaveText('House');
 
   await pickSuggestion(dialog, 'Ga', 'Gas bill');
   await expect(selected(propertySelect(dialog))).toHaveText('Flat');
+  await expect(dialog.getByRole('button', { name: 'Gas', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   await pickSuggestion(dialog, 'Br', 'Bread');
   await expect(dialog.getByRole('button', { name: 'Food', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -340,12 +346,12 @@ test('PASSET-06 a description suggestion fills the category and the property of 
   await saveAndClose(dialog);
   await openMonth(page);
   await expect(rowMeta(page, 'Water bill')).toHaveCount(3);
-  await expect(rowMeta(page, 'Water bill').first()).toHaveText('Bills · House');
+  await expect(rowMeta(page, 'Water bill').first()).toHaveText('Water · House');
 
   dialog = await openQuickAdd(page);
   await propertySelect(dialog).selectOption({ label: 'Flat' });
   await pickSuggestion(dialog, 'Wat', 'Water bill');
-  await expect(dialog.getByRole('button', { name: 'Bills', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: 'Water', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(selected(propertySelect(dialog))).toHaveText('Flat');
   await expect(dialog.getByLabel('Description')).toBeFocused();
   await closeWithEscape(page);
@@ -355,6 +361,8 @@ test('PASSET-06 a description suggestion fills the category and the property of 
   await propertySelect(dialog).selectOption({ label: 'No property' });
   await pickSuggestion(dialog, 'Wat', 'Water bill');
   await expect(selected(propertySelect(dialog))).toHaveText('No property');
+  await expect(dialog.locator('.chips .chip[aria-pressed="true"]')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Bills', exact: true }).click();
 
   await dialog.getByLabel('Description').fill('Water other');
   await page.keyboard.press('Control+Enter');
@@ -380,7 +388,7 @@ test('PASSET-06 a description suggestion fills the category and the property of 
 test('PASSET-08 an archived property is kept on edit, shown with a suffix and not offered for new choices', async ({ page }) => {
   await startWithModule(page);
   const flat = await createProperty(page, 'Flat');
-  await addWithProperty(page, { amount: '1000', category: 'Housing', description: 'Rent' }, 'Flat');
+  await addWithProperty(page, { amount: '1000', category: 'Rent and service charge', description: 'Rent' }, 'Flat');
   await archiveProperty(page, flat);
 
   let dialog = await openQuickAdd(page);
@@ -389,21 +397,22 @@ test('PASSET-08 an archived property is kept on edit, shown with a suffix and no
   await closeDialog(page);
 
   await openMonth(page);
-  await expectMeta(page, 'Rent', 'Housing · Flat');
+  await expectMeta(page, 'Rent', 'Rent and service charge · Flat');
   dialog = await openEdit(page, 'Rent');
   await expect(selected(propertySelect(dialog))).toHaveText('Flat (handed over)');
   await expect(propertySelect(dialog).locator('option')).toHaveText(['No property', 'Flat (handed over)']);
   await dialog.getByLabel('Amount').fill('1100');
   await saveAndClose(dialog);
   await expect(monthRow(page, 'Rent')).toContainText('1,100.00');
-  await expectMeta(page, 'Rent', 'Housing · Flat');
+  await expectMeta(page, 'Rent', 'Rent and service charge · Flat');
 
   await createProperty(page, 'House');
   dialog = await openQuickAdd(page);
   await expect(propertySelect(dialog).locator('option')).toHaveText(['No property', 'House']);
   await pickSuggestion(dialog, 'Re', 'Rent');
-  await expect(dialog.getByRole('button', { name: 'Housing', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(selected(propertySelect(dialog))).toHaveText('No property');
+  await expect(dialog.locator('.chips .chip[aria-pressed="true"]')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Rent and service charge', exact: true })).toHaveCount(0);
   await closeDialog(page);
 
   dialog = await openEdit(page, 'Rent');
@@ -411,7 +420,7 @@ test('PASSET-08 an archived property is kept on edit, shown with a suffix and no
   await expect(selected(propertySelect(dialog))).toHaveText('Flat (handed over)');
   await propertySelect(dialog).selectOption({ label: 'House' });
   await saveAndClose(dialog);
-  await expectMeta(page, 'Rent', 'Housing · House');
+  await expectMeta(page, 'Rent', 'Rent and service charge · House');
   dialog = await openEdit(page, 'Rent');
   await expect(propertySelect(dialog).locator('option')).toHaveText(['No property', 'House']);
 });
@@ -421,20 +430,20 @@ test('PASSET-10 with the module off the field is hidden, nothing is suggested an
   await startWithModule(page);
   await createProperty(page, 'Flat');
   await createProperty(page, 'House');
-  await addWithProperty(page, { amount: '1000', category: 'Bills', description: 'Rent' }, 'Flat');
+  await addWithProperty(page, { amount: '1000', category: 'Rent and service charge', description: 'Rent' }, 'Flat');
   let dialog = await openQuickAdd(page);
-  await fillTransaction(page, { amount: '100', category: 'Bills', description: 'Insurance' });
   await propertySelect(dialog).selectOption({ label: 'Flat' });
+  await fillTransaction(page, { amount: '100', category: 'Insurance', description: 'Insurance' });
   await dialog.getByRole('button', { name: 'Split into lines' }).click();
   await dialog.getByLabel('Line 1 amount').fill('60');
-  await dialog.getByLabel('Line 2 category').selectOption({ label: 'Bills' });
   await lineSelect(dialog, 2).selectOption({ label: 'House' });
+  await dialog.getByLabel('Line 2 category').selectOption({ label: 'Insurance' });
   await dialog.getByLabel('Line 2 amount').fill('40');
   await saveAndClose(dialog);
 
   await setModule(page, false);
   await openMonth(page);
-  await expectMeta(page, 'Rent', 'Bills');
+  await expectMeta(page, 'Rent', 'Rent and service charge');
   await expectMeta(page, 'Insurance', '2 lines');
 
   dialog = await openEdit(page, 'Rent');
@@ -454,13 +463,16 @@ test('PASSET-10 with the module off the field is hidden, nothing is suggested an
 
   dialog = await openQuickAdd(page);
   await pickSuggestion(dialog, 'Re', 'Rent');
-  await expect(dialog.getByRole('button', { name: 'Bills', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.locator('.chips .chip[aria-pressed="true"]')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Rent and service charge', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Bills', exact: true }).click();
   await dialog.getByLabel('Description').fill('Rent copy');
   await saveAndClose(dialog);
 
   await setModule(page, true);
   await openMonth(page);
-  await expectMeta(page, 'Rent', 'Bills · Flat');
+  await expectMeta(page, 'Rent', 'Rent and service charge · Flat');
+
   await expectMeta(page, 'Insurance', '2 lines · Flat, House');
   await expectMeta(page, 'Rent copy', 'Bills');
   dialog = await openEdit(page, 'Rent');

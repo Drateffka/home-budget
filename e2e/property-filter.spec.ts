@@ -50,7 +50,7 @@ async function categoryId(page: Page, name: string, kind: 'expense' | 'income' =
 }
 
 async function createCategory(page: Page, kind: 'income' | 'expense', name: string, expenseClass: 'operating' | 'capital' | null = null) {
-  return invoke<number>(page, 'create_category', { kind, name, expenseClass });
+  return invoke<number>(page, 'create_category', { kind, name, expenseClass, scope: kind === 'expense' ? 'property' : 'general' });
 }
 
 async function createAccount(page: Page, name: string, currency = 'PLN') {
@@ -199,8 +199,8 @@ async function seedMonth(page: Page, account: number) {
   const flatA = await createProperty(page, 'Flat A');
   const flatB = await createProperty(page, 'Flat B');
   const rent = await createCategory(page, 'income', 'Rent');
-  const bills = await categoryId(page, 'Bills');
-  const housing = await categoryId(page, 'Housing');
+  const bills = await categoryId(page, 'Water');
+  const housing = await categoryId(page, 'Heating');
   const food = await categoryId(page, 'Food');
   const savings = await createAccount(page, 'Savings');
   await record(page, 'income', account, day(0, 1), 'Tenant rent', [[200_000, rent, flatA]]);
@@ -246,7 +246,7 @@ test('PFLT-02 the month view shows only the property lines: split parts, day tot
   await choose(page, 'Flat B');
   await expect.poll(() => monthRows(page)).toEqual(
     sorted([
-      { title: 'Water bill', line: 'Bills · Flat B', amount: '−PLN 300.00', notes: [] },
+      { title: 'Water bill', line: 'Water · Flat B', amount: '−PLN 300.00', notes: [] },
       { title: 'Utilities', line: '3 lines · Flat A, Flat B', amount: '−PLN 80.00', notes: ['part of PLN 230.00'] },
     ]),
   );
@@ -263,7 +263,7 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
   const flatB = await createProperty(page, 'Flat B');
   const rent = await createCategory(page, 'income', 'Rent');
   const renovation = await createCategory(page, 'expense', 'Renovation', 'capital');
-  const bills = await categoryId(page, 'Bills');
+  const bills = await categoryId(page, 'Water');
   const food = await categoryId(page, 'Food');
   const salary = await categoryId(page, 'Salary', 'income');
   const savings = await createAccount(page, 'Savings');
@@ -289,6 +289,21 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
   expect((await dashboardCards(page))[3]?.[0]).toBe('Net worth');
   await expect(page.getByRole('heading', { name: 'Net worth at month end', exact: true })).toBeVisible();
   const kpiBefore = normalise(await page.locator('header').innerText());
+  expect(await categoryList(page)).toEqual([
+    ['Properties', 'PLN 1,920', '87%'],
+    ['Food', 'PLN 280', '13%'],
+  ]);
+  const propertiesMonths = Array<number>(monthIndex + 1).fill(0);
+  const foodMonths = Array<number>(monthIndex + 1).fill(0);
+  propertiesMonths[0] += 300;
+  propertiesMonths[monthIndex] += 1_620;
+  foodMonths[0] += 200;
+  foodMonths[monthIndex] += 80;
+  const wholeHeat = (values: number[]) => values.map((value) => (value ? value.toLocaleString('en-GB') : '–'));
+  expect(await heatRows(page)).toEqual([
+    ['Properties', ...wholeHeat(propertiesMonths)],
+    ['Food', ...wholeHeat(foodMonths)],
+  ]);
 
   await choose(page, 'Flat A');
   await expect.poll(() => dashboardCards(page)).toEqual([
@@ -310,7 +325,7 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
 
   expect(await categoryList(page)).toEqual([
     ['Renovation', 'PLN 1,000', '70%'],
-    ['Bills', 'PLN 420', '30%'],
+    ['Water', 'PLN 420', '30%'],
   ]);
   const renovationMonths = Array<number>(monthIndex + 1).fill(0);
   const billsMonths = Array<number>(monthIndex + 1).fill(0);
@@ -320,7 +335,7 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
   const heat = (values: number[]) => values.map((value) => (value ? value.toLocaleString('en-GB') : '–'));
   expect(await heatRows(page)).toEqual([
     ['Renovation', ...heat(renovationMonths)],
-    ['Bills', ...heat(billsMonths)],
+    ['Water', ...heat(billsMonths)],
   ]);
 
   const monthly = page.locator('section', { has: page.getByRole('heading', { name: 'Income and expenses by month', exact: true }) });
@@ -334,7 +349,8 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
     [`Expenses ${year}`, 'PLN 500', 'PLN 500 / month on average'],
     ['Balance of the year', '−PLN 500', 'margin –'],
   ]);
-  expect(await categoryList(page)).toEqual([['Bills', 'PLN 500', '100%']]);
+  expect(await categoryList(page)).toEqual([['Water', 'PLN 500', '100%']]);
+
 
   await clearButton(page).click();
   await expect.poll(() => dashboardCards(page).then((cards) => cards.length)).toBe(4);
