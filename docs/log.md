@@ -1014,3 +1014,10 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Owner decisions: "OK, got it" on the Bills page acknowledges missing bills and unusual amounts alike (they come back only as a new problem); a search with no results falls back step by step (month, then the whole year, then all years); delete confirmations use the neutral "Czy na pewno chcesz usunąć ...?" without the undo sentence; the value increase is offered for own-use properties too.
 - Tester decisions where the owner offered a choice: the month view is renamed "Transakcje" / "Transactions" (it also lists transfers); the whole-year view is a state of the Transactions page only, other pages keep a single month.
 - Work order, one batch at a time with E2E once per batch: A UI polish (TST-032, 037, 038, 039, 041, BBB-092, 093); B properties (TST-033, 040, BBB-094); C bills (TST-034, 035, 036, BBB-090, 091); D transactions view (BBB-095, 096); full slim suite at the end. Questions that block a ticket go to "Open questions for the owner" in docs/backlog.md.
+
+## 2026-11-29 (tester: retest of batch A, round 2)
+
+- Batch A: TST-037 (da37b98), TST-038 (2e87a6e), TST-032 (c8a654d), TST-039 (f3cb652), TST-041 (ab071e1), BBB-093 (ee50453), BBB-092 (44b7019), tests 0052021; debug exe of 21:26 (newer than the changed sources, unchanged during the run). `npm run check` 0/0, `cargo test` 198/198.
+- E2E: transactions 11/11, undo 8/8, layout 8/8, smoke 3/3, asset-field 7/7, property-categories 4/4, bill-schedules 3/3, data 4/4.
+- Object names in confirmations are rendered as text in `<strong>` (no raw HTML). TST-032: "never disappears" not reproduced for success toasts; the stack now stays under the dialog with its timers; error toasts stay until closed by design. The owner checks it in the manual test.
+- TST-032, 037, 038, 039, 041, BBB-092, 093 -> Done.
