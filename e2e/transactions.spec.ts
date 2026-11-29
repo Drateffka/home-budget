@@ -57,20 +57,27 @@ test('TX-06 quick add validation: amount mask, missing category and split lines 
   await expect(page.getByText('No transactions this month')).toBeVisible();
 });
 
-test('TX-08 keyboard only: Ctrl+Enter keeps the dialog, Enter saves and closes', async ({ page }) => {
+test('TX-08 keyboard only: the dialog opens in the description, fields run description, category, account, amount, repeat; Ctrl+Enter keeps the dialog, Enter saves and closes (BBB-093)', async ({ page }) => {
   await startWithAccount(page);
   await page.keyboard.press('n');
   const dialog = quickAdd(page);
   await expect(dialog).toBeVisible();
-  await page.keyboard.type('20');
+  const description = dialog.getByLabel('Description');
+  await expect(description).toBeFocused();
+  const tops = await Promise.all(
+    [description, dialog.locator('.chips'), dialog.getByLabel('From account'), dialog.getByLabel('Amount'), dialog.getByLabel('Repeat')].map(async (field) => (await field.boundingBox())!.y),
+  );
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  await page.keyboard.type('First');
   await dialog.getByRole('button', { name: 'Food', exact: true }).click();
-  await dialog.getByLabel('Description').fill('First');
+  await dialog.getByLabel('Amount').fill('20');
   await page.keyboard.press('Control+Enter');
   await expect(dialog.getByLabel('Amount')).toHaveValue('');
-  await expect(dialog.getByLabel('Amount')).toBeFocused();
-  await page.keyboard.type('30');
+  await expect(description).toHaveValue('');
+  await expect(description).toBeFocused();
+  await page.keyboard.type('Second');
   await dialog.getByRole('button', { name: 'Food', exact: true }).click();
-  await dialog.getByLabel('Description').fill('Second');
+  await dialog.getByLabel('Amount').fill('30');
   await page.keyboard.press('Enter');
   await expect(dialog).toBeHidden();
   await goTo(page, 'Month');
@@ -84,7 +91,7 @@ test('TX-16 delete a transaction restores the balance', async ({ page }) => {
   await goTo(page, 'Month');
   await page.getByRole('button', { name: /To delete/ }).click();
   await quickAdd(page).getByRole('button', { name: 'Delete' }).click();
-  await acceptConfirm(page, { title: 'Delete the transaction?', message: 'Delete for sure? You can undo it for a few seconds.', button: 'Delete' });
+  await acceptConfirm(page, { title: 'Delete this transaction?', button: 'Delete' });
   await expect(page.getByText('No transactions this month')).toBeVisible();
   await expect(kpi(page, 'Net worth')).toContainText('1,000');
 });
@@ -169,8 +176,8 @@ function accountCard(page: Page, name: string) {
   return page.locator('.card.account').filter({ has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
 }
 
-const deleteSpareConfirm = { title: 'Delete the account?', message: 'Delete the account Spare? You can undo it for a few seconds.', button: 'Delete' };
-const archivePkoConfirm = { title: 'Archive the account?', message: /^PKO has a balance of .*900\.00.*\. Archive anyway\? Archived accounts still count in history but are hidden from lists\.$/, button: 'Archive' };
+const deleteSpareConfirm = { title: 'Delete the account Spare?', button: 'Delete' };
+const archivePkoConfirm = { title: 'Archive the account PKO?', message: /^Balance: .*900\.00.*\. The account stays in the history but is hidden from lists\.$/, button: 'Archive' };
 
 test('ACC-22 account lifecycle: an unused account is deleted, a zero balance archives without asking, a balance asks first; archived accounts restore (BBB-028)', async ({ page }) => {
   await startWithAccount(page, { name: 'PKO', balance: '1000' });

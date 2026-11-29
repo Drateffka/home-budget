@@ -22,9 +22,9 @@ async function nextMonth(page: Page) {
   await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(title);
 }
 
-const copyConfirm = { title: 'Overwrite the plan?', message: /^Replace the plan for .+ with the plan from .+\?$/, button: 'Overwrite' };
-const averagesConfirm = { title: 'Overwrite the plan?', message: /^Replace the plan for .+ with values from the averages\?$/, button: 'Overwrite' };
-const restoreConfirm = { title: 'Restore the backup?', message: /^Restore backup .+\? Current data will be saved as a separate backup first\.$/, button: 'Restore' };
+const copyConfirm = { title: /^Overwrite the plan for .+\?$/, message: /^It will be replaced with the plan from .+\.$/, button: 'Overwrite' };
+const averagesConfirm = { title: /^Overwrite the plan for .+\?$/, message: 'It will be replaced with values from the averages.', button: 'Overwrite' };
+const restoreConfirm = { title: /^Restore the backup .+\?$/, message: 'Current data will be saved as a separate backup first.', button: 'Restore' };
 
 test('CAT-07 merge moves transactions and archives the source; a category with only a plan offers archive and merge, not delete', async ({ page }) => {
   await startWithAccount(page);
@@ -40,7 +40,7 @@ test('CAT-07 merge moves transactions and archives the source; a category with o
 
   await page.getByRole('button', { name: 'Merge into…: Gifts', exact: true }).click();
   await page.getByRole('combobox', { name: 'Merge into…: Gifts', exact: true }).selectOption({ label: 'Other' });
-  await acceptConfirm(page, { title: 'Merge the categories?', message: 'Move all transactions from "Gifts" to "Other" and archive "Gifts"?', button: 'Merge' });
+  await acceptConfirm(page, { title: 'Merge Gifts into Other?', message: 'Its transactions move to Other and Gifts is archived.', button: 'Merge' });
   await expect(page.locator('.cat.archived', { hasText: 'Gifts' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Archive: Food', exact: true }).click();

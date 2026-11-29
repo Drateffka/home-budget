@@ -4,8 +4,8 @@ import type { App } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 import { acceptConfirm, addTransaction, cancelConfirm, confirmation, createAccount, goTo, openFinanceSettings, kpi, profileFolder, quickAdd, startWithAccount } from './helpers';
 
-const deleteTransactionConfirm = { title: 'Delete the transaction?', message: 'Delete for sure? You can undo it for a few seconds.', button: 'Delete' };
-const deleteSpareConfirm = { title: 'Delete the account?', message: 'Delete the account Spare? You can undo it for a few seconds.', button: 'Delete' };
+const deleteTransactionConfirm = { title: 'Delete this transaction?', button: 'Delete' };
+const deleteSpareConfirm = { title: 'Delete the account Spare?', button: 'Delete' };
 
 function statusToast(page: Page, text: string) {
   return page.getByRole('status').filter({ hasText: text });
@@ -186,7 +186,7 @@ test('CONF-01 the confirmation is an in-app modal alertdialog: named, focus kept
   await expect(dialog).toHaveCount(1);
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
   await expect(dialog).toHaveAccessibleName(deleteTransactionConfirm.title);
-  await expect(dialog).toHaveAccessibleDescription(deleteTransactionConfirm.message);
+  await expect(dialog).toHaveAccessibleDescription('');
   await expect(dialog.getByRole('button')).toHaveText(['Cancel', 'Delete']);
   await expect(confirmButton(page, 'Delete')).toHaveClass(/\bdanger\b/);
 
@@ -271,7 +271,7 @@ test('CONF-09 deleting a recurring transaction asks with its own message; Cancel
   await openFinanceSettings(page);
   const rule = page.locator('.rule', { hasText: 'Rent' });
   await expect(rule).toBeVisible();
-  const expected = { title: 'Delete the recurring transaction?', message: 'Transactions already added stay; no new ones are created. This cannot be undone.', button: 'Delete' };
+  const expected = { title: 'Delete the recurring transaction Rent?', message: 'Transactions already added stay; no new ones are created. This cannot be undone.', button: 'Delete' };
   await page.getByRole('button', { name: 'Delete: Rent', exact: true }).click();
   await cancelConfirm(page, expected);
   await expect(rule).toBeVisible();
@@ -296,7 +296,7 @@ test('GEN-12 success toasts close by themselves; an error toast stays until it i
   const folder = profileFolder(app, 'backups');
   for (const name of readdirSync(folder)) rmSync(`${folder}/${name}`);
   await page.locator('.backup').first().getByRole('button', { name: 'Restore' }).click();
-  await acceptConfirm(page, { title: 'Restore the backup?', message: /^Restore backup .+\? Current data will be saved as a separate backup first\.$/, button: 'Restore' });
+  await acceptConfirm(page, { title: /^Restore the backup .+\?$/, message: 'Current data will be saved as a separate backup first.', button: 'Restore' });
   const error = page.getByRole('alert').filter({ hasText: 'Not found.' });
   await expect(error).toBeVisible();
   await expect(error).not.toContainText('Something went wrong');
@@ -306,7 +306,7 @@ test('GEN-12 success toasts close by themselves; an error toast stays until it i
   await expect(error).toHaveCount(0);
 });
 
-test('GEN-15 toasts raised while the quick-add dialog is open never cover its Save, Add another or Close (BBB-071)', async ({ app }) => {
+test('GEN-15 toasts raised while the quick-add dialog is open sit under it and never cover its Save, Add another or Close (BBB-071, TST-032)', async ({ app }) => {
   const page = app.page;
   await startWithAccount(page);
   await backupThenRemoveItsFile(app);
@@ -320,14 +320,14 @@ test('GEN-15 toasts raised while the quick-add dialog is open never cover its Sa
   for (let count = 1; count <= 3; count++) {
     await page.locator('.backup button').first().evaluate((button: HTMLButtonElement) => button.click());
     await expect(confirmation(page)).toBeVisible();
-    await acceptConfirm(page, { title: 'Restore the backup?', button: 'Restore' });
+    await acceptConfirm(page, { title: /^Restore the backup .+\?$/, button: 'Restore' });
     await expect(errors).toHaveCount(count);
     await expect(dialog).toBeVisible();
   }
   const dialogBox = (await dialog.boundingBox())!;
   for (let i = 0; i < 3; i++) {
     const toastBox = (await errors.nth(i).boundingBox())!;
-    expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(dialogBox.y + 0.5);
+    expect(toastBox.y).toBeGreaterThanOrEqual(dialogBox.y + dialogBox.height - 0.5);
   }
 
   const buttons = [

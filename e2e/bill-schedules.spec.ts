@@ -18,7 +18,7 @@ const texts = {
     add: 'Expect this bill',
     newTitle: 'Expect this bill',
     editTitle: 'Edit bill',
-    columns: (month: string) => ['Bill', 'Expected amount', `Status, ${month}`, 'Actions'],
+    columns: ['Bill', 'Expected amount', 'Status', 'Actions'],
     category: 'Category',
     grace: 'Grace days',
     graceHint: 'How many days after the due day to wait before the bill counts as missing.',
@@ -42,7 +42,8 @@ const texts = {
     saved: 'Bill saved.',
     deleted: (name: string) => `Bill removed: ${name}.`,
     ended: (name: string, date: string) => `Bill ended: ${name}, last day ${date}.`,
-    endConfirm: (name: string) => `End the bill “${name}”? It will no longer be expected from tomorrow; earlier periods stay in the history.`,
+    endConfirm: (name: string) => `End the bill ${name}?`,
+    endConfirmMessage: 'It will no longer be expected from tomorrow; earlier periods stay in the history.',
     undo: 'Undo',
     restored: 'Restored.',
     exists: 'This property already has a bill in this category for this period. Edit it or start in a later month.',
@@ -63,7 +64,7 @@ const texts = {
     add: 'Oczekuj tego rachunku',
     newTitle: 'Oczekuj tego rachunku',
     editTitle: 'Zmień rachunek',
-    columns: (month: string) => ['Rachunek', 'Oczekiwana kwota', `Stan, ${month}`, 'Akcje'],
+    columns: ['Rachunek', 'Oczekiwana kwota', 'Stan', 'Akcje'],
     category: 'Kategoria',
     grace: 'Dni tolerancji',
     graceHint: 'Ile dni po terminie poczekać, zanim rachunek zostanie uznany za brakujący.',
@@ -87,7 +88,8 @@ const texts = {
     saved: 'Zapisano rachunek.',
     deleted: (name: string) => `Usunięto rachunek: ${name}.`,
     ended: (name: string, date: string) => `Zakończono rachunek: ${name}, ostatni dzień ${date}.`,
-    endConfirm: (name: string) => `Zakończyć rachunek „${name}”? Od jutra nie będzie już oczekiwany, wcześniejsze okresy zostaną w historii.`,
+    endConfirm: (name: string) => `Czy na pewno chcesz zakończyć rachunek ${name}?`,
+    endConfirmMessage: 'Od jutra nie będzie już oczekiwany, wcześniejsze okresy zostaną w historii.',
     undo: 'Cofnij',
     restored: 'Przywrócono.',
     exists: 'Ta nieruchomość ma już rachunek w tej kategorii w tym okresie. Zmień istniejący albo zacznij od późniejszego miesiąca.',
@@ -405,7 +407,7 @@ test('BILL-04 a fixed amount, due day 31 and a later first period; rows sorted b
   ];
   await expect.poll(() => billRows(page)).toEqual(rows);
   const columns = await billsCard(page).getByRole('columnheader').allTextContents();
-  expect(columns.map((c) => c.trim())).toEqual(en.columns(monthLabel(0)));
+  expect(columns.map((c) => c.trim())).toEqual(en.columns);
 
   const stored = await schedules(page, flat);
   expect(stored.map((s) => [s.category_name, s.frequency, s.due_day, s.grace_days, s.expected_amount, s.active_from, s.active_to])).toEqual([
@@ -467,13 +469,13 @@ test('BILL-08 a schedule with a due date before today is ended after a confirm a
   expect((await schedules(page, flat))[0].in_use).toBe(true);
 
   await billsCard(page).getByRole('button', { name: en.remove('Gas'), exact: true }).click();
-  await cancelConfirm(page, { title: 'End the bill?', message: en.endConfirm('Gas'), button: 'End' });
+  await cancelConfirm(page, { title: en.endConfirm('Gas'), message: en.endConfirmMessage, button: 'End' });
   await expect.poll(() => billRows(page).then((rows) => rows.map((r) => r[0]))).toEqual(['Gas']);
   expect((await schedules(page, flat))[0].active_to).toBeNull();
   await expect(page.getByRole('status').filter({ hasText: /Bill ended|Bill removed/ })).toHaveCount(0);
 
   await billsCard(page).getByRole('button', { name: en.remove('Gas'), exact: true }).click();
-  await acceptConfirm(page, { title: 'End the bill?', message: en.endConfirm('Gas'), button: 'End' });
+  await acceptConfirm(page, { title: en.endConfirm('Gas'), message: en.endConfirmMessage, button: 'End' });
   const toast = statusToast(page, en.ended('Gas', dateText(today)));
   await expect(toast).toBeVisible();
   await expect(toast.getByRole('button', { name: en.undo, exact: true })).toHaveCount(0);

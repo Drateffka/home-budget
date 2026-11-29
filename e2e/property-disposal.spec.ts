@@ -34,8 +34,9 @@ const texts = {
     sold: (name: string) => `Sold: ${name}.`,
     handedOver: (name: string) => `Handed over: ${name}.`,
     undone: (name: string) => `Undone: ${name}. The property is back on the list.`,
-    undoSaleConfirm: (name: string) => `Undo the sale of "${name}"? The sale transaction is deleted and the property returns to the list.`,
-    undoHandOverConfirm: (name: string) => `Undo the hand-over of "${name}"? The property returns to the list.`,
+    undoSaleConfirm: (name: string) => `Undo the sale of ${name}?`,
+    undoSaleConfirmMessage: 'The sale transaction will be deleted.',
+    undoLabel: 'Undo',
     soldStatus: (date: string, price: string) => `sold on ${date} for ${price}`,
     handedOverStatus: (date: string) => `handed over on ${date}`,
     detailSold: (date: string, price: string) => `Sold on ${date} for ${price}`,
@@ -82,8 +83,9 @@ const texts = {
     sold: (name: string) => `Sprzedano: ${name}.`,
     handedOver: (name: string) => `Przekazano: ${name}.`,
     undone: (name: string) => `Cofnięto: ${name}. Nieruchomość wróciła na listę.`,
-    undoSaleConfirm: (name: string) => `Cofnąć sprzedaż „${name}”? Transakcja sprzedaży zostanie usunięta, a nieruchomość wróci na listę.`,
-    undoHandOverConfirm: (name: string) => `Cofnąć przekazanie „${name}”? Nieruchomość wróci na listę.`,
+    undoSaleConfirm: (name: string) => `Czy na pewno chcesz cofnąć sprzedaż nieruchomości ${name}?`,
+    undoSaleConfirmMessage: 'Transakcja sprzedaży zostanie usunięta.',
+    undoLabel: 'Cofnij',
     soldStatus: (date: string, price: string) => `sprzedana ${date} za ${price}`,
     handedOverStatus: (date: string) => `przekazana ${date}`,
     detailSold: (date: string, price: string) => `Sprzedana ${date} za ${price}`,
@@ -341,7 +343,7 @@ function toast(page: Page, text: string) {
 }
 
 function undoSaleConfirm(name: string, language: Language = 'en') {
-  return { title: language === 'pl' ? 'Cofnąć sprzedaż?' : 'Undo the sale?', message: texts[language].undoSaleConfirm(name), button: language === 'pl' ? 'Cofnij' : 'Undo' };
+  return { title: texts[language].undoSaleConfirm(name), message: texts[language].undoSaleConfirmMessage, button: texts[language].undoLabel };
 }
 
 function sellDialog(page: Page, language: Language = 'en') {

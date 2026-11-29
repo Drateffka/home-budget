@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type App } from './fixtures';
-import { addTransaction, fillTransaction, goTo, isoDate, kpi, lastProfile, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
+import { acceptConfirm, addTransaction, cancelConfirm, confirmation, fillTransaction, goTo, isoDate, kpi, lastProfile, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
@@ -203,6 +203,37 @@ test('PCAT-03 a fresh profile has the Properties group row and the ten property 
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.cat.group .name')).toHaveText('Properties');
   await expect(dialog.locator('.cats .cat .name')).toHaveText(propertyDefaults);
+});
+
+test('PCAT-06 "Edit categories" in Quick add opens the matching editor; with typed data it asks to discard first and Cancel keeps the form (BBB-092)', async ({ page }) => {
+  await startWithAccount(page);
+  await setModule(page, true);
+  await createProperty(page, 'Flat');
+  await goTo(page, 'Month');
+  const dialog = quickAdd(page);
+  const discardConfirm = { title: 'Are you sure you want to discard what you entered and open the category editor?', button: 'Discard' };
+
+  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
+  await dialog.getByRole('button', { name: 'Edit categories', exact: true }).click();
+  await expect(confirmation(page)).toHaveCount(0);
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { level: 2, name: 'Categories', exact: true })).toBeFocused();
+
+  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
+  await dialog.getByRole('combobox', { name: /^Property/ }).selectOption({ label: 'Flat' });
+  await dialog.getByLabel('Description').fill('Boiler');
+  await dialog.getByRole('button', { name: 'Edit categories', exact: true }).click();
+  await cancelConfirm(page, discardConfirm);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('Description')).toHaveValue('Boiler');
+  await expect(dialog.getByRole('combobox', { name: /^Property/ }).locator('option:checked')).toHaveText('Flat');
+
+  await dialog.getByRole('button', { name: 'Edit categories', exact: true }).click();
+  await acceptConfirm(page, discardConfirm);
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('heading', { level: 2, name: 'Property categories', exact: true })).toBeFocused();
+  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
+  await expect(dialog.getByLabel('Description')).toHaveValue('');
 });
 
 test('PCAT-04 an existing version 7 profile opens after the update: a before-0008 backup is written and a property line on a general category moves to the property category of the same name, money unchanged (BBB-086)', async ({ app }) => {
