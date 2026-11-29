@@ -108,7 +108,7 @@ export async function openProfile(id: string) {
 }
 
 function toastDailyBackup(backup: DailyBackup) {
-  if (backup.status === 'fallback') toast.warning(t('backup.fallback', { custom: backup.custom, used: backup.used }));
+  if (backup.status === 'moved') toast.warning(t('backup.moved', { custom: backup.custom, used: backup.used }));
   if (backup.status === 'error') toast.error(t('backup.daily_failed', { error: backup.code }));
 }
 

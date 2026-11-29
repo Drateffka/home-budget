@@ -1,5 +1,5 @@
 use crate::commands::{Db, Res, err, read_settings, with_conn, with_db};
-use crate::{db, profiles};
+use crate::db;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -10,7 +10,6 @@ use tauri_plugin_opener::OpenerExt;
 const BACKUP_PREFIX: &str = "backup-";
 const DEFAULT_KEEP: usize = 30;
 pub const BACKUP_DIR_KEY: &str = "backup_dir";
-const WRITE_PROBE: &str = ".bbb-write-test";
 
 pub fn folder_in(root: &Path, profile: &str, name: &str) -> PathBuf {
     root.join("Bad Boy Budget").join(name).join(profile)
@@ -29,73 +28,24 @@ pub fn app_folder(app: &AppHandle, profile: &str, name: &str) -> Res<PathBuf> {
     Ok(dir)
 }
 
-pub fn custom_backup_dir(conn: &Connection) -> Option<PathBuf> {
-    read_settings(conn).ok()?.get(BACKUP_DIR_KEY).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).map(PathBuf::from)
-}
-
-pub fn backup_target(root: &Path, profile: &str, custom: Option<&Path>) -> PathBuf {
-    custom.map(|c| c.join(profile)).unwrap_or_else(|| folder_in(root, profile, "backups"))
-}
-
-pub fn backup_folder_in(root: &Path, profile: &str, conn: &Connection) -> Res<PathBuf> {
-    let dir = backup_target(root, profile, custom_backup_dir(conn).as_deref());
+pub fn backup_folder_in(root: &Path, profile: &str) -> Res<PathBuf> {
+    let dir = folder_in(root, profile, "backups");
     fs::create_dir_all(&dir).map_err(err)?;
     Ok(dir)
 }
 
-pub fn ensure_writable(dir: &Path) -> Res<()> {
-    let refused = |_| "backup_folder_not_writable".to_string();
-    fs::create_dir_all(dir).map_err(refused)?;
-    let probe = dir.join(WRITE_PROBE);
-    fs::write(&probe, b"").map_err(refused)?;
-    fs::remove_file(&probe).map_err(refused)
-}
-
-pub fn copy_backups(from: &Path, to: &Path) -> Res<usize> {
-    if from == to {
-        return Ok(0);
+pub fn take_custom_backup_dir(conn: &Connection) -> Res<Option<String>> {
+    let stored = read_settings(conn).map_err(err)?.get(BACKUP_DIR_KEY).map(|v| v.trim().to_string());
+    if stored.is_some() {
+        conn.execute("DELETE FROM settings WHERE key = ?1", params![BACKUP_DIR_KEY]).map_err(err)?;
     }
-    let mut copied = 0;
-    for file in backup_files(from) {
-        let Some(name) = file.file_name() else { continue };
-        let target = to.join(name);
-        if !target.exists() {
-            fs::copy(&file, &target).map_err(err)?;
-            copied += 1;
-        }
-    }
-    Ok(copied)
-}
-
-pub fn change_backup_folder(conn: &Connection, root: &Path, profile: &str, folder: Option<&Path>, copy_existing: bool) -> Res<usize> {
-    let current = backup_folder_in(root, profile, conn)?;
-    if folder.is_some_and(|f| !f.is_absolute()) {
-        return Err("backup_folder_not_writable".into());
-    }
-    let target = backup_target(root, profile, folder);
-    ensure_writable(&target)?;
-    let copied = if copy_existing { copy_backups(&current, &target)? } else { 0 };
-    store_backup_dir(conn, folder)?;
-    Ok(copied)
-}
-
-fn store_backup_dir(conn: &Connection, folder: Option<&Path>) -> Res<()> {
-    match folder {
-        Some(path) => conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![BACKUP_DIR_KEY, path.to_string_lossy()],
-        ),
-        None => conn.execute("DELETE FROM settings WHERE key = ?1", params![BACKUP_DIR_KEY]),
-    }
-    .map_err(err)?;
-    Ok(())
+    Ok(stored.filter(|v| !v.is_empty()))
 }
 
 fn active_backup_folder(app: &AppHandle, state: &State<Db>) -> Res<PathBuf> {
     let root = files_root(app)?;
-    let guard = state.active.lock().map_err(err)?;
-    let active = guard.as_ref().ok_or("no_profile")?;
-    backup_folder_in(&root, &active.id, &active.conn)
+    let id = state.active.lock().map_err(err)?.as_ref().map(|a| a.id.clone()).ok_or("no_profile")?;
+    backup_folder_in(&root, &id)
 }
 
 fn active_folder(app: &AppHandle, state: &State<Db>, name: &str) -> Res<PathBuf> {
@@ -147,7 +97,7 @@ pub fn write_backup(conn: &Connection, dir: &Path, suffix: &str) -> Res<PathBuf>
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum DailyBackup {
     Ok,
-    Fallback { custom: String, used: String },
+    Moved { custom: String, used: String },
     Error { code: String },
 }
 
@@ -166,23 +116,18 @@ pub fn daily_backup_in(root: &Path, profile: &str, conn: &Connection) -> DailyBa
     let prepared = conn
         .query_row("SELECT date('now', 'localtime'), (SELECT COUNT(*) FROM accounts)", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
         .map_err(err);
-    let today = match prepared {
-        Ok((_, 0)) => return DailyBackup::Ok,
-        Ok((today, _)) => today,
-        Err(code) => return DailyBackup::Error { code },
+    let used = folder_in(root, profile, "backups");
+    let backed_up = match prepared {
+        Ok((_, 0)) => Ok(()),
+        Ok((today, _)) => backup_once_today(conn, &used, &today),
+        Err(code) => Err(code),
     };
-    let default = folder_in(root, profile, "backups");
-    let Some(custom) = custom_backup_dir(conn).map(|c| c.join(profile)) else {
-        return match backup_once_today(conn, &default, &today) {
-            Ok(()) => DailyBackup::Ok,
-            Err(code) => DailyBackup::Error { code },
-        };
-    };
-    if backup_once_today(conn, &custom, &today).is_ok() {
-        return DailyBackup::Ok;
+    if let Err(code) = backed_up {
+        return DailyBackup::Error { code };
     }
-    match backup_once_today(conn, &default, &today) {
-        Ok(()) => DailyBackup::Fallback { custom: custom.to_string_lossy().into_owned(), used: default.to_string_lossy().into_owned() },
+    match take_custom_backup_dir(conn) {
+        Ok(Some(custom)) => DailyBackup::Moved { custom: Path::new(&custom).join(profile).to_string_lossy().into_owned(), used: used.to_string_lossy().into_owned() },
+        Ok(None) => DailyBackup::Ok,
         Err(code) => DailyBackup::Error { code },
     }
 }
@@ -222,7 +167,7 @@ pub fn list_backups(app: AppHandle, state: State<Db>) -> Res<Vec<BackupFile>> {
 pub fn restore_backup(app: AppHandle, state: State<Db>, name: String) -> Res<()> {
     let mut guard = state.active.lock().map_err(err)?;
     let active = guard.as_mut().ok_or("no_profile")?;
-    let dir = backup_folder_in(&files_root(&app)?, &active.id, &active.conn)?;
+    let dir = backup_folder_in(&files_root(&app)?, &active.id)?;
     let source = dir.join(&name);
     if name.contains(['/', '\\']) || !is_backup_name(&name) || !source.is_file() {
         return Err("not_found".into());
@@ -234,14 +179,13 @@ pub fn restore_backup(app: AppHandle, state: State<Db>, name: String) -> Res<()>
 
 pub fn restore_file(conn: &mut Connection, path: &Path, source: &Path, dir: &Path) -> Res<()> {
     write_backup(conn, dir, "-before-restore")?;
-    let folder = custom_backup_dir(conn);
     *conn = Connection::open_in_memory().map_err(err)?;
     for suffix in ["-wal", "-shm"] {
         let _ = fs::remove_file(PathBuf::from(format!("{}{suffix}", path.to_string_lossy())));
     }
     fs::copy(source, path).map_err(err)?;
     *conn = db::open(path).map_err(err)?;
-    store_backup_dir(conn, folder.as_deref())
+    take_custom_backup_dir(conn).map(|_| ())
 }
 
 #[tauri::command]
@@ -253,46 +197,9 @@ pub fn open_folder(app: AppHandle, state: State<Db>, name: String) -> Res<()> {
     app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(err)
 }
 
-#[derive(Serialize)]
-pub struct BackupFolder {
-    path: String,
-    custom: bool,
-    available: bool,
-}
-
 #[tauri::command]
-pub fn backup_folder(app: AppHandle, state: State<Db>) -> Res<BackupFolder> {
-    let root = files_root(&app)?;
-    let guard = state.active.lock().map_err(err)?;
-    let active = guard.as_ref().ok_or("no_profile")?;
-    let custom = custom_backup_dir(&active.conn);
-    let target = backup_target(&root, &active.id, custom.as_deref());
-    let available = ensure_writable(&target).is_ok();
-    Ok(BackupFolder { path: target.to_string_lossy().into_owned(), custom: custom.is_some(), available })
-}
-
-#[tauri::command]
-pub async fn pick_backup_folder(app: AppHandle, state: State<'_, Db>) -> Res<Option<String>> {
-    let path = match profiles::e2e_dialog_path() {
-        Some(path) => Some(path),
-        None => {
-            let current = match with_conn(&state, |conn| Ok(custom_backup_dir(conn)))? {
-                Some(custom) => custom,
-                None => active_backup_folder(&app, &state)?,
-            };
-            profiles::folder_dialog(&app, current)?
-        }
-    };
-    Ok(path.map(|p| p.to_string_lossy().into_owned()))
-}
-
-#[tauri::command]
-pub fn set_backup_folder(app: AppHandle, state: State<Db>, path: Option<String>, copy_existing: bool) -> Res<usize> {
-    let root = files_root(&app)?;
-    let guard = state.active.lock().map_err(err)?;
-    let active = guard.as_ref().ok_or("no_profile")?;
-    let folder = path.map(|p| PathBuf::from(p.trim())).filter(|p| !p.as_os_str().is_empty());
-    change_backup_folder(&active.conn, &root, &active.id, folder.as_deref(), copy_existing)
+pub fn backup_folder(app: AppHandle, state: State<Db>) -> Res<String> {
+    Ok(active_backup_folder(&app, &state)?.to_string_lossy().into_owned())
 }
 
 fn csv_field(value: &str, separator: char) -> String {
@@ -444,41 +351,77 @@ mod tests {
         conn.execute("INSERT INTO accounts (name, type, currency, opening_date) VALUES ('PKO', 'current', 'PLN', '2026-01-01')", []).unwrap();
     }
 
+    fn store_custom_folder(conn: &Connection, folder: &Path) {
+        conn.execute("INSERT INTO settings (key, value) VALUES (?1, ?2)", params![BACKUP_DIR_KEY, folder.to_string_lossy()]).unwrap();
+    }
+
+    fn stored_custom_folder(conn: &Connection) -> Option<String> {
+        read_settings(conn).unwrap().get(BACKUP_DIR_KEY).cloned()
+    }
+
     #[test]
-    fn daily_backup_uses_an_available_custom_folder() {
+    fn daily_backup_always_goes_to_the_default_folder_once_a_day() {
         let root = temp_root("daily-ok");
         let conn = profile_conn(&root);
         with_account(&conn);
-        let custom = root.join("OneDrive");
-        change_backup_folder(&conn, &root, "anna-1", Some(&custom), false).unwrap();
+        let default = folder_in(&root, "anna-1", "backups");
         assert_eq!(daily_backup_in(&root, "anna-1", &conn), DailyBackup::Ok);
-        assert_eq!(backup_files(&custom.join("anna-1")).len(), 1);
-        assert!(backup_files(&folder_in(&root, "anna-1", "backups")).is_empty());
+        assert_eq!(backup_files(&default).len(), 1);
         assert_eq!(daily_backup_in(&root, "anna-1", &conn), DailyBackup::Ok);
-        assert_eq!(backup_files(&custom.join("anna-1")).len(), 1);
+        assert_eq!(backup_files(&default).len(), 1);
+        assert_eq!(backup_folder_in(&root, "anna-1").unwrap(), default);
         drop(conn);
         fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
-    fn daily_backup_falls_back_to_the_default_folder_when_the_custom_one_is_unavailable() {
-        let root = temp_root("daily-fallback");
+    fn stored_custom_folder_is_ignored_reported_once_and_removed() {
+        let root = temp_root("custom-dropped");
         let conn = profile_conn(&root);
         with_account(&conn);
-        let blocker = root.join("offline-drive");
-        fs::write(&blocker, "x").unwrap();
-        let custom = blocker.join("Budget");
-        store_backup_dir(&conn, Some(&custom)).unwrap();
+        let custom = root.join("OneDrive").join("Budget");
+        fs::create_dir_all(&custom).unwrap();
+        store_custom_folder(&conn, &custom);
         let default = folder_in(&root, "anna-1", "backups");
-        let expected = DailyBackup::Fallback {
-            custom: custom.join("anna-1").to_string_lossy().into_owned(),
-            used: default.to_string_lossy().into_owned(),
-        };
+        let expected = DailyBackup::Moved { custom: custom.join("anna-1").to_string_lossy().into_owned(), used: default.to_string_lossy().into_owned() };
         assert_eq!(daily_backup_in(&root, "anna-1", &conn), expected);
         assert_eq!(backup_files(&default).len(), 1);
-        assert_eq!(custom_backup_dir(&conn), Some(custom.clone()));
-        assert_eq!(daily_backup_in(&root, "anna-1", &conn), expected);
-        assert_eq!(backup_files(&default).len(), 1);
+        assert!(names(&custom).is_empty());
+        assert_eq!(stored_custom_folder(&conn), None);
+        assert_eq!(daily_backup_in(&root, "anna-1", &conn), DailyBackup::Ok);
+        assert_eq!(backup_folder_in(&root, "anna-1").unwrap(), default);
+        drop(conn);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn stored_custom_folder_is_reported_also_without_accounts_and_kept_when_the_backup_fails() {
+        let root = temp_root("custom-kept");
+        let conn = profile_conn(&root);
+        store_custom_folder(&conn, &root.join("OneDrive"));
+        assert!(matches!(daily_backup_in(&root, "anna-1", &conn), DailyBackup::Moved { .. }));
+        assert_eq!(stored_custom_folder(&conn), None);
+        with_account(&conn);
+        store_custom_folder(&conn, &root.join("OneDrive"));
+        fs::write(root.join("Bad Boy Budget"), "x").unwrap();
+        assert!(matches!(daily_backup_in(&root, "anna-1", &conn), DailyBackup::Error { .. }));
+        assert!(stored_custom_folder(&conn).is_some());
+        drop(conn);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn restore_drops_a_custom_folder_stored_in_the_backup() {
+        let root = temp_root("restore");
+        let path = root.join("budget.db");
+        let mut conn = profile_conn(&root);
+        let default = backup_folder_in(&root, "anna-1").unwrap();
+        store_custom_folder(&conn, &root.join("OneDrive"));
+        let old = write_backup(&conn, &default, "").unwrap();
+        take_custom_backup_dir(&conn).unwrap();
+        restore_file(&mut conn, &path, &old, &default).unwrap();
+        assert_eq!(stored_custom_folder(&conn), None);
+        assert!(names(&default).iter().any(|n| n.ends_with("-before-restore.db")));
         drop(conn);
         fs::remove_dir_all(root).unwrap();
     }
@@ -491,45 +434,6 @@ mod tests {
         let blocker = root.join("Bad Boy Budget");
         fs::write(&blocker, "x").unwrap();
         assert!(matches!(daily_backup_in(&root, "anna-1", &conn), DailyBackup::Error { .. }));
-        drop(conn);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn effective_folder_is_default_until_a_custom_one_is_chosen() {
-        let root = temp_root("effective");
-        let conn = profile_conn(&root);
-        let default = folder_in(&root, "anna-1", "backups");
-        assert_eq!(backup_folder_in(&root, "anna-1", &conn).unwrap(), default);
-        assert!(default.is_dir());
-        let custom = root.join("OneDrive").join("Budget");
-        change_backup_folder(&conn, &root, "anna-1", Some(&custom), false).unwrap();
-        assert_eq!(custom_backup_dir(&conn), Some(custom.clone()));
-        let effective = custom.join("anna-1");
-        assert_eq!(backup_folder_in(&root, "anna-1", &conn).unwrap(), effective);
-        let written = write_backup(&conn, &backup_folder_in(&root, "anna-1", &conn).unwrap(), "").unwrap();
-        assert_eq!(written.parent().unwrap(), effective.as_path());
-        change_backup_folder(&conn, &root, "anna-1", None, false).unwrap();
-        assert_eq!(custom_backup_dir(&conn), None);
-        assert_eq!(backup_folder_in(&root, "anna-1", &conn).unwrap(), default);
-        drop(conn);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn unwritable_folder_is_refused_and_setting_kept() {
-        let root = temp_root("unwritable");
-        let conn = profile_conn(&root);
-        let blocker = root.join("plain-file");
-        fs::write(&blocker, "x").unwrap();
-        let refused = change_backup_folder(&conn, &root, "anna-1", Some(&blocker.join("backups")), false);
-        assert_eq!(refused.err().as_deref(), Some("backup_folder_not_writable"));
-        assert_eq!(custom_backup_dir(&conn), None);
-        let relative = change_backup_folder(&conn, &root, "anna-1", Some(Path::new("relative")), false);
-        assert_eq!(relative.err().as_deref(), Some("backup_folder_not_writable"));
-        let good = root.join("good");
-        ensure_writable(&good).unwrap();
-        assert!(names(&good).is_empty());
         drop(conn);
         fs::remove_dir_all(root).unwrap();
     }
@@ -553,99 +457,6 @@ mod tests {
         }
         assert_eq!(backup_files(&dir).len(), 2);
         drop(conn);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn copying_existing_backups_keeps_the_originals() {
-        let root = temp_root("copy");
-        let conn = profile_conn(&root);
-        let default = backup_folder_in(&root, "anna-1", &conn).unwrap();
-        fs::write(default.join("backup-2026-11-01-080000.db"), "a").unwrap();
-        fs::write(default.join("backup-2026-11-02-080000.db"), "b").unwrap();
-        fs::write(default.join("notes.txt"), "n").unwrap();
-        let custom = root.join("OneDrive");
-        let effective = custom.join("anna-1");
-        fs::create_dir_all(&effective).unwrap();
-        fs::write(effective.join("backup-2026-11-02-080000.db"), "existing").unwrap();
-        assert_eq!(change_backup_folder(&conn, &root, "anna-1", Some(&custom), true).unwrap(), 1);
-        assert_eq!(fs::read_to_string(effective.join("backup-2026-11-01-080000.db")).unwrap(), "a");
-        assert_eq!(fs::read_to_string(effective.join("backup-2026-11-02-080000.db")).unwrap(), "existing");
-        assert!(!effective.join("notes.txt").exists());
-        assert_eq!(names(&custom), vec!["anna-1".to_string()]);
-        assert_eq!(names(&default).len(), 3);
-        let other = root.join("Other");
-        assert_eq!(change_backup_folder(&conn, &root, "anna-1", Some(&other), false).unwrap(), 0);
-        assert!(names(&other.join("anna-1")).is_empty());
-        drop(conn);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn restore_keeps_the_current_backup_folder() {
-        let root = temp_root("restore");
-        let path = root.join("budget.db");
-        let mut conn = profile_conn(&root);
-        let default = backup_folder_in(&root, "anna-1", &conn).unwrap();
-        let old = write_backup(&conn, &default, "").unwrap();
-        let custom = root.join("OneDrive");
-        let effective = custom.join("anna-1");
-        change_backup_folder(&conn, &root, "anna-1", Some(&custom), true).unwrap();
-        let source = effective.join(old.file_name().unwrap());
-        restore_file(&mut conn, &path, &source, &effective).unwrap();
-        assert_eq!(custom_backup_dir(&conn), Some(custom.clone()));
-        assert!(names(&effective).iter().any(|n| n.ends_with("-before-restore.db")));
-        let later = write_backup(&conn, &backup_folder_in(&root, "anna-1", &conn).unwrap(), "-later").unwrap();
-        assert_eq!(later.parent().unwrap(), effective.as_path());
-        let other = root.join("Other");
-        change_backup_folder(&conn, &root, "anna-1", Some(&other), false).unwrap();
-        let newer = write_backup(&conn, &other.join("anna-1"), "-x").unwrap();
-        change_backup_folder(&conn, &root, "anna-1", None, false).unwrap();
-        restore_file(&mut conn, &path, &newer, &default).unwrap();
-        assert_eq!(custom_backup_dir(&conn), None);
-        drop(conn);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn profiles_sharing_a_custom_folder_keep_their_backups_apart() {
-        let root = temp_root("shared");
-        let anna_home = root.join("anna");
-        let jan_home = root.join("jan");
-        fs::create_dir_all(&anna_home).unwrap();
-        fs::create_dir_all(&jan_home).unwrap();
-        let mut anna = profile_conn(&anna_home);
-        let jan = profile_conn(&jan_home);
-        let shared = root.join("OneDrive").join("Budget");
-        change_backup_folder(&anna, &root, "anna-1", Some(&shared), false).unwrap();
-        change_backup_folder(&jan, &root, "jan-2", Some(&shared), false).unwrap();
-        let anna_dir = backup_folder_in(&root, "anna-1", &anna).unwrap();
-        let jan_dir = backup_folder_in(&root, "jan-2", &jan).unwrap();
-        assert_eq!(anna_dir, shared.join("anna-1"));
-        assert_eq!(jan_dir, shared.join("jan-2"));
-        anna.execute("INSERT INTO settings (key, value) VALUES ('backup_keep', '2') ON CONFLICT(key) DO UPDATE SET value = excluded.value", []).unwrap();
-        fs::write(anna_dir.join("backup-2020-01-01-080000.db"), "a").unwrap();
-        fs::write(anna_dir.join("backup-2020-01-02-080000-before-delete.db"), "a").unwrap();
-        for day in 1..=5 {
-            fs::write(jan_dir.join(format!("backup-2020-02-0{day}-080000.db")), "j").unwrap();
-        }
-        write_backup(&anna, &anna_dir, "").unwrap();
-        assert_eq!(backup_files(&jan_dir).len(), 5);
-        let anna_files: Vec<String> = backup_files(&anna_dir).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
-        assert_eq!(anna_files.len(), 2);
-        assert!(anna_files.contains(&"backup-2020-01-02-080000-before-delete.db".to_string()));
-        assert!(anna_files.iter().all(|n| !n.starts_with("backup-2020-02")));
-        let jan_backup = write_backup(&jan, &jan_dir, "-jan").unwrap();
-        assert_eq!(jan_backup.parent().unwrap(), jan_dir.as_path());
-        assert_eq!(backup_files(&anna_dir).len(), 2);
-        assert!(!anna_dir.join(jan_backup.file_name().unwrap()).exists());
-        anna.execute("DELETE FROM settings WHERE key = 'backup_keep'", []).unwrap();
-        let own = write_backup(&anna, &anna_dir, "-own").unwrap();
-        restore_file(&mut anna, &anna_home.join("budget.db"), &own, &anna_dir).unwrap();
-        assert!(backup_files(&jan_dir).iter().all(|p| !p.to_string_lossy().ends_with("-before-restore.db")));
-        assert!(backup_files(&anna_dir).iter().any(|p| p.to_string_lossy().ends_with("-before-restore.db")));
-        drop(anna);
-        drop(jan);
         fs::remove_dir_all(root).unwrap();
     }
 }

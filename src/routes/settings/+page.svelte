@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, photoAvatar, type Avatar, type BackupFile, type BackupFolder, type Category, type RecurringRule } from '$lib/api';
+  import { api, photoAvatar, type Avatar, type BackupFile, type Category, type RecurringRule } from '$lib/api';
   import { app, loadAppState, loadProfiles, refresh, toastDeleted, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
   import { billNames, money, today } from '$lib/format';
   import { errorText, getLocale, locales, t } from '$lib/i18n/index.svelte';
@@ -16,13 +16,13 @@
   let renaming = $state<{ id: number; name: string } | null>(null);
   let mergingId = $state<number | null>(null);
   const mergeButtons: Record<number, HTMLButtonElement> = {};
+  let categoriesHeading: HTMLHeadingElement | undefined = $state();
 
   let recurring = $state<RecurringRule[]>([]);
   let recurringError = $state('');
   let backups = $state<BackupFile[]>([]);
   let showAllBackups = $state(false);
-  let backupFolder = $state<BackupFolder | null>(null);
-  let copyExisting = $state(true);
+  let backupFolder = $state('');
   const thisYear = new Date().getFullYear();
   const years = [thisYear, thisYear - 1, thisYear - 2];
   let exportYear = $state(thisYear);
@@ -93,19 +93,6 @@
     api.backupFolder().then((f) => (backupFolder = f));
   });
 
-  async function changeBackupFolder(useDefault: boolean) {
-    try {
-      const path = useDefault ? null : await api.pickBackupFolder();
-      if (!useDefault && !path) return;
-      const copied = await api.setBackupFolder(path, copyExisting);
-      backupFolder = await api.backupFolder();
-      toast.success(copyExisting && copied > 0 ? t('settings.backup_folder_copied', { path: backupFolder.path, count: copied }) : t('settings.backup_folder_changed', { path: backupFolder.path }));
-      refresh();
-    } catch (e) {
-      toast.error(errorText(e));
-    }
-  }
-
   function repeatLabel(rule: RecurringRule): string {
     const key = `repeat.${rule.frequency}.${rule.interval}`;
     const label = t(key);
@@ -163,8 +150,10 @@
       await action();
       if (success) toast.success(success);
       refresh();
+      return true;
     } catch (e) {
       toast.error(errorText(e));
+      return false;
     }
   }
 
@@ -197,9 +186,15 @@
     mergingId = null;
     if (!into) return;
     const confirmed = await ask({ title: t('confirm.merge_title'), message: t('settings.merge_confirm', { from: from.name, into: into.name }), confirmLabel: t('confirm.merge'), danger: true });
-    if (confirmed) await run(() => api.mergeCategory(from.id, into.id));
+    const merged = confirmed && (await run(() => api.mergeCategory(from.id, into.id)));
     await tick();
-    mergeButtons[from.id]?.focus();
+    if (!merged) return mergeButtons[from.id]?.focus();
+    const next = activeList.slice(activeList.findIndex((c) => c.id === from.id) + 1).find((c) => isUsed(c) && mergeButtons[c.id]);
+    (next ? mergeButtons[next.id] : categoriesHeading)?.focus();
+  }
+
+  function isUsed(category: Category) {
+    return category.usage > 0 || category.plans > 0 || category.rules > 0 || category.bills > 0;
   }
 
   async function closeMerge(id: number) {
@@ -301,7 +296,7 @@
   <section class="card block">
     <div class="cat-head">
       <div class="cat-title">
-        <h2>{t('settings.categories')}</h2>
+        <h2 tabindex="-1" bind:this={categoriesHeading}>{t('settings.categories')}</h2>
         <div class="segmented" role="tablist" aria-label={t('settings.cat_kind')}>
           <button type="button" role="tab" aria-selected={kind === 'expense'} onclick={() => (kind = 'expense')}>{t('budget.expenses')}</button>
           <button type="button" role="tab" aria-selected={kind === 'income'} onclick={() => (kind = 'income')}>{t('budget.incomes')}</button>
@@ -332,7 +327,7 @@
             {/if}
             <span class="muted num usage">{usageLabel(category)}</span>
             <button class="btn icon ghost" type="button" aria-label="{t('common.rename')}: {category.name}" data-tooltip={t('common.rename')} onclick={() => (renaming = { id: category.id, name: category.name })}><Icon name="edit" size={16} /></button>
-            {#if category.usage > 0 || category.plans > 0 || category.rules > 0 || category.bills > 0}
+            {#if isUsed(category)}
               {#if mergingId === category.id}
                 <select
                   class="input merge"
@@ -410,21 +405,8 @@
         <button class="btn" type="button" onclick={() => api.openFolder('backups')}>{t('settings.open_folder')}</button>
       </div>
       <div class="folder" role="group" aria-label={t('settings.backup_folder')}>
-        <span class="muted small">{t('settings.backup_folder')}{backupFolder && !backupFolder.custom ? ` (${t('settings.backup_folder_default')})` : ''}</span>
-        <code class="folder-path" data-testid="backup-folder-path">{backupFolder?.path ?? ''}</code>
-        {#if backupFolder?.custom && !backupFolder.available}
-          <p class="folder-warning small" role="alert" data-testid="backup-folder-unavailable">{t('settings.backup_folder_unavailable')}</p>
-        {/if}
-        <div class="row">
-          <button class="btn" type="button" onclick={() => changeBackupFolder(false)}>{t('settings.backup_folder_change')}</button>
-          {#if backupFolder?.custom}
-            <button class="btn ghost" type="button" onclick={() => changeBackupFolder(true)}>{t('settings.backup_folder_reset')}</button>
-          {/if}
-        </div>
-        <label class="check">
-          <input type="checkbox" bind:checked={copyExisting} />
-          <span>{t('settings.backup_folder_copy')}</span>
-        </label>
+        <span class="muted small">{t('settings.backup_folder')}</span>
+        <code class="folder-path" data-testid="backup-folder-path">{backupFolder}</code>
       </div>
       {#if backups.length === 0}
         <p class="muted hint">{t('settings.no_backups')}</p>
@@ -607,22 +589,6 @@
   .folder-path {
     font-size: 13px;
     overflow-wrap: anywhere;
-  }
-
-  .folder-warning {
-    margin: 0;
-    color: var(--expense);
-  }
-
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 14px;
-  }
-
-  .check input {
-    accent-color: var(--accent);
   }
 
   .backups {

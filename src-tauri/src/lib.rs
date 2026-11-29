@@ -139,8 +139,6 @@ pub fn run() {
             maintenance::restore_backup,
             maintenance::open_folder,
             maintenance::backup_folder,
-            maintenance::pick_backup_folder,
-            maintenance::set_backup_folder,
             maintenance::export_csv,
             maintenance::fetch_nbp_rates,
         ])

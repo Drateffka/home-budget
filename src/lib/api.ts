@@ -403,13 +403,7 @@ export interface BackupFile {
   size: number;
 }
 
-export interface BackupFolder {
-  path: string;
-  custom: boolean;
-  available: boolean;
-}
-
-export type DailyBackup = { status: 'ok' } | { status: 'fallback'; custom: string; used: string } | { status: 'error'; code: string };
+export type DailyBackup = { status: 'ok' } | { status: 'moved'; custom: string; used: string } | { status: 'error'; code: string };
 
 export const api = {
   appState: () => invoke<AppState>('app_state'),
@@ -494,9 +488,7 @@ export const api = {
   listBackups: () => invoke<BackupFile[]>('list_backups'),
   restoreBackup: (name: string) => invoke<void>('restore_backup', { name }),
   openFolder: (name: 'backups' | 'export') => invoke<void>('open_folder', { name }),
-  backupFolder: () => invoke<BackupFolder>('backup_folder'),
-  pickBackupFolder: () => invoke<string | null>('pick_backup_folder'),
-  setBackupFolder: (path: string | null, copyExisting: boolean) => invoke<number>('set_backup_folder', { path, copyExisting }),
+  backupFolder: () => invoke<string>('backup_folder'),
   exportCsv: (year: number | null) => invoke<string>('export_csv', { year }),
   fetchNbpRates: () => invoke<string>('fetch_nbp_rates'),
 };

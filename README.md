@@ -52,10 +52,10 @@ Przy przejściu z wersji 0.0.2 dotychczasowe dane i kopie zapasowe przenoszą si
 | Co | Windows | macOS |
 |---|---|---|
 | Dane aplikacji (lista profili `profiles.json`, baza każdego profilu `profiles\<id profilu>\budget.db`) | `%APPDATA%\com.badboybudget.app\` | `~/Library/Application Support/com.badboybudget.app/` |
-| Kopie zapasowe (domyślnie) | `Dokumenty\Bad Boy Budget\backups\<id profilu>\` | `~/Documents/Bad Boy Budget/backups/<id profilu>/` |
+| Kopie zapasowe | `Dokumenty\Bad Boy Budget\backups\<id profilu>\` | `~/Documents/Bad Boy Budget/backups/<id profilu>/` |
 | Eksporty CSV i domyślny folder eksportu profilu | `Dokumenty\Bad Boy Budget\export\<id profilu>\` | `~/Documents/Bad Boy Budget/export/<id profilu>/` |
 
-- Folder kopii można zmienić w Ustawieniach (np. na OneDrive). Kopie trafiają wtedy do podfolderu z id profilu w wybranym folderze. Aplikacja trzyma 30 najnowszych kopii.
+- Kopie trafiają zawsze do tego folderu; nie da się go zmienić w aplikacji. Aplikacja trzyma 30 najnowszych kopii. Jeśli chcesz mieć kopie także w chmurze (np. OneDrive), skopiuj ten folder lub włącz w OneDrive kopię folderu Dokumenty.
 - Eksport profilu to jeden plik `.bbb`. Zapisujesz go tam, gdzie wybierzesz, a na innym komputerze importujesz go jako nowy profil.
 - Dane nie są szyfrowane. Chroni je konto użytkownika w systemie i szyfrowanie dysku (np. BitLocker, FileVault).
 
@@ -115,10 +115,10 @@ When upgrading from version 0.0.2, the existing data and backups move automatica
 | What | Windows | macOS |
 |---|---|---|
 | App data (profile list `profiles.json`, one database per profile `profiles\<profile id>\budget.db`) | `%APPDATA%\com.badboybudget.app\` | `~/Library/Application Support/com.badboybudget.app/` |
-| Backups (default) | `Documents\Bad Boy Budget\backups\<profile id>\` | `~/Documents/Bad Boy Budget/backups/<profile id>/` |
+| Backups | `Documents\Bad Boy Budget\backups\<profile id>\` | `~/Documents/Bad Boy Budget/backups/<profile id>/` |
 | CSV exports and the default folder for profile export | `Documents\Bad Boy Budget\export\<profile id>\` | `~/Documents/Bad Boy Budget/export/<profile id>/` |
 
-- You can choose another backup folder in Settings (for example OneDrive). Backups then go into a subfolder named after the profile id inside the chosen folder. The app keeps the 30 newest backups.
+- Backups always go to this folder; it cannot be changed in the app. The app keeps the 30 newest backups. To keep copies in the cloud as well (for example OneDrive), copy this folder or let OneDrive back up your Documents folder.
 - A profile export is a single `.bbb` file. You save it where you like, and on another computer you import it as a new profile.
 - The data is not encrypted. It is protected by your operating-system account and disk encryption (for example BitLocker or FileVault).
 

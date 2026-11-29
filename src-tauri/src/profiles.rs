@@ -444,11 +444,7 @@ pub fn delete(base: &Path, root: &Path, id: &str, active: &mut Option<Active>) -
     }
     let path = profile_db_path(base, id);
     let last_backup = |conn: &Connection| -> Res<PathBuf> {
-        let backups = maintenance::backup_folder_in(root, id, conn)
-            .or_else(|_| {
-                let fallback = maintenance::folder_in(root, id, "backups");
-                fs::create_dir_all(&fallback).map(|_| fallback).map_err(err)
-            })?;
+        let backups = maintenance::backup_folder_in(root, id)?;
         maintenance::write_backup(conn, &backups, "-before-delete")
     };
     let backup = match active.as_ref().filter(|a| a.id == id) {
@@ -492,23 +488,6 @@ fn file_dialog(app: &AppHandle, directory: PathBuf, save_as: Option<String>) -> 
         };
         std::thread::spawn(move || {
             let _ = sender.send(tauri::async_runtime::block_on(picked).map(|file| file.path().to_path_buf()));
-        });
-    })
-    .map_err(err)?;
-    receiver.recv().map_err(err)
-}
-
-pub fn folder_dialog(app: &AppHandle, directory: PathBuf) -> Res<Option<PathBuf>> {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    let window = app.get_webview_window("main");
-    app.run_on_main_thread(move || {
-        let mut dialog = rfd::AsyncFileDialog::new().set_directory(&directory);
-        if let Some(window) = &window {
-            dialog = dialog.set_parent(window);
-        }
-        let picked: PickedFile = Box::pin(dialog.pick_folder());
-        std::thread::spawn(move || {
-            let _ = sender.send(tauri::async_runtime::block_on(picked).map(|folder| folder.path().to_path_buf()));
         });
     })
     .map_err(err)?;
@@ -951,24 +930,6 @@ mod tests {
         assert!(jan_open.is_none());
         assert!(load_registry(&base).unwrap().profiles.is_empty());
         assert_eq!(maintenance::folder_in(&root, &jan.id, "backups").read_dir().unwrap().count(), 1);
-        fs::remove_dir_all(base).unwrap();
-    }
-
-    #[test]
-    fn delete_writes_the_last_backup_into_the_profile_subfolder_of_a_shared_folder() {
-        let base = temp_base("delete-shared");
-        let root = base.join("documents");
-        let shared = base.join("OneDrive");
-        let anna = create(&base, "Anna", "odi-sage", "pl", None).unwrap();
-        let jan = create(&base, "Jan", "odi-blue", "pl", None).unwrap();
-        let jan_open = open(&base, &jan.id).unwrap();
-        maintenance::change_backup_folder(&jan_open.conn, &root, &jan.id, Some(&shared), false).unwrap();
-        let mut active = Some(open(&base, &anna.id).unwrap());
-        maintenance::change_backup_folder(&active.as_ref().unwrap().conn, &root, &anna.id, Some(&shared), false).unwrap();
-        let backup = delete(&base, &root, &anna.id, &mut active).unwrap().unwrap();
-        assert_eq!(backup.parent().unwrap(), shared.join(&anna.id).as_path());
-        assert_eq!(shared.join(&jan.id).read_dir().unwrap().count(), 0);
-        drop(jan_open);
         fs::remove_dir_all(base).unwrap();
     }
 

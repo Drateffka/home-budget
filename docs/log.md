@@ -776,3 +776,16 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Picking a target closes the list and asks in the app's confirmation dialog (TST-026). Cancel, or a refused merge (e.g. `merge_bill_conflict`), leaves nothing selected and focus goes back to the icon. A merge that succeeds archives the category, so its row moves to the archived list.
 - Decision: a native select revealed on demand instead of a custom popover or listbox, because it is keyboard-usable and accessible with no new component.
 - Checks: `npm run check` 0 errors, no Rust change; no E2E (batch rule).
+
+## 2026-11-29 (BBB-076 follow-up)
+
+- After a successful merge focus moves to the merge icon of the next used category row (below the merged one), or to the categories heading when there is none (coordinator decision).
+
+## 2026-11-29 (BBB-078)
+
+- The backup folder choice (BBB-029) is removed: no "Zmień folder…" / "Change folder…", "Użyj domyślnego folderu" / "Use default folder", copy of existing backups or unavailable-folder fallback and warning (TST-012). Backups always go to `Documents/Bad Boy Budget/backups/<profile id>/` (or under `BBB_DATA_DIR`). Settings > Backups still shows the folder path, read-only, and "Open folder".
+- Rust: `pick_backup_folder`, `set_backup_folder`, the copy and write-probe helpers and the folder dialog are gone; `backup_folder()` returns the path as a string; the daily backup result `fallback` is replaced by `moved`.
+- A profile with a stored `backup_dir` is never changed silently: the first daily backup after the update goes to the default folder, then the setting is removed and `open_profile` returns `moved` with the old effective folder (`<chosen>/<profile id>`) and the default one. The app shows a warning toast that stays until closed ("Wyboru folderu kopii już nie ma, …" / "Choosing a backup folder is no longer available, …"), once. When the daily backup fails, the setting is kept and the message comes on a later opening; a profile without accounts gets the message without a backup. Old backups in the custom folder are left where they are (mentioned in the message). Restoring an old backup that still carries the setting removes it without a message.
+- README (PL and EN): the backups row is no longer "default", and the note about changing the folder is replaced by "always this folder; copy it or let OneDrive back up Documents".
+- Rust tests: the custom-folder tests were replaced by: daily backup always in the default folder once a day; a stored custom folder is ignored, reported once and removed; reported without accounts and kept when the backup fails; restore drops a stored folder. `cargo test` 151 passed, `npm run check` 0 errors; no E2E (batch rule).
+- E2E touching the removed choice (for the test writer): `e2e/data.spec.ts` BAK-10 and its `backup folder` group helper (around line 151). Other uses of `BBB_E2E_DIALOG_PATH` (profile export/import in profiles, photo and onboarding specs) are unaffected.
