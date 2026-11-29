@@ -414,3 +414,7 @@ BBB-035 (properties view with this month's figures, 73a88e6) retested: `npm run 
 - New command `property_detail(asset_id, month)`; no schema change.
 - Coordinator defaults for the developer's open questions (owner away): the comparison shows both roles, as in the mockup; the monthly average always divides by 12; links from numbers to transactions wait for BBB-038; the value card and yield use the value at the period end (the list keeps the latest over all dates). Spec clarified after E2E: the "Total income" row is left out when the period has no income lines, and equal comparison totals are ordered by name.
 - E2E for BBB-036: PDET-01..17 in `e2e/property-detail.spec.ts` 17/17; property-month 15/15, properties 26/26, layout 8/8.
+
+## 2026-11-29 - Retest of BBB-036 (tester)
+
+BBB-036 (property detail page, aeccf0b) retested: `npm run check` 0 errors, `cargo test` 88/88, E2E `property-detail.spec.ts` 17/17, `properties.spec.ts` 26/26 and `property-month.spec.ts` 15/15. The yield is the 12-month result divided by the value at the end of the period, and is empty without a valuation or with a value of 0 (unit tests cover a foreign currency). Status Done; PDET-18 (dark theme) goes to the owner's manual checks.
