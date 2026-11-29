@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from '$app/state';
   import { api, type MonthSummary } from '$lib/api';
   import { app } from '$lib/app.svelte';
   import { monthLabel, moneyShort, percent, shiftMonth, signedMoney } from '$lib/format';
@@ -8,10 +9,22 @@
   let summary = $state<MonthSummary | null>(null);
   let values = $state<HTMLDivElement>();
 
+  const yearMode = $derived(app.wholeYear && page.url.pathname === '/month');
+  const year = $derived(Number(app.month.slice(0, 4)));
+  const step = $derived(yearMode ? 12 : 1);
+
   $effect(() => {
     const month = app.month;
+    const showYear = yearMode;
+    const shownYear = year;
     void app.version;
-    api.monthSummary(month).then((s) => (summary = s));
+    let current = true;
+    (showYear ? api.yearTotal(shownYear) : api.monthSummary(month)).then((s) => {
+      if (current) summary = s;
+    });
+    return () => {
+      current = false;
+    };
   });
 
   const usedShare = $derived(
@@ -69,11 +82,11 @@
 
 <header>
   <div class="month">
-    <button class="btn icon" type="button" aria-label={t('kpi.prev')} onclick={() => (app.month = shiftMonth(app.month, -1))}>
+    <button class="btn icon" type="button" aria-label={t(yearMode ? 'kpi.prev_year' : 'kpi.prev')} onclick={() => (app.month = shiftMonth(app.month, -step))}>
       <Icon name="left" size={18} stroke={2} />
     </button>
-    <span class="label">{monthLabel(app.month)}</span>
-    <button class="btn icon" type="button" aria-label={t('kpi.next')} onclick={() => (app.month = shiftMonth(app.month, 1))}>
+    <span class="label">{yearMode ? year : monthLabel(app.month)}</span>
+    <button class="btn icon" type="button" aria-label={t(yearMode ? 'kpi.next_year' : 'kpi.next')} onclick={() => (app.month = shiftMonth(app.month, step))}>
       <Icon name="right" size={18} stroke={2} />
     </button>
   </div>

@@ -68,9 +68,13 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-export function monthLabel(month: string): string {
+export function monthInText(month: string): string {
   const [year, mon] = month.split('-').map(Number);
-  return capitalize(new Intl.DateTimeFormat(intlLocale(), { month: 'long', year: 'numeric' }).format(new Date(year, mon - 1, 1)));
+  return new Intl.DateTimeFormat(intlLocale(), { month: 'long', year: 'numeric' }).format(new Date(year, mon - 1, 1));
+}
+
+export function monthLabel(month: string): string {
+  return capitalize(monthInText(month));
 }
 
 export function monthShort(month: string): string {

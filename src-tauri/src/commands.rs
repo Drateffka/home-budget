@@ -423,45 +423,47 @@ const ACCOUNT_USES: &str = "(SELECT COUNT(*) FROM transactions WHERE account_id 
      + (SELECT COUNT(*) FROM recurring_rules r WHERE json_extract(r.template, '$.account_id') = a.id OR json_extract(r.template, '$.to_account_id') = a.id)";
 
 #[tauri::command]
-pub fn list_accounts(state: State<Db>, month: String) -> Res<Vec<Account>> {
-    let end = month_end(&month);
-    let prev_end = month_end(&shift_month(&month, -1));
-    with_db(&state, |conn| {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT id, name, type, loan_direction, counterparty, due_date, currency, opening_balance, opening_date, notes, archived_at IS NOT NULL,
-                    {ACCOUNT_USES} > 0
-             FROM accounts a ORDER BY archived_at IS NOT NULL, sort_order, name"
-        ))?;
-        let rows = stmt.query_map([], |r| {
-            Ok(Account {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                account_type: r.get(2)?,
-                loan_direction: r.get(3)?,
-                counterparty: r.get(4)?,
-                due_date: r.get(5)?,
-                currency: r.get(6)?,
-                opening_balance: r.get(7)?,
-                opening_date: r.get(8)?,
-                notes: r.get(9)?,
-                archived: r.get(10)?,
-                balance: 0,
-                current_balance: 0,
-                base_balance: None,
-                month_change: 0,
-                in_use: r.get(11)?,
-            })
-        })?;
-        let mut accounts: Vec<Account> = rows.collect::<rusqlite::Result<_>>()?;
-        for account in accounts.iter_mut() {
-            account.balance = account_balance(conn, account.id, &end)?;
-            account.month_change = account.balance - account_balance(conn, account.id, &prev_end)?;
-            account.current_balance = account_balance(conn, account.id, "9999-12-31")?;
-            account.base_balance = db::rate_to_base(conn, &account.currency, &end)?
-                .map(|rate| (account.balance as f64 * rate).round() as i64);
-        }
-        Ok(accounts)
-    })
+pub fn list_accounts(state: State<Db>, month: String, from_month: Option<String>) -> Res<Vec<Account>> {
+    with_db(&state, |conn| query_accounts(conn, &month, from_month.as_deref()))
+}
+
+fn query_accounts(conn: &Connection, month: &str, from_month: Option<&str>) -> rusqlite::Result<Vec<Account>> {
+    let end = month_end(month);
+    let prev_end = month_end(&shift_month(from_month.unwrap_or(month), -1));
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id, name, type, loan_direction, counterparty, due_date, currency, opening_balance, opening_date, notes, archived_at IS NOT NULL,
+                {ACCOUNT_USES} > 0
+         FROM accounts a ORDER BY archived_at IS NOT NULL, sort_order, name"
+    ))?;
+    let rows = stmt.query_map([], |r| {
+        Ok(Account {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            account_type: r.get(2)?,
+            loan_direction: r.get(3)?,
+            counterparty: r.get(4)?,
+            due_date: r.get(5)?,
+            currency: r.get(6)?,
+            opening_balance: r.get(7)?,
+            opening_date: r.get(8)?,
+            notes: r.get(9)?,
+            archived: r.get(10)?,
+            balance: 0,
+            current_balance: 0,
+            base_balance: None,
+            month_change: 0,
+            in_use: r.get(11)?,
+        })
+    })?;
+    let mut accounts: Vec<Account> = rows.collect::<rusqlite::Result<_>>()?;
+    for account in accounts.iter_mut() {
+        account.balance = account_balance(conn, account.id, &end)?;
+        account.month_change = account.balance - account_balance(conn, account.id, &prev_end)?;
+        account.current_balance = account_balance(conn, account.id, "9999-12-31")?;
+        account.base_balance = db::rate_to_base(conn, &account.currency, &end)?
+            .map(|rate| (account.balance as f64 * rate).round() as i64);
+    }
+    Ok(accounts)
 }
 
 fn validate_account(input: &AccountInput) -> Res<()> {
@@ -854,7 +856,7 @@ fn transaction_matches(row: &TransactionRow, needle: &str, compact: &str, number
     haystack.contains(needle) || (number.is_some() && haystack.contains(compact))
 }
 
-fn read_transactions(conn: &Connection, month: Option<&str>, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
+fn read_transactions(conn: &Connection, period: Option<&str>, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
     let mut stmt = conn.prepare(
         "SELECT t.id, t.kind, t.date, t.description, t.account_id, a.name, a.currency, t.to_account_id, b.name, b.currency,
                 t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER), t.recurring_id,
@@ -862,11 +864,11 @@ fn read_transactions(conn: &Connection, month: Option<&str>, asset_id: Option<i6
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id
          LEFT JOIN accounts b ON b.id = t.to_account_id
-         WHERE (?1 IS NULL OR substr(t.date, 1, 7) = ?1)
+         WHERE (?1 IS NULL OR substr(t.date, 1, length(?1)) = ?1)
            AND (?2 IS NULL OR EXISTS (SELECT 1 FROM line_values v WHERE v.transaction_id = t.id AND (v.asset_id = ?2 OR (?2 = 0 AND v.asset_id IS NOT NULL))))
          ORDER BY t.date DESC, t.id DESC",
     )?;
-    let rows = stmt.query_map(params![month, asset_id], |r| {
+    let rows = stmt.query_map(params![period, asset_id], |r| {
         Ok(TransactionRow {
             id: r.get(0)?,
             kind: r.get(1)?,
@@ -1256,7 +1258,15 @@ pub struct MonthSummary {
     left_in_budget: i64,
 }
 
-fn summary(conn: &Connection, month: &str, asset_id: Option<i64>) -> rusqlite::Result<MonthSummary> {
+#[derive(Default)]
+struct Flow {
+    income: i64,
+    operating: i64,
+    capital: i64,
+    planned: i64,
+}
+
+fn month_flow(conn: &Connection, month: &str, asset_id: Option<i64>) -> rusqlite::Result<Flow> {
     let (income, operating, capital): (i64, i64, i64) = conn.query_row(
         "SELECT
             COALESCE(SUM(CASE WHEN category_kind = 'income' THEN base_amount END), 0),
@@ -1272,24 +1282,49 @@ fn summary(conn: &Connection, month: &str, asset_id: Option<i64>) -> rusqlite::R
         params![month],
         |r| r.get(0),
     )?;
-    let (worth, missing_now) = net_worth(conn, &month_end(month))?;
-    let (worth_prev, missing_prev) = net_worth(conn, &month_end(&shift_month(month, -1)))?;
-    let result = income - operating;
-    let cash_flow = result - capital;
+    Ok(Flow { income, operating, capital, planned })
+}
+
+fn period_summary(conn: &Connection, label: &str, flow: Flow, end: &str, previous_end: &str) -> rusqlite::Result<MonthSummary> {
+    let (worth, missing_now) = net_worth(conn, end)?;
+    let (worth_prev, missing_prev) = net_worth(conn, previous_end)?;
+    let result = flow.income - flow.operating;
+    let cash_flow = result - flow.capital;
     Ok(MonthSummary {
-        month: month.to_string(),
-        income,
-        operating_expenses: operating,
-        capital_expenses: capital,
+        month: label.to_string(),
+        income: flow.income,
+        operating_expenses: flow.operating,
+        capital_expenses: flow.capital,
         result,
         cash_flow,
-        savings_rate: if income > 0 { Some(cash_flow as f64 / income as f64) } else { None },
+        savings_rate: if flow.income > 0 { Some(cash_flow as f64 / flow.income as f64) } else { None },
         net_worth: worth,
         net_worth_change: worth - worth_prev,
         missing_rate: missing_now || missing_prev,
-        planned_expenses: planned,
-        left_in_budget: planned - operating - capital,
+        planned_expenses: flow.planned,
+        left_in_budget: flow.planned - flow.operating - flow.capital,
     })
+}
+
+fn summary(conn: &Connection, month: &str, asset_id: Option<i64>) -> rusqlite::Result<MonthSummary> {
+    let flow = month_flow(conn, month, asset_id)?;
+    period_summary(conn, month, flow, &month_end(month), &month_end(&shift_month(month, -1)))
+}
+
+fn year_months(year: i32) -> impl Iterator<Item = String> {
+    (1..=12).map(move |m| format!("{year:04}-{m:02}"))
+}
+
+fn year_summary_total(conn: &Connection, year: i32) -> rusqlite::Result<MonthSummary> {
+    let mut total = Flow::default();
+    for month in year_months(year) {
+        let flow = month_flow(conn, &month, None)?;
+        total.income += flow.income;
+        total.operating += flow.operating;
+        total.capital += flow.capital;
+        total.planned += flow.planned;
+    }
+    period_summary(conn, &format!("{year:04}"), total, &format!("{year:04}-12-31"), &format!("{:04}-12-31", year - 1))
 }
 
 #[tauri::command]
@@ -1299,7 +1334,12 @@ pub fn month_summary(state: State<Db>, month: String) -> Res<MonthSummary> {
 
 #[tauri::command]
 pub fn year_summary(state: State<Db>, year: i32, asset_id: Option<i64>) -> Res<Vec<MonthSummary>> {
-    with_db(&state, |conn| (1..=12).map(|m| summary(conn, &format!("{year:04}-{m:02}"), asset_id)).collect())
+    with_db(&state, |conn| year_months(year).map(|month| summary(conn, &month, asset_id)).collect())
+}
+
+#[tauri::command]
+pub fn year_total(state: State<Db>, year: i32) -> Res<MonthSummary> {
+    with_db(&state, |conn| year_summary_total(conn, year))
 }
 
 #[derive(Serialize)]
@@ -1384,6 +1424,41 @@ fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Vec<BudgetRow
         row.scope != "property_group" || with_properties || row.planned.is_some() || row.actual != 0 || row.previous_actual != 0 || row.average != 0
     });
     Ok(list)
+}
+
+#[derive(Serialize)]
+pub struct YearBudget {
+    planned_months: i64,
+    rows: Vec<BudgetRow>,
+}
+
+#[tauri::command]
+pub fn year_budget(state: State<Db>, year: i32) -> Res<YearBudget> {
+    with_db(&state, |conn| year_budget_rows(conn, year))
+}
+
+fn year_budget_rows(conn: &Connection, year: i32) -> rusqlite::Result<YearBudget> {
+    let mut rows: Vec<BudgetRow> = Vec::new();
+    let mut planned_months = 0;
+    for month in year_months(year) {
+        let month_rows = budget_rows(conn, &month)?;
+        if month_rows.iter().any(|row| row.kind == "expense" && row.planned.is_some_and(|p| p > 0)) {
+            planned_months += 1;
+        }
+        for row in month_rows {
+            match rows.iter_mut().find(|r| r.category_id == row.category_id) {
+                Some(total) => {
+                    total.actual += row.actual;
+                    total.planned = match (total.planned, row.planned) {
+                        (None, None) => None,
+                        (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
+                    };
+                }
+                None => rows.push(BudgetRow { previous_actual: 0, average: 0, ..row }),
+            }
+        }
+    }
+    Ok(YearBudget { planned_months, rows })
 }
 
 #[tauri::command]
@@ -2524,5 +2599,109 @@ mod tests {
         assert_eq!(insert_category(&conn, "expense", "Grupa", None, "property_group").unwrap_err(), "invalid_category");
         let listed = query_categories(&conn).unwrap();
         assert_eq!(listed.iter().filter(|c| c.scope == "property").count(), 11);
+    }
+
+    fn plan(conn: &Connection, month: &str, category_id: i64, planned: i64) {
+        conn.execute("INSERT INTO budgets (month, category_id, planned) VALUES (?1, ?2, ?3)", params![month, category_id, planned]).unwrap();
+    }
+
+    #[test]
+    fn list_transactions_accepts_a_year_or_a_month() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        add(&mut conn, "expense", "2025-12-31", 1, None, 100, None, Some(food)).unwrap();
+        let january = add(&mut conn, "expense", "2026-01-01", 1, None, 200, None, Some(food)).unwrap();
+        let june = add(&mut conn, "expense", "2026-06-15", 1, None, 300, None, Some(food)).unwrap();
+        let december = add(&mut conn, "expense", "2026-12-31", 1, None, 400, None, Some(food)).unwrap();
+        add(&mut conn, "expense", "2027-01-01", 1, None, 500, None, Some(food)).unwrap();
+        let ids = |period: &str| read_transactions(&conn, Some(period), None).unwrap().iter().map(|r| r.id).collect::<Vec<_>>();
+        assert_eq!(ids("2026"), vec![december, june, january]);
+        assert_eq!(ids("2026-06"), vec![june]);
+        assert!(ids("2024").is_empty());
+    }
+
+    #[test]
+    fn list_accounts_measures_the_change_from_the_first_month() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        conn.execute("UPDATE accounts SET opening_date = '2025-01-01'", []).unwrap();
+        add(&mut conn, "expense", "2025-11-10", 1, None, 1000, None, Some(food)).unwrap();
+        add(&mut conn, "expense", "2026-02-10", 1, None, 2000, None, Some(food)).unwrap();
+        add(&mut conn, "expense", "2026-11-10", 1, None, 3000, None, Some(food)).unwrap();
+        add(&mut conn, "transfer", "2026-05-10", 1, Some(3), 7000, None, None).unwrap();
+        add(&mut conn, "expense", "2027-01-10", 1, None, 500, None, Some(food)).unwrap();
+        conn.execute("UPDATE accounts SET archived_at = '2026-06-01' WHERE id = 3", []).unwrap();
+
+        let year = query_accounts(&conn, "2026-12", Some("2026-01")).unwrap();
+        let pko = year.iter().find(|a| a.id == 1).unwrap();
+        assert_eq!(pko.balance, 100000 - 1000 - 2000 - 3000 - 7000);
+        assert_eq!(pko.balance - pko.month_change, 100000 - 1000);
+        let loan = year.iter().find(|a| a.id == 3).unwrap();
+        assert!(loan.archived);
+        assert_eq!((loan.balance, loan.month_change), (7000, 7000));
+
+        let december = query_accounts(&conn, "2026-12", None).unwrap();
+        assert!(december.iter().all(|a| a.month_change == 0));
+        let november = query_accounts(&conn, "2026-11", None).unwrap();
+        assert_eq!(november.iter().find(|a| a.id == 1).unwrap().month_change, -3000);
+    }
+
+    #[test]
+    fn year_total_sums_months_and_measures_net_worth_at_year_ends() {
+        let mut conn = setup();
+        let salary = category(&conn, "Wynagrodzenie");
+        let food = category(&conn, "Jedzenie");
+        let irregular = category(&conn, "Nieregularne");
+        conn.execute("UPDATE accounts SET opening_date = '2025-01-01'", []).unwrap();
+        add(&mut conn, "expense", "2025-12-20", 1, None, 5000, None, Some(food)).unwrap();
+        add(&mut conn, "income", "2026-02-10", 1, None, 100000, None, Some(salary)).unwrap();
+        add(&mut conn, "expense", "2026-02-12", 1, None, 30000, None, Some(food)).unwrap();
+        add(&mut conn, "income", "2026-07-10", 1, None, 50000, None, Some(salary)).unwrap();
+        add(&mut conn, "expense", "2026-07-12", 1, None, 20000, None, Some(irregular)).unwrap();
+        add(&mut conn, "expense", "2027-01-05", 1, None, 9000, None, Some(food)).unwrap();
+        plan(&conn, "2026-02", food, 40000);
+        plan(&conn, "2026-03", food, 20000);
+
+        let year = year_summary_total(&conn, 2026).unwrap();
+        assert_eq!(year.month, "2026");
+        assert_eq!((year.income, year.operating_expenses, year.capital_expenses), (150000, 30000, 20000));
+        assert_eq!((year.result, year.cash_flow), (120000, 100000));
+        assert!((year.savings_rate.unwrap() - 100000.0 / 150000.0).abs() < 1e-9);
+        assert_eq!(year.planned_expenses, 60000);
+        assert_eq!(year.left_in_budget, 60000 - 50000);
+        assert_eq!(year.net_worth, 100000 - 5000 + 150000 - 50000);
+        assert_eq!(year.net_worth_change, 150000 - 50000);
+        assert_eq!(year.net_worth, summary(&conn, "2026-12", None).unwrap().net_worth);
+
+        let empty = year_summary_total(&conn, 2024).unwrap();
+        assert_eq!((empty.income, empty.savings_rate, empty.planned_expenses), (0, None, 0));
+    }
+
+    #[test]
+    fn year_budget_sums_plans_and_takes_the_whole_years_actuals() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        let health = category(&conn, "Zdrowie");
+        let salary = category(&conn, "Wynagrodzenie");
+        plan(&conn, "2026-02", food, 40000);
+        plan(&conn, "2026-03", food, 20000);
+        plan(&conn, "2026-05", health, 5000);
+        plan(&conn, "2026-06", salary, 900000);
+        add(&mut conn, "expense", "2026-02-12", 1, None, 30000, None, Some(food)).unwrap();
+        add(&mut conn, "expense", "2026-07-12", 1, None, 10000, None, Some(food)).unwrap();
+        add(&mut conn, "expense", "2025-12-12", 1, None, 7000, None, Some(food)).unwrap();
+
+        let year = year_budget_rows(&conn, 2026).unwrap();
+        assert_eq!(year.planned_months, 3);
+        let row = |id: i64| year.rows.iter().find(|r| r.category_id == id).unwrap();
+        assert_eq!((row(food).planned, row(food).actual), (Some(60000), 40000));
+        assert_eq!((row(food).previous_actual, row(food).average), (0, 0));
+        assert_eq!((row(health).planned, row(health).actual), (Some(5000), 0));
+        assert_eq!(year.rows.iter().filter(|r| r.category_id == food).count(), 1);
+        assert!(year.rows.iter().any(|r| r.planned.is_none()));
+
+        let none = year_budget_rows(&conn, 2027).unwrap();
+        assert_eq!(none.planned_months, 0);
+        assert!(none.rows.iter().all(|r| r.planned.is_none() && r.actual == 0));
     }
 }

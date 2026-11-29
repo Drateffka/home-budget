@@ -409,6 +409,11 @@ export interface BudgetRow {
   average: number;
 }
 
+export interface YearBudget {
+  planned_months: number;
+  rows: BudgetRow[];
+}
+
 export type Frequency = 'weekly' | 'monthly' | 'yearly';
 
 export interface BillLink {
@@ -486,7 +491,7 @@ export const api = {
   setBaseCurrency: (code: string) => invoke<void>('set_base_currency', { code }),
   completeOnboarding: (accounts: AccountInput[]) => invoke<void>('complete_onboarding', { accounts }),
   setRate: (currency: string, date: string, rate: number) => invoke<void>('set_rate', { currency, date, rate }),
-  listAccounts: (month: string) => invoke<Account[]>('list_accounts', { month }),
+  listAccounts: (month: string, fromMonth: string | null = null) => invoke<Account[]>('list_accounts', { month, fromMonth }),
   createAccount: (input: AccountInput) => invoke<number>('create_account', { input }),
   updateAccount: (id: number, input: AccountInput) => invoke<void>('update_account', { id, input }),
   setAccountArchived: (id: number, archived: boolean) => invoke<void>('set_account_archived', { id, archived }),
@@ -531,7 +536,7 @@ export const api = {
   setCategoryArchived: (id: number, archived: boolean) => invoke<void>('set_category_archived', { id, archived }),
   deleteCategory: (id: number) => invoke<number>('delete_category', { id }),
   mergeCategory: (fromId: number, intoId: number) => invoke<void>('merge_category', { fromId, intoId }),
-  listTransactions: (month: string, scope: PropertyScope = null) => invoke<Transaction[]>('list_transactions', { month, assetId: scopeParam(scope) }),
+  listTransactions: (period: string, scope: PropertyScope = null) => invoke<Transaction[]>('list_transactions', { month: period, assetId: scopeParam(scope) }),
   searchTransactions: (query: string, limit: number, scope: PropertyScope = null) =>
     invoke<Transaction[]>('search_transactions', { query, limit, assetId: scopeParam(scope) }),
   createTransaction: (input: TransactionInput) => invoke<number>('create_transaction', { input }),
@@ -540,10 +545,12 @@ export const api = {
   undoDelete: (token: number) => invoke<string>('undo_delete', { token }),
   suggest: (prefix: string) => invoke<Suggestion[]>('suggest', { prefix }),
   monthSummary: (month: string) => invoke<MonthSummary>('month_summary', { month }),
+  yearTotal: (year: number) => invoke<MonthSummary>('year_total', { year }),
   yearSummary: (year: number, scope: PropertyScope = null) => invoke<MonthSummary[]>('year_summary', { year, assetId: scopeParam(scope) }),
   categoryMonths: (fromMonth: string, toMonth: string, scope: PropertyScope = null) =>
     invoke<CategoryMonth[]>('category_months', { fromMonth, toMonth, assetId: scopeParam(scope) }),
   budget: (month: string) => invoke<BudgetRow[]>('budget', { month }),
+  yearBudget: (year: number) => invoke<YearBudget>('year_budget', { year }),
   setBudget: (month: string, categoryId: number, planned: number | null) =>
     invoke<void>('set_budget', { month, categoryId, planned }),
   copyBudget: (fromMonth: string, toMonth: string) => invoke<void>('copy_budget', { fromMonth, toMonth }),

@@ -19,6 +19,7 @@ export const app = $state({
   baseCurrency: 'PLN',
   onboarding: false,
   month: currentMonth(),
+  wholeYear: false,
   assetFilter: null as PropertyScope,
   version: 0,
   quickAdd: { open: false, editing: null as Transaction | null, rule: null as RecurringRule | null },
@@ -40,6 +41,7 @@ export function matchesProperty(scope: PropertyScope, assetId: number | null): b
 export function showPropertyTransactions(assetId: number, month: string) {
   app.assetFilter = assetId;
   app.month = month;
+  app.wholeYear = false;
 }
 
 export function refresh() {
@@ -108,6 +110,7 @@ export async function openProfile(id: string) {
   clearToasts();
   app.startupError = '';
   app.month = currentMonth();
+  app.wholeYear = false;
   app.assetFilter = null;
   app.profile = app.profiles.find((p) => p.id === id) ?? null;
   await loadAppState();

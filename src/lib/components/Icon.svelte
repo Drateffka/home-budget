@@ -69,5 +69,7 @@
     <path d="M8 6l4-4 4 4M12 2v10.3a4 4 0 0 1-1.17 2.83L4 22M20 22l-5-5" />
   {:else if name === 'more'}
     <circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" />
+  {:else if name === 'chevron-down'}
+    <path d="M6 9l6 6 6-6" />
   {/if}
 </svg>
