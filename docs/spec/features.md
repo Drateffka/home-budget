@@ -510,7 +510,7 @@ Milestone 2 (everyday use), 2026-11-28:
 - [x] Splits: "Split into lines" in the quick-add dialog, with the amount left to assign.
 - [x] NBP rates: button in Accounts and rates, optional automatic fetch on start (table A, PLN base only); all table A currencies become available.
 - [x] Backups: automatic once a day on start, manual backup, list, restore (current data saved first), keep 30, folder Documents/Bad Boy Budget/backups.
-- [x] CSV export of transactions (per year or all), Excel-friendly (UTF-8 BOM, `;` and decimal comma for Polish), folder Documents/Bad Boy Budget/export.
+- [x] CSV export of transactions (per year or all), folder Documents/Bad Boy Budget/export. Format (BBB-079, both languages): UTF-8 with BOM, `,` between fields, `.` as the decimal separator with two decimals and a leading minus for expenses (`-1234.56`, `0.05`), CRLF line ends; a field with a comma, a double quote or a line break is put in double quotes and its quotes are doubled (RFC 4180). The header row stays in the profile language and the column order is unchanged (date, kind, description, account, target account, category, amount, currency, target amount, target currency, amount in base currency). A double click in Polish Excel may not split the columns (owner accepted); the Settings hint points to Data > From Text/CSV.
 - [x] GitHub Actions workflow building Windows and macOS (universal) installers on a `v*` tag (not run yet; needs a push).
 
 Milestone 3 (profiles), 2026-11-28:

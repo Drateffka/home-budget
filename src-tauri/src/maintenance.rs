@@ -202,71 +202,77 @@ pub fn backup_folder(app: AppHandle, state: State<Db>) -> Res<String> {
     Ok(active_backup_folder(&app, &state)?.to_string_lossy().into_owned())
 }
 
-fn csv_field(value: &str, separator: char) -> String {
-    if value.contains([separator, '"', '\n', '\r']) {
+const CSV_SEPARATOR: &str = ",";
+
+fn csv_field(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", value.replace('"', "\"\""))
     } else {
         value.to_string()
     }
 }
 
-fn csv_amount(minor: Option<i64>, decimal: char) -> String {
+fn csv_amount(minor: Option<i64>) -> String {
     match minor {
         Some(v) => {
             let sign = if v < 0 { "-" } else { "" };
-            format!("{sign}{}{decimal}{:02}", v.abs() / 100, v.abs() % 100)
+            format!("{sign}{}.{:02}", v.abs() / 100, v.abs() % 100)
         }
         None => String::new(),
     }
+}
+
+fn transactions_csv(conn: &Connection, year: Option<i32>) -> rusqlite::Result<String> {
+    let polish = read_settings(conn)?.get("locale").map(String::as_str) != Some("en");
+    let header = if polish {
+        ["Data", "Rodzaj", "Opis", "Konto", "Konto docelowe", "Kategoria", "Kwota", "Waluta", "Kwota docelowa", "Waluta docelowa", "Kwota w walucie głównej"]
+    } else {
+        ["Date", "Kind", "Description", "Account", "Target account", "Category", "Amount", "Currency", "Target amount", "Target currency", "Amount in base currency"]
+    };
+    let filter = year.map(|y| y.to_string()).unwrap_or_default();
+    let mut stmt = conn.prepare(
+        "SELECT t.date, t.kind, t.description, a.name, b.name,
+                COALESCE(c.name, ''), COALESCE(l.amount, t.amount), a.currency, t.amount_to, b.currency,
+                CAST(ROUND(COALESCE(l.amount, t.amount) * t.rate_to_base) AS INTEGER)
+         FROM transactions t
+         JOIN accounts a ON a.id = t.account_id
+         LEFT JOIN accounts b ON b.id = t.to_account_id
+         LEFT JOIN transaction_lines l ON l.transaction_id = t.id
+         LEFT JOIN categories c ON c.id = l.category_id
+         WHERE ?1 = '' OR substr(t.date, 1, 4) = ?1
+         ORDER BY t.date, t.id, l.id",
+    )?;
+    let mut out = String::from("\u{feff}");
+    out.push_str(&header.map(csv_field).join(CSV_SEPARATOR));
+    out.push_str("\r\n");
+    let mut rows = stmt.query(params![filter])?;
+    while let Some(r) = rows.next()? {
+        let kind: String = r.get(1)?;
+        let sign = if kind == "expense" { -1 } else { 1 };
+        let fields = [
+            r.get::<_, String>(0)?,
+            kind.clone(),
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, Option<String>>(4)?.unwrap_or_default(),
+            r.get::<_, String>(5)?,
+            csv_amount(Some(sign * r.get::<_, i64>(6)?)),
+            r.get::<_, String>(7)?,
+            csv_amount(r.get::<_, Option<i64>>(8)?),
+            r.get::<_, Option<String>>(9)?.unwrap_or_default(),
+            csv_amount(Some(sign * r.get::<_, i64>(10)?)),
+        ];
+        out.push_str(&fields.iter().map(|f| csv_field(f)).collect::<Vec<_>>().join(CSV_SEPARATOR));
+        out.push_str("\r\n");
+    }
+    Ok(out)
 }
 
 #[tauri::command]
 pub fn export_csv(app: AppHandle, state: State<Db>, year: Option<i32>) -> Res<String> {
     let dir = active_folder(&app, &state, "export")?;
     with_db(&state, |conn| {
-        let polish = read_settings(conn)?.get("locale").map(String::as_str) != Some("en");
-        let (separator, decimal) = if polish { (';', ',') } else { (',', '.') };
-        let header = if polish {
-            ["Data", "Rodzaj", "Opis", "Konto", "Konto docelowe", "Kategoria", "Kwota", "Waluta", "Kwota docelowa", "Waluta docelowa", "Kwota w walucie głównej"]
-        } else {
-            ["Date", "Kind", "Description", "Account", "Target account", "Category", "Amount", "Currency", "Target amount", "Target currency", "Amount in base currency"]
-        };
-        let filter = year.map(|y| y.to_string()).unwrap_or_default();
-        let mut stmt = conn.prepare(
-            "SELECT t.date, t.kind, t.description, a.name, b.name,
-                    COALESCE(c.name, ''), COALESCE(l.amount, t.amount), a.currency, t.amount_to, b.currency,
-                    CAST(ROUND(COALESCE(l.amount, t.amount) * t.rate_to_base) AS INTEGER)
-             FROM transactions t
-             JOIN accounts a ON a.id = t.account_id
-             LEFT JOIN accounts b ON b.id = t.to_account_id
-             LEFT JOIN transaction_lines l ON l.transaction_id = t.id
-             LEFT JOIN categories c ON c.id = l.category_id
-             WHERE ?1 = '' OR substr(t.date, 1, 4) = ?1
-             ORDER BY t.date, t.id, l.id",
-        )?;
-        let mut out = String::from("\u{feff}");
-        out.push_str(&header.join(&separator.to_string()));
-        out.push_str("\r\n");
-        let mut rows = stmt.query(params![filter])?;
-        while let Some(r) = rows.next()? {
-            let kind: String = r.get(1)?;
-            let sign = if kind == "expense" { -1 } else { 1 };
-            let fields = [
-                r.get::<_, String>(0)?,
-                kind.clone(),
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, Option<String>>(4)?.unwrap_or_default(),
-                r.get::<_, String>(5)?,
-                csv_amount(Some(sign * r.get::<_, i64>(6)?), decimal),
-                r.get::<_, String>(7)?,
-                csv_amount(r.get::<_, Option<i64>>(8)?, decimal),
-                r.get::<_, Option<String>>(9)?.unwrap_or_default(),
-                csv_amount(Some(sign * r.get::<_, i64>(10)?), decimal),
-            ];
-            out.push_str(&fields.iter().map(|f| csv_field(f, separator)).collect::<Vec<_>>().join(&separator.to_string()));
-            out.push_str("\r\n");
-        }
+        let out = transactions_csv(conn, year)?;
         let stamp = timestamp(conn)?;
         let name = format!("transactions-{}{stamp}.csv", year.map(|y| format!("{y}-")).unwrap_or_default());
         let path = dir.join(name);
@@ -357,6 +363,64 @@ mod tests {
 
     fn stored_custom_folder(conn: &Connection) -> Option<String> {
         read_settings(conn).unwrap().get(BACKUP_DIR_KEY).cloned()
+    }
+
+    #[test]
+    fn csv_amounts_use_a_dot_and_two_decimals() {
+        assert_eq!(csv_amount(Some(123456)), "1234.56");
+        assert_eq!(csv_amount(Some(5)), "0.05");
+        assert_eq!(csv_amount(Some(-5)), "-0.05");
+        assert_eq!(csv_amount(Some(-123400)), "-1234.00");
+        assert_eq!(csv_amount(Some(0)), "0.00");
+        assert_eq!(csv_amount(None), "");
+    }
+
+    #[test]
+    fn csv_fields_are_quoted_only_when_needed() {
+        assert_eq!(csv_field("Biedronka"), "Biedronka");
+        assert_eq!(csv_field("Zakupy; dom"), "Zakupy; dom");
+        assert_eq!(csv_field("Chleb, masło"), "\"Chleb, masło\"");
+        assert_eq!(csv_field("Sklep \"duży\""), "\"Sklep \"\"duży\"\"\"");
+        assert_eq!(csv_field("linia 1\nlinia 2"), "\"linia 1\nlinia 2\"");
+        assert_eq!(csv_field("a\r\nb"), "\"a\r\nb\"");
+        assert_eq!(csv_field("Żółć ąęśćńź"), "Żółć ąęśćńź");
+    }
+
+    #[test]
+    fn transactions_csv_uses_commas_dots_and_rfc_4180_quoting_in_both_languages() {
+        let root = temp_root("csv");
+        let conn = profile_conn(&root);
+        with_account(&conn);
+        conn.execute("INSERT INTO categories (kind, expense_class, name) VALUES ('expense', 'operating', 'Jedzenie, napoje')", []).unwrap();
+        let category = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES ('expense', '2026-11-02', 'Żabka \"duża\", róg\nul. Łąkowa', 1, 123456, 1.0)",
+            [],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO transaction_lines (transaction_id, amount, category_id) VALUES (1, 123456, ?1)", params![category]).unwrap();
+        conn.execute("INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES ('income', '2025-01-05', 'Zwrot', 1, 5, 1.0)", []).unwrap();
+        conn.execute("INSERT INTO transaction_lines (transaction_id, amount) VALUES (2, 5)", []).unwrap();
+        conn.execute("INSERT INTO settings (key, value) VALUES ('locale', 'pl') ON CONFLICT(key) DO UPDATE SET value = excluded.value", []).unwrap();
+        let polish = transactions_csv(&conn, None).unwrap();
+        let body = polish.strip_prefix('\u{feff}').unwrap();
+        let lines: Vec<&str> = body.split("\r\n").collect();
+        assert_eq!(
+            lines[0],
+            "Data,Rodzaj,Opis,Konto,Konto docelowe,Kategoria,Kwota,Waluta,Kwota docelowa,Waluta docelowa,Kwota w walucie głównej"
+        );
+        assert_eq!(lines[1], "2025-01-05,income,Zwrot,PKO,,,0.05,PLN,,,0.05");
+        assert_eq!(lines[2], "2026-11-02,expense,\"Żabka \"\"duża\"\", róg\nul. Łąkowa\",PKO,,\"Jedzenie, napoje\",-1234.56,PLN,,,-1234.56");
+        assert_eq!(lines[3], "");
+        assert!(!polish.contains(';'));
+        conn.execute("UPDATE settings SET value = 'en' WHERE key = 'locale'", []).unwrap();
+        let english = transactions_csv(&conn, Some(2026)).unwrap();
+        let lines: Vec<&str> = english.strip_prefix('\u{feff}').unwrap().split("\r\n").collect();
+        assert!(lines[0].starts_with("Date,Kind,Description,"));
+        assert_eq!(lines.len(), 3);
+        assert!(lines[1].ends_with(",-1234.56,PLN,,,-1234.56"));
+        drop(conn);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

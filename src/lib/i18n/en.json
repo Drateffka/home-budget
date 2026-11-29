@@ -289,7 +289,7 @@
   "settings.restored": "Backup {name} restored.",
   "settings.no_backups": "No backups yet.",
   "settings.show_all": "Show all ({count})",
-  "settings.export_hint": "Open the CSV file in Excel. It goes to Documents/Bad Boy Budget/export.",
+  "settings.export_hint": "The CSV file uses commas between fields and a dot in amounts. In Excel with Polish settings open it with Data > From Text/CSV. It goes to Documents/Bad Boy Budget/export.",
   "settings.export_year": "Year {year}",
   "settings.export_all": "All years",
   "settings.export_done": "File saved: {path}",

@@ -289,7 +289,7 @@
   "settings.restored": "Przywrócono kopię {name}.",
   "settings.no_backups": "Nie ma jeszcze kopii.",
   "settings.show_all": "Pokaż wszystkie ({count})",
-  "settings.export_hint": "Plik CSV otworzysz w Excelu. Trafia do folderu Dokumenty/Bad Boy Budget/export.",
+  "settings.export_hint": "Plik CSV ma przecinki między polami i kropkę w kwotach. W polskim Excelu otwórz go przez Dane > Z tekstu/CSV. Trafia do folderu Dokumenty/Bad Boy Budget/export.",
   "settings.export_year": "Rok {year}",
   "settings.export_all": "Wszystkie lata",
   "settings.export_done": "Zapisano plik: {path}",
