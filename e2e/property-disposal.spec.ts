@@ -51,6 +51,7 @@ const texts = {
     missingRate: "This account's currency has no exchange rate. Add one under Accounts & rates.",
     assetArchived: 'This property was sold or handed over. Choose another one, or undo the sale or hand-over in Properties.',
     filter: 'Property',
+    anyProperty: 'any',
     allProperties: 'All properties',
     noProperty: 'No property',
     summary: 'Month summary',
@@ -100,6 +101,7 @@ const texts = {
     missingRate: 'Brak kursu dla waluty tego konta. Dodaj kurs w zakładce Konta i kursy.',
     assetArchived: 'Ta nieruchomość została sprzedana lub przekazana. Wybierz inną albo cofnij sprzedaż lub przekazanie w Nieruchomościach.',
     filter: 'Nieruchomość',
+    anyProperty: 'dowolna',
     allProperties: 'Wszystkie nieruchomości',
     noProperty: 'Bez nieruchomości',
     summary: 'Podsumowanie miesiąca',
@@ -588,6 +590,9 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
   await page.getByRole('combobox', { name: en.filter, exact: true }).selectOption({ label: en.soldSuffix('Flat A') });
   await expect.poll(async () => (await monthRows(page)).map((r) => r.split(' | ')[1]).sort()).toEqual(['Tenant rent', 'Water bill']);
   await page.getByRole('combobox', { name: en.filter, exact: true }).selectOption({ label: en.allProperties });
+  await expect.poll(async () => (await monthRows(page)).map((r) => r.split(' | ')[1]).sort()).toEqual(['Tenant rent', 'Water bill']);
+  await expect(link).toHaveCount(0);
+  await page.getByRole('combobox', { name: en.filter, exact: true }).selectOption({ label: en.anyProperty });
   await expect(link).toHaveCount(1);
 
   await link.click();

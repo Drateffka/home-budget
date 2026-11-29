@@ -27,7 +27,7 @@ const texts = {
     lineCheckbox: (n: number) => `Line ${n} increases property value`,
     hint: 'The amount is added to the valuation from the transaction date.',
     missingAssetRate: "The property's currency has no exchange rate for the transaction date. Add one under Accounts & rates.",
-    notAllowed: 'Only a capital outlay assigned to a rental property can increase its value.',
+    notAllowed: 'Only a capital outlay assigned to a property can increase its value.',
     netWorth: 'Net worth',
     expenses: 'Expenses',
     dialog: (name: string) => `Valuations: ${name}`,
@@ -68,7 +68,7 @@ const texts = {
     lineCheckbox: (n: number) => `Pozycja ${n} zwiększa wartość nieruchomości`,
     hint: 'Kwota doliczy się do wyceny od dnia transakcji.',
     missingAssetRate: 'Brak kursu waluty nieruchomości z dnia transakcji. Dodaj go w Kontach i kursach.',
-    notAllowed: 'Wartość nieruchomości może zwiększyć tylko nakład inwestycyjny przypisany do nieruchomości na wynajem.',
+    notAllowed: 'Wartość nieruchomości może zwiększyć tylko nakład inwestycyjny przypisany do nieruchomości.',
     netWorth: 'Majątek netto',
     expenses: 'Wydatki',
     dialog: (name: string) => `Wyceny: ${name}`,
@@ -353,7 +353,7 @@ async function capexRows(page: Page, language: Language = 'en') {
   );
 }
 
-test('CAPX-02 the value checkbox shows only for a capital expense on a rental property; a flagged line raises the value from its date in the list, the history, net worth and the detail yield; an unflagged outlay does not', async ({ page }) => {
+test('CAPX-02 the value checkbox shows only for a capital expense on a property (rental or own use); a flagged line raises the value from its date in the list, the history, net worth and the detail yield; an unflagged outlay does not', async ({ page }) => {
   const { account, renovation, flat } = await startEnglish(page);
   const rent = await createCategory(page, 'income', 'Rent');
 
@@ -369,13 +369,10 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a rental pr
   await expect(dialog.getByText(texts.en.hint, { exact: true })).toBeVisible();
 
   await propertySelect(dialog).selectOption({ label: 'Home' });
-  await expect(valueCheckbox(dialog)).toHaveCount(0);
-  await propertySelect(dialog).selectOption({ label: 'Flat A' });
+  await expect(valueCheckbox(dialog)).toBeVisible();
   await expect(valueCheckbox(dialog)).not.toBeChecked();
-  await valueCheckbox(dialog).check();
-  await propertySelect(dialog).selectOption({ label: 'Home' });
   await propertySelect(dialog).selectOption({ label: 'Flat A' });
-  await expect(valueCheckbox(dialog)).not.toBeChecked();
+  await expect(valueCheckbox(dialog)).toBeVisible();
 
   await valueCheckbox(dialog).check();
   await pickCategory(dialog, 'Insurance');
@@ -417,9 +414,9 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a rental pr
   await expect(lineCheckbox(dialog, 2)).not.toBeChecked();
   await lineCheckbox(dialog, 2).check();
   await lineProperty(dialog, 2).selectOption({ label: 'Home' });
+  await expect(lineCheckbox(dialog, 2)).toBeVisible();
+  await lineProperty(dialog, 2).selectOption({ label: 'No property' });
   await expect(lineCheckbox(dialog, 2)).toHaveCount(0);
-  await lineProperty(dialog, 2).selectOption({ label: 'Flat A' });
-  await expect(lineCheckbox(dialog, 2)).not.toBeChecked();
 
   await dialog.getByLabel(texts.en.lineCategory(1)).selectOption({ label: 'Insurance' });
   await expect(lineCheckbox(dialog, 1)).toHaveCount(0);
@@ -473,7 +470,7 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a rental pr
 
   await openDetail(page, 'Home');
   await expect(page.getByRole('heading', { level: 2, name: texts.en.capex, exact: true })).toBeVisible();
-  await expect(page.getByText(texts.en.capexHint, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(texts.en.capexHint, { exact: true })).toBeVisible();
 });
 
 test('CAPX-03 split mode: only the flagged lines count, each as its own history row; editing loads and adds flags', async ({ page }) => {
