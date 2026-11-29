@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { goTo, isoDate, openProfileAfterRestart, startApp, startWithAccount } from './helpers';
+import { acceptConfirm, cancelConfirm, confirmation, goTo, isoDate, openProfileAfterRestart, startApp, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -359,15 +359,6 @@ async function expectRefused(dialog: Locator, message: string) {
   await expect(dialog).toBeVisible();
 }
 
-function answerDialogs(page: Page) {
-  const state = { accept: true, messages: [] as string[] };
-  page.on('dialog', (dialog) => {
-    state.messages.push(dialog.message());
-    void (state.accept ? dialog.accept() : dialog.dismiss());
-  });
-  return state;
-}
-
 function statusToast(page: Page, text: string) {
   return page.getByRole('status').filter({ hasText: text });
 }
@@ -652,7 +643,6 @@ test('BILL-07 a schedule without a due date before today is deleted at once with
   const flat = await createProperty(page, 'Flat A');
   await createCategory(page, 'expense', 'Water', 'operating');
   const gas = await createCategory(page, 'expense', 'Gas', 'operating');
-  const dialogs = answerDialogs(page);
   await openDetail(page, 'Flat A');
   await addBill(page, { category: 'Water', start: monthKey(1) });
   await expect.poll(() => billRows(page).then((rows) => rows.map((r) => r[0]))).toEqual(['Water']);
@@ -663,7 +653,7 @@ test('BILL-07 a schedule without a due date before today is deleted at once with
   const toast = statusToast(page, en.deleted('Water'));
   await expect(toast).toBeVisible();
   await expect(billsCard(page).getByText(en.empty, { exact: true })).toBeVisible();
-  expect(dialogs.messages).toEqual([]);
+  await expect(confirmation(page)).toHaveCount(0);
   expect(await schedules(page, flat)).toEqual([]);
 
   await toast.getByRole('button', { name: en.undo, exact: true }).click();
@@ -678,7 +668,7 @@ test('BILL-07 a schedule without a due date before today is deleted at once with
   await billsCard(page).getByRole('button', { name: en.remove('Gas'), exact: true }).click();
   await expect(statusToast(page, en.deleted('Gas'))).toBeVisible();
   await expect.poll(() => billRows(page).then((rows) => rows.map((r) => r[0]))).toEqual(['Water']);
-  expect(dialogs.messages).toEqual([]);
+  await expect(confirmation(page)).toHaveCount(0);
   expect((await schedules(page, flat)).map((s) => s.category_name)).toEqual(['Water']);
 });
 
@@ -688,21 +678,18 @@ test('BILL-08 a schedule with a due date before today is ended after a confirm a
   const gas = await createCategory(page, 'expense', 'Gas', 'operating');
   const water = await createCategory(page, 'expense', 'Water', 'operating');
   const id = await createSchedule(page, scheduleInput(flat, gas, { active_from: monthKey(-1), due_day: 1 }));
-  const dialogs = answerDialogs(page);
   await openDetail(page, 'Flat A');
   await expect.poll(() => billRows(page).then((rows) => rows.map((r) => r[0]))).toEqual(['Gas']);
   expect((await schedules(page, flat))[0].in_use).toBe(true);
 
-  dialogs.accept = false;
   await billsCard(page).getByRole('button', { name: en.remove('Gas'), exact: true }).click();
-  await expect.poll(() => dialogs.messages).toEqual([en.endConfirm('Gas')]);
+  await cancelConfirm(page, { title: 'End the bill?', message: en.endConfirm('Gas'), button: 'End' });
   await expect.poll(() => billRows(page).then((rows) => rows.map((r) => r[0]))).toEqual(['Gas']);
   expect((await schedules(page, flat))[0].active_to).toBeNull();
   await expect(page.getByRole('status').filter({ hasText: /Bill ended|Bill removed/ })).toHaveCount(0);
 
-  dialogs.accept = true;
   await billsCard(page).getByRole('button', { name: en.remove('Gas'), exact: true }).click();
-  await expect.poll(() => dialogs.messages.length).toBe(2);
+  await acceptConfirm(page, { title: 'End the bill?', message: en.endConfirm('Gas'), button: 'End' });
   const toast = statusToast(page, en.ended('Gas', dateText(today)));
   await expect(toast).toBeVisible();
   await expect(toast.getByRole('button', { name: en.undo, exact: true })).toHaveCount(0);
@@ -878,8 +865,8 @@ test('BILL-12 a category used only by a schedule counts as used: no Delete, arch
   await page.getByRole('button', { name: 'Archive: Water', exact: true }).click();
   await expect(page.locator('.cat.archived', { hasText: 'Water' })).toBeVisible();
 
-  page.once('dialog', (d) => d.accept());
   await page.getByLabel('Merge into… Electricity', { exact: true }).selectOption({ label: 'Housing' });
+  await acceptConfirm(page, { title: 'Merge the categories?', message: 'Move all transactions from "Electricity" to "Housing" and archive "Electricity"?', button: 'Merge' });
   await expect(page.locator('.cat.archived', { hasText: 'Electricity' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 
@@ -904,8 +891,8 @@ test('BILL-16 a merge that would leave two overlapping schedules for one propert
 
   await goTo(page, en.dashboard);
   await goTo(page, en.settings);
-  page.once('dialog', (d) => d.accept());
   await page.getByLabel('Merge into… Gas', { exact: true }).selectOption({ label: 'Heating' });
+  await acceptConfirm(page, { title: 'Merge the categories?', message: 'Move all transactions from "Gas" to "Heating" and archive "Gas"?', button: 'Merge' });
   await expect(page.getByRole('alert').filter({ hasText: en.mergeConflict })).toBeVisible();
   await expect(page.locator('.cat.archived', { hasText: 'Gas' })).toHaveCount(0);
   await expect(categoryRow(page, 'Gas')).toBeVisible();
@@ -918,8 +905,8 @@ test('BILL-16 a merge that would leave two overlapping schedules for one propert
   expect(await invoke(page, 'remove_bill_schedule', { id: gasBill, today })).toEqual({ token: null, ended: today });
   await goTo(page, en.dashboard);
   await goTo(page, en.settings);
-  page.once('dialog', (d) => d.accept());
   await page.getByLabel('Merge into… Gas', { exact: true }).selectOption({ label: 'Heating' });
+  await acceptConfirm(page, { title: 'Merge the categories?', message: 'Move all transactions from "Gas" to "Heating" and archive "Gas"?', button: 'Merge' });
   await expect(page.locator('.cat.archived', { hasText: 'Gas' })).toBeVisible();
   expect((await schedules(page)).map((s) => [s.id, s.asset_name, s.category_name, s.active_to])).toEqual([
     [gasBill, 'Flat A', 'Heating', today],
@@ -937,7 +924,6 @@ test('BILL-13 bills in Polish: card, dialog, rule lines, amounts, errors and toa
   await record(page, 'expense', account, day(0, 1), 'Rachunek', [{ amount: 100_000, category: bills, asset: flat }]);
   await record(page, 'expense', account, day(-6, 1), 'Rachunek', [{ amount: 177_200, category: bills, asset: flat }]);
   const pl = texts.pl;
-  const dialogs = answerDialogs(page);
 
   await openDetail(page, 'Mieszkanie', 'pl');
   const card = billsCard(page, 'pl');
@@ -991,7 +977,7 @@ test('BILL-13 bills in Polish: card, dialog, rule lines, amounts, errors and toa
   await expect(deleted.getByRole('button', { name: pl.undo, exact: true })).toBeVisible();
 
   await card.getByRole('button', { name: pl.remove('Prąd'), exact: true }).click();
-  await expect.poll(() => dialogs.messages).toEqual([pl.endConfirm('Prąd')]);
+  await acceptConfirm(page, { title: 'Zakończyć rachunek?', message: pl.endConfirm('Prąd'), button: 'Zakończ' });
   await expect(statusToast(page, pl.ended('Prąd', dateText(today, 'pl')))).toBeVisible();
   await expect.poll(() => billRows(page, 'pl').then((rows) => rows.map((r) => r[0]))).toEqual(['Rachunki']);
 });

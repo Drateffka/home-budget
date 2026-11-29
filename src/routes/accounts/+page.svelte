@@ -7,6 +7,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
   import { toast } from '$lib/toast.svelte';
+  import { ask } from '$lib/confirm.svelte';
 
   let accounts = $state<Account[]>([]);
   let currencies = $state<Currency[]>([]);
@@ -95,7 +96,7 @@
   async function toggleArchive(account: Account) {
     const archive = !account.archived;
     const amount = money(account.type === 'loan' ? Math.abs(account.current_balance) : account.current_balance, account.currency);
-    if (archive && account.current_balance !== 0 && !confirm(t('accounts.archive_confirm', { name: account.name, amount }))) return;
+    if (archive && account.current_balance !== 0 && !(await ask({ title: t('confirm.archive_account_title'), message: t('accounts.archive_confirm', { name: account.name, amount }), confirmLabel: t('common.archive') }))) return;
     try {
       await api.setAccountArchived(account.id, archive);
       toast.success(t(archive ? 'accounts.archived_done' : 'accounts.restored_done', { name: account.name }));
@@ -106,7 +107,7 @@
   }
 
   async function deleteAccount(account: Account) {
-    if (!confirm(t('accounts.delete_confirm', { name: account.name }))) return;
+    if (!(await ask({ title: t('confirm.delete_account_title'), message: t('accounts.delete_confirm', { name: account.name }), confirmLabel: t('common.delete'), danger: true }))) return;
     try {
       toastDeleted(t('accounts.deleted_done', { name: account.name }), await api.deleteAccount(account.id));
       refresh();

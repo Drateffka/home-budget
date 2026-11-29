@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { fillTransaction, firstOfMonth, goTo, isoDate, kpi, quickAdd, startApp, startWithAccount } from './helpers';
+import { acceptConfirm, fillTransaction, firstOfMonth, goTo, isoDate, kpi, quickAdd, startApp, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -700,9 +700,9 @@ test('CAPX-06 editing the amount, unflagging, deleting and undoing the transacti
   await saveAndClose(dialog);
   expect(await listValue(page, 'Flat A')).toEqual({ value: 'PLN 515,000', asOf: `as of ${dateText(today)}` });
 
-  page.on('dialog', (d) => void d.accept());
   dialog = await openEdit(page, 'Roof');
   await dialog.getByRole('button', { name: 'Delete' }).click();
+  await acceptConfirm(page, { title: 'Delete the transaction?', message: 'Delete for sure? You can undo it for a few seconds.', button: 'Delete' });
   await expect(dialog).toBeHidden();
   const toast = statusToast(page, 'Transaction deleted.');
   await expect(toast).toBeVisible();

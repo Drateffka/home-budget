@@ -5,6 +5,7 @@
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import { toast } from '$lib/toast.svelte';
+  import { ask } from '$lib/confirm.svelte';
 
   let rows = $state<BudgetRow[]>([]);
 
@@ -40,7 +41,7 @@
         toast.info(errorText('nothing_to_copy'));
         return;
       }
-      if (hasPlan(rows) && !confirm(t('budget.copy_confirm', { month: monthLabel(app.month), previous: monthLabel(previous) }))) return;
+      if (hasPlan(rows) && !(await ask({ title: t('confirm.overwrite_plan_title'), message: t('budget.copy_confirm', { month: monthLabel(app.month), previous: monthLabel(previous) }), confirmLabel: t('confirm.overwrite'), danger: true }))) return;
       await api.copyBudget(previous, app.month);
       toast.success(t('budget.copied', { previous: monthLabel(previous) }));
       refresh();
@@ -50,7 +51,7 @@
   }
 
   async function useAverages() {
-    if (hasPlan(rows) && !confirm(t('budget.average_confirm', { month: monthLabel(app.month) }))) return;
+    if (hasPlan(rows) && !(await ask({ title: t('confirm.overwrite_plan_title'), message: t('budget.average_confirm', { month: monthLabel(app.month) }), confirmLabel: t('confirm.overwrite'), danger: true }))) return;
     try {
       for (const row of rows) {
         if (row.average > 0) await api.setBudget(app.month, row.category_id, Math.round(row.average / 1000) * 1000);

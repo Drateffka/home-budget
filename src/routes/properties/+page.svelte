@@ -8,6 +8,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
   import { toast } from '$lib/toast.svelte';
+  import { ask } from '$lib/confirm.svelte';
 
   const kinds: AssetKind[] = ['real_estate', 'other'];
   const roles: AssetRole[] = ['rental', 'own_use'];
@@ -309,8 +310,14 @@
   }
 
   async function undoDisposal(asset: Asset) {
-    const key = asset.disposal === 'sold' ? 'properties.undo_sale_confirm' : 'properties.undo_hand_over_confirm';
-    if (!confirm(t(key, { name: asset.name }))) return;
+    const sold = asset.disposal === 'sold';
+    const confirmed = await ask({
+      title: t(sold ? 'confirm.undo_sale_title' : 'confirm.undo_hand_over_title'),
+      message: t(sold ? 'properties.undo_sale_confirm' : 'properties.undo_hand_over_confirm', { name: asset.name }),
+      confirmLabel: t('common.undo'),
+      danger: sold,
+    });
+    if (!confirmed) return;
     try {
       await api.undoPropertyDisposal(asset.id);
       toast.success(t('properties.undo_done', { name: asset.name }));

@@ -12,6 +12,7 @@ export class App {
   private browser: Browser | null = null;
   private process: ChildProcess | null = null;
   env: Record<string, string> = {};
+  nativeDialogs: string[] = [];
 
   constructor(readonly dataDir: string) {}
 
@@ -29,6 +30,10 @@ export class App {
     this.browser = await connect();
     const context = this.browser.contexts()[0];
     this.page = context.pages()[0] ?? (await context.waitForEvent('page'));
+    this.page.on('dialog', (dialog) => {
+      this.nativeDialogs.push(`${dialog.type()}: ${dialog.message()}`);
+      void dialog.dismiss().catch(() => undefined);
+    });
     await this.page.waitForURL((url) => url.protocol !== 'about:', { waitUntil: 'load' });
   }
 
@@ -159,9 +164,11 @@ export const test = base.extend<{ app: App; page: Page }, { realDataGuard: void 
     const app = new App(mkdtempSync(join(tmpdir(), 'bbb-e2e-')));
     await app.launch();
     await use(app);
+    const nativeDialogs = app.nativeDialogs;
     await app.close().catch((error) => console.warn(`Could not close the app: ${(error as Error).message}`));
-    if (testInfo.status === testInfo.expectedStatus) await removeDataDir(app.dataDir);
+    if (testInfo.status === testInfo.expectedStatus && !nativeDialogs.length) await removeDataDir(app.dataDir);
     else testInfo.annotations.push({ type: 'data dir', description: app.dataDir });
+    if (nativeDialogs.length) throw new Error(`The app opened a native browser dialog instead of the in-app one (TST-026): ${nativeDialogs.join(' | ')}`);
   },
   page: async ({ app }, use) => {
     await use(app.page);

@@ -658,6 +658,28 @@ Source: `docs/backlog.md` BBB-074, ADR-0020, `docs/spec/features.md` "Sell or ha
 | DISP-12 | P3 | E2E | 960x640, Polish: a 72-character rental, own-use Dom, a long account name, a long sold name with 9 999 999,99 and a long note; sell dialog | No horizontal page or table scroll; Edytuj, Sprzedaj and Przekaż of every active row and Edytuj, "Cofnij sprzedaż" of the sold row inside the viewport and not covered; status "sprzedana <data> za 9 999 999,99 zł"; the sell dialog and its fields and buttons inside the viewport and not covered |
 | DISP-13 | P3 | E2E | An ordinary expense "Sale: Flat A" in M-1; sell Flat A; `suggest("Sale")` | The ordinary expense is still suggested after the sale (only the sale transaction itself is excluded) |
 
+### 5.31 Confirmation dialog (TST-026)
+
+Source: `docs/backlog.md` TST-026, `docs/spec/features.md` "Confirmation dialog (TST-026)" and the places that refer to it (Quick add, Accounts and rates, Budget, Properties, bills, Settings, Notifications), log 2026-11-29 (TST-026). Tests live in `e2e/confirm.spec.ts`; the specs that used the browser's native `confirm()` now answer the in-app dialog through `answerConfirm` / `acceptConfirm` / `cancelConfirm` in `e2e/helpers.ts`, which check its title (accessible name), message (accessible description) and confirm button. English UI unless the case says Polish.
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| CONF-01 | P1 | E2E | Quick add, edit a transaction, Delete | One `alertdialog` with `aria-modal="true"`, named "Delete the transaction?" (its heading), described by "Delete for sure? You can undo it for a few seconds."; buttons "Cancel" and "Delete" in that order, Delete in the danger style; Quick add stays under it; Cancel closes only the confirmation, no toast |
+| CONF-02 | P1 | E2E | As CONF-01, keyboard only | Focus on "Delete" when it opens; Tab and Shift+Tab move between Cancel and Delete only (never leave the dialog); Enter on Cancel cancels; focus returns to Quick add's Delete button (the opener); no delete toast |
+| CONF-03 | P1 | E2E | As CONF-01, change the description, press Enter | The transaction is deleted once ("Transaction deleted." once), Quick add closes without saving the change, the month is empty, no error |
+| CONF-04 | P1 | E2E | As CONF-01: Esc in the confirmation; open it again, focus Cancel, Ctrl+Enter; Esc | Esc closes only the confirmation, Quick add stays open ("Edit transaction") with focus on its Delete; Ctrl+Enter on Cancel cancels and Quick add does not save (no toast, the changed description is not stored); the next Esc closes Quick add |
+| CONF-05 | P2 | E2E | Accounts: Delete on an unused account, press `n` and `N`, then Esc, then `n` | No Quick add while the confirmation is open; Esc cancels, the account stays, focus back on the card's Delete; after that `n` opens Quick add |
+| CONF-06 | P2 | E2E | As CONF-05: click the dialog heading, click the scrim, then Delete and confirm | A click inside keeps it open; a scrim click cancels (account kept, no toast); confirming deletes the account |
+| CONF-07 | P2 | E2E | Settings: "Merge into… Gifts" -> Other, Cancel | Title "Merge the categories?", message "Move all transactions from \"Gifts\" to \"Other\" and archive \"Gifts\"?", "Merge" in the danger style; after Cancel the select shows "Merge into…" (value empty), Gifts not archived, the transaction keeps Gifts |
+| CONF-08 | P3 | E2E | Archive an account with a balance | "Archive the account?" with "Archive" as the primary button (not danger); Cancel keeps it |
+| CONF-09 | P1 | E2E | Monthly rule "Rent" added today; Settings "Delete: Rent", Cancel, then Delete | "Delete the recurring transaction?", message "Transactions already added stay; no new ones are created. This cannot be undone.", "Delete" in the danger style; Cancel keeps the rule; Delete removes it and today's Rent transaction stays |
+| CONF-10 | P2 | E2E | Polish: delete an unused account, archive one with a balance, delete a transaction in Quick add, delete a recurring rule, merge a category | "Usunąć konto?" ("Usunąć konto Zapas? Przez kilka sekund będzie można to cofnąć."), buttons "Anuluj", "Usuń"; "Zarchiwizować konto?" / "Archiwizuj"; "Usunąć transakcję?" ("Na pewno usunąć? Przez kilka sekund będzie można to cofnąć.") / "Usuń"; "Usunąć transakcję cykliczną?" ("Transakcje już dodane zostaną, nowe nie będą tworzone. Tego nie można cofnąć.") / "Usuń"; "Scalić kategorie?" ("Przenieść …") / "Scal", Cancel resets "Scal z…" |
+| CONF-11 | P3 | E2E | 960x640: the confirmation over Quick add and over Accounts | The dialog, Cancel and the confirm button inside the viewport and not covered (`elementFromPoint`); no horizontal overflow in the dialog |
+| CONF-12 | P1 | E2E | Native dialog guard: every E2E test (app fixture in `e2e/fixtures.ts`) listens to `page.on('dialog')` on every launch | Any native `alert` / `confirm` / `prompt` is dismissed, recorded and fails the test after it ends ("The app opened a native browser dialog instead of the in-app one (TST-026)") |
+| CONF-13 | P2 | E2E | GEN-15 / GEN-16: a restore confirmation opened over Quick add while error toasts are shown | While the confirmation is open the toasts show in one stack only (the topmost dialog's), and after confirming they are docked above Quick add again |
+
+Changed for TST-026 (native `confirm()` handlers replaced by the in-app dialog, title and message asserted where the native message was): TX-16, TX-25, TX-25b, TX-26, TX-27, TX-28, ACC-20 to ACC-25, CAT-07, CAT-09 (merge), CAT-11 (no confirmation), BUD-03, BUD-03b, BUD-03c, BUD-04b, BAK-01, BAK-03, BAK-04, BAK-10, BAK-13, GEN-13, GEN-15, GEN-16, BILL-07, BILL-08, BILL-12, BILL-13, BILL-16, CAPX-06, PROP-05, PROP-06, PROP-07, PROP-09, PROP-10, PROP-11, VAL-05, VAL-09, DISP-04, DISP-07, DISP-09, DISP-11, PMON-09. "No confirmation asked" checks now expect no `alertdialog`.
+
 ## 6. Exploratory sessions (60 min each)
 
 1. "One month of the client": 5 properties and 2 cars, without modules; enter a realistic month of bills and rents; note friction.
@@ -768,6 +790,11 @@ Found by reading the code, then reproduced with E2E on 2026-11-28. Column "Resul
 
 - Fresh `npm run build:e2e` (CARGO_BUILD_JOBS=2). New REC-18 to REC-24 in `e2e/recurring.spec.ts`; REC-02, REC-06 and CAPX-11 now also check the new toasts (info 3, success 2, info 2).
 - E2E one spec per command: recurring 13/13, recurring-bills 11/11, capex-value 13/13, toasts 4/4, transactions 22/22, data 15/15; no flaky retries. No mismatch between the documentation and the behaviour found.
+
+### 2026-11-29, TST-026 in-app confirmation dialog (test writer, uncommitted working tree)
+
+- Fresh `npm run build:e2e` (CARGO_BUILD_JOBS=2). New `e2e/confirm.spec.ts` with CONF-01 to CONF-11; CONF-12 is the native dialog guard in the app fixture (`e2e/fixtures.ts`), CONF-13 the toast check added to GEN-15 / GEN-16. Shared helpers `confirmation`, `answerConfirm`, `acceptConfirm`, `cancelConfirm` in `e2e/helpers.ts`; every `page.on('dialog')` / `page.once('dialog')` handler in the specs replaced (list in 5.31).
+- E2E one spec per command: asset-field 13, bill-schedules 15, bill-trends 7, bills-board 14, capex-value 13, confirm 11, data 15, help 11, layout 8, onboarding 16, photo 12, profiles 20, properties 29, property-detail 17, property-disposal 13, property-filter 11, property-month 15, recurring-bills 11, recurring 13, search 7, smoke 6, toasts 4, transactions 22, undo 9: 312/312 passed; no native dialog recorded, GEN-17 green. No mismatch between the documentation and the behaviour found.
 
 ## 10. Owner checks at the end of the iteration
 

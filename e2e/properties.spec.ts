@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type App } from './fixtures';
-import { firstOfMonth, goTo, isoDate, kpi, lastProfile, openProfileAfterRestart, startApp, startWithAccount } from './helpers';
+import { acceptConfirm, cancelConfirm, confirmation, firstOfMonth, goTo, isoDate, kpi, lastProfile, openProfileAfterRestart, startApp, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'pl' | 'en';
@@ -183,13 +183,9 @@ async function addProperty(page: Page, data: PropertyData, language: Language = 
   await expect(toast(page, t.saved)).toBeVisible();
 }
 
-function answerDialogs(page: Page) {
-  const state = { accept: true, messages: [] as string[] };
-  page.on('dialog', (dialog) => {
-    state.messages.push(dialog.message());
-    void (state.accept ? dialog.accept() : dialog.dismiss());
-  });
-  return state;
+function undoHandOverConfirm(language: Language, name: string) {
+  const t = texts[language];
+  return { title: language === 'pl' ? 'Cofnąć przekazanie?' : 'Undo the hand-over?', message: t.undoHandOverConfirm(name), button: language === 'pl' ? 'Cofnij' : 'Undo' };
 }
 
 async function groupNames(page: Page) {
@@ -418,7 +414,6 @@ test('PROP-04 editing a property shows its values and moves it when the use chan
 
 test('PROP-05 the dialog refuses an empty name and duplicate names, also of handed-over properties', async ({ page }) => {
   await startWithModule(page);
-  const dialogs = answerDialogs(page);
   await addProperty(page, flat);
   await addProperty(page, garage);
 
@@ -452,7 +447,7 @@ test('PROP-05 the dialog refuses an empty name and duplicate names, also of hand
   await expect(dialog).toBeHidden();
 
   await handOver(page, 'Garaż');
-  expect(dialogs.messages).toHaveLength(0);
+  await expect(confirmation(page)).toHaveCount(0);
 
   await headerAddButton(page).click();
   await fillProperty(page, { name: 'garaż' });
@@ -493,7 +488,6 @@ test('PROP-06 hand over: Cancel and Esc keep the property; handing over moves it
   await startWithModule(page);
   await addProperty(page, flat);
   await addProperty(page, garage);
-  const dialogs = answerDialogs(page);
   const today = isoDate(new Date());
   const opener = page.getByRole('button', { name: texts.pl.handOver('Garaż'), exact: true });
   const dialog = page.getByRole('dialog', { name: texts.pl.handOverTitle, exact: true });
@@ -525,7 +519,7 @@ test('PROP-06 hand over: Cancel and Esc keep the property; handing over moves it
   await dialog.getByRole('button', { name: texts.pl.handOverSubmit, exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(toast(page, texts.pl.handedOver('Garaż'))).toBeVisible();
-  expect(dialogs.messages).toHaveLength(0);
+  await expect(confirmation(page)).toHaveCount(0);
   expect(await rowNames(group(page, 'Na wynajem'))).toEqual(['Mieszkanie Wrocław']);
   expect(await groupNames(page)).toEqual(['Na wynajem', texts.pl.disposedGroup]);
   const disposedRow = row(group(page, texts.pl.disposedGroup), 'Garaż');
@@ -541,7 +535,6 @@ test('PROP-06 hand over: Cancel and Esc keep the property; handing over moves it
 
 test('PROP-07 the "Sold and handed over" group lists disposed properties with their status; undo asks and brings a property back', async ({ page }) => {
   await startWithModule(page);
-  const dialogs = answerDialogs(page);
   await addProperty(page, flat);
   await addProperty(page, garage);
   await addProperty(page, house);
@@ -562,15 +555,13 @@ test('PROP-07 the "Sold and handed over" group lists disposed properties with th
   await expect(disposedRow.getByRole('link', { name: flat.name, exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /zarchiwizowane/i })).toHaveCount(0);
 
-  dialogs.accept = false;
   await disposedRow.getByRole('button', { name: texts.pl.undoHandOver(flat.name), exact: true }).click();
-  await expect.poll(() => dialogs.messages.length).toBe(1);
-  expect(dialogs.messages[0]).toBe(texts.pl.undoHandOverConfirm(flat.name));
+  await cancelConfirm(page, undoHandOverConfirm('pl', flat.name));
   await expect(disposedRow).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Cofnięto' })).toHaveCount(0);
 
-  dialogs.accept = true;
   await disposedRow.getByRole('button', { name: texts.pl.undoHandOver(flat.name), exact: true }).click();
+  await acceptConfirm(page, undoHandOverConfirm('pl', flat.name));
   await expect(toast(page, texts.pl.undone(flat.name))).toBeVisible();
   expect(await groupNames(page)).toEqual(['Na wynajem', 'Do własnego użytku']);
   expect(await rowNames(group(page, 'Na wynajem'))).toEqual(['Garaż', 'Mieszkanie Wrocław']);
@@ -617,7 +608,6 @@ test('PROP-08 Esc, Cancel and the scrim close the dialog without saving and focu
 test('PROP-09 properties, handed-over ones and the module setting survive a restart', async ({ app }) => {
   const page = app.page;
   await startWithModule(page);
-  answerDialogs(page);
   await addProperty(page, flat);
   await addProperty(page, garage);
   await addProperty(page, house);
@@ -626,7 +616,6 @@ test('PROP-09 properties, handed-over ones and the module setting survive a rest
   await app.restart();
   await openProfileAfterRestart(app);
   const restarted = app.page;
-  answerDialogs(restarted);
   await expect(navLink(restarted)).toBeVisible();
   await openProperties(restarted);
   expect(await groupNames(restarted)).toEqual(['Na wynajem', 'Do własnego użytku', texts.pl.disposedGroup]);
@@ -640,6 +629,7 @@ test('PROP-09 properties, handed-over ones and the module setting survive a rest
   await expect(disposedRow.getByRole('cell').nth(1)).toHaveText(texts.pl.handedOverStatus('01.02.2025'));
 
   await restarted.getByRole('button', { name: texts.pl.undoHandOver('Garaż'), exact: true }).click();
+  await acceptConfirm(restarted, undoHandOverConfirm('pl', 'Garaż'));
   await expect(toast(restarted, texts.pl.undone('Garaż'))).toBeVisible();
   expect(await rowNames(group(restarted, 'Na wynajem'))).toEqual(['Garaż', 'Mieszkanie Wrocław']);
   expect(await groupNames(restarted)).toEqual(['Na wynajem', 'Do własnego użytku']);
@@ -663,7 +653,6 @@ test('PROP-10 a handed-over property leaves net worth and comes back when the ha
   await app.launch();
   await openProfileAfterRestart(app);
   const page = app.page;
-  answerDialogs(page);
   await expect(kpi(page, 'Net worth')).toContainText('501,000');
 
   await openProperties(page, 'en');
@@ -672,6 +661,7 @@ test('PROP-10 a handed-over property leaves net worth and comes back when the ha
   await expect(kpi(page, 'Net worth')).toContainText('1,000');
 
   await page.getByRole('button', { name: texts.en.undoHandOver('Flat A'), exact: true }).click();
+  await acceptConfirm(page, undoHandOverConfirm('en', 'Flat A'));
   await expect(toast(page, texts.en.undone('Flat A'))).toBeVisible();
   await expect(kpi(page, 'Net worth')).toContainText('501,000');
 });
@@ -713,7 +703,6 @@ test('PROP-11 the Properties page in English', async ({ page }) => {
   await expect(dialog.getByRole('alert')).toHaveText(t.nameTaken);
   await dialog.getByRole('button', { name: t.cancel, exact: true }).click();
 
-  const dialogs = answerDialogs(page);
   await page.getByRole('button', { name: t.handOver('City flat'), exact: true }).click();
   const handOverDialog = page.getByRole('dialog', { name: t.handOverTitle, exact: true });
   await expect(handOverDialog.getByLabel(t.handOverDate, { exact: true })).toBeVisible();
@@ -730,8 +719,7 @@ test('PROP-11 the Properties page in English', async ({ page }) => {
   await expect(disposedRow.getByRole('cell').nth(1)).toHaveText(t.handedOverStatus('03/04/2025'));
   await expect(disposedRow.getByRole('button', { name: t.undoHandOver('City flat'), exact: true })).toHaveText('Undo');
   await page.getByRole('button', { name: t.undoHandOver('City flat'), exact: true }).click();
-  await expect.poll(() => dialogs.messages.length).toBe(1);
-  expect(dialogs.messages[0]).toBe(t.undoHandOverConfirm('City flat'));
+  await acceptConfirm(page, undoHandOverConfirm('en', 'City flat'));
   await expect(toast(page, t.undone('City flat'))).toBeVisible();
   expect(await groupNames(page)).toEqual(['Rental']);
 });
@@ -1124,7 +1112,6 @@ test('VAL-04 a taken date, an empty value and backend errors are refused; zero i
 test('VAL-05 deleting a valuation needs no confirmation and can be undone; Undo fails once the date is taken again', async ({ page }) => {
   await startWithFlat(page);
   const t = valuationTexts.pl;
-  const dialogs = answerDialogs(page);
   const dialog = await openValuations(page, flat.name);
   await addValuation(page, dialog, '2021-01-10', '500000');
   await addValuation(page, dialog, '2024-06-30', '620000');
@@ -1133,7 +1120,7 @@ test('VAL-05 deleting a valuation needs no confirmation and can be undone; Undo 
   await dialog.getByRole('button', { name: t.remove('30.06.2024'), exact: true }).click();
   const deleted = toast(page, t.deleted('30.06.2024'));
   await expect(deleted).toBeVisible();
-  expect(dialogs.messages).toEqual([]);
+  await expect(confirmation(page)).toHaveCount(0);
   await expect.poll(() => historyRows(dialog)).toEqual(['10.01.2021 | Wycena | 500 000 zł']);
   await expect(netWorth(page)).toHaveText(spaced('500 000 zł'));
   await expect(dialog).toBeVisible();
@@ -1159,7 +1146,7 @@ test('VAL-05 deleting a valuation needs no confirmation and can be undone; Undo 
   await dialog.getByRole('button', { name: t.remove('10.01.2021'), exact: true }).click();
   await expect(dialog.getByText(t.empty, { exact: true })).toBeVisible();
   await expect(netWorth(page)).toHaveText(spaced('0 zł'));
-  expect(dialogs.messages).toEqual([]);
+  await expect(confirmation(page)).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(valueButton(page, flat.name)).toContainText(t.addValuation);
 });
@@ -1315,7 +1302,6 @@ test('VAL-08 a EUR property counts towards net worth at the rate for the day', a
 test('VAL-09 a handed-over property keeps its valuation history and its value button works', async ({ page }) => {
   await startWithFlat(page);
   const t = valuationTexts.pl;
-  answerDialogs(page);
   let dialog = await openValuations(page, flat.name);
   await addValuation(page, dialog, '2024-01-01', '500000');
   await page.keyboard.press('Escape');
@@ -1344,6 +1330,7 @@ test('VAL-09 a handed-over property keeps its valuation history and its value bu
   await expect(netWorth(page)).toHaveText(spaced('0 zł'));
 
   await page.getByRole('button', { name: texts.pl.undoHandOver(flat.name), exact: true }).click();
+  await acceptConfirm(page, undoHandOverConfirm('pl', flat.name));
   await expect(toast(page, texts.pl.undone(flat.name))).toBeVisible();
   await expect(netWorth(page)).toHaveText(spaced('520 000 zł'));
 });

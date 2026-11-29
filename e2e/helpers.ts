@@ -170,3 +170,35 @@ export function dropDisposalColumns(db: DatabaseSync) {
   db.exec('PRAGMA foreign_keys = ON');
   return columns;
 }
+
+export function confirmation(page: Page) {
+  return page.getByRole('alertdialog');
+}
+
+export interface ConfirmExpectation {
+  title?: string | RegExp;
+  message?: string | RegExp;
+  button?: string;
+}
+
+const cancelName = /^(Cancel|Anuluj)$/;
+
+export async function answerConfirm(page: Page, accept: boolean, expected: ConfirmExpectation = {}) {
+  const dialog = confirmation(page);
+  await expect(dialog).toBeVisible();
+  if (expected.title) await expect(dialog).toHaveAccessibleName(expected.title);
+  if (expected.message) await expect(dialog).toHaveAccessibleDescription(expected.message);
+  await expect(dialog.getByRole('button')).toHaveCount(2);
+  const confirmButton = expected.button ? dialog.getByRole('button', { name: expected.button, exact: true }) : dialog.getByRole('button').last();
+  await expect(confirmButton).toBeVisible();
+  await (accept ? confirmButton : dialog.getByRole('button', { name: cancelName })).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+export function acceptConfirm(page: Page, expected: ConfirmExpectation = {}) {
+  return answerConfirm(page, true, expected);
+}
+
+export function cancelConfirm(page: Page, expected: ConfirmExpectation = {}) {
+  return answerConfirm(page, false, expected);
+}

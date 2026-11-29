@@ -10,6 +10,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
   import { toast } from '$lib/toast.svelte';
+  import { ask } from '$lib/confirm.svelte';
 
   const kinds = ['real_estate', 'other'];
   const frequencies: BillFrequency[] = ['monthly', 'bimonthly', 'quarterly', 'yearly'];
@@ -254,7 +255,7 @@
   }
 
   async function removeBill(bill: BillSchedule) {
-    if (bill.in_use && !confirm(t('property.bill_end_confirm', { name: bill.category_name }))) return;
+    if (bill.in_use && !(await ask({ title: t('confirm.end_bill_title'), message: t('property.bill_end_confirm', { name: bill.category_name }), confirmLabel: t('confirm.end') }))) return;
     try {
       const removed = await api.removeBillSchedule(bill.id, today());
       if (removed.token !== null) toastDeleted(t('property.bill_deleted', { name: bill.category_name }), removed.token);

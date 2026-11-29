@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { test, expect } from './fixtures';
 import type { App } from './fixtures';
 import type { Page } from '@playwright/test';
-import { addTransaction, createAccount, firstOfMonth, goTo, kpi, lastProfile, openProfile, openProfileAfterRestart, profileFolder, quickAdd, skipOnboarding, startApp, startWithAccount } from './helpers';
+import { acceptConfirm, addTransaction, cancelConfirm, confirmation, createAccount, firstOfMonth, goTo, kpi, lastProfile, openProfile, openProfileAfterRestart, profileFolder, quickAdd, skipOnboarding, startApp, startWithAccount } from './helpers';
 
 async function setPlan(page: Page, category: string, value: string) {
   const field = page.getByLabel(`Plan: ${category}`, { exact: true });
@@ -24,22 +24,17 @@ async function nextMonth(page: Page) {
   await expect(page.getByRole('heading', { level: 1 })).not.toHaveText(title);
 }
 
-function answerDialogs(page: Page) {
-  const state = { accept: true, messages: [] as string[] };
-  page.on('dialog', (dialog) => {
-    state.messages.push(dialog.message());
-    void (state.accept ? dialog.accept() : dialog.dismiss());
-  });
-  return state;
-}
+const copyConfirm = { title: 'Overwrite the plan?', message: /^Replace the plan for .+ with the plan from .+\?$/, button: 'Overwrite' };
+const averagesConfirm = { title: 'Overwrite the plan?', message: /^Replace the plan for .+ with values from the averages\?$/, button: 'Overwrite' };
+const restoreConfirm = { title: 'Restore the backup?', message: /^Restore backup .+\? Current data will be saved as a separate backup first\.$/, button: 'Restore' };
 
 
 test('CAT-07 merge moves transactions and archives the source', async ({ page }) => {
   await startWithAccount(page);
   await addTransaction(page, { amount: '10', category: 'Gifts', description: 'Flowers' });
   await goTo(page, 'Settings');
-  page.once('dialog', (d) => d.accept());
   await page.getByLabel('Merge into… Gifts').selectOption({ label: 'Other' });
+  await acceptConfirm(page, { title: 'Merge the categories?', message: 'Move all transactions from "Gifts" to "Other" and archive "Gifts"?', button: 'Merge' });
   await expect(page.locator('.cat.archived', { hasText: 'Gifts' })).toBeVisible();
   await goTo(page, 'Month');
   await expect(page.getByRole('button', { name: /Flowers/ })).toContainText('Other');
@@ -65,11 +60,10 @@ test('BUD-03 copy when the previous month has no plan keeps the current plan and
   await startWithAccount(page);
   await goTo(page, 'Budget');
   await setPlan(page, 'Food', '500');
-  const dialogs = answerDialogs(page);
   await page.getByRole('button', { name: 'Copy plan from previous month' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Previous month has no plan' })).toBeVisible();
   await expect(page.getByLabel('Plan: Food', { exact: true })).toHaveValue('500.00');
-  expect(dialogs.messages).toEqual([]);
+  await expect(confirmation(page)).toHaveCount(0);
 });
 
 test('BUD-03b copy asks before replacing an existing plan; Cancel keeps it, OK replaces it (TST-008)', async ({ page }) => {
@@ -78,21 +72,18 @@ test('BUD-03b copy asks before replacing an existing plan; Cancel keeps it, OK r
   await previousMonth(page);
   await setPlan(page, 'Food', '300');
   await nextMonth(page);
-  const dialogs = answerDialogs(page);
   const copied = page.getByRole('status').filter({ hasText: /Plan copied from the previous month/ });
   await page.getByRole('button', { name: 'Copy plan from previous month' }).click();
   await expect(page.getByLabel('Plan: Food', { exact: true })).toHaveValue('300.00');
   await expect(copied).toBeVisible();
-  expect(dialogs.messages).toEqual([]);
+  await expect(confirmation(page)).toHaveCount(0);
   await setPlan(page, 'Food', '500');
-  dialogs.accept = false;
   await page.getByRole('button', { name: 'Copy plan from previous month' }).click();
-  await expect.poll(() => dialogs.messages.length).toBe(1);
+  await cancelConfirm(page, copyConfirm);
   await expect(page.getByLabel('Plan: Food', { exact: true })).toHaveValue('500.00');
   await expect(copied).toHaveCount(0);
-  dialogs.accept = true;
   await page.getByRole('button', { name: 'Copy plan from previous month' }).click();
-  await expect.poll(() => dialogs.messages.length).toBe(2);
+  await acceptConfirm(page, copyConfirm);
   await expect(page.getByLabel('Plan: Food', { exact: true })).toHaveValue('300.00');
   await expect(copied).toBeVisible();
 });
@@ -105,13 +96,12 @@ test('BUD-03c copy replaces the current plan, it does not merge (TST-008)', asyn
   await nextMonth(page);
   await setPlan(page, 'Food', '500');
   await setPlan(page, 'Gifts', '100');
-  const dialogs = answerDialogs(page);
   await page.getByRole('button', { name: 'Copy plan from previous month' }).click();
+  await expect(confirmation(page)).toBeVisible();
+  await expect(confirmation(page)).not.toHaveAccessibleDescription(/\badd\b/i);
+  await acceptConfirm(page, copyConfirm);
   await expect(page.getByLabel('Plan: Food', { exact: true })).toHaveValue('300.00');
   await expect(page.getByLabel('Plan: Gifts', { exact: true })).toHaveValue('');
-  expect(dialogs.messages).toHaveLength(1);
-  expect(dialogs.messages[0]).toMatch(/^Replace the plan for .+ with the plan from .+\?$/);
-  expect(dialogs.messages[0]).not.toMatch(/\badd\b/i);
 });
 
 test('BUD-04b set from averages asks only when the month already has a plan (TST-008)', async ({ page }) => {
@@ -120,21 +110,17 @@ test('BUD-04b set from averages asks only when the month already has a plan (TST
   await goTo(page, 'Budget');
   const food = page.getByLabel('Plan: Food', { exact: true });
   await expect(food).toHaveValue('');
-  const dialogs = answerDialogs(page);
   await page.getByRole('button', { name: 'Set from averages' }).click();
   await expect(food).not.toHaveValue('');
-  expect(dialogs.messages).toEqual([]);
+  await expect(confirmation(page)).toHaveCount(0);
   const average = await food.inputValue();
   await setPlan(page, 'Food', '999');
-  dialogs.accept = false;
   await page.getByRole('button', { name: 'Set from averages' }).click();
-  await expect.poll(() => dialogs.messages.length).toBe(1);
+  await cancelConfirm(page, averagesConfirm);
   await expect(food).toHaveValue('999.00');
-  dialogs.accept = true;
   await page.getByRole('button', { name: 'Set from averages' }).click();
-  await expect.poll(() => dialogs.messages.length).toBe(2);
+  await acceptConfirm(page, averagesConfirm);
   await expect(food).toHaveValue(average);
-  expect(dialogs.messages[0]).toMatch(/^Replace the plan for .+ with values from the averages\?$/);
 });
 
 test('ACC-06 changing a rate does not change history', async ({ page }) => {
@@ -178,8 +164,8 @@ test('BAK-01 BAK-03 BAK-04 daily backup, manual backup and restore', async ({ ap
   await goTo(app.page, 'Settings');
   await expect(app.page.locator('.backup')).toHaveCount(1);
   await addTransaction(app.page, { amount: '77', category: 'Food', description: 'After backup' });
-  app.page.once('dialog', (d) => d.accept());
   await app.page.locator('.backup').last().getByRole('button', { name: 'Restore' }).click();
+  await acceptConfirm(app.page, restoreConfirm);
   await expect(app.page.getByText(/restored/)).toBeVisible();
   await expect(app.page.locator('.backup', { hasText: 'before-restore' })).toHaveCount(1);
   await goTo(app.page, 'Month');
@@ -298,8 +284,8 @@ test('BAK-10 backup folder: default path, change with copy into <chosen>/<profil
   await group.getByRole('button', { name: 'Change folder…' }).click();
   await expect(shownPath).toHaveText(custom);
   await expect(page.locator('.backup')).toHaveCount(originals.length + 1);
-  page.once('dialog', (d) => d.accept());
   await page.locator('.backup', { hasText: originals[originals.length - 1] }).getByRole('button', { name: 'Restore' }).click();
+  await acceptConfirm(page, restoreConfirm);
   await expect(page.getByRole('status').filter({ hasText: `Backup ${originals[originals.length - 1]} restored.` })).toBeVisible();
   expect(appBackups(custom).filter((name) => name.endsWith('-before-restore.db'))).toHaveLength(1);
   expect(appBackups(chosen)).toEqual([]);
@@ -454,8 +440,8 @@ test('BAK-13 two profiles sharing one custom backup folder list, prune and resto
   await goTo(page, 'Settings');
   const annaBackupNow = annaFiles[annaFiles.length - 1];
   const janBefore = sizes(janDir);
-  page.once('dialog', (d) => d.accept());
   await page.locator('.backup', { hasText: annaBackupNow }).getByRole('button', { name: 'Restore' }).click();
+  await acceptConfirm(page, restoreConfirm);
   await expect(page.getByRole('status').filter({ hasText: `Backup ${annaBackupNow} restored.` })).toBeVisible();
   expect(appBackups(annaDir).filter((name) => name.endsWith('-before-restore.db'))).toHaveLength(1);
   expect(sizes(janDir)).toEqual(janBefore);

@@ -473,6 +473,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-075: README opisuje, jak odblokować instalator w Windows (Edge „Zachowaj mimo to”, Właściwości > Odblokuj).
   - BBB-074: Nieruchomość można teraz sprzedać albo przekazać (np. darowizna) zamiast archiwizować. Przy sprzedaży podajesz datę, cenę i konto: pieniądze trafiają na konto, ale nie liczą się do przychodów ani wyniku. Od tej daty nieruchomość nie liczy się do majątku netto, a jej historia zostaje w grupie „Sprzedane i przekazane”. Sprzedaż i przekazanie można cofnąć. Dotychczas zarchiwizowane nieruchomości są pokazane jako przekazane.
   - TST-025: Poprawka: cykliczna transakcja z datą startu w przeszłości dodaje od razu wszystkie wystąpienia do dziś (albo pokazuje je do potwierdzenia) i mówi o tym komunikatem.
+  - TST-026: Poprawka: wszystkie potwierdzenia (usuwanie, archiwizacja, nadpisanie planu, przywrócenie kopii, scalanie i inne) są teraz oknem aplikacji zamiast systemowego okna przeglądarki.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -494,6 +495,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-075: The README explains how to unblock the Windows installer (Edge "Keep anyway", Properties > Unblock).
   - BBB-074: A property can now be sold or handed over (e.g. as a gift) instead of archived. A sale asks for the date, the price and the account: the money goes to the account but does not count as income or towards the result. From that date the property no longer counts towards net worth, and its history stays in the "Sold and handed over" group. A sale or hand-over can be undone. Properties archived before are shown as handed over.
   - TST-025: Fix: a recurring transaction with a past start date adds every occurrence up to today at once (or lists them for confirmation) and says so in a message.
+  - TST-026: Fix: every confirmation (delete, archive, overwrite the plan, restore a backup, merge and others) is now an in-app dialog instead of the browser's native box.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -669,3 +671,21 @@ Recurring transaction with a past start date (developer):
 - Coordinator decisions: the next date of a confirmed rule stays the oldest pending occurrence; a failed catch-up after the first transaction was saved shows its error in Quick add (the transaction and the rule stay), as before for the rule itself.
 - No migration.
 - E2E for TST-025: REC-18..24 in `e2e/recurring.spec.ts` 13/13 (REC-02, REC-06 and CAPX-11 also check the new toasts); recurring-bills 11/11, capex-value 13/13, toasts 4/4, transactions 22/22, data 15/15.
+
+## 2026-11-29 (TST-026)
+
+In-app confirmation dialog instead of the browser's native `confirm()` ("Komunikat z witryny tauri.localhost"):
+- **One component, one helper:** `src/lib/components/ConfirmDialog.svelte`, mounted once at the end of the layout (z-index above Quick add, Help and page dialogs), driven by `ask({ title, message, confirmLabel, danger })` in `src/lib/confirm.svelte.ts`, which returns a promise of true/false. Call sites changed from `if (!confirm(x)) return` to `if (!(await ask(...))) return`. A second `ask` while one is open cancels the first.
+- **Uses (all 10):** Quick add delete, account archive with a balance, account delete, budget copy and set from averages, undo of a property sale or hand-over, ending a bill, backup restore, category merge, recurring transaction delete. Each has its own title and an action-named confirm button; existing messages are kept, except recurring delete, which used the generic "you can undo it for a few seconds" text although it has no undo: it now says that transactions already added stay and it cannot be undone. A cancelled merge resets the "Merge into…" select.
+- **Danger rule:** the confirm button uses the red danger style when the action deletes or replaces data (delete, overwrite a plan, undo a sale, restore a backup, merge); archive, end a bill and undo a hand-over use the primary button.
+- **Focus and keys (one rule for all):** focus starts on the confirm button, as with the native box, so Enter confirms; Tab and Shift+Tab cycle between Cancel and the confirm button; Enter on Cancel cancels; Esc and a scrim click cancel; focus returns to the opener if it still exists. The dialog listens to `keydown` on the window in the capture phase and stops propagation, so while it is open no key reaches anything else: Esc closes only the confirmation (Quick add, property, valuation, bill and Help dialogs underneath stay open), Quick add's Enter / Ctrl+Enter do not save, and `N` is blocked (the layout also checks the open dialog).
+- **Docked toasts (BBB-071):** the confirmation scrim has `<Toasts docked />`. Docked toast stacks now register in a stack and only the topmost shows, so a toast is not shown twice when the confirmation opens over Quick add or a page dialog.
+- Spec: new section "Confirmation dialog (TST-026)" under Persistent UI elements; the places that ask first refer to it with their titles and buttons.
+
+## 2026-11-29 (tester: retest of TST-025)
+
+- TST-025 at 6fb25c9, debug exe of 13:05 (newer than the changed sources). `npm run check` 0/0, `cargo test` 148/148; E2E recurring 13/13 and recurring-bills 11/11 on that build. Code read: an automatic rule creates every missed occurrence up to today right after Add (`catch_up_recurring`), a confirm-mode rule leaves them pending, with a toast in both cases.
+- The developer rebuilt the exe with TST-026 work in progress at 13:31 and edited specs during the retest, so the later specs in the run (toasts, capex-value, data 7 failed, undo) ran on mixed code and do not count. Rule repeated to the developer: no build, E2E run or spec edit between "E2E done" and "retest done".
+- TST-025 -> Done, fixed in 0.1.0.
+- Coordinator defaults for TST-026: focus starts on the confirm button for every dialog (Enter confirms, like the native box); destructive actions use the existing red-text danger button; a scrim click cancels; only the topmost dialog shows docked toasts.
+- E2E for TST-026: CONF-01..13 (new e2e/confirm.spec.ts and a fixture guard that fails any test opening a native dialog); every spec one at a time 312/312.

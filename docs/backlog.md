@@ -209,8 +209,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-022 | Esc does not close Quick add after focus leaves the dialog | 0.0.3 | 0.1.0 | Done |
 | TST-023 | A valuation can be dated in the future | 0.0.3 | 0.1.0 | Done |
 | TST-024 | Skipping the accounts step still opens the new account form | 0.0.3 | 0.1.0 | Done |
-| TST-025 | Recurring transaction with a past start date adds only the first occurrence | 0.0.3 | | In test |
-| TST-026 | Confirmations use the browser's native dialog instead of an in-app one | 0.0.3 | | To do |
+| TST-025 | Recurring transaction with a past start date adds only the first occurrence | 0.0.3 | 0.1.0 | Done |
+| TST-026 | Confirmations use the browser's native dialog instead of an in-app one | 0.0.3 | | In test |
 | TST-027 | A split cannot be removed: its close button is disabled | 0.0.3 | | To do |
 | TST-028 | Ctrl+Enter does nothing after a failed save until a mouse click | 0.0.3 | | To do |
 | TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | | To do |
@@ -389,6 +389,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** delete a transaction in Quick add; "Set from averages" in Budget with a plan; archive an account with a balance; delete an unused account.
 - **Expected:** every confirmation is an in-app dialog in the app's style (PL/EN, keyboard: Enter confirms, Esc cancels, focus kept), like the other dialogs.
 - **Actual:** the browser's native `confirm()` box with the title "Komunikat z witryny tauri.localhost" opens. All uses: Quick add delete, account archive and delete, budget copy and averages, property disposal undo, bill end, backup restore, category merge, recurring delete.
+- **Resolution:** all 10 native `confirm()` calls are replaced by one in-app confirmation dialog (`ConfirmDialog.svelte`, opened with `await ask({ title, message, confirmLabel, danger })` from `src/lib/confirm.svelte.ts`, mounted once in the layout above every other dialog). It is an `alertdialog` labelled by its title and described by the message, with "Anuluj" / "Cancel" and a confirm button named after the action (red for deleting or replacing data). Focus starts on the confirm button, Tab is trapped between the two buttons, Enter confirms, Esc or a scrim click cancels, focus returns to the opener. While open it takes every key at window level first, so Esc closes only the confirmation (Quick add and property dialogs stay open) and `N` does nothing. Docked toasts show only in the topmost dialog. Recurring delete got its own message (it has no undo). features.md has a general section "Confirmation dialog" and refers to it.
 
 ### TST-027 (P2, BBB-017)
 

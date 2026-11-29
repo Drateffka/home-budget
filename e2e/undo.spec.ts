@@ -1,15 +1,9 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
-import { addTransaction, createAccount, goTo, kpi, openProfile, pickerHeading, quickAdd, startWithAccount } from './helpers';
+import { acceptConfirm, addTransaction, cancelConfirm, confirmation, createAccount, goTo, kpi, openProfile, pickerHeading, quickAdd, startWithAccount } from './helpers';
 
-function answerDialogs(page: Page) {
-  const state = { accept: true, messages: [] as string[] };
-  page.on('dialog', (dialog) => {
-    state.messages.push(dialog.message());
-    void (state.accept ? dialog.accept() : dialog.dismiss());
-  });
-  return state;
-}
+const deleteTransactionConfirm = { title: 'Delete the transaction?', message: 'Delete for sure? You can undo it for a few seconds.', button: 'Delete' };
+const deleteSpareConfirm = { title: 'Delete the account?', message: 'Delete the account Spare? You can undo it for a few seconds.', button: 'Delete' };
 
 function statusToast(page: Page, text: string) {
   return page.getByRole('status').filter({ hasText: text });
@@ -27,6 +21,7 @@ async function deleteTransaction(page: Page, description: string) {
   await goTo(page, 'Month');
   await page.getByRole('button', { name: new RegExp(description) }).click();
   await quickAdd(page).getByRole('button', { name: 'Delete' }).click();
+  await acceptConfirm(page, deleteTransactionConfirm);
   await expect(quickAdd(page)).toBeHidden();
 }
 
@@ -41,9 +36,7 @@ async function startWithExpense(page: Page) {
 
 test('TX-25 deleting a transaction offers Undo, which restores the row and the KPI values (BBB-026)', async ({ page }) => {
   await startWithExpense(page);
-  const dialogs = answerDialogs(page);
   await deleteTransaction(page, 'To delete');
-  expect(dialogs.messages).toEqual(['Delete for sure? You can undo it for a few seconds.']);
 
   const toast = statusToast(page, 'Transaction deleted.');
   await expect(toast).toBeVisible();
@@ -62,11 +55,10 @@ test('TX-25 deleting a transaction offers Undo, which restores the row and the K
 
 test('TX-25b cancelling the delete confirmation keeps the transaction and shows no undo toast (BBB-026)', async ({ page }) => {
   await startWithExpense(page);
-  const dialogs = answerDialogs(page);
-  dialogs.accept = false;
   await page.getByRole('button', { name: /To delete/ }).click();
   await quickAdd(page).getByRole('button', { name: 'Delete' }).click();
-  await expect.poll(() => dialogs.messages.length).toBe(1);
+  await cancelConfirm(page, deleteTransactionConfirm);
+  await expect(quickAdd(page)).toBeVisible();
   await quickAdd(page).getByRole('button', { name: 'Close', exact: true }).click();
   await expect(quickAdd(page)).toBeHidden();
   await expect(page.getByRole('button', { name: /To delete/ })).toBeVisible();
@@ -75,7 +67,6 @@ test('TX-25b cancelling the delete confirmation keeps the transaction and shows 
 
 test('TX-26 the undo toast disappears after about 8 seconds and the transaction stays deleted (BBB-026)', async ({ page }) => {
   await startWithExpense(page);
-  answerDialogs(page);
   await deleteTransaction(page, 'To delete');
   const toast = statusToast(page, 'Transaction deleted.');
   await expect(toast).toBeVisible();
@@ -92,7 +83,6 @@ test('TX-26 the undo toast disappears after about 8 seconds and the transaction 
 
 test('TX-27 a deletion cannot be undone after switching the profile (BBB-026)', async ({ page }) => {
   await startWithExpense(page);
-  answerDialogs(page);
   await deleteTransaction(page, 'To delete');
   await expect(statusToast(page, 'Transaction deleted.')).toBeVisible();
   await page.getByRole('navigation').getByRole('button', { name: 'Switch profile' }).click();
@@ -113,9 +103,8 @@ test('ACC-20 deleting an unused account offers Undo, which brings the account ba
   await createAccount(page, { name: 'Spare', balance: '50' });
   await expect(accountCard(page, 'Spare')).toBeVisible();
   await expect(kpi(page, 'Net worth')).toContainText('1,050');
-  const dialogs = answerDialogs(page);
   await accountCard(page, 'Spare').getByRole('button', { name: 'Delete' }).click();
-  expect(dialogs.messages).toEqual(['Delete the account Spare? You can undo it for a few seconds.']);
+  await acceptConfirm(page, deleteSpareConfirm);
   const toast = statusToast(page, 'Account Spare deleted.');
   await expect(toast).toBeVisible();
   await expect(accountCard(page, 'Spare')).toHaveCount(0);
@@ -130,8 +119,8 @@ test('ACC-21 Undo after an account with the same name was created again says it 
   await startWithAccount(page, { name: 'PKO', balance: '1000' });
   await createAccount(page, { name: 'Spare' });
   await expect(accountCard(page, 'Spare')).toBeVisible();
-  answerDialogs(page);
   await accountCard(page, 'Spare').getByRole('button', { name: 'Delete' }).click();
+  await acceptConfirm(page, deleteSpareConfirm);
   const toast = statusToast(page, 'Account Spare deleted.');
   await expect(toast).toBeVisible();
   await createAccount(page, { name: 'Spare' });
@@ -149,9 +138,9 @@ test('ACC-21 Undo after an account with the same name was created again says it 
 test('CAT-11 deleting a category in Settings offers Undo, which brings the category back (BBB-026)', async ({ page }) => {
   await startWithAccount(page);
   await goTo(page, 'Settings');
-  answerDialogs(page);
   await expect(categoryRow(page, 'Gifts')).toBeVisible();
   await page.getByRole('button', { name: 'Delete: Gifts', exact: true }).click();
+  await expect(confirmation(page)).toHaveCount(0);
   const toast = statusToast(page, 'Category Gifts deleted.');
   await expect(toast).toBeVisible();
   await expect(categoryRow(page, 'Gifts')).toHaveCount(0);
@@ -171,7 +160,6 @@ test('TX-28 Undo of a transaction whose category was deleted after it is blocked
   await page.getByRole('button', { name: 'New category' }).click();
   await expect(categoryRow(page, 'Cinema')).toBeVisible();
   await addTransaction(page, { amount: '30', category: 'Cinema', description: 'Movie night' });
-  answerDialogs(page);
 
   await deleteTransaction(page, 'Movie night');
   const txToast = statusToast(page, 'Transaction deleted.');
@@ -206,8 +194,8 @@ test('ACC-25 Undo of a deleted account after an account with the same name in an
   await startWithAccount(page, { name: 'Main', balance: '1000' });
   await createAccount(page, { name: 'PKO', balance: '50' });
   await expect(accountCard(page, 'PKO')).toBeVisible();
-  answerDialogs(page);
   await accountCard(page, 'PKO').getByRole('button', { name: 'Delete' }).click();
+  await acceptConfirm(page, { title: 'Delete the account?', message: 'Delete the account PKO? You can undo it for a few seconds.', button: 'Delete' });
   const toast = statusToast(page, 'Account PKO deleted.');
   await expect(toast).toBeVisible();
   await createAccount(page, { name: 'pko' });

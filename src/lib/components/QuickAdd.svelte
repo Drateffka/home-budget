@@ -5,6 +5,7 @@
   import { amountInput, billNames, currentMonth, parseAmount, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
+  import { ask } from '$lib/confirm.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from './Icon.svelte';
   import Toasts from './Toasts.svelte';
@@ -254,7 +255,7 @@
   }
 
   async function removeTransaction() {
-    if (!editing || !confirm(t('common.confirm_delete'))) return;
+    if (!editing || !(await ask({ title: t('confirm.delete_transaction_title'), message: t('common.confirm_delete'), confirmLabel: t('common.delete'), danger: true }))) return;
     try {
       const token = await api.deleteTransaction(editing.id);
       refresh();

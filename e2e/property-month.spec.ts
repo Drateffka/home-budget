@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type App } from './fixtures';
-import { fillTransaction, goTo, isoDate, lastProfile, openProfileAfterRestart, quickAdd, startApp, startWithAccount, type TransactionData } from './helpers';
+import { acceptConfirm, fillTransaction, goTo, isoDate, lastProfile, openProfileAfterRestart, quickAdd, startApp, startWithAccount, type TransactionData } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -276,10 +276,6 @@ function parseEnglish(text: string) {
   const negative = text.startsWith('−') || text.startsWith('-');
   const digits = text.replace(/[^0-9.]/g, '');
   return (negative ? -1 : 1) * Number(digits);
-}
-
-function answerDialogs(page: Page) {
-  page.on('dialog', (dialog) => void dialog.accept());
 }
 
 function toast(page: Page, text: string) {
@@ -569,7 +565,6 @@ test('PMON-08 lines on the first and the last day of the month count, lines one 
 
 test('PMON-09 a disposed property keeps its figures up to and including its disposal month and leaves the totals after it; undo brings it back', async ({ page }) => {
   const { account, category } = await startEnglish(page);
-  answerDialogs(page);
   const rent = await createCategory(page, 'income', 'Rent');
   const flatA = await createProperty(page, 'Flat A');
   const flatB = await createProperty(page, 'Flat B');
@@ -594,6 +589,7 @@ test('PMON-09 a disposed property keeps its figures up to and including its disp
   await expect(disposedRow.getByRole('cell').nth(2)).toHaveText(/^\s*\+PLN\s500\s*result\s*$/);
 
   await page.getByRole('button', { name: texts.en.undoHandOver('Flat B'), exact: true }).click();
+  await acceptConfirm(page, { title: 'Undo the hand-over?', message: 'Undo the hand-over of "Flat B"? The property returns to the list.', button: 'Undo' });
   await expect(toast(page, texts.en.undone('Flat B'))).toBeVisible();
   await handOver(page, 'Flat B', day(-1, 15));
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 1,000', 'Rental costs': 'PLN 0', 'Rental result': '+PLN 1,000', 'Cost of living': 'PLN 150' });
@@ -609,6 +605,7 @@ test('PMON-09 a disposed property keeps its figures up to and including its disp
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 1,000', 'Rental costs': 'PLN 0', 'Rental result': '+PLN 1,000' });
 
   await page.getByRole('button', { name: texts.en.undoHandOver('Flat B'), exact: true }).click();
+  await acceptConfirm(page, { title: 'Undo the hand-over?', message: 'Undo the hand-over of "Flat B"? The property returns to the list.', button: 'Undo' });
   await expect(toast(page, texts.en.undone('Flat B'))).toBeVisible();
   await expect.poll(() => rowFigures(page, 'Rental', 'Flat B').then((f) => f.cells)).toMatchObject({ Income: 'PLN 600', Costs: 'PLN 100', Result: '+PLN 500' });
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 1,600', 'Rental costs': 'PLN 100', 'Rental result': '+PLN 1,500' });

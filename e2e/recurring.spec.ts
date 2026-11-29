@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { addTransaction, firstOfMonth, goTo, isoDate, openProfileAfterRestart, quickAdd, startApp, startWithAccount } from './helpers';
+import { acceptConfirm, addTransaction, firstOfMonth, goTo, isoDate, openProfileAfterRestart, quickAdd, startApp, startWithAccount } from './helpers';
 import type { Page } from '@playwright/test';
 
 function pendingBox(page: import('@playwright/test').Page) {
@@ -84,8 +84,8 @@ test('CAT-09 a category used only by a recurring template cannot be deleted; arc
 
 test('CAT-09 merging a category used only by a recurring template moves the rule to the target (TST-004)', async ({ page }) => {
   await gymRuleMovedToEntertainment(page);
-  page.once('dialog', (d) => d.accept());
   await page.getByLabel('Merge into… Gym', { exact: true }).selectOption({ label: 'Other' });
+  await acceptConfirm(page, { title: 'Merge the categories?', message: 'Move all transactions from "Gym" to "Other" and archive "Gym"?', button: 'Merge' });
   await expect(page.locator('.cat.archived', { hasText: 'Gym' })).toBeVisible();
   await expect(page.locator('.rule', { hasText: 'Gym pass' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);

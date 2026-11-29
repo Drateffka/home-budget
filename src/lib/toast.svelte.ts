@@ -12,7 +12,20 @@ const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
 export const toasts = $state<Toast[]>([]);
 
-export const toastDock = $state({ count: 0 });
+export const toastDock = $state({ stack: [] as number[] });
+
+let nextDockId = 1;
+
+export function dockToasts() {
+  const id = nextDockId++;
+  toastDock.stack.push(id);
+  return id;
+}
+
+export function undockToasts(id: number) {
+  const index = toastDock.stack.indexOf(id);
+  if (index >= 0) toastDock.stack.splice(index, 1);
+}
 
 function show(kind: ToastKind, text: string, options: { action?: ToastAction; duration?: number } = {}) {
   const id = nextId++;

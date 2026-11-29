@@ -7,6 +7,7 @@
   import DeleteProfileDialog from '$lib/components/DeleteProfileDialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte';
+  import { ask } from '$lib/confirm.svelte';
 
   let categories = $state<Category[]>([]);
   let kind = $state<'expense' | 'income'>('expense');
@@ -118,7 +119,7 @@
   }
 
   async function restore(name: string) {
-    if (!confirm(t('settings.restore_confirm', { name }))) return;
+    if (!(await ask({ title: t('confirm.restore_backup_title'), message: t('settings.restore_confirm', { name }), confirmLabel: t('common.restore'), danger: true }))) return;
     try {
       await api.restoreBackup(name);
       await loadAppState();
@@ -188,10 +189,17 @@
     run(() => api.updateCategory(id, name, target?.expense_class ?? null), t('settings.saved'));
   }
 
-  function merge(from: Category, intoId: string) {
-    const into = categories.find((c) => c.id === Number(intoId));
+  async function merge(from: Category, select: HTMLSelectElement) {
+    const into = categories.find((c) => c.id === Number(select.value));
     if (!into) return;
-    if (confirm(t('settings.merge_confirm', { from: from.name, into: into.name }))) run(() => api.mergeCategory(from.id, into.id));
+    const confirmed = await ask({ title: t('confirm.merge_title'), message: t('settings.merge_confirm', { from: from.name, into: into.name }), confirmLabel: t('confirm.merge'), danger: true });
+    if (confirmed) run(() => api.mergeCategory(from.id, into.id));
+    else select.value = '';
+  }
+
+  async function deleteRule(rule: RecurringRule) {
+    const confirmed = await ask({ title: t('confirm.delete_recurring_title'), message: t('confirm.delete_recurring_message'), confirmLabel: t('common.delete'), danger: true });
+    if (confirmed) run(() => api.deleteRecurring(rule.id));
   }
 
   function usageLabel(category: Category) {
@@ -305,7 +313,7 @@
             <span class="muted num usage">{usageLabel(category)}</span>
             <button class="btn icon ghost" type="button" aria-label="{t('common.rename')}: {category.name}" data-tooltip={t('common.rename')} onclick={() => (renaming = { id: category.id, name: category.name })}><Icon name="edit" size={16} /></button>
             {#if category.usage > 0 || category.plans > 0 || category.rules > 0 || category.bills > 0}
-              <select class="input merge" aria-label="{t('settings.merge')} {category.name}" value="" onchange={(e) => merge(category, e.currentTarget.value)}>
+              <select class="input merge" aria-label="{t('settings.merge')} {category.name}" value="" onchange={(e) => merge(category, e.currentTarget)}>
                 <option value="">{t('settings.merge')}</option>
                 {#each activeList.filter((c) => c.id !== category.id) as other (other.id)}<option value={other.id}>{other.name}</option>{/each}
               </select>
@@ -354,7 +362,7 @@
               {t('settings.auto')}
             </label>
             <input class="input end" type="date" aria-label={t('settings.end_date')} title={t('settings.end_date')} value={rule.end_date ?? ''} onchange={(e) => updateRule(rule, rule.auto_confirm, e.currentTarget.value || null)} />
-            <button class="btn icon ghost" type="button" aria-label="{t('common.delete')}: {rule.description}" data-tooltip={t('common.delete')} onclick={() => confirm(t('common.confirm_delete')) && run(() => api.deleteRecurring(rule.id))}><Icon name="trash" size={16} /></button>
+            <button class="btn icon ghost" type="button" aria-label="{t('common.delete')}: {rule.description}" data-tooltip={t('common.delete')} onclick={() => deleteRule(rule)}><Icon name="trash" size={16} /></button>
           </div>
         {/each}
       </div>

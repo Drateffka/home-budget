@@ -1,6 +1,6 @@
 import { readdirSync, rmSync } from 'node:fs';
 import { test, expect } from './fixtures';
-import { goTo, profileFolder, quickAdd, startWithAccount } from './helpers';
+import { acceptConfirm, confirmation, goTo, profileFolder, quickAdd, startWithAccount } from './helpers';
 import type { App } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
 
@@ -34,8 +34,8 @@ test('GEN-13 error toast stays until it is closed (BBB-071)', async ({ app }) =>
   await expect(page.locator('.backup')).toHaveCount(1);
   const folder = profileFolder(app, 'backups');
   for (const name of readdirSync(folder)) rmSync(`${folder}/${name}`);
-  page.once('dialog', (d) => d.accept());
   await page.locator('.backup').first().getByRole('button', { name: 'Restore' }).click();
+  await acceptConfirm(page, { title: 'Restore the backup?', message: /^Restore backup .+\? Current data will be saved as a separate backup first\.$/, button: 'Restore' });
   const error = page.getByRole('alert').filter({ hasText: 'Not found.' });
   await expect(error).toBeVisible();
   await expect(error).not.toContainText('Something went wrong');
@@ -74,7 +74,6 @@ async function toastsOverOpenQuickAdd(app: App, size?: { width: number; height: 
   await expect(page.getByRole('status')).toHaveCount(0);
   const folder = profileFolder(app, 'backups');
   for (const name of readdirSync(folder)) rmSync(`${folder}/${name}`);
-  page.on('dialog', (d) => d.accept());
   if (size) await page.setViewportSize(size);
 
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
@@ -84,7 +83,12 @@ async function toastsOverOpenQuickAdd(app: App, size?: { width: number; height: 
   const errors = page.getByRole('alert').filter({ hasText: 'Not found.' });
   for (let count = 1; count <= 3; count++) {
     await page.locator('.backup button').first().evaluate((button: HTMLButtonElement) => button.click());
+    await expect(confirmation(page)).toBeVisible();
+    await expect(errors).toHaveCount(count - 1);
+    await expect(page.locator('.toasts')).toHaveCount(count > 1 ? 1 : 0);
+    await acceptConfirm(page, { title: 'Restore the backup?', button: 'Restore' });
     await expect(errors).toHaveCount(count);
+    await expect(dialog).toBeVisible();
   }
   await expect(dialog).toBeVisible();
   const dialogBox = (await dialog.boundingBox())!;

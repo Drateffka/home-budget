@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type App } from './fixtures';
-import { dropDisposalColumns, goTo, isoDate, kpi, lastProfile, openProfileAfterRestart, quickAdd, startApp, startWithAccount } from './helpers';
+import { acceptConfirm, cancelConfirm, dropDisposalColumns, goTo, isoDate, kpi, lastProfile, openProfileAfterRestart, quickAdd, startApp, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -364,13 +364,12 @@ function toast(page: Page, text: string) {
   return page.getByRole('status').filter({ hasText: text }).last();
 }
 
-function answerDialogs(page: Page) {
-  const state = { accept: true, messages: [] as string[] };
-  page.on('dialog', (dialog) => {
-    state.messages.push(dialog.message());
-    void (state.accept ? dialog.accept() : dialog.dismiss());
-  });
-  return state;
+function undoSaleConfirm(name: string, language: Language = 'en') {
+  return { title: language === 'pl' ? 'Cofnąć sprzedaż?' : 'Undo the sale?', message: texts[language].undoSaleConfirm(name), button: language === 'pl' ? 'Cofnij' : 'Undo' };
+}
+
+function undoHandOverConfirm(name: string, language: Language = 'en') {
+  return { title: language === 'pl' ? 'Cofnąć przekazanie?' : 'Undo the hand-over?', message: texts[language].undoHandOverConfirm(name), button: language === 'pl' ? 'Cofnij' : 'Undo' };
 }
 
 function sellDialog(page: Page, language: Language = 'en') {
@@ -685,10 +684,9 @@ test('DISP-04 a sale price of 0 records the sale without a transaction', async (
   expect((await summary(page)).net_worth).toBe(worthBefore - 50_000_000);
   expect(await asset(page, 'Flat A')).toMatchObject({ disposal: 'sold', sale_price: 0, sale_account_id: pko, disposed_on: today });
 
-  const dialogs = answerDialogs(page);
   await soldRow.getByRole('button', { name: en.undoSale('Flat A'), exact: true }).click();
+  await acceptConfirm(page, undoSaleConfirm('Flat A'));
   await expect(toast(page, en.undone('Flat A'))).toBeVisible();
-  expect(dialogs.messages).toEqual([en.undoSaleConfirm('Flat A')]);
   expect((await summary(page)).net_worth).toBe(worthBefore);
   expect((await transactions(page)).map((t) => t.id)).toEqual(before.map((t) => t.id));
 });
@@ -806,17 +804,15 @@ test('DISP-07 undoing a sale deletes the sale transaction and brings the propert
   const sale = (await transactions(page)).find((t) => t.sale_asset_id === flat)!;
   expect(sale.account_id).toBe(savings);
 
-  const dialogs = answerDialogs(page);
   const undoButton = page.getByRole('button', { name: en.undoSale('Flat A'), exact: true });
-  dialogs.accept = false;
   await undoButton.click();
-  await expect.poll(() => dialogs.messages).toEqual([en.undoSaleConfirm('Flat A')]);
+  await cancelConfirm(page, undoSaleConfirm('Flat A'));
   await expect(undoButton).toBeVisible();
   expect((await transactions(page)).some((t) => t.id === sale.id)).toBe(true);
   await expect(page.getByRole('status').filter({ hasText: 'Undone' })).toHaveCount(0);
 
-  dialogs.accept = true;
   await undoButton.click();
+  await acceptConfirm(page, undoSaleConfirm('Flat A'));
   await expect(toast(page, en.undone('Flat A'))).toBeVisible();
   expect(await groupNames(page)).toEqual([en.rental]);
   await expect(page.getByRole('button', { name: en.sell('Flat A'), exact: true })).toBeVisible();
@@ -930,8 +926,8 @@ test('DISP-09 a property archived before BBB-074 is migrated to handed over on i
   const marchWorth = await invoke<Summary[]>(page, 'year_summary', { year: 2025, assetId: null });
   expect(marchWorth[1].net_worth - marchWorth[2].net_worth).toBe(30_000_000);
 
-  answerDialogs(page);
   await oldRow.getByRole('button', { name: en.undoHandOver('Old flat'), exact: true }).click();
+  await acceptConfirm(page, undoHandOverConfirm('Old flat'));
   await expect(toast(page, en.undone('Old flat'))).toBeVisible();
   expect(await groupNames(page)).toEqual([en.rental]);
   await sellInUi(page, 'Old flat', '320000', { account: 'PKO · PLN', date: '2025-03-10' });
@@ -1000,7 +996,6 @@ test('DISP-11 selling and handing over in Polish: dialogs, toasts, statuses, mon
   await createProperty(page, 'Działka', 'own_use');
   await valuation(page, flat, day(-6, 1), 40_000_000);
   await openProperties(page, 'pl');
-  const dialogs = answerDialogs(page);
 
   await page.getByRole('button', { name: pl.sell('Mieszkanie'), exact: true }).click();
   const dialog = sellDialog(page, 'pl');
@@ -1041,10 +1036,11 @@ test('DISP-11 selling and handing over in Polish: dialogs, toasts, statuses, mon
 
   await openProperties(page, 'pl');
   await page.getByRole('button', { name: pl.undoSale('Mieszkanie'), exact: true }).click();
+  await acceptConfirm(page, undoSaleConfirm('Mieszkanie', 'pl'));
   await expect(toast(page, pl.undone('Mieszkanie'))).toBeVisible();
   await page.getByRole('button', { name: pl.undoHandOver('Działka'), exact: true }).click();
+  await acceptConfirm(page, undoHandOverConfirm('Działka', 'pl'));
   await expect(toast(page, pl.undone('Działka'))).toBeVisible();
-  expect(dialogs.messages).toEqual([pl.undoSaleConfirm('Mieszkanie'), pl.undoHandOverConfirm('Działka')]);
   expect(await groupNames(page)).toEqual([pl.rental, pl.ownUse]);
   expect(await transactions(page)).toEqual([]);
 });

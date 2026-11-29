@@ -1,17 +1,17 @@
 <script lang="ts">
   import { t } from '$lib/i18n/index.svelte';
   import { onMount } from 'svelte';
-  import { dismissToast, toastDock, toasts, type Toast } from '$lib/toast.svelte';
+  import { dismissToast, dockToasts, toastDock, toasts, undockToasts, type Toast } from '$lib/toast.svelte';
   import Icon from './Icon.svelte';
 
   let { docked = false }: { docked?: boolean } = $props();
 
+  let dockId = $state(0);
+
   onMount(() => {
     if (!docked) return;
-    toastDock.count += 1;
-    return () => {
-      toastDock.count -= 1;
-    };
+    dockId = dockToasts();
+    return () => undockToasts(dockId);
   });
 
   const icons = { success: 'check', info: 'info', warning: 'alert', error: 'alert' };
@@ -22,7 +22,7 @@
   }
 </script>
 
-{#if docked ? toasts.length > 0 : toastDock.count === 0}
+{#if docked ? toasts.length > 0 && toastDock.stack.at(-1) === dockId : toastDock.stack.length === 0}
   <div class="toasts" class:docked>
     {#each toasts as item (item.id)}
       <div class="toast {item.kind}" role={item.kind === 'error' || item.kind === 'warning' ? 'alert' : 'status'}>
