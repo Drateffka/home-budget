@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type App } from './fixtures';
-import { goTo, isoDate, lastProfile, openProfileAfterRestart, quickAdd, fillTransaction, startApp, startWithAccount } from './helpers';
+import { dropDisposalColumns, goTo, isoDate, lastProfile, openProfileAfterRestart, quickAdd, fillTransaction, startApp, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -186,7 +186,7 @@ async function createProperty(page: Page, name: string) {
 }
 
 async function archive(page: Page, id: number) {
-  await invoke(page, 'set_asset_archived', { id, archived: true });
+  await invoke(page, 'dispose_property', { id, input: { disposal: 'handed_over', date: today, price: null, account_id: null, note: '' }, today });
 }
 
 async function createCategory(page: Page, name: string) {
@@ -1210,9 +1210,10 @@ test('BOARD-12 skips survive a restart; a 0.0.3 profile without bill_skips is up
   await app.close();
   let db = new DatabaseSync(profileDatabase(app));
   try {
-    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(4);
+    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(5);
     expect(db.prepare('SELECT schedule_id, period FROM bill_skips').all()).toEqual([{ schedule_id: power, period: monthKey(-2) }]);
     db.exec('DROP TABLE bill_skips');
+    dropDisposalColumns(db);
     db.exec('PRAGMA user_version = 3');
   } finally {
     db.close();
@@ -1235,7 +1236,7 @@ test('BOARD-12 skips survive a restart; a 0.0.3 profile without bill_skips is up
   await app.close();
   db = new DatabaseSync(profileDatabase(app));
   try {
-    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(4);
+    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(5);
     expect((db.prepare('SELECT COUNT(*) AS n FROM bill_schedules').get() as { n: number }).n).toBe(2);
     expect(db.prepare('SELECT period FROM bill_skips').all()).toEqual([{ period: monthKey(-1) }]);
   } finally {

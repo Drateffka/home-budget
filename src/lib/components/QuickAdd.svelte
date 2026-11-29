@@ -262,7 +262,7 @@
   }
 
   function assetLabel(asset: Asset) {
-    return asset.archived ? t('tx.asset_archived', { name: asset.name }) : asset.name;
+    return asset.archived ? t(asset.disposal === 'sold' ? 'tx.asset_sold' : 'tx.asset_handed_over', { name: asset.name }) : asset.name;
   }
 
   function onWindowKeydown(event: KeyboardEvent) {

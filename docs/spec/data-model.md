@@ -74,9 +74,21 @@
 | purchase_price | INTEGER NULL | |
 | currency | TEXT FK -> currencies | |
 | notes | TEXT | |
-| archived_at | TEXT NULL | set by archive (`datetime('now')`), cleared by restore |
+| archived_at | TEXT NULL | for properties (BBB-074) the disposal date `YYYY-MM-DD`: the day the property leaves net worth; set by sell / hand over, cleared by undo. Other assets: set by archive (`datetime('now')`) |
+| disposal | TEXT NULL | BBB-074, migration 0005: `sold` / `handed_over`; set exactly when a property's `archived_at` is set |
+| sale_price | INTEGER NULL | sold only, >= 0, in the currency of `sale_account_id` (kept for realised gains, BBB-070) |
+| sale_account_id | INTEGER NULL FK -> accounts | sold only |
+| sale_transaction_id | INTEGER NULL FK -> transactions | sold with a price > 0: the transaction that books the price (ADR-0020) |
+| disposal_note | TEXT | default `''` |
 
-Rules enforced in `src-tauri/src/assets.rs` (BBB-032): name trimmed, required and unique case-insensitively among all assets including archived ones (`asset_name_taken`); `kind` and `role` from the lists above, and `role = vehicle` exactly when `kind = vehicle` (`invalid_asset_kind`, `invalid_asset_role`); `purchase_date` empty or a real `YYYY-MM-DD` date (`invalid_date`); `purchase_price` empty or >= 0 in minor units (`invalid_purchase_price`); `currency` must exist in `currencies` (`unknown_currency`). Commands: `list_assets(include_archived)`, `create_asset`, `update_asset`, `set_asset_archived`. No schema change.
+Rules enforced in `src-tauri/src/assets.rs` (BBB-032): name trimmed, required and unique case-insensitively among all assets including archived ones (`asset_name_taken`); `kind` and `role` from the lists above, and `role = vehicle` exactly when `kind = vehicle` (`invalid_asset_kind`, `invalid_asset_role`); `purchase_date` empty or a real `YYYY-MM-DD` date (`invalid_date`); `purchase_price` empty or >= 0 in minor units (`invalid_purchase_price`); `currency` must exist in `currencies` (`unknown_currency`). Commands: `list_assets(include_archived)`, `create_asset`, `update_asset`. BBB-074 replaced `set_asset_archived` with `dispose_property` / `undo_property_disposal` (below); `list_assets` also returns `disposal`, `disposed_on` (`substr(archived_at, 1, 10)` when `disposal` is set), `sale_price`, `sale_account_id`, `sale_account_name`, `sale_currency` (the sale account's currency) and `disposal_note`.
+
+Disposal rules (BBB-074, ADR-0020, `src-tauri/src/assets.rs`):
+
+- `dispose_property(id, input { disposal, date, price, account_id, note }, today)`: the asset exists (`not_found`) and is a property (kind `real_estate`/`other`, role `rental`/`own_use`, else `invalid_asset_kind`); it is not disposed or archived yet (`asset_disposed`); `disposal` is `sold` or `handed_over` (`invalid_disposal`); `date` a real date (`invalid_date`) not after `today` (`disposal_in_future`). Sold also needs `price` >= 0 (`invalid_sale_price`) and an existing account (`account_required`) that is not archived (`account_archived`); with `price > 0` the account currency needs a rate on `date` (`missing_rate`). Writes `archived_at = date`, `disposal`, `sale_price`, `sale_account_id`, `disposal_note` (trimmed) and, for a sold property with `price > 0`, inserts the sale transaction and stores its id in `sale_transaction_id`, all in one database transaction. Handed over: no transaction, sale columns NULL.
+- **Sale transaction:** `kind = 'income'`, `date` = the sale date, `account_id` = the sale account, `amount` = the price, `rate_to_base` of the account currency on that date, description "Sprzedaż: <name>" (or "Sale: <name>" when the profile language is English), and **no transaction lines**. `account_movements` counts it (the balance and net worth rise from the sale date); `line_values` has no row for it, so every income, expense, result, savings-rate, budget, property and bill figure (all built on `line_values`) ignores it. `list_transactions` / `search_transactions` return it with `sale_asset_id` (set for no other transaction) and no lines; `list_transactions(month, asset_id)` does not return it; `suggest` skips it; CSV export lists it as an income row without a category. `update_transaction` and `delete_transaction` refuse it with `sale_transaction_locked`.
+- `undo_property_disposal(id)`: `not_found`; `asset_not_disposed` when `disposal` is NULL; otherwise clears `archived_at`, `disposal`, the sale columns and the note, and deletes the sale transaction (one database transaction, no undo token).
+- Migration 0005 adds the columns and marks every property archived before it (kind `real_estate`/`other`, role `rental`/`own_use`, `archived_at` set) as `handed_over` with `archived_at = substr(archived_at, 1, 10)`, so they keep leaving net worth on the same day. Other archived assets (vehicles, metals, securities) are not touched.
 
 ### asset_valuations (ADR-0008, ADR-0010)
 
@@ -335,7 +347,7 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
   The amount still owed is the absolute value; the UI shows it as a positive number. The loan is archived automatically when the balance reaches 0.
 - **Net worth on day d**, in base currency (ADR-0010, ADR-0015):
   - `+` base valuations of all non-archived account balances, loans included (`lent` positive, `borrowed` negative);
-  - `+` asset value on day d (see asset_valuations) x `rate(asset currency, d)`, for assets not archived on d (`archived_at` empty or its date after d);
+  - `+` asset value on day d (see asset_valuations) x `rate(asset currency, d)`, for assets not archived on d (`archived_at` empty or its date after d); for a sold or handed-over property `archived_at` is the disposal date, so it counts up to the day before (BBB-074), and the sale price is part of the sale account's balance from the sale date;
   - `-` remaining leasing obligations.
 - **Remaining leasing obligation on day d** = (instalments_total - instalments due by d) x instalment + buyout_amount; 0 after `ended_at`.
 - **Vehicle fuel consumption** (l/100 km) = litres of all fuel lines after a full-tank fill up to and including the next full-tank fill / km between their odometer readings x 100; average over the selected period.
@@ -346,13 +358,13 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
 - **Asset P&L for a period** (`rental`) = income lines with that asset - operating expense lines with that asset; capital lines shown separately.
 - **Asset yield** (`rental` only) = annual P&L / latest valuation. BBB-036: annual P&L = the result of the 12 months ending with the selected month; the valuation is the asset value on the last day of that period (see asset_valuations) x `rate(asset currency, that day)`; no yield without a value, with a value of 0 or without a rate.
 - **Monthly cost per place** (`own_use`, `vehicle`) = operating expense lines with that asset in the month; for comparison only, no yield.
-- **Property month figures** (BBB-035, command `property_month(month)` in `src-tauri/src/assets.rs`): for every non-archived asset of kind `real_estate` or `other` with role `rental` or `own_use`, from `line_values` (so transfers and transfer parts of splits are excluded, amounts are `base_amount` with the stored `rate_to_base`) with `month = M`:
+- **Property month figures** (BBB-035, command `property_month(month)` in `src-tauri/src/assets.rs`): for every asset of kind `real_estate` or `other` with role `rental` or `own_use` that is active or (BBB-074) disposed in month M or later (`substr(archived_at, 1, 7) >= M`), from `line_values` (so transfers and transfer parts of splits are excluded, amounts are `base_amount` with the stored `rate_to_base`) with `month = M`:
   - `income` = sum of lines whose category kind is `income`;
   - `costs` = sum of expense lines with class `operating` (the class of a category without one is `operating`);
   - `capex` = sum of expense lines with class `capital`, reported separately and never part of `costs` or `result`, whether or not the line increases the asset value (BBB-037);
   - `result` = `income - costs` (shown for `rental`; for `own_use` the UI shows `costs` as the monthly cost of living);
   - `totals`: `rental_income`, `rental_costs`, `rental_capex`, `rental_result` (sums over `rental` rows) and `own_use_costs`, `own_use_capex` (sums over `own_use` rows).
-  Rows come sorted by name; a property without lines has zeros. Lines of archived properties are left out entirely. No schema change.
+  Rows come sorted by name; a property without lines has zeros. BBB-074: a sold or handed-over property has a row (and counts in the totals) in every month up to and including its disposal month and no row after it, so lines dated after the disposal month are left out of the list (they still show on the detail page and in the month view). No schema change.
 - **Property detail** (BBB-036, command `property_detail(asset_id, month)` in `src-tauri/src/assets.rs`, error `not_found` for an unknown asset): period = the 12 months `M-11 .. M`; same sources and classes as property month figures (`line_values`, lines with that `asset_id`, archived or not):
   - `rows`: one per category with income or operating expense lines in the period: `values` per month and `total`; income categories first, then by name;
   - `income`, `costs`, `capex`, `result` per month (`result = income - costs`) and `totals` (sums, plus `average_costs = round(costs / 12)`);

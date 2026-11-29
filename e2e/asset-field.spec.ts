@@ -10,25 +10,25 @@ const texts = {
     field: /^Property/,
     line: (n: number) => `Line ${n} property`,
     none: 'No property',
-    archived: (name: string) => `${name} (archived)`,
+    archived: (name: string) => `${name} (handed over)`,
     settings: 'Settings',
     toggle: /^Properties/,
     month: 'Month',
     add: /Add/,
     save: 'Save',
-    archivedError: 'This property is archived. Restore it in Properties or choose another one.',
+    archivedError: 'This property was sold or handed over. Choose another one, or undo the sale or hand-over in Properties.',
   },
   pl: {
     field: /^Nieruchomość(?! pozycji)/,
     line: (n: number) => `Nieruchomość pozycji ${n}`,
     none: 'Bez nieruchomości',
-    archived: (name: string) => `${name} (zarchiwizowana)`,
+    archived: (name: string) => `${name} (przekazana)`,
     settings: 'Ustawienia',
     toggle: /^Nieruchomości/,
     month: 'Miesiąc',
     add: /Dodaj/,
     save: 'Zapisz',
-    archivedError: 'Ta nieruchomość jest zarchiwizowana. Przywróć ją w Nieruchomościach albo wybierz inną.',
+    archivedError: 'Ta nieruchomość została sprzedana lub przekazana. Wybierz inną albo cofnij sprzedaż lub przekazanie w Nieruchomościach.',
   },
 };
 
@@ -58,8 +58,9 @@ async function createProperty(page: Page, name: string, kind: 'real_estate' | 'o
   });
 }
 
-async function archiveProperty(page: Page, id: number, archived = true) {
-  await invoke(page, 'set_asset_archived', { id, archived });
+async function archiveProperty(page: Page, id: number) {
+  const today = isoDate(new Date());
+  await invoke(page, 'dispose_property', { id, input: { disposal: 'handed_over', date: today, price: null, account_id: null, note: '' }, today });
 }
 
 async function setModule(page: Page, on: boolean, language: Language = 'en') {
@@ -481,8 +482,8 @@ test('PASSET-08 an archived property is kept on edit, shown with a suffix and no
   await openMonth(page);
   await expectMeta(page, 'Rent', 'Housing · Flat');
   dialog = await openEdit(page, 'Rent');
-  await expect(selected(propertySelect(dialog))).toHaveText('Flat (archived)');
-  await expect(propertySelect(dialog).locator('option')).toHaveText(['No property', 'Flat (archived)']);
+  await expect(selected(propertySelect(dialog))).toHaveText('Flat (handed over)');
+  await expect(propertySelect(dialog).locator('option')).toHaveText(['No property', 'Flat (handed over)']);
   await dialog.getByLabel('Amount').fill('1100');
   await saveAndClose(dialog);
   await expect(monthRow(page, 'Rent')).toContainText('1,100.00');
@@ -497,8 +498,8 @@ test('PASSET-08 an archived property is kept on edit, shown with a suffix and no
   await closeDialog(page);
 
   dialog = await openEdit(page, 'Rent');
-  expect((await propertySelect(dialog).locator('option').allInnerTexts()).map((text) => text.trim()).sort()).toEqual(['Flat (archived)', 'House', 'No property']);
-  await expect(selected(propertySelect(dialog))).toHaveText('Flat (archived)');
+  expect((await propertySelect(dialog).locator('option').allInnerTexts()).map((text) => text.trim()).sort()).toEqual(['Flat (handed over)', 'House', 'No property']);
+  await expect(selected(propertySelect(dialog))).toHaveText('Flat (handed over)');
   await propertySelect(dialog).selectOption({ label: 'House' });
   await saveAndClose(dialog);
   await expectMeta(page, 'Rent', 'Housing · House');
@@ -706,8 +707,8 @@ test('PASSET-12 Polish labels, split selects, Month row, archived suffix and err
   await closeWithEscape(page);
 
   dialog = await openEdit(page, 'Czynsz');
-  await expect(selected(propertySelect(dialog, 'pl'))).toHaveText('Mieszkanie (zarchiwizowana)');
-  expect((await propertySelect(dialog, 'pl').locator('option').allInnerTexts()).map((text) => text.trim()).sort()).toEqual(['Bez nieruchomości', 'Dom', 'Mieszkanie (zarchiwizowana)']);
+  await expect(selected(propertySelect(dialog, 'pl'))).toHaveText('Mieszkanie (przekazana)');
+  expect((await propertySelect(dialog, 'pl').locator('option').allInnerTexts()).map((text) => text.trim()).sort()).toEqual(['Bez nieruchomości', 'Dom', 'Mieszkanie (przekazana)']);
 });
 
 test('PASSET-13 at 960x640 the quick add with the property field and four split lines keeps the header and Save visible', async ({ page }) => {

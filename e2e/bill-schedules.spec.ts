@@ -120,6 +120,10 @@ async function invokeError(page: Page, command: string, args: Record<string, unk
 const now = new Date();
 const today = isoDate(now);
 
+async function handOver(page: Page, id: number) {
+  await invoke(page, 'dispose_property', { id, input: { disposal: 'handed_over', date: today, price: null, account_id: null, note: '' }, today });
+}
+
 function day(monthOffset: number, dayOfMonth: number) {
   return isoDate(new Date(now.getFullYear(), now.getMonth() + monthOffset, dayOfMonth));
 }
@@ -725,7 +729,7 @@ test('BILL-08 a schedule with a due date before today is ended after a confirm a
   }
 });
 
-test('BILL-09 an archived property lists its bills without "Expect this bill"; the backend refuses a new one but updates an existing one', async ({ page }) => {
+test('BILL-09 a handed-over property lists its bills without "Expect this bill"; the backend refuses a new one but updates an existing one', async ({ page }) => {
   await startEnglish(page);
   const flat = await createProperty(page, 'Flat A');
   const water = await createCategory(page, 'expense', 'Water', 'operating');
@@ -733,7 +737,7 @@ test('BILL-09 an archived property lists its bills without "Expect this bill"; t
   const id = await createSchedule(page, scheduleInput(flat, water, { active_from: monthKey(1), expected_amount: 12_000 }));
   await openDetail(page, 'Flat A');
   await expect(addButton(page)).toBeVisible();
-  await invoke(page, 'set_asset_archived', { id: flat, archived: true });
+  await handOver(page, flat);
 
   await openProperties(page);
   await navigate(page, `/properties/${flat}`);
@@ -781,7 +785,7 @@ test('BILL-11 the backend refuses invalid schedules with their error codes and a
   const garage = await createProperty(page, 'Garage', 'other', 'own_use');
   const car = await createProperty(page, 'Car', 'vehicle');
   const archivedFlat = await createProperty(page, 'Old flat');
-  await invoke(page, 'set_asset_archived', { id: archivedFlat, archived: true });
+  await handOver(page, archivedFlat);
   const bills = await categoryId(page, 'Bills');
   const salary = await categoryId(page, 'Salary', 'income');
   const renovation = await createCategory(page, 'expense', 'Renovation', 'capital');

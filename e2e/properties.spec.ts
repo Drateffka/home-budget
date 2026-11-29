@@ -19,7 +19,7 @@ const texts = {
     openSettings: 'Przejdź do Ustawień',
     rental: 'Na wynajem',
     ownUse: 'Do własnego użytku',
-    archivedGroup: 'Zarchiwizowane',
+    disposedGroup: 'Sprzedane i przekazane',
     realEstate: 'Nieruchomość',
     other: 'Inne',
     name: 'Nazwa',
@@ -32,15 +32,20 @@ const texts = {
     save: 'Zapisz',
     cancel: 'Anuluj',
     edit: (name: string) => `Edytuj: ${name}`,
-    archive: (name: string) => `Archiwizuj: ${name}`,
-    restore: (name: string) => `Przywróć: ${name}`,
-    showArchived: (count: number) => `Pokaż zarchiwizowane (${count})`,
-    hideArchived: 'Ukryj zarchiwizowane',
+    sell: (name: string) => `Sprzedaj: ${name}`,
+    handOver: (name: string) => `Przekaż: ${name}`,
+    undoSale: (name: string) => `Cofnij sprzedaż: ${name}`,
+    undoHandOver: (name: string) => `Cofnij przekazanie: ${name}`,
+    handOverTitle: 'Przekaż nieruchomość',
+    handOverDate: 'Data przekazania',
+    handOverSubmit: 'Przekaż',
+    handedOverStatus: (date: string) => `przekazana ${date}`,
+    undoHandOverConfirm: (name: string) => `Cofnąć przekazanie „${name}”? Nieruchomość wróci na listę.`,
     saved: 'Zapisano nieruchomość.',
-    archived: (name: string) => `Zarchiwizowano: ${name}.`,
-    restored: (name: string) => `Przywrócono: ${name}.`,
+    handedOver: (name: string) => `Przekazano: ${name}.`,
+    undone: (name: string) => `Cofnięto: ${name}. Nieruchomość wróciła na listę.`,
     nameRequired: 'Podaj nazwę.',
-    nameTaken: 'Nieruchomość o tej nazwie już istnieje (także wśród zarchiwizowanych).',
+    nameTaken: 'Nieruchomość o tej nazwie już istnieje (także wśród sprzedanych i przekazanych).',
   },
   en: {
     nav: 'Properties',
@@ -55,7 +60,7 @@ const texts = {
     openSettings: 'Go to Settings',
     rental: 'Rental',
     ownUse: 'Own use',
-    archivedGroup: 'Archived',
+    disposedGroup: 'Sold and handed over',
     realEstate: 'Real estate',
     other: 'Other',
     name: 'Name',
@@ -68,15 +73,20 @@ const texts = {
     save: 'Save',
     cancel: 'Cancel',
     edit: (name: string) => `Edit: ${name}`,
-    archive: (name: string) => `Archive: ${name}`,
-    restore: (name: string) => `Restore: ${name}`,
-    showArchived: (count: number) => `Show archived (${count})`,
-    hideArchived: 'Hide archived',
+    sell: (name: string) => `Sell: ${name}`,
+    handOver: (name: string) => `Hand over: ${name}`,
+    undoSale: (name: string) => `Undo sale: ${name}`,
+    undoHandOver: (name: string) => `Undo hand-over: ${name}`,
+    handOverTitle: 'Hand over property',
+    handOverDate: 'Hand-over date',
+    handOverSubmit: 'Hand over',
+    handedOverStatus: (date: string) => `handed over on ${date}`,
+    undoHandOverConfirm: (name: string) => `Undo the hand-over of "${name}"? The property returns to the list.`,
     saved: 'Property saved.',
-    archived: (name: string) => `Archived: ${name}.`,
-    restored: (name: string) => `Restored: ${name}.`,
+    handedOver: (name: string) => `Handed over: ${name}.`,
+    undone: (name: string) => `Undone: ${name}. The property is back on the list.`,
     nameRequired: 'Enter a name.',
-    nameTaken: 'A property with this name already exists (also among archived ones).',
+    nameTaken: 'A property with this name already exists (also among sold and handed-over ones).',
   },
 };
 
@@ -196,7 +206,18 @@ function cells(rowLocator: Locator) {
 
 const rentalHeaders = { pl: ['Nazwa', 'Wartość', 'Przychody', 'Koszty', 'Wynik', /Akcje/], en: ['Name', 'Value', 'Income', 'Costs', 'Result', /Actions/] };
 const ownUseHeaders = { pl: ['Nazwa', 'Wartość', 'Koszt utrzymania', /Akcje/], en: ['Name', 'Value', 'Cost of living', /Actions/] };
-const archivedHeaders = { pl: ['Nazwa', 'Wartość', /Akcje/], en: ['Name', 'Value', /Actions/] };
+const disposedHeaders = { pl: ['Nazwa', 'Wartość', 'Stan', 'W tym miesiącu', /Akcje/], en: ['Name', 'Value', 'Status', 'This month', /Actions/] };
+
+async function handOver(page: Page, name: string, language: Language = 'pl', date?: string) {
+  const t = texts[language];
+  await page.getByRole('button', { name: t.handOver(name), exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: t.handOverTitle, exact: true });
+  await expect(dialog).toBeVisible();
+  if (date) await dialog.getByLabel(t.handOverDate, { exact: true }).fill(date);
+  await dialog.getByRole('button', { name: t.handOverSubmit, exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(toast(page, t.handedOver(name))).toBeVisible();
+}
 
 async function invoke(page: Page, command: string, args: Record<string, unknown>) {
   return page.evaluate(
@@ -215,7 +236,7 @@ async function invoke(page: Page, command: string, args: Record<string, unknown>
 async function listAssets(page: Page) {
   return page.evaluate(async () =>
     (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke('list_assets', { includeArchived: true }),
-  ) as Promise<{ id: number; name: string; archived: boolean }[]>;
+  ) as Promise<{ id: number; name: string; archived: boolean; disposal: string | null }[]>;
 }
 
 function profileDatabase(app: App) {
@@ -297,7 +318,8 @@ test('PROP-02 the empty state and the add dialog defaults', async ({ page }) => 
   await expect(empty).toContainText(texts.pl.emptyText);
   await expect(empty.getByRole('button', { name: texts.pl.add, exact: true })).toBeVisible();
   await expect(page.locator('section.group')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Pokaż zarchiwizowane/ })).toHaveCount(0);
+  await expect(group(page, texts.pl.disposedGroup)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /zarchiwizowane/i })).toHaveCount(0);
 
   await headerAddButton(page).click();
   const dialog = page.getByRole('dialog', { name: texts.pl.add, exact: true });
@@ -339,7 +361,9 @@ test('PROP-03 rental and own-use properties are grouped, sorted and shown with f
   await expect(flatRow.getByRole('rowheader')).toContainText('Nieruchomość · 52 m2, 3 pokoje');
   await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
   await expect(valueButton(cells(flatRow).value, flat.name)).toContainText(valuationTexts.pl.addValuation);
-  await expect(flatRow.getByRole('button', { name: 'Archiwizuj: Mieszkanie Wrocław', exact: true })).toBeVisible();
+  await expect(flatRow.getByRole('button', { name: 'Sprzedaj: Mieszkanie Wrocław', exact: true })).toBeVisible();
+  await expect(flatRow.getByRole('button', { name: 'Przekaż: Mieszkanie Wrocław', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Archiwizuj/ })).toHaveCount(0);
 
   const garageRow = row(rental, garage.name);
   await expect(garageRow.getByRole('rowheader')).toHaveText(/^\s*Garaż\s*Inne\s*$/);
@@ -392,7 +416,7 @@ test('PROP-04 editing a property shows its values and moves it when the use chan
   await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
 });
 
-test('PROP-05 the dialog refuses an empty name and duplicate names, also of archived properties', async ({ page }) => {
+test('PROP-05 the dialog refuses an empty name and duplicate names, also of handed-over properties', async ({ page }) => {
   await startWithModule(page);
   const dialogs = answerDialogs(page);
   await addProperty(page, flat);
@@ -427,9 +451,8 @@ test('PROP-05 the dialog refuses an empty name and duplicate names, also of arch
   await dialog.getByRole('button', { name: 'Anuluj', exact: true }).click();
   await expect(dialog).toBeHidden();
 
-  await page.getByRole('button', { name: 'Archiwizuj: Garaż', exact: true }).click();
-  await expect(toast(page, texts.pl.archived('Garaż'))).toBeVisible();
-  expect(dialogs.messages).toHaveLength(1);
+  await handOver(page, 'Garaż');
+  expect(dialogs.messages).toHaveLength(0);
 
   await headerAddButton(page).click();
   await fillProperty(page, { name: 'garaż' });
@@ -466,70 +489,95 @@ test('PROP-05b the backend refuses a negative price, invalid dates, an unknown c
   expect((await listAssets(page)).map((a) => a.name).sort()).toEqual(['Garaż', 'Mieszkanie Wrocław']);
 });
 
-test('PROP-06 archiving asks for confirmation; dismiss keeps the property, accept moves it out of the list', async ({ page }) => {
+test('PROP-06 hand over: Cancel and Esc keep the property; handing over moves it to its own group; the last one brings back the empty state', async ({ page }) => {
   await startWithModule(page);
   await addProperty(page, flat);
   await addProperty(page, garage);
   const dialogs = answerDialogs(page);
+  const today = isoDate(new Date());
+  const opener = page.getByRole('button', { name: texts.pl.handOver('Garaż'), exact: true });
+  const dialog = page.getByRole('dialog', { name: texts.pl.handOverTitle, exact: true });
 
-  dialogs.accept = false;
-  await page.getByRole('button', { name: 'Archiwizuj: Garaż', exact: true }).click();
-  await expect.poll(() => dialogs.messages.length).toBe(1);
-  expect(dialogs.messages[0]).toContain('Garaż');
+  await opener.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('Garaż');
+  await expect(dialog.getByLabel(texts.pl.handOverDate, { exact: true })).toBeFocused();
+  await expect(dialog.getByLabel(texts.pl.handOverDate, { exact: true })).toHaveValue(today);
+  await expect(dialog.getByLabel('Notatka (opcjonalnie)', { exact: true })).toHaveValue('');
+  await expect(dialog.getByLabel(/^Cena sprzedaży/)).toHaveCount(0);
+  await expect(dialog.getByRole('combobox')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Anuluj', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await opener.click();
+  await page.mouse.click(5, 5);
+  await expect(dialog).toBeHidden();
   await expect(row(page, 'Garaż')).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: 'Zarchiwizowano' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /^Pokaż zarchiwizowane/ })).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Przekazano' })).toHaveCount(0);
+  await expect(group(page, texts.pl.disposedGroup)).toHaveCount(0);
 
-  dialogs.accept = true;
-  await page.getByRole('button', { name: 'Archiwizuj: Garaż', exact: true }).click();
-  await expect.poll(() => dialogs.messages.length).toBe(2);
-  await expect(toast(page, texts.pl.archived('Garaż'))).toBeVisible();
-  await expect(row(page, 'Garaż')).toHaveCount(0);
+  await opener.click();
+  await dialog.getByLabel('Notatka (opcjonalnie)', { exact: true }).fill('Darowizna dla syna');
+  await dialog.getByRole('button', { name: texts.pl.handOverSubmit, exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(toast(page, texts.pl.handedOver('Garaż'))).toBeVisible();
+  expect(dialogs.messages).toHaveLength(0);
   expect(await rowNames(group(page, 'Na wynajem'))).toEqual(['Mieszkanie Wrocław']);
-  const toggle = page.getByRole('button', { name: texts.pl.showArchived(1), exact: true });
-  await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(await groupNames(page)).toEqual(['Na wynajem', texts.pl.disposedGroup]);
+  const disposedRow = row(group(page, texts.pl.disposedGroup), 'Garaż');
+  await expect(disposedRow.getByRole('cell').nth(1).locator('.status')).toHaveText(texts.pl.handedOverStatus(shownDate(today)));
+  await expect(disposedRow.getByRole('cell').nth(1).locator('.sub')).toHaveText('Darowizna dla syna');
+  await expect(page.getByRole('button', { name: /zarchiwizowane/i })).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Archiwizuj: Mieszkanie Wrocław', exact: true }).click();
-  await expect(toast(page, texts.pl.archived('Mieszkanie Wrocław'))).toBeVisible();
+  await handOver(page, flat.name);
   await expect(page.getByRole('heading', { level: 2, name: texts.pl.emptyTitle })).toBeVisible();
-  await expect(page.locator('section.group')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: texts.pl.showArchived(2), exact: true })).toBeVisible();
+  expect(await groupNames(page)).toEqual([texts.pl.disposedGroup]);
+  expect(await rowNames(group(page, texts.pl.disposedGroup))).toEqual(['Garaż', 'Mieszkanie Wrocław']);
 });
 
-test('PROP-07 show archived lists them in their own group, restore brings a property back', async ({ page }) => {
+test('PROP-07 the "Sold and handed over" group lists disposed properties with their status; undo asks and brings a property back', async ({ page }) => {
   await startWithModule(page);
-  answerDialogs(page);
+  const dialogs = answerDialogs(page);
   await addProperty(page, flat);
   await addProperty(page, garage);
   await addProperty(page, house);
-  await page.getByRole('button', { name: 'Archiwizuj: Mieszkanie Wrocław', exact: true }).click();
-  await expect(toast(page, texts.pl.archived('Mieszkanie Wrocław'))).toBeVisible();
+  await handOver(page, flat.name, 'pl', '2025-06-30');
 
-  const show = page.getByRole('button', { name: texts.pl.showArchived(1), exact: true });
-  await show.click();
-  const hide = page.getByRole('button', { name: texts.pl.hideArchived, exact: true });
-  await expect(hide).toHaveAttribute('aria-pressed', 'true');
-  expect(await groupNames(page)).toEqual(['Na wynajem', 'Do własnego użytku', 'Zarchiwizowane']);
-  const archivedGroup = group(page, 'Zarchiwizowane');
-  const archivedRow = row(archivedGroup, flat.name);
-  await expect(archivedRow.getByRole('rowheader')).toContainText('Nieruchomość · Na wynajem · 52 m2, 3 pokoje');
-  await expect(archivedGroup.getByRole('columnheader')).toHaveText(archivedHeaders.pl);
-  await expect(cells(archivedRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
-  await expect(archivedRow.getByRole('button', { name: 'Przywróć: Mieszkanie Wrocław', exact: true })).toBeVisible();
-  await expect(archivedRow.getByRole('button', { name: 'Archiwizuj: Mieszkanie Wrocław', exact: true })).toHaveCount(0);
+  expect(await groupNames(page)).toEqual(['Na wynajem', 'Do własnego użytku', texts.pl.disposedGroup]);
+  const disposedGroup = group(page, texts.pl.disposedGroup);
+  const disposedRow = row(disposedGroup, flat.name);
+  await expect(disposedRow.getByRole('rowheader')).toContainText('Nieruchomość · Na wynajem · 52 m2, 3 pokoje');
+  await expect(disposedGroup.getByRole('columnheader')).toHaveText(disposedHeaders.pl);
+  await expect(cells(disposedRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
+  await expect(disposedRow.getByRole('cell').nth(1)).toHaveText(texts.pl.handedOverStatus('30.06.2025'));
+  await expect(disposedRow.getByRole('cell').nth(2)).toHaveText('–');
+  await expect(disposedRow.getByRole('button', { name: texts.pl.undoHandOver(flat.name), exact: true })).toBeVisible();
+  await expect(disposedRow.getByRole('button', { name: texts.pl.undoHandOver(flat.name), exact: true })).toHaveText('Cofnij');
+  await expect(disposedRow.getByRole('button', { name: texts.pl.sell(flat.name), exact: true })).toHaveCount(0);
+  await expect(disposedRow.getByRole('button', { name: texts.pl.handOver(flat.name), exact: true })).toHaveCount(0);
+  await expect(disposedRow.getByRole('link', { name: flat.name, exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /zarchiwizowane/i })).toHaveCount(0);
 
-  await hide.click();
-  await expect(page.getByRole('button', { name: texts.pl.showArchived(1), exact: true })).toHaveAttribute('aria-pressed', 'false');
-  expect(await groupNames(page)).toEqual(['Na wynajem', 'Do własnego użytku']);
+  dialogs.accept = false;
+  await disposedRow.getByRole('button', { name: texts.pl.undoHandOver(flat.name), exact: true }).click();
+  await expect.poll(() => dialogs.messages.length).toBe(1);
+  expect(dialogs.messages[0]).toBe(texts.pl.undoHandOverConfirm(flat.name));
+  await expect(disposedRow).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Cofnięto' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: texts.pl.showArchived(1), exact: true }).click();
-  await page.getByRole('button', { name: 'Przywróć: Mieszkanie Wrocław', exact: true }).click();
-  await expect(toast(page, texts.pl.restored('Mieszkanie Wrocław'))).toBeVisible();
+  dialogs.accept = true;
+  await disposedRow.getByRole('button', { name: texts.pl.undoHandOver(flat.name), exact: true }).click();
+  await expect(toast(page, texts.pl.undone(flat.name))).toBeVisible();
   expect(await groupNames(page)).toEqual(['Na wynajem', 'Do własnego użytku']);
   expect(await rowNames(group(page, 'Na wynajem'))).toEqual(['Garaż', 'Mieszkanie Wrocław']);
   await expect(cells(row(group(page, 'Na wynajem'), flat.name)).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
-  await expect(page.getByRole('button', { name: /^(Pokaż|Ukryj) zarchiwizowane/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: texts.pl.sell(flat.name), exact: true })).toBeVisible();
+  const stored = (await listAssets(page)).find((a) => a.name === flat.name)!;
+  expect([stored.archived, stored.disposal]).toEqual([false, null]);
 });
 
 test('PROP-08 Esc, Cancel and the scrim close the dialog without saving and focus returns to the opener', async ({ page }) => {
@@ -566,15 +614,14 @@ test('PROP-08 Esc, Cancel and the scrim close the dialog without saving and focu
   expect((await listAssets(page)).map((a) => a.name)).toEqual(['Garaż']);
 });
 
-test('PROP-09 properties, archived ones and the module setting survive a restart', async ({ app }) => {
+test('PROP-09 properties, handed-over ones and the module setting survive a restart', async ({ app }) => {
   const page = app.page;
   await startWithModule(page);
   answerDialogs(page);
   await addProperty(page, flat);
   await addProperty(page, garage);
   await addProperty(page, house);
-  await page.getByRole('button', { name: 'Archiwizuj: Garaż', exact: true }).click();
-  await expect(toast(page, texts.pl.archived('Garaż'))).toBeVisible();
+  await handOver(page, 'Garaż', 'pl', '2025-02-01');
 
   await app.restart();
   await openProfileAfterRestart(app);
@@ -582,21 +629,23 @@ test('PROP-09 properties, archived ones and the module setting survive a restart
   answerDialogs(restarted);
   await expect(navLink(restarted)).toBeVisible();
   await openProperties(restarted);
-  expect(await groupNames(restarted)).toEqual(['Na wynajem', 'Do własnego użytku']);
+  expect(await groupNames(restarted)).toEqual(['Na wynajem', 'Do własnego użytku', texts.pl.disposedGroup]);
   const flatRow = row(group(restarted, 'Na wynajem'), flat.name);
   await expect(flatRow.getByRole('rowheader')).toContainText('Nieruchomość · 52 m2, 3 pokoje');
   await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
   const houseRow = row(group(restarted, 'Do własnego użytku'), house.name);
   await expect(cells(houseRow).purchase).toHaveText(/^Zakup: 01\.06\.2010 · 250\s000,50\s€$/);
-  await expect(row(restarted, 'Garaż')).toHaveCount(0);
+  expect(await rowNames(group(restarted, 'Na wynajem'))).toEqual(['Mieszkanie Wrocław']);
+  const disposedRow = row(group(restarted, texts.pl.disposedGroup), 'Garaż');
+  await expect(disposedRow.getByRole('cell').nth(1)).toHaveText(texts.pl.handedOverStatus('01.02.2025'));
 
-  await restarted.getByRole('button', { name: texts.pl.showArchived(1), exact: true }).click();
-  await restarted.getByRole('button', { name: 'Przywróć: Garaż', exact: true }).click();
-  await expect(toast(restarted, texts.pl.restored('Garaż'))).toBeVisible();
+  await restarted.getByRole('button', { name: texts.pl.undoHandOver('Garaż'), exact: true }).click();
+  await expect(toast(restarted, texts.pl.undone('Garaż'))).toBeVisible();
   expect(await rowNames(group(restarted, 'Na wynajem'))).toEqual(['Garaż', 'Mieszkanie Wrocław']);
+  expect(await groupNames(restarted)).toEqual(['Na wynajem', 'Do własnego użytku']);
 });
 
-test('PROP-10 an archived property leaves net worth and comes back when restored', async ({ app }) => {
+test('PROP-10 a handed-over property leaves net worth and comes back when the hand-over is undone', async ({ app }) => {
   await startWithAccount(app.page);
   await setModule(app.page, true, 'en');
   await openProperties(app.page, 'en');
@@ -618,14 +667,12 @@ test('PROP-10 an archived property leaves net worth and comes back when restored
   await expect(kpi(page, 'Net worth')).toContainText('501,000');
 
   await openProperties(page, 'en');
-  await page.getByRole('button', { name: 'Archive: Flat A', exact: true }).click();
-  await expect(toast(page, texts.en.archived('Flat A'))).toBeVisible();
+  await handOver(page, 'Flat A', 'en');
   await expect(kpi(page, 'Net worth')).not.toContainText('501,000');
   await expect(kpi(page, 'Net worth')).toContainText('1,000');
 
-  await page.getByRole('button', { name: texts.en.showArchived(1), exact: true }).click();
-  await page.getByRole('button', { name: 'Restore: Flat A', exact: true }).click();
-  await expect(toast(page, texts.en.restored('Flat A'))).toBeVisible();
+  await page.getByRole('button', { name: texts.en.undoHandOver('Flat A'), exact: true }).click();
+  await expect(toast(page, texts.en.undone('Flat A'))).toBeVisible();
   await expect(kpi(page, 'Net worth')).toContainText('501,000');
 });
 
@@ -657,6 +704,8 @@ test('PROP-11 the Properties page in English', async ({ page }) => {
   const flatRow = row(rental, 'City flat', 'en');
   await expect(flatRow.getByRole('rowheader')).toContainText('Real estate · 52 m2');
   await expect(cells(flatRow).purchase).toHaveText(/^Purchased: 15\/03\/2019 · PLN\s450,000$/);
+  await expect(flatRow.getByRole('button', { name: t.sell('City flat'), exact: true })).toHaveText('Sell');
+  await expect(flatRow.getByRole('button', { name: t.handOver('City flat'), exact: true })).toHaveText('Hand over');
 
   await headerAddButton(page, 'en').click();
   await fillProperty(page, { name: 'CITY FLAT' }, 'en');
@@ -665,18 +714,25 @@ test('PROP-11 the Properties page in English', async ({ page }) => {
   await dialog.getByRole('button', { name: t.cancel, exact: true }).click();
 
   const dialogs = answerDialogs(page);
-  await page.getByRole('button', { name: t.archive('City flat'), exact: true }).click();
+  await page.getByRole('button', { name: t.handOver('City flat'), exact: true }).click();
+  const handOverDialog = page.getByRole('dialog', { name: t.handOverTitle, exact: true });
+  await expect(handOverDialog.getByLabel(t.handOverDate, { exact: true })).toBeVisible();
+  await expect(handOverDialog.getByLabel('Note (optional)', { exact: true })).toBeVisible();
+  await expect(handOverDialog.getByRole('button', { name: t.cancel, exact: true })).toBeVisible();
+  await handOverDialog.getByLabel(t.handOverDate, { exact: true }).fill('2025-04-03');
+  await handOverDialog.getByRole('button', { name: t.handOverSubmit, exact: true }).click();
+  await expect(toast(page, t.handedOver('City flat'))).toBeVisible();
+  expect(await groupNames(page)).toEqual([t.disposedGroup]);
+  const disposed = group(page, t.disposedGroup);
+  await expect(disposed.getByRole('columnheader')).toHaveText(disposedHeaders.en);
+  const disposedRow = row(disposed, 'City flat', 'en');
+  await expect(disposedRow.getByRole('rowheader')).toContainText('Real estate · Rental · 52 m2');
+  await expect(disposedRow.getByRole('cell').nth(1)).toHaveText(t.handedOverStatus('03/04/2025'));
+  await expect(disposedRow.getByRole('button', { name: t.undoHandOver('City flat'), exact: true })).toHaveText('Undo');
+  await page.getByRole('button', { name: t.undoHandOver('City flat'), exact: true }).click();
   await expect.poll(() => dialogs.messages.length).toBe(1);
-  expect(dialogs.messages[0]).toContain('City flat');
-  expect(dialogs.messages[0]).toMatch(/^Archive /);
-  await expect(toast(page, t.archived('City flat'))).toBeVisible();
-  await page.getByRole('button', { name: t.showArchived(1), exact: true }).click();
-  await expect(page.getByRole('button', { name: t.hideArchived, exact: true })).toBeVisible();
-  expect(await groupNames(page)).toEqual(['Archived']);
-  await expect(group(page, 'Archived').getByRole('columnheader')).toHaveText(archivedHeaders.en);
-  await expect(row(group(page, 'Archived'), 'City flat', 'en').getByRole('rowheader')).toContainText('Real estate · Rental · 52 m2');
-  await page.getByRole('button', { name: t.restore('City flat'), exact: true }).click();
-  await expect(toast(page, t.restored('City flat'))).toBeVisible();
+  expect(dialogs.messages[0]).toBe(t.undoHandOverConfirm('City flat'));
+  await expect(toast(page, t.undone('City flat'))).toBeVisible();
   expect(await groupNames(page)).toEqual(['Rental']);
 });
 
@@ -690,7 +746,7 @@ async function expectListFits(page: Page, names: string[]) {
   expect.soft(overflow.page).toBeLessThanOrEqual(0);
   for (const table of overflow.tables) expect.soft(table).toBeLessThanOrEqual(1);
   for (const name of names) {
-    for (const button of [valueButton(page, name), page.getByRole('button', { name: `Edytuj: ${name}`, exact: true }), page.getByRole('button', { name: `Archiwizuj: ${name}`, exact: true })]) {
+    for (const button of [valueButton(page, name), page.getByRole('button', { name: `Edytuj: ${name}`, exact: true }), page.getByRole('button', { name: `Sprzedaj: ${name}`, exact: true }), page.getByRole('button', { name: `Przekaż: ${name}`, exact: true })]) {
       await button.scrollIntoViewIfNeeded();
       await expectInViewport(page, button);
       await expectUncovered(button);
@@ -1256,7 +1312,7 @@ test('VAL-08 a EUR property counts towards net worth at the rate for the day', a
   expect(await shownValue(page, 'Lake house', 'en')).toEqual({ value: '€100,000', asOf: 'as of 01/01/2024' });
 });
 
-test('VAL-09 an archived property keeps its valuation history and its value button works', async ({ page }) => {
+test('VAL-09 a handed-over property keeps its valuation history and its value button works', async ({ page }) => {
   await startWithFlat(page);
   const t = valuationTexts.pl;
   answerDialogs(page);
@@ -1265,11 +1321,9 @@ test('VAL-09 an archived property keeps its valuation history and its value butt
   await page.keyboard.press('Escape');
   await expect(netWorth(page)).toHaveText(spaced('500 000 zł'));
 
-  await page.getByRole('button', { name: 'Archiwizuj: Mieszkanie Wrocław', exact: true }).click();
-  await expect(toast(page, texts.pl.archived(flat.name))).toBeVisible();
+  await handOver(page, flat.name);
   await expect(netWorth(page)).toHaveText(spaced('0 zł'));
-  await page.getByRole('button', { name: texts.pl.showArchived(1), exact: true }).click();
-  const archivedGroup = group(page, 'Zarchiwizowane');
+  const archivedGroup = group(page, texts.pl.disposedGroup);
   const opener = valueButton(archivedGroup, flat.name);
   await expect(opener).toBeVisible();
   expect(await shownValue(page, flat.name)).toEqual({ value: '500 000 zł', asOf: 'z 01.01.2024' });
@@ -1289,8 +1343,8 @@ test('VAL-09 an archived property keeps its valuation history and its value butt
   expect(await shownValue(page, flat.name)).toEqual({ value: '520 000 zł', asOf: 'z 01.01.2025' });
   await expect(netWorth(page)).toHaveText(spaced('0 zł'));
 
-  await page.getByRole('button', { name: 'Przywróć: Mieszkanie Wrocław', exact: true }).click();
-  await expect(toast(page, texts.pl.restored(flat.name))).toBeVisible();
+  await page.getByRole('button', { name: texts.pl.undoHandOver(flat.name), exact: true }).click();
+  await expect(toast(page, texts.pl.undone(flat.name))).toBeVisible();
   await expect(netWorth(page)).toHaveText(spaced('520 000 zł'));
 });
 

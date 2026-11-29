@@ -678,6 +678,7 @@ pub struct TransactionRow {
     amount_to: Option<i64>,
     base_amount: i64,
     recurring_id: Option<i64>,
+    sale_asset_id: Option<i64>,
     lines: Vec<LineRow>,
 }
 
@@ -765,7 +766,8 @@ fn transaction_matches(row: &TransactionRow, needle: &str, compact: &str, number
 fn read_transactions(conn: &Connection, month: Option<&str>, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
     let mut stmt = conn.prepare(
         "SELECT t.id, t.kind, t.date, t.description, t.account_id, a.name, a.currency, t.to_account_id, b.name, b.currency,
-                t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER), t.recurring_id
+                t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER), t.recurring_id,
+                (SELECT s.id FROM assets s WHERE s.sale_transaction_id = t.id)
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id
          LEFT JOIN accounts b ON b.id = t.to_account_id
@@ -789,6 +791,7 @@ fn read_transactions(conn: &Connection, month: Option<&str>, asset_id: Option<i6
             amount_to: r.get(11)?,
             base_amount: r.get(12)?,
             recurring_id: r.get(13)?,
+            sale_asset_id: r.get(14)?,
             lines: Vec::new(),
         })
     })?;
@@ -977,7 +980,17 @@ fn ensure_value_increases_allowed(conn: &Connection, input: &TransactionInput) -
     Ok(())
 }
 
+fn ensure_not_sale(conn: &Connection, id: i64) -> Res<()> {
+    let sale: bool = conn
+        .query_row("SELECT EXISTS (SELECT 1 FROM assets WHERE sale_transaction_id = ?1)", params![id], |r| r.get(0))
+        .map_err(err)?;
+    if sale { Err("sale_transaction_locked".into()) } else { Ok(()) }
+}
+
 pub fn save_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
+    if let Some(id) = id {
+        ensure_not_sale(conn, id)?;
+    }
     ensure_assets_assignable(conn, id, input)?;
     ensure_value_increases_allowed(conn, input)?;
     write_transaction(conn, id, input)
@@ -999,6 +1012,7 @@ pub fn delete_transaction(state: State<Db>, id: i64) -> Res<u64> {
 }
 
 pub(crate) fn remove_transaction(conn: &mut Connection, id: i64) -> Res<Deleted> {
+    ensure_not_sale(conn, id)?;
     let tx = conn.transaction().map_err(err)?;
     let rows = vec![
         rows_of(&tx, "transactions", "id", id)?,
@@ -1040,7 +1054,9 @@ fn suggestions(conn: &Connection, prefix: &str) -> rusqlite::Result<Vec<Suggesti
                 t.account_id, t.amount
          FROM transactions t
          WHERE t.description <> '' AND t.description LIKE ?1 || '%' COLLATE NOCASE
-           AND t.id = (SELECT MAX(u.id) FROM transactions u WHERE u.description = t.description)
+           AND NOT EXISTS (SELECT 1 FROM assets s WHERE s.sale_transaction_id = t.id)
+           AND t.id = (SELECT MAX(u.id) FROM transactions u WHERE u.description = t.description
+                         AND NOT EXISTS (SELECT 1 FROM assets s2 WHERE s2.sale_transaction_id = u.id))
          ORDER BY t.date DESC LIMIT 5",
     )?;
     let rows = stmt.query_map(params![prefix], |r| {
@@ -2057,5 +2073,48 @@ mod tests {
         let garage_shop: Vec<i64> = find_transactions(&conn, "shop", 200, Some(3)).unwrap().iter().map(|r| r.id).collect();
         assert_eq!(garage_shop, vec![split]);
         assert!(find_transactions(&conn, "lunch", 200, Some(1)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_property_sale_reaches_the_balance_but_not_the_month_summary() {
+        let mut conn = setup();
+        setup_assets(&conn);
+        let salary = category(&conn, "Wynagrodzenie");
+        add(&mut conn, "income", "2026-02-10", 1, None, 920000, None, Some(salary)).unwrap();
+        let before = summary(&conn, "2026-02", None).unwrap();
+        let sale = crate::assets::DisposalInput { disposal: "sold".into(), date: "2026-02-20".into(), price: Some(50000000), account_id: Some(1), note: String::new() };
+        crate::assets::dispose_asset(&mut conn, 1, &sale, "2026-11-29").unwrap();
+        let after = summary(&conn, "2026-02", None).unwrap();
+        assert_eq!((after.income, after.result, after.cash_flow, after.savings_rate), (before.income, before.result, before.cash_flow, before.savings_rate));
+        assert_eq!(after.net_worth - before.net_worth, 50000000);
+        assert_eq!(account_balance(&conn, 1, "2026-02-20").unwrap(), 100000 + 920000 + 50000000);
+        let rows = read_transactions(&conn, Some("2026-02"), None).unwrap();
+        let sold = rows.iter().find(|r| r.sale_asset_id == Some(1)).unwrap();
+        assert_eq!((sold.kind.as_str(), sold.description.as_str(), sold.amount, sold.lines.len()), ("income", "Sprzedaż: Flat", 50000000, 0));
+        assert!(rows.iter().filter(|r| r.id != sold.id).all(|r| r.sale_asset_id.is_none()));
+        assert!(read_transactions(&conn, Some("2026-02"), Some(1)).unwrap().is_empty());
+        assert!(suggestions(&conn, "Sprze").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_sale_does_not_hide_an_older_transaction_with_the_same_description() {
+        let mut conn = setup();
+        setup_assets(&conn);
+        let food = category(&conn, "Jedzenie");
+        let input = TransactionInput {
+            kind: "expense".into(),
+            date: "2026-02-01".into(),
+            description: "Sprzedaż: Flat".into(),
+            account_id: 1,
+            to_account_id: None,
+            amount: 1000,
+            amount_to: None,
+            lines: vec![LineInput { amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
+        };
+        write_transaction(&mut conn, None, &input).unwrap();
+        let sale = crate::assets::DisposalInput { disposal: "sold".into(), date: "2026-02-20".into(), price: Some(50000), account_id: Some(1), note: String::new() };
+        crate::assets::dispose_asset(&mut conn, 1, &sale, "2026-11-29").unwrap();
+        let found: Vec<(String, String)> = suggestions(&conn, "Sprze").unwrap().into_iter().map(|s| (s.description, s.kind)).collect();
+        assert_eq!(found, vec![("Sprzedaż: Flat".to_string(), "expense".to_string())]);
     }
 }

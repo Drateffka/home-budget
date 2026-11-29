@@ -21,6 +21,13 @@ pub struct Asset {
     archived: bool,
     value: Option<i64>,
     value_date: Option<String>,
+    disposal: Option<String>,
+    disposed_on: Option<String>,
+    sale_price: Option<i64>,
+    sale_account_id: Option<i64>,
+    sale_account_name: Option<String>,
+    sale_currency: Option<String>,
+    disposal_note: String,
 }
 
 #[derive(Deserialize)]
@@ -36,8 +43,11 @@ pub struct AssetInput {
 
 fn query_assets(conn: &Connection, include_archived: bool) -> rusqlite::Result<Vec<Asset>> {
     let mut stmt = conn.prepare(
-        "SELECT id, kind, role, name, purchase_date, purchase_price, currency, notes, archived_at IS NOT NULL
-         FROM assets WHERE ?1 OR archived_at IS NULL ORDER BY archived_at IS NOT NULL, name, id",
+        "SELECT a.id, a.kind, a.role, a.name, a.purchase_date, a.purchase_price, a.currency, a.notes, a.archived_at IS NOT NULL,
+                a.disposal, CASE WHEN a.disposal IS NOT NULL THEN substr(a.archived_at, 1, 10) END, a.sale_price, a.sale_account_id,
+                acc.name, acc.currency, a.disposal_note
+         FROM assets a LEFT JOIN accounts acc ON acc.id = a.sale_account_id
+         WHERE ?1 OR a.archived_at IS NULL ORDER BY a.archived_at IS NOT NULL, a.name, a.id",
     )?;
     let rows = stmt.query_map(params![include_archived], |r| {
         Ok(Asset {
@@ -52,6 +62,13 @@ fn query_assets(conn: &Connection, include_archived: bool) -> rusqlite::Result<V
             archived: r.get(8)?,
             value: None,
             value_date: None,
+            disposal: r.get(9)?,
+            disposed_on: r.get(10)?,
+            sale_price: r.get(11)?,
+            sale_account_id: r.get(12)?,
+            sale_account_name: r.get(13)?,
+            sale_currency: r.get(14)?,
+            disposal_note: r.get(15)?,
         })
     })?;
     let mut assets: Vec<Asset> = rows.collect::<rusqlite::Result<_>>()?;
@@ -314,17 +331,103 @@ fn write_asset(conn: &Connection, id: Option<i64>, input: &AssetInput) -> Res<i6
     }
 }
 
-fn archive_asset(conn: &Connection, id: i64, archived: bool) -> Res<()> {
-    let changed = conn
-        .execute(
-            "UPDATE assets SET archived_at = CASE WHEN ?2 THEN COALESCE(archived_at, datetime('now')) ELSE NULL END WHERE id = ?1",
-            params![id, archived],
+#[derive(Deserialize)]
+pub struct DisposalInput {
+    pub(crate) disposal: String,
+    pub(crate) date: String,
+    pub(crate) price: Option<i64>,
+    pub(crate) account_id: Option<i64>,
+    #[serde(default)]
+    pub(crate) note: String,
+}
+
+fn sale_description(conn: &Connection, name: &str) -> rusqlite::Result<String> {
+    let english = crate::commands::read_settings(conn)?.get("locale").is_some_and(|v| v == "en");
+    Ok(if english { format!("Sale: {name}") } else { format!("Sprzedaż: {name}") })
+}
+
+pub(crate) fn dispose_asset(conn: &mut Connection, id: i64, input: &DisposalInput, today: &str) -> Res<()> {
+    let (name, property, archived): (String, bool, bool) = conn
+        .query_row(
+            "SELECT name, kind IN ('real_estate', 'other') AND role IN ('rental', 'own_use'), archived_at IS NOT NULL FROM assets WHERE id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(err)?
+        .ok_or("not_found")?;
+    if !property {
+        return Err("invalid_asset_kind".into());
+    }
+    if archived {
+        return Err("asset_disposed".into());
+    }
+    let sold = match input.disposal.as_str() {
+        "sold" => true,
+        "handed_over" => false,
+        _ => return Err("invalid_disposal".into()),
+    };
+    if !valid_date(&input.date) {
+        return Err("invalid_date".into());
+    }
+    if input.date.as_str() > today {
+        return Err("disposal_in_future".into());
+    }
+    let mut sale = None;
+    if sold {
+        let price = input.price.filter(|p| *p >= 0).ok_or("invalid_sale_price")?;
+        let account_id = input.account_id.ok_or("account_required")?;
+        let (currency, account_archived): (String, bool) = conn
+            .query_row("SELECT currency, archived_at IS NOT NULL FROM accounts WHERE id = ?1", params![account_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()
+            .map_err(err)?
+            .ok_or("account_required")?;
+        if account_archived {
+            return Err("account_archived".into());
+        }
+        let rate = if price > 0 { Some(crate::db::rate_to_base(conn, &currency, &input.date).map_err(err)?.ok_or("missing_rate")?) } else { None };
+        sale = Some((price, account_id, rate));
+    }
+    let description = sale_description(conn, &name).map_err(err)?;
+    let tx = conn.transaction().map_err(err)?;
+    let mut transaction_id = None;
+    if let Some((price, account_id, Some(rate))) = sale {
+        tx.execute(
+            "INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES ('income', ?1, ?2, ?3, ?4, ?5)",
+            params![input.date, description, account_id, price, rate],
         )
         .map_err(err)?;
-    if changed == 0 {
-        return Err("not_found".into());
+        transaction_id = Some(tx.last_insert_rowid());
     }
-    Ok(())
+    tx.execute(
+        "UPDATE assets SET disposal = ?2, archived_at = ?3, sale_price = ?4, sale_account_id = ?5, sale_transaction_id = ?6, disposal_note = ?7
+         WHERE id = ?1",
+        params![id, input.disposal, input.date, sale.map(|s| s.0), sale.map(|s| s.1), transaction_id, input.note.trim()],
+    )
+    .map_err(err)?;
+    tx.commit().map_err(err)
+}
+
+pub(crate) fn undo_disposal(conn: &mut Connection, id: i64) -> Res<()> {
+    let (disposal, transaction_id): (Option<String>, Option<i64>) = conn
+        .query_row("SELECT disposal, sale_transaction_id FROM assets WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .map_err(err)?
+        .ok_or("not_found")?;
+    if disposal.is_none() {
+        return Err("asset_not_disposed".into());
+    }
+    let tx = conn.transaction().map_err(err)?;
+    tx.execute(
+        "UPDATE assets SET disposal = NULL, archived_at = NULL, sale_price = NULL, sale_account_id = NULL, sale_transaction_id = NULL, disposal_note = ''
+         WHERE id = ?1",
+        params![id],
+    )
+    .map_err(err)?;
+    if let Some(transaction_id) = transaction_id {
+        tx.execute("DELETE FROM transactions WHERE id = ?1", params![transaction_id]).map_err(err)?;
+    }
+    tx.commit().map_err(err)
 }
 
 #[tauri::command]
@@ -343,8 +446,13 @@ pub fn update_asset(state: State<Db>, id: i64, input: AssetInput) -> Res<()> {
 }
 
 #[tauri::command]
-pub fn set_asset_archived(state: State<Db>, id: i64, archived: bool) -> Res<()> {
-    with_conn(&state, |conn| archive_asset(conn, id, archived))
+pub fn dispose_property(state: State<Db>, id: i64, input: DisposalInput, today: String) -> Res<()> {
+    with_conn(&state, |conn| dispose_asset(conn, id, &input, &today))
+}
+
+#[tauri::command]
+pub fn undo_property_disposal(state: State<Db>, id: i64) -> Res<()> {
+    with_conn(&state, |conn| undo_disposal(conn, id))
 }
 
 #[tauri::command]
@@ -397,7 +505,8 @@ fn query_property_month(conn: &Connection, month: &str) -> rusqlite::Result<Prop
             COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'capital' THEN v.base_amount END), 0)
          FROM assets a
          LEFT JOIN line_values v ON v.asset_id = a.id AND v.month = ?1
-         WHERE a.archived_at IS NULL AND a.kind IN ('real_estate', 'other') AND a.role IN ('rental', 'own_use')
+         WHERE (a.archived_at IS NULL OR substr(a.archived_at, 1, 7) >= ?1)
+           AND a.kind IN ('real_estate', 'other') AND a.role IN ('rental', 'own_use')
          GROUP BY a.id
          ORDER BY a.name, a.id",
     )?;
@@ -673,21 +782,31 @@ mod tests {
         assert!(write_asset(&conn, None, &AssetInput { kind: "other".into(), role: "own_use".into(), ..flat("Garage") }).is_ok());
     }
 
+    fn hand_over(conn: &mut Connection, id: i64, date: &str) {
+        dispose_asset(conn, id, &DisposalInput { disposal: "handed_over".into(), date: date.into(), price: None, account_id: None, note: String::new() }, TODAY).unwrap();
+    }
+
     #[test]
-    fn archives_and_restores_assets() {
-        let conn = setup();
+    fn handed_over_properties_leave_the_active_list_and_can_be_undone() {
+        let mut conn = setup();
         let id = write_asset(&conn, None, &flat("Studio")).unwrap();
         write_asset(&conn, None, &flat("House")).unwrap();
-        archive_asset(&conn, id, true).unwrap();
+        dispose_asset(&mut conn, id, &DisposalInput { disposal: "handed_over".into(), date: "2026-10-05".into(), price: None, account_id: None, note: " gift ".into() }, TODAY).unwrap();
         let active = query_assets(&conn, false).unwrap();
         assert_eq!(active.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), vec!["House"]);
         let all = query_assets(&conn, true).unwrap();
         assert_eq!(all.iter().map(|a| (a.name.as_str(), a.archived)).collect::<Vec<_>>(), vec![("House", false), ("Studio", true)]);
+        let studio = &all[1];
+        assert_eq!((studio.disposal.as_deref(), studio.disposed_on.as_deref(), studio.sale_price, studio.disposal_note.as_str()), (Some("handed_over"), Some("2026-10-05"), None, "gift"));
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
         assert_eq!(write_asset(&conn, None, &flat("studio")).unwrap_err(), "asset_name_taken");
 
-        archive_asset(&conn, id, false).unwrap();
-        assert_eq!(query_assets(&conn, false).unwrap().len(), 2);
-        assert_eq!(archive_asset(&conn, 999, true).unwrap_err(), "not_found");
+        undo_disposal(&mut conn, id).unwrap();
+        let restored = query_assets(&conn, false).unwrap();
+        assert_eq!(restored.len(), 2);
+        assert!(restored.iter().all(|a| a.disposal.is_none() && a.disposed_on.is_none() && a.disposal_note.is_empty()));
+        assert_eq!(undo_disposal(&mut conn, id).unwrap_err(), "asset_not_disposed");
+        assert_eq!(undo_disposal(&mut conn, 999).unwrap_err(), "not_found");
     }
 
     fn values(conn: &Connection, asset_id: i64) -> Vec<(String, i64, String)> {
@@ -786,11 +905,10 @@ mod tests {
         assert_eq!(worth(&conn, "2026-04-30"), (50000000 + 40000000, false));
         assert_eq!(worth(&conn, "2026-06-30"), (55000000 + 45000000, false));
 
-        archive_asset(&conn, villa, true).unwrap();
-        conn.execute("UPDATE assets SET archived_at = '2026-06-15 10:00:00' WHERE id = ?1", params![villa]).unwrap();
+        hand_over(&mut conn, villa, "2026-06-15");
         assert_eq!(worth(&conn, "2026-06-14"), (55000000 + 45000000, false));
         assert_eq!(worth(&conn, "2026-06-15"), (55000000, false));
-        archive_asset(&conn, empty, true).unwrap();
+        hand_over(&mut conn, empty, "2026-06-30");
         assert_eq!(worth(&conn, "2026-06-30"), (55000000, false));
     }
 
@@ -833,7 +951,7 @@ mod tests {
 
     #[test]
     fn property_month_sums_lines_per_property_in_base_currency() {
-        let conn = setup();
+        let mut conn = setup();
         let rental = write_asset(&conn, None, &flat("Flat")).unwrap();
         let studio = write_asset(&conn, None, &flat("Studio")).unwrap();
         let home = write_asset(&conn, None, &AssetInput { role: "own_use".into(), ..flat("Home") }).unwrap();
@@ -866,7 +984,7 @@ mod tests {
             params![pln, eur],
         )
         .unwrap();
-        archive_asset(&conn, old, true).unwrap();
+        hand_over(&mut conn, old, "2026-10-20");
 
         let month = query_property_month(&conn, "2026-11").unwrap();
         assert_eq!(month.month, "2026-11");
@@ -889,20 +1007,21 @@ mod tests {
         let october = query_property_month(&conn, "2026-10").unwrap();
         assert_eq!(figures(&october, rental), (0, 99900, 0, -99900));
         assert_eq!(figures(&october, home), (0, 0, 0, 0));
+        assert_eq!(figures(&october, old), (0, 0, 0, 0));
         let december = query_property_month(&conn, "2026-12").unwrap();
         assert_eq!(december.totals.rental_costs, 77700);
         assert_eq!(december.totals.own_use_costs, 0);
 
-        archive_asset(&conn, old, false).unwrap();
+        undo_disposal(&mut conn, old).unwrap();
         assert_eq!(figures(&query_property_month(&conn, "2026-11").unwrap(), old), (0, 12300, 0, -12300));
     }
 
     #[test]
     fn property_month_skips_vehicles_and_is_empty_without_active_properties() {
-        let conn = setup();
+        let mut conn = setup();
         let id = write_asset(&conn, None, &flat("Flat")).unwrap();
         write_asset(&conn, None, &AssetInput { kind: "vehicle".into(), role: "vehicle".into(), ..flat("Car") }).unwrap();
-        archive_asset(&conn, id, true).unwrap();
+        hand_over(&mut conn, id, "2026-10-31");
         let month = query_property_month(&conn, "2026-11").unwrap();
         assert!(month.rows.is_empty());
         assert_eq!(month.totals, PropertyMonthTotals::default());
@@ -946,7 +1065,7 @@ mod tests {
         )
         .unwrap();
         conn.execute("UPDATE transactions SET amount = 100000 WHERE id = ?1", params![principal]).unwrap();
-        archive_asset(&conn, old, true).unwrap();
+        hand_over(&mut conn, old, "2026-10-01");
 
         let detail = query_property_detail(&conn, rental, "2026-11").unwrap();
         assert_eq!(detail.months.first().map(String::as_str), Some("2025-12"));
@@ -1207,8 +1326,7 @@ mod tests {
         let c = capex_setup(&conn);
         let input = spend("expense", "2026-03-15", c.pln, vec![line(1850000, c.repair, Some(c.rental), true)]);
         let id = save_transaction(&mut conn, None, &input).unwrap();
-        archive_asset(&conn, c.rental, true).unwrap();
-        conn.execute("UPDATE assets SET archived_at = '2026-06-15 10:00:00' WHERE id = ?1", params![c.rental]).unwrap();
+        hand_over(&mut conn, c.rental, "2026-06-15");
         assert_eq!(save_transaction(&mut conn, None, &input).unwrap_err(), "asset_archived");
         save_transaction(&mut conn, Some(id), &spend("expense", "2026-03-16", c.pln, vec![line(1850000, c.repair, Some(c.rental), true)])).unwrap();
         assert_eq!(increments(&conn, c.rental).len(), 1);
@@ -1216,5 +1334,158 @@ mod tests {
         assert_eq!(archived.value, Some(1850000));
         assert_eq!(crate::commands::net_worth(&conn, "2026-06-14").unwrap().0, 0);
         assert_eq!(crate::commands::net_worth(&conn, "2026-06-15").unwrap().0, -1850000);
+    }
+
+    fn sell(price: Option<i64>, account_id: Option<i64>, date: &str) -> DisposalInput {
+        DisposalInput { disposal: "sold".into(), date: date.into(), price, account_id, note: String::new() }
+    }
+
+    fn count(conn: &Connection, sql: &str) -> i64 {
+        conn.query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_sale_books_the_price_on_the_account_and_leaves_operating_figures_alone() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        write_valuation(&mut conn, c.rental, None, "2026-01-10", 60000000, TODAY).unwrap();
+        save_transaction(&mut conn, None, &spend("income", "2026-11-02", c.pln, vec![line(300000, c.rent, Some(c.rental), false)])).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-11-05", c.pln, vec![line(20000, c.gas, Some(c.rental), false)])).unwrap();
+        let before = query_property_month(&conn, "2026-11").unwrap();
+
+        dispose_asset(&mut conn, c.rental, &sell(Some(65000000), Some(c.pln), "2026-11-20"), TODAY).unwrap();
+
+        let (transaction_id, kind, date, description, amount): (i64, String, String, String, i64) = conn
+            .query_row(
+                "SELECT id, kind, date, description, amount FROM transactions WHERE id = (SELECT sale_transaction_id FROM assets WHERE id = ?1)",
+                params![c.rental],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!((kind.as_str(), date.as_str(), description.as_str(), amount), ("income", "2026-11-20", "Sprzedaż: Flat", 65000000));
+        assert_eq!(count(&conn, &format!("SELECT COUNT(*) FROM transaction_lines WHERE transaction_id = {transaction_id}")), 0);
+        assert_eq!(count(&conn, "SELECT SUM(base_amount) FROM line_values WHERE category_kind = 'income'"), 300000);
+        let after = query_property_month(&conn, "2026-11").unwrap();
+        assert_eq!(after.totals, before.totals);
+        assert_eq!(figures(&after, c.rental), (300000, 20000, 0, 280000));
+        assert!(query_property_month(&conn, "2026-12").unwrap().rows.iter().all(|r| r.asset_id != c.rental));
+
+        let worth = |conn: &Connection, date: &str| crate::commands::net_worth(conn, date).unwrap().0;
+        assert_eq!(worth(&conn, "2026-11-19"), 60000000 + 300000 - 20000);
+        assert_eq!(worth(&conn, "2026-11-20"), 65000000 + 300000 - 20000);
+
+        let sold = query_assets(&conn, true).unwrap().into_iter().find(|a| a.id == c.rental).unwrap();
+        assert_eq!(
+            (sold.disposal.as_deref(), sold.disposed_on.as_deref(), sold.sale_price, sold.sale_account_name.as_deref(), sold.sale_currency.as_deref()),
+            (Some("sold"), Some("2026-11-20"), Some(65000000), Some("Main"), Some("PLN"))
+        );
+        let detail = query_property_detail(&conn, c.rental, "2026-12").unwrap();
+        assert_eq!((detail.totals.income, detail.totals.costs), (300000, 20000));
+
+        assert_eq!(crate::commands::remove_transaction(&mut conn, transaction_id).unwrap_err(), "sale_transaction_locked");
+        let edit = spend("income", "2026-11-20", c.pln, vec![line(65000000, c.rent, None, false)]);
+        assert_eq!(save_transaction(&mut conn, Some(transaction_id), &edit).unwrap_err(), "sale_transaction_locked");
+
+        undo_disposal(&mut conn, c.rental).unwrap();
+        assert_eq!(count(&conn, &format!("SELECT COUNT(*) FROM transactions WHERE id = {transaction_id}")), 0);
+        assert_eq!(worth(&conn, "2026-11-20"), 60000000 + 300000 - 20000);
+        assert!(query_assets(&conn, false).unwrap().iter().any(|a| a.id == c.rental && a.sale_price.is_none()));
+    }
+
+    #[test]
+    fn a_sale_in_english_and_a_sale_for_nothing() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('locale', 'en')", []).unwrap();
+        dispose_asset(&mut conn, c.rental, &sell(Some(100), Some(c.pln), "2026-05-01"), TODAY).unwrap();
+        assert_eq!(conn.query_row("SELECT description FROM transactions", [], |r| r.get::<_, String>(0)).unwrap(), "Sale: Flat");
+        dispose_asset(&mut conn, c.home, &sell(Some(0), Some(c.pln), "2026-05-01"), TODAY).unwrap();
+        let home = query_assets(&conn, true).unwrap().into_iter().find(|a| a.id == c.home).unwrap();
+        assert_eq!((home.disposal.as_deref(), home.sale_price), (Some("sold"), Some(0)));
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM transactions"), 1);
+        undo_disposal(&mut conn, c.home).unwrap();
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM transactions"), 1);
+    }
+
+    #[test]
+    fn a_hand_over_moves_no_money_and_counts_until_the_day_before() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        write_valuation(&mut conn, c.home, None, "2026-01-10", 40000000, TODAY).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-09-05", c.pln, vec![line(15000, c.gas, Some(c.home), false)])).unwrap();
+        hand_over(&mut conn, c.home, "2026-09-15");
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM transactions"), 1);
+        assert_eq!(crate::commands::net_worth(&conn, "2026-09-14").unwrap().0, 40000000 - 15000);
+        assert_eq!(crate::commands::net_worth(&conn, "2026-09-15").unwrap().0, -15000);
+        assert_eq!(figures(&query_property_month(&conn, "2026-09").unwrap(), c.home), (0, 15000, 0, -15000));
+        assert!(query_property_month(&conn, "2026-10").unwrap().rows.iter().all(|r| r.asset_id != c.home));
+        let input = spend("expense", "2026-09-20", c.pln, vec![line(100, c.gas, Some(c.home), false)]);
+        assert_eq!(save_transaction(&mut conn, None, &input).unwrap_err(), "asset_archived");
+    }
+
+    #[test]
+    fn disposal_input_is_validated() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        let car = write_asset(&conn, None, &AssetInput { kind: "vehicle".into(), role: "vehicle".into(), ..flat("Car") }).unwrap();
+        let eur = account_in(&conn, "Euro", "EUR");
+        let closed = account_in(&conn, "Closed", "PLN");
+        conn.execute("UPDATE accounts SET archived_at = datetime('now') WHERE id = ?1", params![closed]).unwrap();
+        let mut refused = |id: i64, input: DisposalInput| dispose_asset(&mut conn, id, &input, TODAY).unwrap_err();
+        assert_eq!(refused(999, sell(Some(1), Some(c.pln), "2026-05-01")), "not_found");
+        assert_eq!(refused(car, sell(Some(1), Some(c.pln), "2026-05-01")), "invalid_asset_kind");
+        assert_eq!(refused(c.rental, DisposalInput { disposal: "lost".into(), ..sell(None, None, "2026-05-01") }), "invalid_disposal");
+        assert_eq!(refused(c.rental, sell(Some(1), Some(c.pln), "2026-02-30")), "invalid_date");
+        assert_eq!(refused(c.rental, sell(Some(1), Some(c.pln), "2027-01-01")), "disposal_in_future");
+        assert_eq!(refused(c.rental, sell(None, Some(c.pln), "2026-05-01")), "invalid_sale_price");
+        assert_eq!(refused(c.rental, sell(Some(-1), Some(c.pln), "2026-05-01")), "invalid_sale_price");
+        assert_eq!(refused(c.rental, sell(Some(1), None, "2026-05-01")), "account_required");
+        assert_eq!(refused(c.rental, sell(Some(1), Some(999), "2026-05-01")), "account_required");
+        assert_eq!(refused(c.rental, sell(Some(1), Some(closed), "2026-05-01")), "account_archived");
+        assert_eq!(refused(c.rental, sell(Some(1), Some(eur), "2026-05-01")), "missing_rate");
+        dispose_asset(&mut conn, c.rental, &sell(Some(1), Some(c.pln), "2026-12-31"), TODAY).unwrap();
+        assert_eq!(dispose_asset(&mut conn, c.rental, &sell(Some(1), Some(c.pln), "2026-12-31"), TODAY).unwrap_err(), "asset_disposed");
+        let again = DisposalInput { disposal: "handed_over".into(), ..sell(None, None, "2026-12-31") };
+        assert_eq!(dispose_asset(&mut conn, c.rental, &again, TODAY).unwrap_err(), "asset_disposed");
+    }
+
+    #[test]
+    fn the_disposal_migration_marks_archived_properties_as_handed_over() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in [
+            include_str!("../migrations/0001_initial.sql"),
+            include_str!("../migrations/0002_recurring_occurrences.sql"),
+            include_str!("../migrations/0003_profile_photo.sql"),
+            include_str!("../migrations/0004_bill_skips.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch(
+            "PRAGMA user_version = 4;
+             INSERT INTO currencies (code, name, is_base) VALUES ('PLN', 'zloty', 1);
+             INSERT INTO assets (id, kind, role, name, currency, archived_at) VALUES
+                (1, 'real_estate', 'rental', 'Old flat', 'PLN', '2026-03-04 21:15:00'),
+                (2, 'real_estate', 'own_use', 'Home', 'PLN', NULL),
+                (3, 'vehicle', 'vehicle', 'Old car', 'PLN', '2026-02-01 08:00:00'),
+                (4, 'other', 'own_use', 'Garage', 'PLN', '2025-12-31 23:59:59');",
+        )
+        .unwrap();
+        db::migrate(&conn).unwrap();
+        assert_eq!(count(&conn, "PRAGMA user_version"), db::schema_version());
+        let mut stmt = conn.prepare("SELECT id, disposal, archived_at FROM assets ORDER BY id").unwrap();
+        let rows: Vec<(i64, Option<String>, Option<String>)> =
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (1, Some("handed_over".into()), Some("2026-03-04".into())),
+                (2, None, None),
+                (3, None, Some("2026-02-01 08:00:00".into())),
+                (4, Some("handed_over".into()), Some("2025-12-31".into())),
+            ]
+        );
+        let listed = query_assets(&conn, true).unwrap();
+        let old = listed.iter().find(|a| a.id == 1).unwrap();
+        assert_eq!((old.disposed_on.as_deref(), old.sale_price, old.disposal_note.as_str()), (Some("2026-03-04"), None, ""));
     }
 }

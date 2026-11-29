@@ -129,6 +129,7 @@
 
   function categoryLabel(tx: Transaction): string {
     if (tx.kind === 'transfer') return t('kind.transfer');
+    if (tx.sale_asset_id !== null) return t('month.sale');
     if (tx.lines.length > 1) return t('tx.split', { count: tx.lines.length });
     return tx.lines[0]?.category_name ?? '';
   }
@@ -205,7 +206,7 @@
         monthGroup.days.push(group);
       }
       group.rows.push(tx);
-      if (tx.kind === 'income') group.sum += shownBase(tx);
+      if (tx.kind === 'income' && tx.sale_asset_id === null) group.sum += shownBase(tx);
       if (tx.kind === 'expense') group.sum -= shownBase(tx);
     }
     return groups;
@@ -221,6 +222,20 @@
     { value: 'transfer', key: 'month.transfers' },
   ];
 </script>
+
+{#snippet rowContent(tx: Transaction)}
+  <span class="icon {tx.kind}"><Icon name={tx.kind} size={18} stroke={2} /></span>
+  <span class="what">
+    <strong>{tx.description || categoryLabel(tx)}</strong>
+    <small class="muted">{categoryLabel(tx)}{#if assetLabel(tx)}<span class="asset">{` · ${assetLabel(tx)}`}</span>{/if}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
+  </span>
+  <span class="acc muted">{accountLabel(tx)}</span>
+  <span class="amt">
+    <strong class="num" class:income={tx.kind === 'income'} class:expense={tx.kind === 'expense'}>{amountLabel(tx)}</strong>
+    {#if subLabel(tx)}<small class="muted num">{subLabel(tx)}</small>{/if}
+    {#if isPart(tx)}<small class="muted num part">{t('month.part_of', { amount: money(tx.amount, tx.currency) })}</small>{/if}
+  </span>
+{/snippet}
 
 <div class="page">
   <div class="page-head">
@@ -296,19 +311,11 @@
               <span class="num">{day.sum ? signedMoney(day.sum, app.baseCurrency, 2) : ''}</span>
             </div>
             {#each day.rows as tx (tx.id)}
-              <button class="row" type="button" onclick={() => openQuickAdd(tx)}>
-                <span class="icon {tx.kind}"><Icon name={tx.kind} size={18} stroke={2} /></span>
-                <span class="what">
-                  <strong>{tx.description || categoryLabel(tx)}</strong>
-                  <small class="muted">{categoryLabel(tx)}{#if assetLabel(tx)}<span class="asset">{` · ${assetLabel(tx)}`}</span>{/if}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
-                </span>
-                <span class="acc muted">{accountLabel(tx)}</span>
-                <span class="amt">
-                  <strong class="num" class:income={tx.kind === 'income'} class:expense={tx.kind === 'expense'}>{amountLabel(tx)}</strong>
-                  {#if subLabel(tx)}<small class="muted num">{subLabel(tx)}</small>{/if}
-                  {#if isPart(tx)}<small class="muted num part">{t('month.part_of', { amount: money(tx.amount, tx.currency) })}</small>{/if}
-                </span>
-              </button>
+              {#if tx.sale_asset_id !== null}
+                <a class="row" href="/properties/{tx.sale_asset_id}" title={t('month.sale_hint')}>{@render rowContent(tx)}</a>
+              {:else}
+                <button class="row" type="button" onclick={() => openQuickAdd(tx)}>{@render rowContent(tx)}</button>
+              {/if}
             {/each}
           {/each}
         {/each}
@@ -506,6 +513,11 @@
 
   .row:hover {
     background: var(--bg);
+  }
+
+  a.row {
+    color: inherit;
+    text-decoration: none;
   }
 
   .icon {

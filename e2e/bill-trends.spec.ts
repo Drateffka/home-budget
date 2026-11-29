@@ -16,7 +16,7 @@ const texts = {
     next: 'Next month',
     property: 'Property',
     allProperties: 'All properties',
-    archived: (name: string) => `${name} (archived)`,
+    archived: (name: string) => `${name} (handed over)`,
     card: 'Bill trends',
     period: 'Trend period',
     periods: ['12 months', '24 months'],
@@ -43,7 +43,7 @@ const texts = {
     next: 'Następny miesiąc',
     property: 'Nieruchomość',
     allProperties: 'Wszystkie nieruchomości',
-    archived: (name: string) => `${name} (zarchiwizowana)`,
+    archived: (name: string) => `${name} (przekazana)`,
     card: 'Trend rachunków',
     period: 'Okres trendu',
     periods: ['12 mies.', '24 mies.'],
@@ -123,7 +123,8 @@ async function createProperty(page: Page, name: string) {
 }
 
 async function archive(page: Page, id: number) {
-  await invoke(page, 'set_asset_archived', { id, archived: true });
+  const date = isoDate(new Date());
+  await invoke(page, 'dispose_property', { id, input: { disposal: 'handed_over', date, price: null, account_id: null, note: '' }, today: date });
 }
 
 async function createCategory(page: Page, name: string) {

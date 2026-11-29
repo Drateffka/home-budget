@@ -33,7 +33,7 @@
   const selected = $derived(enabled ? (properties.find((p) => p.id === app.assetFilter) ?? null) : null);
 
   function label(property: Asset) {
-    return property.archived ? t('tx.asset_archived', { name: property.name }) : property.name;
+    return property.archived ? t(property.disposal === 'sold' ? 'tx.asset_sold' : 'tx.asset_handed_over', { name: property.name }) : property.name;
   }
 
   let select = $state<HTMLSelectElement>();

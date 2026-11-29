@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type PropertyMonth, type PropertyMonthRow, type Valuation } from '$lib/api';
+  import { api, type Account, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type Disposal, type PropertyMonth, type PropertyMonthRow, type Valuation } from '$lib/api';
   import { app, refresh, toastDeleted } from '$lib/app.svelte';
   import { amountInput, dateLabel, money, moneyShort, monthLabel, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
@@ -16,7 +16,10 @@
   let currencies = $state<Currency[]>([]);
   let loaded = $state(false);
   let figures = $state<PropertyMonth | null>(null);
-  let showArchived = $state(false);
+  let accounts = $state<Account[]>([]);
+  let disposer = $state<{ asset: Asset; disposal: Disposal; dateText: string; priceText: string; accountId: number | null; note: string } | null>(null);
+  let disposerError = $state('');
+  let disposerDateInput: HTMLInputElement | undefined = $state();
   let editor = $state<{ id: number | null; form: AssetInput; priceText: string; dateText: string } | null>(null);
   let error = $state('');
   let nameInput: HTMLInputElement | undefined = $state();
@@ -59,16 +62,19 @@
   const byName = (a: Asset, b: Asset) => a.name.localeCompare(b.name, intlLocale());
   const properties = $derived(assets.filter((a) => kinds.includes(a.kind) && a.role !== 'vehicle').sort(byName));
   const active = $derived(properties.filter((a) => !a.archived));
-  const archived = $derived(properties.filter((a) => a.archived));
+  const disposed = $derived(properties.filter((a) => a.archived));
   const groups = $derived([
     ...roles.map((role) => ({ key: role, items: active.filter((a) => a.role === role) })),
-    ...(showArchived ? [{ key: 'archived', items: archived }] : []),
+    { key: 'disposed', items: disposed },
   ].filter((g) => g.items.length > 0));
+  const saleAccounts = $derived(accounts.filter((a) => !a.archived && a.type !== 'loan'));
+  const saleCurrency = $derived(saleAccounts.find((a) => a.id === disposer?.accountId)?.currency ?? app.baseCurrency);
 
   const monthRows = $derived(new Map((figures?.rows ?? []).map((row) => [row.asset_id, row])));
   const monthName = $derived(monthLabel(app.month));
-  const hasRental = $derived(active.some((a) => a.role === 'rental'));
-  const hasOwnUse = $derived(active.some((a) => a.role === 'own_use'));
+  const shownRows = $derived(figures?.month === app.month ? figures.rows : []);
+  const hasRental = $derived(shownRows.some((r) => r.role === 'rental'));
+  const hasOwnUse = $derived(shownRows.some((r) => r.role === 'own_use'));
 
   function monthRow(asset: Asset): PropertyMonthRow | null {
     return figures?.month === app.month ? (monthRows.get(asset.id) ?? null) : null;
@@ -239,11 +245,75 @@
     }
   }
 
-  async function setArchived(asset: Asset, archive: boolean) {
-    if (archive && !confirm(t('properties.archive_confirm', { name: asset.name }))) return;
+  function disposalStatus(asset: Asset) {
+    const date = asset.disposed_on ? dateLabel(asset.disposed_on) : '';
+    if (asset.disposal === 'sold') {
+      return t('properties.status.sold', { date, price: amount(asset.sale_price ?? 0, asset.sale_currency ?? app.baseCurrency) });
+    }
+    return t('properties.status.handed_over', { date });
+  }
+
+  async function openDisposer(asset: Asset, disposal: Disposal) {
+    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    disposerError = '';
+    if (disposal === 'sold') {
+      try {
+        accounts = await api.listAccounts(app.month);
+      } catch (e) {
+        toast.error(errorText(e));
+        return;
+      }
+    }
+    const usable = accounts.filter((a) => !a.archived && a.type !== 'loan');
+    disposer = { asset, disposal, dateText: today(), priceText: '', accountId: usable[0]?.id ?? null, note: '' };
+    await tick();
+    disposerDateInput?.focus();
+  }
+
+  function closeDisposer() {
+    disposer = null;
+    opener?.focus();
+    opener = null;
+  }
+
+  async function dispose() {
+    if (!disposer) return;
+    const sold = disposer.disposal === 'sold';
+    if (!disposer.dateText) {
+      disposerError = t('error.invalid_date');
+      return;
+    }
+    const price = sold ? parseAmount(disposer.priceText.trim()) : null;
+    if (sold && (price === null || price < 0)) {
+      disposerError = t('error.invalid_sale_price');
+      return;
+    }
+    if (sold && disposer.accountId === null) {
+      disposerError = t('error.account_required');
+      return;
+    }
+    const { asset } = disposer;
     try {
-      await api.setAssetArchived(asset.id, archive);
-      toast.success(t(archive ? 'properties.archived_done' : 'properties.restored_done', { name: asset.name }));
+      await api.disposeProperty(
+        asset.id,
+        { disposal: disposer.disposal, date: disposer.dateText, price, account_id: sold ? disposer.accountId : null, note: disposer.note },
+        today(),
+      );
+      disposer = null;
+      opener = null;
+      toast.success(t(sold ? 'properties.sold_done' : 'properties.handed_over_done', { name: asset.name }));
+      refresh();
+    } catch (e) {
+      disposerError = errorText(e);
+    }
+  }
+
+  async function undoDisposal(asset: Asset) {
+    const key = asset.disposal === 'sold' ? 'properties.undo_sale_confirm' : 'properties.undo_hand_over_confirm';
+    if (!confirm(t(key, { name: asset.name }))) return;
+    try {
+      await api.undoPropertyDisposal(asset.id);
+      toast.success(t('properties.undo_done', { name: asset.name }));
       refresh();
     } catch (e) {
       toast.error(errorText(e));
@@ -255,6 +325,9 @@
     if (editor) {
       event.preventDefault();
       closeEditor();
+    } else if (disposer) {
+      event.preventDefault();
+      closeDisposer();
     } else if (history) {
       event.preventDefault();
       closeHistory();
@@ -272,11 +345,6 @@
     </div>
     {#if enabled}
       <div class="tools">
-        {#if archived.length > 0}
-          <button class="btn" type="button" aria-pressed={showArchived} onclick={() => (showArchived = !showArchived)}>
-            {showArchived ? t('properties.hide_archived') : t('properties.show_archived', { count: archived.length })}
-          </button>
-        {/if}
         <button class="btn primary" type="button" onclick={() => openEditor(null)}><Icon name="plus" size={18} stroke={2} />{t('properties.new')}</button>
       </div>
     {/if}
@@ -297,7 +365,7 @@
       </section>
     {/if}
 
-    {#if active.length > 0 && figures?.month === app.month}
+    {#if figures && shownRows.length > 0}
       <section class="cards" aria-label={t('properties.summary')}>
         {#if hasRental}
           <div class="card stat">
@@ -341,6 +409,9 @@
                   <th scope="col" class="num-col">{t('properties.result')}</th>
                 {:else if group.key === 'own_use'}
                   <th scope="col" class="num-col">{t('properties.cost_of_living')}</th>
+                {:else}
+                  <th scope="col">{t('properties.status')}</th>
+                  <th scope="col" class="num-col">{t('properties.this_month')}</th>
                 {/if}
                 <th scope="col" class="actions-col"><span class="visually-hidden">{t('properties.actions')}</span></th>
               </tr>
@@ -352,7 +423,7 @@
                     <div class="name-stack">
                       <a class="name" href="/properties/{asset.id}">{asset.name}</a>
                       <span class="sub muted" title={asset.notes || undefined}>
-                        {t(`properties.kind.${asset.kind}`)}{group.key === 'archived' ? ` · ${t(`properties.role.${asset.role}`)}` : ''}{asset.notes ? ` · ${asset.notes}` : ''}
+                        {t(`properties.kind.${asset.kind}`)}{group.key === 'disposed' ? ` · ${t(`properties.role.${asset.role}`)}` : ''}{asset.notes ? ` · ${asset.notes}` : ''}
                       </span>
                       {#if purchase(asset)}<span class="sub muted purchase">{purchase(asset)}</span>{/if}
                     </div>
@@ -368,7 +439,24 @@
                       {/if}
                     </button>
                   </td>
-                  {#if group.key !== 'archived'}
+                  {#if group.key === 'disposed'}
+                    {@const row = monthRow(asset)}
+                    <td class="status-cell">
+                      <span class="status">{disposalStatus(asset)}</span>
+                      {#if asset.disposal_note}<span class="sub muted">{asset.disposal_note}</span>{/if}
+                    </td>
+                    <td class="num-col figure">
+                      {#if row === null}
+                        <span class="num">–</span>
+                      {:else if asset.role === 'rental'}
+                        <span class="num" class:income={row.result > 0} class:expense={row.result < 0}>{signedBase(row.result)}</span>
+                        <span class="sub muted">{t('properties.month_result')}</span>
+                      {:else}
+                        <span class="num">{base(row.costs)}</span>
+                        <span class="sub muted">{t('properties.month_costs')}</span>
+                      {/if}
+                    </td>
+                  {:else}
                     {@const row = monthRow(asset)}
                     {#if group.key === 'rental'}
                       <td class="num num-col figure">{row ? base(row.income) : '–'}</td>
@@ -385,9 +473,10 @@
                     <div class="actions">
                       <button class="btn ghost small-btn" type="button" aria-label={t('properties.edit_named', { name: asset.name })} onclick={() => openEditor(asset)}><Icon name="edit" size={16} />{t('common.edit')}</button>
                       {#if asset.archived}
-                        <button class="btn ghost small-btn" type="button" aria-label={t('properties.restore_named', { name: asset.name })} onclick={() => setArchived(asset, false)}><Icon name="refresh" size={16} />{t('common.restore')}</button>
+                        <button class="btn ghost small-btn" type="button" aria-label={t(asset.disposal === 'sold' ? 'properties.undo_sale_named' : 'properties.undo_hand_over_named', { name: asset.name })} onclick={() => undoDisposal(asset)}><Icon name="refresh" size={16} />{t('common.undo')}</button>
                       {:else}
-                        <button class="btn ghost small-btn" type="button" aria-label={t('properties.archive_named', { name: asset.name })} onclick={() => setArchived(asset, true)}><Icon name="archive" size={16} />{t('common.archive')}</button>
+                        <button class="btn ghost small-btn" type="button" aria-label={t('properties.sell_named', { name: asset.name })} onclick={() => openDisposer(asset, 'sold')}><Icon name="income" size={16} />{t('properties.sell')}</button>
+                        <button class="btn ghost small-btn" type="button" aria-label={t('properties.hand_over_named', { name: asset.name })} onclick={() => openDisposer(asset, 'handed_over')}><Icon name="export" size={16} />{t('properties.hand_over')}</button>
                       {/if}
                     </div>
                   </td>
@@ -399,7 +488,7 @@
       </section>
     {/each}
 
-    {#if active.length > 0}<p class="note muted">{t('properties.figures_note')}</p>{/if}
+    {#if shownRows.length > 0}<p class="note muted">{t('properties.figures_note')}</p>{/if}
   {/if}
 </div>
 
@@ -437,6 +526,41 @@
         <div class="dialog-actions">
           <button class="btn" type="button" onclick={closeEditor}>{t('common.cancel')}</button>
           <button class="btn primary" type="submit">{t('common.save')}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
+
+{#if disposer}
+  {@const sold = disposer.disposal === 'sold'}
+  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeDisposer()}>
+    <Toasts docked />
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="disposal-dialog-title" aria-describedby="disposal-dialog-hint">
+      <form onsubmit={(e) => { e.preventDefault(); dispose(); }}>
+        <div class="dialog-head">
+          <h2 id="disposal-dialog-title">{t(sold ? 'properties.sell_title' : 'properties.hand_over_title')}</h2>
+          <span class="muted">{disposer.asset.name}</span>
+        </div>
+        <p class="hint muted" id="disposal-dialog-hint">{t(sold ? 'properties.sell_hint' : 'properties.hand_over_hint')}</p>
+        {#if sold}
+          <div class="two">
+            <label class="field">{t('properties.disposal.sale_date')}<input class="input" type="date" bind:this={disposerDateInput} bind:value={disposer.dateText} max={today()} required /></label>
+            <label class="field">{t('properties.disposal.price', { currency: saleCurrency })}<input class="input num" bind:value={disposer.priceText} use:amountMask inputmode="decimal" required /></label>
+          </div>
+          <label class="field">{t('properties.disposal.account')}
+            <select class="input" bind:value={disposer.accountId} required>
+              {#each saleAccounts as account (account.id)}<option value={account.id}>{account.name} · {account.currency}</option>{/each}
+            </select>
+          </label>
+        {:else}
+          <label class="field">{t('properties.disposal.hand_over_date')}<input class="input" type="date" bind:this={disposerDateInput} bind:value={disposer.dateText} max={today()} required /></label>
+        {/if}
+        <label class="field">{t('properties.disposal.note')}<input class="input" bind:value={disposer.note} maxlength="200" /></label>
+        {#if disposerError}<p class="error" role="alert">{disposerError}</p>{/if}
+        <div class="dialog-actions">
+          <button class="btn" type="button" onclick={closeDisposer}>{t('common.cancel')}</button>
+          <button class="btn primary" type="submit">{t(sold ? 'properties.sell' : 'properties.hand_over')}</button>
         </div>
       </form>
     </div>
@@ -818,6 +942,31 @@
 
   .dialog h2 {
     font-size: 20px;
+  }
+
+  .dialog-head {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .dialog-head span {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .status-cell {
+    min-width: 120px;
+  }
+
+  .status {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .status-cell .sub,
+  .figure .sub {
+    display: block;
   }
 
   .two {

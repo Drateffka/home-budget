@@ -83,9 +83,26 @@ export interface Asset {
   archived: boolean;
   value: number | null;
   value_date: string | null;
+  disposal: Disposal | null;
+  disposed_on: string | null;
+  sale_price: number | null;
+  sale_account_id: number | null;
+  sale_account_name: string | null;
+  sale_currency: string | null;
+  disposal_note: string;
 }
 
-export type AssetInput = Omit<Asset, 'id' | 'archived' | 'value' | 'value_date'>;
+export type Disposal = 'sold' | 'handed_over';
+
+export type AssetInput = Pick<Asset, 'kind' | 'role' | 'name' | 'purchase_date' | 'purchase_price' | 'currency' | 'notes'>;
+
+export interface DisposalInput {
+  disposal: Disposal;
+  date: string;
+  price: number | null;
+  account_id: number | null;
+  note: string;
+}
 
 export interface Valuation {
   date: string;
@@ -281,6 +298,7 @@ export interface Transaction {
   amount_to: number | null;
   base_amount: number;
   recurring_id: number | null;
+  sale_asset_id: number | null;
   lines: Line[];
 }
 
@@ -411,7 +429,8 @@ export const api = {
   listAssets: (includeArchived: boolean) => invoke<Asset[]>('list_assets', { includeArchived }),
   createAsset: (input: AssetInput) => invoke<number>('create_asset', { input }),
   updateAsset: (id: number, input: AssetInput) => invoke<void>('update_asset', { id, input }),
-  setAssetArchived: (id: number, archived: boolean) => invoke<void>('set_asset_archived', { id, archived }),
+  disposeProperty: (id: number, input: DisposalInput, today: string) => invoke<void>('dispose_property', { id, input, today }),
+  undoPropertyDisposal: (id: number) => invoke<void>('undo_property_disposal', { id }),
   listAssetValuations: (assetId: number) => invoke<Valuation[]>('list_asset_valuations', { assetId }),
   saveAssetValuation: (assetId: number, originalDate: string | null, date: string, value: number, today: string) =>
     invoke<void>('save_asset_valuation', { assetId, originalDate, date, value, today }),

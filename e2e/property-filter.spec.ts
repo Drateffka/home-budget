@@ -66,7 +66,8 @@ async function createProperty(page: Page, name: string, kind: 'real_estate' | 'o
 }
 
 async function archive(page: Page, id: number) {
-  await invoke(page, 'set_asset_archived', { id, archived: true });
+  const date = isoDate(new Date());
+  await invoke(page, 'dispose_property', { id, input: { disposal: 'handed_over', date, price: null, account_id: null, note: '' }, today: date });
 }
 
 type Line = [amount: number, category: number, asset: number | null];
@@ -234,7 +235,7 @@ async function seedMonth(page: Page, account: number) {
   return { flatA, flatB };
 }
 
-test('PFLT-01 the property select shows only with the module on and a property, archived ones last (BBB-038)', async ({ page }) => {
+test('PFLT-01 the property select shows only with the module on and a property, sold and handed-over ones last (BBB-038, BBB-074)', async ({ page }) => {
   await startWithAccount(page);
   await openMonth(page);
   await expectNoSelect(page);
@@ -256,7 +257,7 @@ test('PFLT-01 the property select shows only with the module on and a property, 
   await openDashboard(page);
   await openMonth(page);
   await expect(propertySelect(page)).toBeVisible();
-  expect(await optionTexts(propertySelect(page))).toEqual(['All properties', 'Old flat (archived)']);
+  expect(await optionTexts(propertySelect(page))).toEqual(['All properties', 'Old flat (handed over)']);
   expect(await chosen(propertySelect(page))).toBe('All properties');
   await expect(page.getByRole('group', { name: 'Kind filter' }).getByRole('combobox')).toHaveCount(0);
   await expect(clearButton(page)).toHaveCount(0);
@@ -265,10 +266,10 @@ test('PFLT-01 the property select shows only with the module on and a property, 
   await createProperty(page, 'Barn');
   await openDashboard(page);
   await expect(propertySelect(page)).toBeVisible();
-  expect(await optionTexts(propertySelect(page))).toEqual(['All properties', 'Barn', 'Zebra house', 'Old flat (archived)']);
+  expect(await optionTexts(propertySelect(page))).toEqual(['All properties', 'Barn', 'Zebra house', 'Old flat (handed over)']);
   expect(await chosen(propertySelect(page))).toBe('All properties');
   await openMonth(page);
-  expect(await optionTexts(propertySelect(page))).toEqual(['All properties', 'Barn', 'Zebra house', 'Old flat (archived)']);
+  expect(await optionTexts(propertySelect(page))).toEqual(['All properties', 'Barn', 'Zebra house', 'Old flat (handed over)']);
 
   await setModule(page, false);
   await openMonth(page);
@@ -630,12 +631,12 @@ test('PFLT-09 the detail page links open the month view filtered to the property
 
   await page.getByRole('button', { name: 'Next month', exact: true }).click();
   await goTo(page, 'Properties');
-  await page.getByRole('button', { name: 'Show archived (1)', exact: true }).click();
-  await page.getByRole('link', { name: 'Old flat', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Show archived/ })).toHaveCount(0);
+  await page.getByRole('region', { name: 'Sold and handed over', exact: true }).getByRole('link', { name: 'Old flat', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Old flat', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Show transactions', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: monthName(-1), exact: true })).toBeVisible();
-  await expect.poll(() => chosen(propertySelect(page))).toBe('Old flat (archived)');
+  await expect.poll(() => chosen(propertySelect(page))).toBe('Old flat (handed over)');
   await expect.poll(() => rowTitles(page)).toEqual(['Old flat bill']);
 });
 
@@ -655,7 +656,7 @@ test('PFLT-10 Polish texts of the property filter on the month view, the dashboa
   await openMonth(page, 'pl');
   const select = propertySelect(page, 'pl');
   await expect(select).toBeVisible();
-  expect(await optionTexts(select)).toEqual(['Wszystkie nieruchomości', 'Garaż', 'Mieszkanie', 'Stary lokal (zarchiwizowana)']);
+  expect(await optionTexts(select)).toEqual(['Wszystkie nieruchomości', 'Garaż', 'Mieszkanie', 'Stary lokal (przekazana)']);
   await choose(page, 'Mieszkanie', 'pl');
   await expect(clearButton(page, 'pl')).toBeVisible();
   await expect(filterNote(page)).toHaveText('Tylko: Mieszkanie. Pasek u góry i panel boczny pokazują cały budżet.');

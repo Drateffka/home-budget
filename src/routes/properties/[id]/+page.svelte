@@ -271,6 +271,12 @@
     closeBill();
   }
 
+  function disposalStatus(a: Asset) {
+    const date = a.disposed_on ? dateLabel(a.disposed_on) : '';
+    if (a.disposal === 'sold') return t('property.status.sold', { date, price: amount(a.sale_price ?? 0, a.sale_currency ?? app.baseCurrency) });
+    return t('property.status.handed_over', { date });
+  }
+
   function purchase(a: Asset) {
     const parts = [a.purchase_date ? dateLabel(a.purchase_date) : null, a.purchase_price === null ? null : amount(a.purchase_price, a.currency)];
     const details = parts.filter((part) => part !== null).join(' · ');
@@ -297,6 +303,12 @@
         <span class="muted meta">
           {t(`properties.role.${asset.role}`)} · {t(`properties.kind.${asset.kind}`)}{asset.notes ? ` · ${asset.notes}` : ''}{purchase(asset) ? ` · ${purchase(asset)}` : ''}
         </span>
+        {#if asset.archived}
+          <p class="disposal-status">
+            <strong>{disposalStatus(asset)}</strong>
+            {#if asset.disposal_note}<span class="muted">{asset.disposal_note}</span>{/if}
+          </p>
+        {/if}
         {#if current}
           <p class="period">
             <strong>{t('property.period', { from: monthLabel(current.months[0]), to: monthLabel(current.months[lastIndex]) })}</strong>
@@ -656,6 +668,19 @@
 
   .meta {
     font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .disposal-status {
+    margin: 2px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: 13px;
+    color: var(--accent-ink);
+  }
+
+  .disposal-status .muted {
     overflow-wrap: anywhere;
   }
 

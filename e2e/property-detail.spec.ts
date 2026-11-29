@@ -50,7 +50,6 @@ const texts = {
     prev: 'Previous month',
     next: 'Next month',
     edit: (name: string) => `Edit: ${name}`,
-    showArchived: (count: number) => `Show archived (${count})`,
     property: /^Property/,
     add: /Add/,
     save: 'Save',
@@ -99,7 +98,6 @@ const texts = {
     prev: 'Poprzedni miesiąc',
     next: 'Następny miesiąc',
     edit: (name: string) => `Edytuj: ${name}`,
-    showArchived: (count: number) => `Pokaż zarchiwizowane (${count})`,
     property: /^Nieruchomość(?! pozycji)/,
     add: /Dodaj/,
     save: 'Zapisz',
@@ -820,7 +818,7 @@ test('PDET-11 cost comparison: active properties by 12-month operating costs, av
   await record(page, 'expense', account, day(-2, 7), 'Electricity', [{ amount: 120_000, category: category('Bills'), asset: home }]);
   await record(page, 'expense', account, day(-2, 7), 'Old flat bills', [{ amount: 700_000, category: category('Bills'), asset: old }]);
   await record(page, 'expense', account, day(-2, 7), 'Fuel', [{ amount: 900_000, category: category('Food'), asset: car }]).catch(() => undefined);
-  await invoke(page, 'set_asset_archived', { id: old, archived: true });
+  await invoke(page, 'dispose_property', { id: old, input: { disposal: 'handed_over', date: today, price: null, account_id: null, note: '' }, today });
 
   await openDetail(page, 'Flat A');
   const table = page.getByRole('table', { name: texts.en.compare });
@@ -856,18 +854,21 @@ test('PDET-11 cost comparison: active properties by 12-month operating costs, av
   expect(sums).toEqual({ 'Flat A': 900, 'Flat B': 1_000, Home: 3_000, Garage: 0 });
 });
 
-test('PDET-12 an archived property opens from the archived list and is shown in its own comparison only', async ({ page }) => {
+test('PDET-12 a sold property opens from the "Sold and handed over" group, shows its sale in the header, keeps its figures without the sale price and is shown in its own comparison only', async ({ page }) => {
   const { account, category } = await startEnglish(page);
   const flatA = await createProperty(page, 'Flat A');
   const old = await createProperty(page, 'Old flat');
   await record(page, 'expense', account, day(-2, 7), 'Old bills', [{ amount: 120_000, category: category('Bills'), asset: old }]);
   await record(page, 'expense', account, day(-2, 7), 'Flat bills', [{ amount: 24_000, category: category('Bills'), asset: flatA }]);
-  await invoke(page, 'set_asset_archived', { id: old, archived: true });
+  await invoke(page, 'dispose_property', { id: old, input: { disposal: 'sold', date: today, price: 10_000_000, account_id: account, note: 'Sold to the tenant' }, today });
 
   await openProperties(page);
-  await page.getByRole('button', { name: texts.en.showArchived(1), exact: true }).click();
-  await group(page, 'Archived').getByRole('link', { name: 'Old flat', exact: true }).click();
+  await expect(page.getByRole('button', { name: /^Show archived/ })).toHaveCount(0);
+  await group(page, 'Sold and handed over').getByRole('link', { name: 'Old flat', exact: true }).click();
   await expectDetail(page, 'Old flat');
+  await expect(page.locator('.disposal-status strong')).toHaveText(new RegExp(`^Sold on ${dateText(today)} for PLN\\s100,000$`));
+  await expect(page.locator('.disposal-status')).toContainText('Sold to the tenant');
+  await expect(page.getByRole('button', { name: 'Expect this bill', exact: true })).toHaveCount(0);
   await expect.poll(() => matrix(page, texts.en.matrixRental).then((m) => rowOf(m, 'Bills'))).toEqual(line('Bills', { [-2]: '1,200' }, '1,200'));
   expect(await cards(page)).toMatchObject({ [texts.en.costs]: 'PLN 1,200', [texts.en.result]: '−PLN 1,200' });
   expect((await tableRows(page, texts.en.compare)).rows).toEqual([

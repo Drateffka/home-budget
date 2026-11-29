@@ -803,7 +803,7 @@ test('CAPX-08 the backend refuses a flag on an own-use home, an operating catego
   expect(await storedFlags(page, today.slice(0, 7), 'Stale role')).toEqual([]);
 });
 
-test('CAPX-09 a line stops counting when the property becomes own use and counts again as rental; an archived rental keeps the flag on edit', async ({ page }) => {
+test('CAPX-09 a line stops counting when the property becomes own use and counts again as rental; a sold rental keeps the flag on edit', async ({ page }) => {
   const { account, renovation, flat } = await startEnglish(page);
   await record(page, 'expense', account, today, 'Kitchen', [{ amount: 2_000_000, category: renovation, asset: flat, flag: true }]);
   expect(await listValue(page, 'Flat A')).toEqual({ value: 'PLN 520,000', asOf: `as of ${dateText(today)}` });
@@ -814,9 +814,9 @@ test('CAPX-09 a line stops counting when the property becomes own use and counts
   await setRole(page, flat, 'Flat A', 'rental');
   expect(await listValue(page, 'Flat A')).toEqual({ value: 'PLN 520,000', asOf: `as of ${dateText(today)}` });
 
-  await invoke(page, 'set_asset_archived', { id: flat, archived: true });
+  await invoke(page, 'dispose_property', { id: flat, input: { disposal: 'sold', date: today, price: 0, account_id: account, note: '' }, today });
   const dialog = await openEdit(page, 'Kitchen');
-  await expect(propertySelect(dialog).locator('option:checked')).toHaveText('Flat A (archived)');
+  await expect(propertySelect(dialog).locator('option:checked')).toHaveText('Flat A (sold)');
   await expect(valueCheckbox(dialog)).toBeChecked();
   await amountField(dialog).fill('25000');
   await saveAndClose(dialog);

@@ -471,6 +471,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-023: Poprawka: wyceny nieruchomości nie można już ustawić z datą z przyszłości.
   - TST-024: Poprawka: „Pomiń na razie” w kreatorze profilu nie otwiera już formularza nowego konta.
   - BBB-075: README opisuje, jak odblokować instalator w Windows (Edge „Zachowaj mimo to”, Właściwości > Odblokuj).
+  - BBB-074: Nieruchomość można teraz sprzedać albo przekazać (np. darowizna) zamiast archiwizować. Przy sprzedaży podajesz datę, cenę i konto: pieniądze trafiają na konto, ale nie liczą się do przychodów ani wyniku. Od tej daty nieruchomość nie liczy się do majątku netto, a jej historia zostaje w grupie „Sprzedane i przekazane”. Sprzedaż i przekazanie można cofnąć. Dotychczas zarchiwizowane nieruchomości są pokazane jako przekazane.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -490,6 +491,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-023: Fix: a property valuation can no longer be dated in the future.
   - TST-024: Fix: "Skip for now" in the profile wizard no longer opens the new account form.
   - BBB-075: The README explains how to unblock the Windows installer (Edge "Keep anyway", Properties > Unblock).
+  - BBB-074: A property can now be sold or handed over (e.g. as a gift) instead of archived. A sale asks for the date, the price and the account: the money goes to the account but does not count as income or towards the result. From that date the property no longer counts towards net worth, and its history stays in the "Sold and handed over" group. A sale or hand-over can be undone. Properties archived before are shown as handed over.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -613,3 +615,21 @@ BBB-042 (bill price trends, e414418) retested: `npm run check` 0 errors, `cargo 
 ## 2026-11-29 - Retest of TST-023, TST-024 and BBB-075 (tester)
 
 TST-024 (9c9461c..4ffb39b, Skip on the accounts step opens Accounts with no form) and TST-023 (valuations cannot be dated after today, `valuation_in_future` translated PL/EN) retested: `npm run check` 0 errors, `cargo test` 130/130, E2E `onboarding.spec.ts` 16/16, `smoke.spec.ts` 6/6, `properties.spec.ts` 29/29, `property-detail.spec.ts` 17/17 (the developer also ran all 22 specs, 281/281). BBB-075 (07d378b) README read: the Edge path "..." > Keep > Show more > Keep anyway and Properties > Unblock in PL and EN, with the SmartScreen steps kept as a fallback. All three Done, fixed in 0.1.0. Minor note for the owner's manual test: editing a valuation that was dated in the future before this fix keeps its date, and the browser's date limit stops the save without an app message until the date is moved. Only data entered before the fix is affected, so no ticket.
+
+## 2026-11-29 (BBB-074)
+
+"Archive" on a property is replaced by "Sell" and "Hand over" (owner decision 2026-11-29). Developer defaults while the owner was away, recorded in ADR-0020:
+
+- **Storage:** migration 0005 adds `disposal` (`sold` / `handed_over`), `sale_price`, `sale_account_id`, `sale_transaction_id` and `disposal_note` to `assets`. For properties `archived_at` now holds the disposal date (`YYYY-MM-DD`), so every existing "archived" rule (net worth, property field, bills board, badge, trend, new bill schedules) keeps working without change. `set_asset_archived` is removed; new commands `dispose_property(id, input, today)` and `undo_property_disposal(id)`.
+- **Existing archived properties** are migrated to `handed_over` on the date they were archived (time dropped). No sale price is invented; the user can undo and sell instead. Archived vehicles and other non-property assets are untouched.
+- **Booking the sale:** an `income` transaction on the chosen account with the sale price and no transaction lines, description "Sprzedaż: <name>" / "Sale: <name>" (profile language). `account_movements` counts it (balance and net worth), `line_values` does not, so it never reaches income, operating result, savings rate, budget, property month/detail or bills. No new kind or category class. The month view lists it under Incomes with "Sprzedaż nieruchomości" / "Property sale", leaves it out of the day total and links it to the property page instead of the edit dialog; editing or deleting it via the API is refused (`sale_transaction_locked`); it is not a description suggestion and not shown under the property filter. A price of 0 records the sale without a transaction.
+- **Sale price currency:** the currency of the chosen account (the dialog label shows it). Accounts offered: active, not loans.
+- **Dates:** the disposal date cannot be after today (`disposal_in_future`), like valuations. No check against the purchase date.
+- **Net worth timing:** the property counts up to the day before the disposal date (same as the old archived rule); the sale money counts from the sale date.
+- **History rules:** detail page, valuations and transactions stay. Property month figures now include a disposed property in every month up to and including its disposal month (rows and totals) and leave it out afterwards; the list shows those figures in a "W tym miesiącu" / "This month" column of the "Sprzedane i przekazane" / "Sold and handed over" group, and the summary cards appear whenever the month has any property with figures. The cost comparison on the detail page keeps "active properties plus this one". Bills board, badge and trend keep leaving disposed properties out; their bill schedules are not ended automatically.
+- **List:** the disposed group is always shown when it is not empty (no "Show archived" toggle any more), with the status "sprzedana <date> za <price>" / "sold on <date> for <price>" or "przekazana <date>" / "handed over on <date>" and the note. The detail page header shows "Sprzedana <date> za <price>" / "Przekazana <date>".
+- **Undo:** "Cofnij" / "Undo" on a disposed row (after a confirm) deletes the sale transaction and makes the property active again. There is no edit of a disposal: undo and sell again.
+- BBB-070 (realised gains) is not built; it can use `sale_price`, `sale_account_id` and the disposal date.
+- E2E impact (for the test writer): every helper that calls `set_asset_archived` must call `dispose_property` instead (`{ disposal: 'handed_over', date, price: null, account_id: null, note: '' }` plus `today`); the archive/restore UI, the "(zarchiwizowana)" / "(archived)" suffixes and the old `asset_archived` text are gone; PMON-09 expected the old "archived properties disappear from every month" rule.
+- Coordinator defaults for BBB-074 (owner away from the keyboard): a disposal date before the purchase date is not refused; open bill schedules are not ended automatically (the board leaves the property out); migrated archived properties show as handed over with no price (a past sale needs undo, then sell); the sale is counted under the "Przychody" / "Income" chip with its own category line.
+- E2E for BBB-074: DISP-01..13 in `e2e/property-disposal.spec.ts` 13/13 after the suggestion fix (DISP-13); all other specs one at a time 281/281 before the fix, transactions 22/22 after it.

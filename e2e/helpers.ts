@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { DatabaseSync } from 'node:sqlite';
 import { expect, type Page } from '@playwright/test';
 import type { App } from './fixtures';
 
@@ -150,4 +151,22 @@ export async function openProfile(page: Page, name: string) {
 
 export async function openProfileAfterRestart(app: App, name: string = lastProfile(app).name) {
   await openProfile(app.page, name);
+}
+
+const disposalColumns = ['disposal', 'sale_price', 'sale_account_id', 'sale_transaction_id', 'disposal_note'];
+
+export function dropDisposalColumns(db: DatabaseSync) {
+  const { sql } = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'assets'").get() as { sql: string };
+  const cut = sql.search(/,\s*disposal\s+TEXT/);
+  if (cut < 0) throw new Error(`assets has no disposal columns: ${sql}`);
+  const columns = (db.prepare('PRAGMA table_info(assets)').all() as { name: string }[]).map((c) => c.name).filter((name) => !disposalColumns.includes(name));
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.exec('PRAGMA legacy_alter_table = ON');
+  db.exec(`${sql.slice(0, cut).replace(/^CREATE TABLE "?assets"?/, 'CREATE TABLE assets_v4')})`);
+  db.exec(`INSERT INTO assets_v4 (${columns.join(', ')}) SELECT ${columns.join(', ')} FROM assets`);
+  db.exec('DROP TABLE assets');
+  db.exec('ALTER TABLE assets_v4 RENAME TO assets');
+  db.exec('PRAGMA legacy_alter_table = OFF');
+  db.exec('PRAGMA foreign_keys = ON');
+  return columns;
 }

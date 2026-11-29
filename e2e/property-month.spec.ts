@@ -14,7 +14,7 @@ const texts = {
     toggle: /^Properties/,
     rental: 'Rental',
     ownUse: 'Own use',
-    archivedGroup: 'Archived',
+    disposedGroup: 'Sold and handed over',
     summary: 'Month summary',
     rentalIncome: 'Rental income',
     rentalCosts: 'Rental costs',
@@ -25,7 +25,7 @@ const texts = {
     outlays: 'outlays',
     rentalHeaders: ['Name', 'Value', 'Income', 'Costs', 'Result', 'Actions'],
     ownUseHeaders: ['Name', 'Value', 'Cost of living', 'Actions'],
-    archivedHeaders: ['Name', 'Value', 'Actions'],
+    disposedHeaders: ['Name', 'Value', 'Status', 'This month', 'Actions'],
     income: 'Income',
     costs: 'Costs',
     result: 'Result',
@@ -33,9 +33,14 @@ const texts = {
     prev: 'Previous month',
     next: 'Next month',
     edit: (name: string) => `Edit: ${name}`,
-    archive: (name: string) => `Archive: ${name}`,
-    restore: (name: string) => `Restore: ${name}`,
-    showArchived: (count: number) => `Show archived (${count})`,
+    sell: (name: string) => `Sell: ${name}`,
+    handOver: (name: string) => `Hand over: ${name}`,
+    undoHandOver: (name: string) => `Undo hand-over: ${name}`,
+    handOverTitle: 'Hand over property',
+    handOverDate: 'Hand-over date',
+    handOverSubmit: 'Hand over',
+    handedOver: (name: string) => `Handed over: ${name}.`,
+    undone: (name: string) => `Undone: ${name}. The property is back on the list.`,
     property: /^Property/,
     add: /Add/,
     save: 'Save',
@@ -48,7 +53,7 @@ const texts = {
     toggle: /^Nieruchomości/,
     rental: 'Na wynajem',
     ownUse: 'Do własnego użytku',
-    archivedGroup: 'Zarchiwizowane',
+    disposedGroup: 'Sprzedane i przekazane',
     summary: 'Podsumowanie miesiąca',
     rentalIncome: 'Przychody z najmu',
     rentalCosts: 'Koszty najmu',
@@ -59,7 +64,7 @@ const texts = {
     outlays: 'nakłady',
     rentalHeaders: ['Nazwa', 'Wartość', 'Przychody', 'Koszty', 'Wynik', 'Akcje'],
     ownUseHeaders: ['Nazwa', 'Wartość', 'Koszt utrzymania', 'Akcje'],
-    archivedHeaders: ['Nazwa', 'Wartość', 'Akcje'],
+    disposedHeaders: ['Nazwa', 'Wartość', 'Stan', 'W tym miesiącu', 'Akcje'],
     income: 'Przychody',
     costs: 'Koszty',
     result: 'Wynik',
@@ -67,9 +72,14 @@ const texts = {
     prev: 'Poprzedni miesiąc',
     next: 'Następny miesiąc',
     edit: (name: string) => `Edytuj: ${name}`,
-    archive: (name: string) => `Archiwizuj: ${name}`,
-    restore: (name: string) => `Przywróć: ${name}`,
-    showArchived: (count: number) => `Pokaż zarchiwizowane (${count})`,
+    sell: (name: string) => `Sprzedaj: ${name}`,
+    handOver: (name: string) => `Przekaż: ${name}`,
+    undoHandOver: (name: string) => `Cofnij przekazanie: ${name}`,
+    handOverTitle: 'Przekaż nieruchomość',
+    handOverDate: 'Data przekazania',
+    handOverSubmit: 'Przekaż',
+    handedOver: (name: string) => `Przekazano: ${name}.`,
+    undone: (name: string) => `Cofnięto: ${name}. Nieruchomość wróciła na listę.`,
     property: /^Nieruchomość(?! pozycji)/,
     add: /Dodaj/,
     save: 'Zapisz',
@@ -167,6 +177,17 @@ async function openProperties(page: Page, language: Language = 'en') {
   await goTo(page, texts[language].dashboard);
   await goTo(page, texts[language].nav);
   await expect(page.getByRole('heading', { level: 1, name: texts[language].nav, exact: true })).toBeVisible();
+}
+
+async function handOver(page: Page, name: string, date?: string, language: Language = 'en') {
+  const t = texts[language];
+  await page.getByRole('button', { name: t.handOver(name), exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: t.handOverTitle, exact: true });
+  await expect(dialog).toBeVisible();
+  if (date) await dialog.getByLabel(t.handOverDate, { exact: true }).fill(date);
+  await dialog.getByRole('button', { name: t.handOverSubmit, exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(toast(page, t.handedOver(name))).toBeVisible();
 }
 
 async function startEnglish(page: Page) {
@@ -546,7 +567,7 @@ test('PMON-08 lines on the first and the last day of the month count, lines one 
   await expect.poll(() => rowFigures(page, 'Rental', 'Flat A').then((f) => f.cells)).toMatchObject({ Income: 'PLN 7,000', Costs: 'PLN 800', Result: '+PLN 6,200' });
 });
 
-test('PMON-09 archived properties have no figures and leave the totals; restoring brings them back', async ({ page }) => {
+test('PMON-09 a disposed property keeps its figures up to and including its disposal month and leaves the totals after it; undo brings it back', async ({ page }) => {
   const { account, category } = await startEnglish(page);
   answerDialogs(page);
   const rent = await createCategory(page, 'income', 'Rent');
@@ -557,41 +578,48 @@ test('PMON-09 archived properties have no figures and leave the totals; restorin
   await record(page, 'income', account, today, 'Rent B', [{ amount: 60_000, category: rent, asset: flatB }]);
   await record(page, 'expense', account, today, 'Bills B', [{ amount: 10_000, category: category('Bills'), asset: flatB }]);
   await record(page, 'expense', account, today, 'Bills home', [{ amount: 15_000, category: category('Bills'), asset: home }]);
+  await record(page, 'income', account, day(-1, 5), 'Rent B before', [{ amount: 50_000, category: rent, asset: flatB }]);
+  const disposedGroup = texts.en.disposedGroup;
 
   await openProperties(page);
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 1,600', 'Rental costs': 'PLN 100', 'Rental result': '+PLN 1,500', 'Cost of living': 'PLN 150' });
 
-  await page.getByRole('button', { name: texts.en.archive('Flat B'), exact: true }).click();
-  await expect(toast(page, 'Archived: Flat B.')).toBeVisible();
+  await handOver(page, 'Flat B');
   await expect(row(group(page, 'Rental'), 'Flat B')).toHaveCount(0);
-  await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 1,000', 'Rental costs': 'PLN 0', 'Rental result': '+PLN 1,000', 'Cost of living': 'PLN 150' });
+  await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 1,600', 'Rental costs': 'PLN 100', 'Rental result': '+PLN 1,500', 'Cost of living': 'PLN 150' });
+  const disposed = group(page, disposedGroup);
+  await expect(disposed.getByRole('columnheader')).toHaveText(texts.en.disposedHeaders);
+  const disposedRow = row(disposed, 'Flat B');
+  await expect(disposedRow.getByRole('cell')).toHaveCount(4);
+  await expect(disposedRow.getByRole('cell').nth(2)).toHaveText(/^\s*\+PLN\s500\s*result\s*$/);
 
-  await page.getByRole('button', { name: texts.en.showArchived(1), exact: true }).click();
-  const archived = group(page, 'Archived');
-  await expect(archived.getByRole('columnheader')).toHaveText(texts.en.archivedHeaders);
-  const archivedRow = row(archived, 'Flat B');
-  await expect(archivedRow.getByRole('cell')).toHaveCount(2);
-  expect(normalise(await archivedRow.innerText())).not.toMatch(/PLN (600|100|500)\b/);
+  await page.getByRole('button', { name: texts.en.undoHandOver('Flat B'), exact: true }).click();
+  await expect(toast(page, texts.en.undone('Flat B'))).toBeVisible();
+  await handOver(page, 'Flat B', day(-1, 15));
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 1,000', 'Rental costs': 'PLN 0', 'Rental result': '+PLN 1,000', 'Cost of living': 'PLN 150' });
+  await expect(row(disposed, 'Flat B').getByRole('cell').nth(2)).toHaveText('–');
+  expect(normalise(await row(disposed, 'Flat B').innerText())).not.toMatch(/PLN (600|100)\b/);
+  await page.getByRole('button', { name: texts.en.prev, exact: true }).click();
+  await expect(row(disposed, 'Flat B').getByRole('cell').nth(2)).toHaveText(/^\s*\+PLN\s500\s*result\s*$/);
+  await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 500', 'Rental costs': 'PLN 0', 'Rental result': '+PLN 500', 'Cost of living': 'PLN 0' });
+  await page.getByRole('button', { name: texts.en.next, exact: true }).click();
 
-  await page.getByRole('button', { name: texts.en.archive('Home'), exact: true }).click();
-  await expect(toast(page, 'Archived: Home.')).toBeVisible();
+  await handOver(page, 'Home', day(-1, 15));
   await expect(group(page, 'Own use')).toHaveCount(0);
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 1,000', 'Rental costs': 'PLN 0', 'Rental result': '+PLN 1,000' });
 
-  await page.getByRole('button', { name: texts.en.restore('Flat B'), exact: true }).click();
-  await expect(toast(page, 'Restored: Flat B.')).toBeVisible();
+  await page.getByRole('button', { name: texts.en.undoHandOver('Flat B'), exact: true }).click();
+  await expect(toast(page, texts.en.undone('Flat B'))).toBeVisible();
   await expect.poll(() => rowFigures(page, 'Rental', 'Flat B').then((f) => f.cells)).toMatchObject({ Income: 'PLN 600', Costs: 'PLN 100', Result: '+PLN 500' });
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 1,600', 'Rental costs': 'PLN 100', 'Rental result': '+PLN 1,500' });
 
-  await page.getByRole('button', { name: texts.en.archive('Flat A'), exact: true }).click();
-  await page.getByRole('button', { name: texts.en.archive('Flat B'), exact: true }).click();
-  await expect(toast(page, 'Archived: Flat B.')).toBeVisible();
+  await handOver(page, 'Flat A', day(-1, 15));
+  await handOver(page, 'Flat B', day(-1, 15));
   await expect(page.getByRole('heading', { level: 2, name: 'Add your first property' })).toBeVisible();
   await expect(summary(page)).toHaveCount(0);
 });
 
-test('PMON-10 summary cards only for the roles that exist among active properties', async ({ page }) => {
+test('PMON-10 summary cards only for the roles that have properties with figures in the month', async ({ page }) => {
   await startEnglish(page);
   await openProperties(page);
   await expect(page.getByRole('heading', { level: 2, name: 'Add your first property' })).toBeVisible();
@@ -608,7 +636,12 @@ test('PMON-10 summary cards only for the roles that exist among active propertie
   expect(await cardHint(page, texts.en.rentalCosts)).toContain(texts.en.costsHint);
 
   const homeId = (await invoke<{ id: number; name: string }[]>(page, 'list_assets', { includeArchived: true })).find((a) => a.name === 'Home')!.id;
-  await invoke(page, 'set_asset_archived', { id: homeId, archived: true });
+  await invoke(page, 'dispose_property', { id: homeId, input: { disposal: 'handed_over', date: today, price: null, account_id: null, note: '' }, today });
+  await openProperties(page);
+  await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 0', 'Rental costs': 'PLN 0', 'Rental result': 'PLN 0', 'Cost of living': 'PLN 0' });
+
+  await invoke(page, 'undo_property_disposal', { id: homeId });
+  await invoke(page, 'dispose_property', { id: homeId, input: { disposal: 'handed_over', date: day(-1, 1), price: null, account_id: null, note: '' }, today });
   await openProperties(page);
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 0', 'Rental costs': 'PLN 0', 'Rental result': 'PLN 0' });
 });
@@ -773,7 +806,8 @@ test('PMON-15 at 960x640 long names and large amounts fit without horizontal scr
     for (const button of [
       page.getByRole('button', { name: new RegExp(`^Wyceny: ${name}`) }),
       page.getByRole('button', { name: texts.pl.edit(name), exact: true }),
-      page.getByRole('button', { name: texts.pl.archive(name), exact: true }),
+      page.getByRole('button', { name: texts.pl.sell(name), exact: true }),
+      page.getByRole('button', { name: texts.pl.handOver(name), exact: true }),
     ]) {
       await button.scrollIntoViewIfNeeded();
       await expectInViewport(page, button);
