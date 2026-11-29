@@ -314,7 +314,6 @@
 
 {#if editor}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && (editor = null)}>
-    <Toasts docked />
     <form class="dialog" aria-label={editor.id === null ? t('accounts.new') : t('accounts.edit')} onsubmit={(e) => { e.preventDefault(); saveAccount(); }}>
       <h2>{editor.id === null ? t('accounts.new') : t('accounts.edit')}</h2>
       <label class="field">{t('accounts.name')}<input class="input" bind:value={editor.form.name} required /></label>
@@ -353,6 +352,7 @@
         <button class="btn primary" type="submit">{t('common.save')}</button>
       </div>
     </form>
+    <Toasts docked />
   </div>
 {/if}
 

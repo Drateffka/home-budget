@@ -492,31 +492,30 @@
 
 {#if typesOpen}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeTypes()}>
-    <Toasts docked />
     <div class="dialog" role="dialog" aria-modal="true" aria-label={t('property_types.title')} tabindex="-1" bind:this={typesDialog}>
       <PropertyTypes />
       <div class="types-actions">
         <button class="btn" type="button" onclick={closeTypes}>{t('common.close')}</button>
       </div>
     </div>
+    <Toasts docked />
   </div>
 {/if}
 
 {#if costCategoriesOpen}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeCostCategories()}>
-    <Toasts docked />
     <div class="dialog wide" role="dialog" aria-modal="true" aria-label={t('property_categories.title')} tabindex="-1" bind:this={costCategoriesDialog}>
       <CategoryEditor scope="property" />
       <div class="types-actions">
         <button class="btn" type="button" onclick={closeCostCategories}>{t('common.close')}</button>
       </div>
     </div>
+    <Toasts docked />
   </div>
 {/if}
 
 {#if editor}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeEditor()}>
-    <Toasts docked />
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="property-dialog-title">
       <form onsubmit={(e) => { e.preventDefault(); save(); }}>
         <h2 id="property-dialog-title">{editor.id === null ? t('properties.new') : t('properties.edit')}</h2>
@@ -551,12 +550,12 @@
         </div>
       </form>
     </div>
+    <Toasts docked />
   </div>
 {/if}
 
 {#if history}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeHistory()}>
-    <Toasts docked />
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="valuations-dialog-title">
       <div class="history">
         <h2 id="valuations-dialog-title">{t('properties.valuations_named', { name: history.asset.name })}</h2>
@@ -627,6 +626,7 @@
         </div>
       </div>
     </div>
+    <Toasts docked />
   </div>
 {/if}
 

@@ -64,7 +64,6 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeHelp()}>
-  <Toasts docked />
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="help-title" tabindex="-1">
     <div class="head">
       <h2 id="help-title">{t('help.title')}</h2>
@@ -134,6 +133,7 @@
       </div>
     {/if}
   </div>
+  <Toasts docked />
 </div>
 
 <style>

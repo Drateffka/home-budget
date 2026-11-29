@@ -31,7 +31,6 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && answerConfirm(false)}>
-  <Toasts docked />
   <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
     <h2 id="confirm-title">{request.title}</h2>
     <p id="confirm-message">{request.message}</p>
@@ -40,6 +39,7 @@
       <button class="btn" class:danger={request.danger} class:primary={!request.danger} type="button" bind:this={confirmButton} onclick={() => answerConfirm(true)}>{request.confirmLabel}</button>
     </div>
   </div>
+  <Toasts docked />
 </div>
 
 <style>

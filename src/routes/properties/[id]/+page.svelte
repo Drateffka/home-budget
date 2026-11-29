@@ -651,7 +651,6 @@
 
 {#if billEditor}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeBill()}>
-    <Toasts docked />
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bill-dialog-title" aria-describedby="bill-dialog-subtitle">
       <form onsubmit={(e) => { e.preventDefault(); saveBill(); }}>
         <div class="dialog-head">
@@ -700,13 +699,13 @@
         </div>
       </form>
     </div>
+    <Toasts docked />
   </div>
 {/if}
 
 {#if disposer}
   {@const sold = disposer.disposal === 'sold'}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeDisposer()}>
-    <Toasts docked />
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="disposal-dialog-title" aria-describedby="disposal-dialog-hint">
       <form onsubmit={(e) => { e.preventDefault(); dispose(); }}>
         <div class="dialog-head">
@@ -735,6 +734,7 @@
         </div>
       </form>
     </div>
+    <Toasts docked />
   </div>
 {/if}
 

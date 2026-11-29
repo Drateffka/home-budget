@@ -367,7 +367,6 @@
 <svelte:window onresize={placeSuggestions} onkeydown={onWindowKeydown} />
 
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeQuickAdd()}>
-  <Toasts docked />
   <div class="dialog" bind:this={dialog} role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
     <div class="head">
       <h2>{title}</h2>
@@ -569,6 +568,7 @@
       </div>
     </div>
   </div>
+  <Toasts docked />
 </div>
 
 <style>
