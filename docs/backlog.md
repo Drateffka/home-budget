@@ -119,7 +119,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-084 | Purchase price as the first valuation | S | Owner manual test 2026-11-29. When a property has a purchase price (and date), its value is filled from it automatically as the first valuation on the purchase date, without "Add valuation"; later valuations work as now. Editing the purchase price or date updates that first valuation | To do |
 | BBB-085 | Property types | M | Owner manual test 2026-11-29. "Kind" with the single option "Property" is replaced by a property type: apartment, house, semi-detached house, plot by default ("mieszkanie / dom / bliźniak / działka"), editable (add, rename, remove unused) in Settings (finance part) and in the Properties module. Existing properties get a sensible default | To do |
 | BBB-086 | Property cost categories | L | Owner manual test 2026-11-29 and decision of the same day. Property costs use their own category list, editable in the Properties module and in Settings: by default rent/service charge ("czynsz"), heating, electricity, gas, water, internet, equipment, repairs, insurance, tax; the list can mark a category as capital expense (BBB-037). Bill schedules use only this list. In Quick add and split lines, choosing a property switches the category list to the property categories. These costs still count as expenses (expenses, result, savings rate, KPI); the budget shows them as one "Nieruchomości" / "Properties" line. The rule "a category used by a bill cannot be deleted" moves to this list. Design note (ADR) with the data model and the migration of existing property transactions and bill schedules before coding | To do |
-| BBB-089 | Slim down the E2E suite | M | Owner decision 2026-11-29. The suite (314 tests, about 60 min) is cut to the important flows and money/data correctness, following the tester's audit (about 85 tests in about 13 files, recorded in docs/log.md): drop per-language and per-feature 960x640 variants, repeated dialog mechanics, restart checks and UI tests of logic covered by Rust unit tests; merge tests with the same setup. Exceptions: keep the whole layout spec (960x640). Remove every test written only for an accepted bug fix (TST); its Rust unit test stays. Add a fast script that compares the keys of pl.json and en.json (no E2E) and run it in npm run check. test-plan.md updated to match; full run green | To do |
+| BBB-089 | Slim down the E2E suite | M | Owner decision 2026-11-29. The suite (314 tests, about 60 min) is cut to the important flows and money/data correctness, following the tester's audit (about 85 tests in about 13 files, recorded in docs/log.md): drop per-language and per-feature 960x640 variants, repeated dialog mechanics, restart checks and UI tests of logic covered by Rust unit tests; merge tests with the same setup. Exceptions: keep the whole layout spec (960x640). Remove every test written only for an accepted bug fix (TST); its Rust unit test stays. Add a fast script that compares the keys of pl.json and en.json (no E2E) and run it in npm run check. test-plan.md updated to match; full run green | In progress |
 
 ## Phase 5: Bills control, v0.2.0
 
@@ -213,10 +213,10 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-024 | Skipping the accounts step still opens the new account form | 0.0.3 | 0.1.0 | Done |
 | TST-025 | Recurring transaction with a past start date adds only the first occurrence | 0.0.3 | 0.1.0 | Done |
 | TST-026 | Confirmations use the browser's native dialog instead of an in-app one | 0.0.3 | 0.1.0 | Done |
-| TST-027 | A split cannot be removed: its close button is disabled | 0.0.3 | | In test |
+| TST-027 | A split cannot be removed: its close button is disabled | 0.0.3 | 0.1.0 | Done |
 | TST-028 | Ctrl+Enter does nothing after a failed save until a mouse click | 0.0.3 | | In progress |
-| TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | | In test |
-| TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | | To do |
+| TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | 0.1.0 | Done |
+| TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | | In progress |
 | TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
@@ -423,6 +423,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** net worth of 15 000 000 zł (e.g. a large income); look at the KPI bar at a normal window width.
 - **Expected:** the values keep their size on one row while there is space (the month switcher leaves a lot of free space on the left).
 - **Actual:** the text gets smaller and "Zostało w budżecie" / "Stopa oszczędności" wrap into a second row although the left side is empty.
+- **Resolution:** the values really were wider than the room next to the month switcher (Polish labels, a 15 000 000 zł net worth with its change, income and balance need about 900 px at full size; at a 1280 px window there are about 735 px). The fit step shrank the text and the gaps together down to 70 % and then wrapped; the wrapped row is right-aligned, so the second row left a large empty area under the month switcher. Now the gaps narrow first (26 to 12 px) and the text shrinks only after that, and the fit also reruns once the app font has loaded. Measured on a copy of the bar in Edge with that data: 1366 px stays at full size (was 85 %), 1280 px at 80 % (was 70 %), one row somewhere between 1200 and 1280 px; narrower windows still wrap as before. Spec and log updated.
 
 ### TST-031 (P3, BBB-035)
 

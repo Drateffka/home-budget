@@ -754,3 +754,18 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - **Cause:** in the WebView a mouse click on a category chip focuses that button. The Enter / Ctrl+Enter handler sat on the dialog and skipped every key press whose target was a button or a select, so after choosing a chip (or a category from "More categories") Ctrl+Enter and Enter did nothing until a click elsewhere moved focus.
 - **Fix:** Enter and Ctrl+Enter moved to the window-level handler of Quick add (with Esc, TST-022), so they work wherever focus is while Quick add is open. Ctrl+Enter always saves and adds another (Save when editing). Plain Enter keeps today's guards (ignored on buttons, selects and multi-line fields, and while composing text), with one exception: Enter on the already chosen category chip saves, Enter on an unchosen chip still chooses it. The confirmation dialog's capturing handler still stops the keys first.
 - Checks: `npm run check` 0 errors, `cargo test` 155 passed; no E2E (batch rule).
+
+## 2026-11-29 (TST-030)
+
+- **Cause:** not a measuring bug. With Polish labels and a 15 000 000 zł net worth (plus its change), income and balance, the values need about 900 px at full size, while a 1280 px window leaves about 735 px next to the month switcher. `fit()` scaled the text and the gaps together to 70 % and then let the row wrap; the wrap is right-aligned, which leaves the empty space under the month switcher that the owner saw.
+- **Fix:** `fit()` narrows the gaps between the values first (26 px to 12 px in 2 px steps) and only then shrinks the text (1 to 0.7), so the text keeps its size for longer. The fit also reruns after the app font finishes loading (`document.fonts`), so a measurement taken with the fallback font does not stay.
+- Measured on a static copy of the bar in Edge (not E2E) with the owner's case: 1536 px full size and unchanged, 1440 px full size (was 95 %), 1366 px full size (was 85 %), 1280 px 80 % one row (was 70 %), 1200 px and below still wraps at 70 %. KPI-06 / KPI-07 expectations are unchanged.
+- Not done, for the owner to decide: one row at full size at about 1280 px and below needs less content per row, for example the net-worth change under the value instead of next to the label (about 13 px taller bar) or compact amounts such as "15 mln zł".
+- Checks: `npm run check` 0 errors, no Rust change; no E2E (batch rule).
+
+## 2026-11-29 (tester: retest of batch 1, TST-027 and TST-029)
+
+- First batch under the new rule: TST-027 at b06fe84 and TST-029 at a020887, debug exe of 15:14 (newer than the changed sources, unchanged during the run). `npm run check` 0/0, `cargo test` 155/155; E2E transactions 28/28, bills-board 16/16, recurring-bills 11/11 (the developer's own run of nine specs was also green).
+- TST-027: the split can be left again; the remaining line keeps its category, property and capital tick, and focus goes to the amount, so Enter and Ctrl+Enter save.
+- TST-029: a payment within the due month after the deadline is now "Paid late" and counts as paid. Open for the owner: a payment made before the due month starts counts for the previous period.
+- TST-027 and TST-029 -> Done, fixed in 0.1.0. Their temporary E2E tests are removed in BBB-089.

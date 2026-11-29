@@ -35,6 +35,8 @@ Shown on every screen, for the selected month. Values:
 - left in budget (planned expenses - expenses, with the planned amount),
 - savings rate (cash flow / income), shown automatically, no goals needed.
 
+Layout (TST-020, TST-030): the month switcher on the left, the values on one row filling the rest of the width, right-aligned. When long values do not fit, the bar first narrows the gaps between the values (26 px down to 12 px), then shrinks the value text (down to 70 %); only when that is still not enough do the values wrap into a second row. It refits when the window width, the values, the language or the base currency change, and once the app font has loaded.
+
 A capital outlay flagged "increases property value" (BBB-037) is still a cash expense: it stays in expenses, cash flow and the savings rate. Net worth goes down by the payment and up by the same value increase, so the month-over-month net-worth change shows it as neutral (apart from currency differences).
 
 Acceptance criteria:

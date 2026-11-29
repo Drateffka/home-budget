@@ -28,8 +28,14 @@
 
   function fit() {
     if (!values) return;
+    let gap = 26;
     let scale = 1;
+    values.style.setProperty('--gap', `${gap}px`);
     values.style.setProperty('--fit', '1');
+    while (gap > 12 && wraps(values)) {
+      gap -= 2;
+      values.style.setProperty('--gap', `${gap}px`);
+    }
     while (scale > 0.7 && wraps(values)) {
       scale = Math.round((scale - 0.05) * 100) / 100;
       values.style.setProperty('--fit', String(scale));
@@ -52,7 +58,12 @@
       fit();
     });
     observer.observe(values);
-    return () => observer.disconnect();
+    document.fonts.ready.then(fit);
+    document.fonts.addEventListener('loadingdone', fit);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener('loadingdone', fit);
+    };
   });
 </script>
 
@@ -146,8 +157,9 @@
 
   .values {
     --fit: 1;
+    --gap: 26px;
     display: flex;
-    gap: 8px calc(26px * var(--fit));
+    gap: 8px var(--gap);
     flex-wrap: wrap;
     align-items: center;
     flex: 1;
