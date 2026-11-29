@@ -59,6 +59,17 @@ const texts = {
     removed: (name: string) => `Bill removed: ${name}.`,
     prev: 'Previous month',
     next: 'Next month',
+    ackTitle: (count: number) => `Bill problems to check: ${count}`,
+    ackButton: 'OK, got it',
+    ackDone: 'Got it. The badge returns only for a new problem.',
+    history: 'Payment history',
+    historyTitle: (bill: string, property: string) => `Payment history: ${bill} · ${property}`,
+    historyHint: 'All payments of this bill on this property, newest first, amounts in PLN. The period is the one the payment counts for on the board.',
+    historyPeriod: (month: string) => `Period: ${month}`,
+    historyNoPeriod: 'no period',
+    manual: 'assigned by hand',
+    open: 'Open',
+    openLabel: (date: string, amount: string) => `Open the transaction of ${date} (${amount})`,
     months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
   },
   pl: {
@@ -616,4 +627,113 @@ test('BOARD-14 at 960x640 the board, the details and the dashboard card fit with
   ]) {
     await expectInsideWidth(page, locator);
   }
+});
+
+function problemsCard(page: Page) {
+  return page.getByRole('region', { name: /^Bill problems to check: \d+$/ });
+}
+
+async function listTexts(list: Locator) {
+  return list.getByRole('listitem').evaluateAll((items) =>
+    items.map((item) =>
+      (item as HTMLElement).innerText
+        .split('\n')
+        .map((part) => part.replace(/\s+/g, ' ').trim())
+        .filter((part) => part !== ''),
+    ),
+  );
+}
+
+test('BOARD-19 "OK, got it" takes the listed problems out of the badge, the banner and the dashboard while the board keeps their statuses; a new problem brings the badge back', async ({ page }) => {
+  const account = await startEnglish(page);
+  const flatA = await createProperty(page, 'Flat A');
+  const electricity = await createCategory(page, 'Electricity');
+  const water = await createCategory(page, 'Water');
+  const internet = await createCategory(page, 'Internet');
+  await schedule(page, flatA, electricity, { active_from: monthKey(-1) });
+  await schedule(page, flatA, water, { expected_amount: 10_000, active_from: monthKey(-1) });
+  await spend(page, account, day(-1, 5), 'Water M-1', [[10_000, water, flatA]]);
+  await spend(page, account, day(0, 1), 'Water M', [[15_000, water, flatA]]);
+
+  await refreshKpi(page);
+  await expectBadge(page, 1);
+  await openBoard(page);
+  await expect(problemsCard(page)).toHaveAccessibleName(en.ackTitle(2));
+  await expect.poll(() => listTexts(problemsCard(page))).toEqual([
+    [en.status.unusual, `Water · Flat A · ${monthLabel(0)}`],
+    [en.status.missing, `Electricity · Flat A · ${monthLabel(-1)}`],
+  ]);
+
+  await problemsCard(page).getByRole('button', { name: en.ackButton, exact: true }).click();
+  await expect(statusToast(page, en.ackDone)).toBeVisible();
+  await expect(problemsCard(page)).toHaveCount(0);
+  await expectBadge(page, 0);
+  await expect(cell(page, 'Water', 'Flat A', 0, 'unusual')).toBeVisible();
+  await expect(cell(page, 'Electricity', 'Flat A', -1, 'missing')).toBeVisible();
+  await expect(summary(page)).toHaveText(en.summary(monthLabel(0), 0, 0, 1, 1));
+  await openDashboard(page);
+  await expect(widget(page)).toBeHidden();
+  await previousMonth(page);
+  await expectBadge(page, 0);
+  await expect(widget(page)).toBeHidden();
+  await nextMonth(page, 'en', 0);
+
+  await schedule(page, flatA, internet, { expected_amount: 10_000 });
+  await spend(page, account, day(0, 1), 'Internet M', [[3_000, internet, flatA]]);
+  await refreshKpi(page);
+  await expectBadge(page, 1);
+  await expect.poll(() => widgetRows(page)).toEqual([[en.status.unusual, 'Flat A · Internet', en.due(dateText(lastDay(0)))]]);
+  await openBoard(page);
+  await expect(problemsCard(page)).toHaveAccessibleName(en.ackTitle(1));
+  await expect.poll(() => listTexts(problemsCard(page))).toEqual([[en.status.unusual, `Internet · Flat A · ${monthLabel(0)}`]]);
+  await expect(cell(page, 'Water', 'Flat A', 0, 'unusual')).toBeVisible();
+});
+
+test('BOARD-20 the bill name opens its payment history: newest first, with the board period (paid ahead, moved by hand, no period) and "Open" edits the transaction in Quick add', async ({ page }) => {
+  const account = await startEnglish(page);
+  const flatA = await createProperty(page, 'Flat A');
+  const flatB = await createProperty(page, 'Flat B');
+  const gas = await createCategory(page, 'Gas');
+  const water = await createCategory(page, 'Water');
+  const gasA = await schedule(page, flatA, gas, { expected_amount: 10_000, active_from: monthKey(-3) });
+  await schedule(page, flatA, water, { expected_amount: 10_000, active_from: monthKey(-3) });
+  await spend(page, account, day(-4, 10), 'Gas before the bill', [[4_000, gas, flatA]]);
+  await spend(page, account, day(-3, 5), 'Gas M-3', [[10_000, gas, flatA]]);
+  await spend(page, account, day(-2, 5), 'Gas M-2', [[10_000, gas, flatA]]);
+  await spend(page, account, day(-2, 20), 'Gas ahead', [[11_000, gas, flatA]]);
+  const moved = await spend(page, account, day(0, 1), 'Gas moved', [[9_000, gas, flatA]]);
+  await spend(page, account, day(-1, 5), 'Gas Flat B', [[10_000, gas, flatB]]);
+  await spend(page, account, day(-1, 5), 'Water A', [[10_000, water, flatA]]);
+  expect(await invokeError(page, 'set_bill_payment_period', { scheduleId: gasA, transactionId: moved, period: monthKey(1) })).toBe('no error');
+
+  await refreshKpi(page);
+  await openBoard(page);
+  await expect(cell(page, 'Gas', 'Flat A', -1, 'paid')).toBeVisible();
+  const nameButton = boardTable(page).getByRole('button', { name: en.historyTitle('Gas', 'Flat A'), exact: true });
+  await nameButton.click();
+  const history = page.getByRole('region', { name: en.history, exact: true });
+  await expect(history.getByRole('heading', { name: en.historyTitle('Gas', 'Flat A'), exact: true })).toBeFocused();
+  await expect(history.getByText(en.historyHint, { exact: true })).toBeVisible();
+  await expect(details(page)).toHaveCount(0);
+  await expect.poll(() => listTexts(history)).toEqual([
+    [dateText(day(0, 1)), 'Gas moved', 'PLN 90', en.historyPeriod(monthLabel(1)), en.manual, en.open],
+    [dateText(day(-2, 20)), 'Gas ahead', 'PLN 110', en.historyPeriod(monthLabel(-1)), en.open],
+    [dateText(day(-2, 5)), 'Gas M-2', 'PLN 100', en.historyPeriod(monthLabel(-2)), en.open],
+    [dateText(day(-3, 5)), 'Gas M-3', 'PLN 100', en.historyPeriod(monthLabel(-3)), en.open],
+    [dateText(day(-4, 10)), 'Gas before the bill', 'PLN 40', en.historyNoPeriod, en.open],
+  ]);
+
+  await history.getByRole('button', { name: en.openLabel(dateText(day(-2, 20)), 'PLN 110'), exact: true }).click();
+  const dialog = quickAdd(page);
+  await expect(dialog).toHaveAccessibleName('Edit transaction');
+  await expect(dialog.getByLabel('Description')).toHaveValue('Gas ahead');
+  await expect(dialog.getByLabel('Amount')).toHaveValue(/^110([.,]00)?$/);
+  await dialog.getByLabel('Amount').fill('100');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => listTexts(history).then((rows) => rows[1])).toEqual([dateText(day(-2, 20)), 'Gas ahead', 'PLN 100', en.historyPeriod(monthLabel(-1)), en.open]);
+  await expect(cell(page, 'Gas', 'Flat A', -1, 'paid')).toBeVisible();
+
+  await nameButton.click();
+  await expect(history).toHaveCount(0);
 });

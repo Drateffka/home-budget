@@ -30,7 +30,7 @@ const texts = {
     amountGroup: 'Expected amount',
     average: (amount: string) => `12-month average: ≈ ${amount}`,
     averageNone: '12-month average (no expenses in this period)',
-    averageHint: (from: string, to: string) => `The average is this property's expenses in this category over 12 months (${from} – ${to}), divided by the number of periods in a year.`,
+    averageHint: (month: string) => `Average over the bill's periods in the 12 months before ${month}: this property's expenses in this category divided by the number of periods since the first period that have passed or been paid. A period marked not applicable with no payment does not count.`,
     fixed: 'Fixed amount',
     amount: 'Amount (PLN)',
     cancel: 'Cancel',
@@ -76,7 +76,7 @@ const texts = {
     amountGroup: 'Oczekiwana kwota',
     average: (amount: string) => `Średnia z 12 miesięcy: ≈ ${amount}`,
     averageNone: 'Średnia z 12 miesięcy (brak wydatków w tym okresie)',
-    averageHint: (from: string, to: string) => `Średnia to wydatki tej nieruchomości w tej kategorii z 12 miesięcy (${from} – ${to}), podzielone przez liczbę okresów w roku.`,
+    averageHint: (month: string) => `Średnia z okresów rachunku w 12 miesiącach przed okresem ${month}: wydatki tej nieruchomości w tej kategorii podzielone przez liczbę okresów od pierwszego okresu, które już minęły lub zostały opłacone. Okres „nie dotyczy” bez płatności się nie liczy.`,
     fixed: 'Stała kwota',
     amount: 'Kwota (PLN)',
     cancel: 'Anuluj',
@@ -428,7 +428,7 @@ test('BILL-05 editing loads the stored values and saves frequency, due day, firs
   const { flat, electricity } = await seedElectricity(page);
   const id = await createSchedule(page, scheduleInput(flat, electricity, { frequency: 'quarterly' }));
   await openDetail(page, 'Flat A');
-  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('quarterly', 10, monthLabel(0)), '≈ PLN 173', en.averageShort]]);
+  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('quarterly', 10, monthLabel(0)), '≈ PLN 0', en.averageShort]]);
 
   let dialog = await openEdit(page, 'Electricity');
   await expect(dialog).toHaveAccessibleDescription('Flat A');
@@ -438,7 +438,7 @@ test('BILL-05 editing loads the stored values and saves frequency, due day, firs
   await expect(dialog.getByRole('spinbutton', { name: en.grace, exact: true })).toHaveValue('7');
   await expect(dialog.getByLabel(en.start, { exact: true })).toHaveValue(monthKey(0));
   await expect(averageRadio(dialog)).toBeChecked();
-  await expect(averageRadio(dialog)).toHaveAccessibleName(en.average('PLN 173'));
+  await expect(averageRadio(dialog)).toHaveAccessibleName(en.averageNone);
 
   await fillBill(dialog, { frequency: 'bimonthly', dueDay: '20', start: '2026-01', grace: '3', fixed: '540.50' });
   await saveBill(page, dialog);
@@ -451,11 +451,11 @@ test('BILL-05 editing loads the stored values and saves frequency, due day, firs
   await expect(dialog.getByRole('radio', { name: en.fixed, exact: true })).toBeChecked();
   await expect(dialog.getByRole('textbox', { name: en.amount, exact: true })).toHaveValue('540.50');
   await fillBill(dialog, { fixed: null });
-  await expect(averageRadio(dialog)).toHaveAccessibleName(en.average('PLN 116'));
+  await expect(averageRadio(dialog)).toHaveAccessibleName(en.average('PLN 79'));
   await saveBill(page, dialog);
-  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('bimonthly', 20, 'January 2026'), '≈ PLN 116', en.averageShort]]);
+  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('bimonthly', 20, 'January 2026'), '≈ PLN 79', en.averageShort]]);
   stored = await schedules(page, flat);
-  expect(stored[0]).toMatchObject({ id, expected_amount: null, expected: 11_551, active_to: null });
+  expect(stored[0]).toMatchObject({ id, expected_amount: null, expected: 7_861, active_to: null });
 });
 
 test('BILL-08 a schedule with a due date before today is ended after a confirm and a new one can start in a later month', async ({ page }) => {

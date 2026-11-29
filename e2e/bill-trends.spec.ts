@@ -21,7 +21,7 @@ const texts = {
     period: 'Trend period',
     periods: ['12 months', '24 months'],
     bill: 'Bill',
-    hint: 'The bill\'s payments in each calendar month, in PLN, for the properties that expect it. A month without a payment has no point.',
+    hint: 'The bill\'s payments in each month, counted in the period they pay as on the board, in PLN, for the properties that expect it. A month without a payment has no point.',
     legend: 'Trend legend',
     chartName: (bill: string) => `${bill}: monthly amounts by property`,
     chartDesc: (from: string, to: string, names: string) => `${from} – ${to}, amounts in PLN. Properties: ${names}. The same values are in the table.`,
@@ -48,7 +48,7 @@ const texts = {
     period: 'Okres trendu',
     periods: ['12 mies.', '24 mies.'],
     bill: 'Rachunek',
-    hint: 'Suma płatności rachunku w każdym miesiącu kalendarzowym, w PLN, dla nieruchomości, które go oczekują. Miesiąc bez płatności nie ma punktu.',
+    hint: 'Suma płatności rachunku w każdym miesiącu, liczona w okresie, który opłacają, jak na tablicy, w PLN, dla nieruchomości, które go oczekują. Miesiąc bez płatności nie ma punktu.',
     legend: 'Legenda trendu',
     chartName: (bill: string) => `${bill}: kwoty miesięczne według nieruchomości`,
     chartDesc: (from: string, to: string, names: string) => `${from} – ${to}, kwoty w PLN. Nieruchomości: ${names}. Te same wartości są w tabeli.`,
@@ -313,7 +313,7 @@ interface Seeded {
   heating: number;
 }
 
-const flat2Gas: Record<number, string> = { [-11]: money(12_000), [-4]: money(6_000), [-3]: money(8_600), [-2]: money(15_050), [-1]: money(15_000), [0]: money(17_000) };
+const flat2Gas: Record<number, string> = { [-11]: money(12_000), [-4]: money(6_000), [-3]: money(8_600), [-2]: money(10_000), [-1]: money(5_050), [0]: money(22_000) };
 const flat3Gas: Record<number, string> = { [-10]: money(20_000), [-8]: money(21_000), [-4]: money(4_000), [-2]: money(23_000) };
 const flat5Gas: Record<number, string> = { [-9]: money(9_000) };
 
@@ -374,7 +374,7 @@ async function seedGas(page: Page): Promise<Seeded> {
   return { account, flat2, flat3, flat4, flat5, oldFlat, gas, water, heating };
 }
 
-test('TREND-01 bill trend card: per calendar month base-currency sums per property in the table, gaps as "–", other lines left out, bill select switches the series', async ({ page }) => {
+test('TREND-01 bill trend card: base-currency sums per board period per property in the table, gaps as "–", other lines left out, bill select switches the series', async ({ page }) => {
   const seeded = await seedGas(page);
 
   await expect(card(page).getByRole('heading', { level: 2, name: en.card, exact: true })).toBeVisible();
@@ -406,7 +406,7 @@ test('TREND-01 bill trend card: per calendar month base-currency sums per proper
     [seeded.gas, 'Flat 5'],
     [seeded.water, 'Flat 2'],
   ]);
-  expect(result.series[0].values).toEqual([12_000, null, null, null, null, null, null, 6_000, 8_600, 15_050, 15_000, 17_000]);
+  expect(result.series[0].values).toEqual([12_000, null, null, null, null, null, null, 6_000, 8_600, 10_000, 5_050, 22_000]);
   expect(result.series[1].values).toEqual([null, 20_000, null, 21_000, null, null, null, 4_000, null, 23_000, null, null]);
   expect(result.series[2].values).toEqual([null, null, 9_000, null, null, null, null, null, null, null, null, null]);
   expect(result.series[3].values).toEqual([null, null, null, null, null, 7_700, null, null, null, null, null, null]);
