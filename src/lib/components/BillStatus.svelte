@@ -5,11 +5,11 @@
 
   let { status, compact = false }: { status: BillStatus; compact?: boolean } = $props();
 
-  const shortText = $derived(['paid', 'missing', 'unusual', 'skipped'].includes(status) ? t(`bills.short.${status}`) : '');
+  const shortText = $derived(['paid', 'late', 'missing', 'unusual', 'skipped'].includes(status) ? t(`bills.short.${status}`) : '');
 </script>
 
 <span class="bill-status {status}" class:compact>
-  {#if status !== 'none'}<Icon name={status} size={compact ? 13 : 14} stroke={2.25} />{/if}
+  {#if status !== 'none'}<Icon name={status === 'late' ? 'paid' : status} size={compact ? 13 : 14} stroke={2.25} />{/if}
   {#if compact}
     {#if shortText}<span aria-hidden="true">{shortText}</span>{/if}
   {:else}
@@ -42,6 +42,12 @@
   .paid {
     background: var(--ok-bg);
     color: var(--ok-fg);
+  }
+
+  .late {
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+    border-color: var(--ok-fg);
   }
 
   .missing {

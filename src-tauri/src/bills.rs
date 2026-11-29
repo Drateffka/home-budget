@@ -380,6 +380,8 @@ pub struct BillCell {
     status: &'static str,
     due_date: Option<String>,
     deadline: Option<String>,
+    window_start: Option<String>,
+    window_end: Option<String>,
     paid: Option<i64>,
     expected: i64,
     recurring: Option<DueOccurrence>,
@@ -419,33 +421,65 @@ fn due_in(schedule: &BoardSchedule, month: &str) -> Option<String> {
     }
 }
 
-fn matching_lines(conn: &Connection, schedule: &BoardSchedule, from: &str, to: &str) -> Res<(i64, i64)> {
+struct MatchedLines {
+    count: i64,
+    total: i64,
+    first_date: Option<String>,
+}
+
+fn matching_lines(conn: &Connection, schedule: &BoardSchedule, from: &str, to: &str) -> Res<MatchedLines> {
     conn.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(base_amount), 0) FROM line_values
+        "SELECT COUNT(*), COALESCE(SUM(base_amount), 0), MIN(date) FROM line_values
          WHERE asset_id = ?1 AND category_id = ?2 AND category_kind = 'expense' AND expense_class = 'operating'
            AND date BETWEEN ?3 AND ?4",
         params![schedule.asset_id, schedule.category_id, from, to],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok(MatchedLines { count: r.get(0)?, total: r.get(1)?, first_date: r.get(2)? }),
     )
     .map_err(err)
 }
 
+fn deadline_of(month: &str, due_day: i64, grace_days: i64) -> String {
+    dates::add_days(&clamped_due(month, due_day), grace_days)
+}
+
+fn window_end_of(month: &str, due_day: i64, grace_days: i64) -> String {
+    let deadline = deadline_of(month, due_day, grace_days);
+    let month_end = clamped_due(month, 31);
+    deadline.max(month_end)
+}
+
+fn window_start_of(month: &str, step: i64, due_day: i64, grace_days: i64) -> String {
+    dates::add_days(&window_end_of(&shift_month(month, -(step as i32)), due_day, grace_days), 1)
+}
+
 fn period_cell(conn: &Connection, schedule: &BoardSchedule, rules: &[BillRule], month: &str, today: &str) -> Res<BillCell> {
     let step = step_months(&schedule.frequency).ok_or("invalid_frequency")?;
-    let window_start = dates::add_days(&clamped_due(&shift_month(month, -(step as i32)), schedule.due_day), schedule.grace_days + 1);
-    let window_end = dates::add_days(&clamped_due(month, schedule.due_day), schedule.grace_days);
+    let window_start = window_start_of(month, step, schedule.due_day, schedule.grace_days);
+    let window_end = window_end_of(month, schedule.due_day, schedule.grace_days);
     let expected = match schedule.expected_amount {
         Some(amount) => amount,
         None => {
-            let (_, total) = matching_lines(conn, schedule, &dates::add_months(&window_start, -AVERAGE_MONTHS, dates::parse(&window_start).2), &dates::add_days(&window_start, -1))?;
-            (total as f64 / (AVERAGE_MONTHS / step) as f64).round() as i64
+            let before = matching_lines(conn, schedule, &dates::add_months(&window_start, -AVERAGE_MONTHS, dates::parse(&window_start).2), &dates::add_days(&window_start, -1))?;
+            (before.total as f64 / (AVERAGE_MONTHS / step) as f64).round() as i64
         }
     };
     let Some(due) = due_in(schedule, month) else {
-        return Ok(BillCell { month: month.to_string(), status: "none", due_date: None, deadline: None, paid: None, expected, recurring: None });
+        return Ok(BillCell {
+            month: month.to_string(),
+            status: "none",
+            due_date: None,
+            deadline: None,
+            window_start: None,
+            window_end: None,
+            paid: None,
+            expected,
+            recurring: None,
+        });
     };
-    let deadline = window_end;
-    let (lines, paid) = matching_lines(conn, schedule, &window_start, &deadline)?;
+    let deadline = deadline_of(month, schedule.due_day, schedule.grace_days);
+    let matched = matching_lines(conn, schedule, &window_start, &window_end)?;
+    let (lines, paid) = (matched.count, matched.total);
+    let late = matched.first_date.is_some_and(|first| first > deadline);
     let skipped: bool = conn
         .query_row(
             "SELECT EXISTS (SELECT 1 FROM bill_skips WHERE schedule_id = ?1 AND period = ?2)",
@@ -457,6 +491,8 @@ fn period_cell(conn: &Connection, schedule: &BoardSchedule, rules: &[BillRule], 
         "skipped"
     } else if lines > 0 && is_unusual(paid, expected) {
         "unusual"
+    } else if late {
+        "late"
     } else if lines > 0 {
         "paid"
     } else if today > deadline.as_str() {
@@ -465,7 +501,7 @@ fn period_cell(conn: &Connection, schedule: &BoardSchedule, rules: &[BillRule], 
         "pending"
     };
     let recurring = match status {
-        "missing" | "pending" if schedule.active_to.is_none() => due_occurrence(rules, schedule.asset_id, schedule.category_id, &window_start, &deadline),
+        "missing" | "pending" if schedule.active_to.is_none() => due_occurrence(rules, schedule.asset_id, schedule.category_id, &window_start, &window_end),
         _ => None,
     };
     Ok(BillCell {
@@ -473,6 +509,8 @@ fn period_cell(conn: &Connection, schedule: &BoardSchedule, rules: &[BillRule], 
         status,
         due_date: Some(due),
         deadline: Some(deadline),
+        window_start: Some(window_start),
+        window_end: Some(window_end),
         paid: (lines > 0).then_some(paid),
         expected,
         recurring,
@@ -919,7 +957,7 @@ mod tests {
         let id = schedule(&conn, BillScheduleInput { expected_amount: Some(10000), ..bill(flat, gas) });
         spend(&conn, "2026-06-03", pln, 1.0, 12001, gas, Some(flat));
         spend(&conn, "2026-07-17", pln, 1.0, 12000, gas, Some(flat));
-        spend(&conn, "2026-07-18", pln, 1.0, 5000, gas, Some(flat));
+        spend(&conn, "2026-08-05", pln, 1.0, 5000, gas, Some(flat));
         spend(&conn, "2026-08-17", pln, 1.0, 3000, gas, Some(flat));
         spend(&conn, "2026-09-09", pln, 1.0, 7999, gas, Some(flat));
 
@@ -931,6 +969,7 @@ mod tests {
         assert_eq!((august.paid, august.expected), (Some(8000), 10000));
         let october = cell(&shown, id, "2026-10");
         assert_eq!((october.due_date.as_deref(), october.deadline.as_deref(), october.paid), (Some("2026-10-10"), Some("2026-10-17"), None));
+        assert_eq!((october.window_start.as_deref(), october.window_end.as_deref()), (Some("2026-10-01"), Some("2026-10-31")));
         assert_eq!(statuses(&board(&conn, "2026-11", 1, "2026-11-18", None).unwrap(), id), vec!["missing"]);
         assert_eq!(statuses(&board(&conn, "2026-11", 1, "2026-11-10", None).unwrap(), id), vec!["pending"]);
         assert_eq!(board(&conn, "2026-11", 0, "2026-11-10", None).unwrap().months, vec!["2026-11"]);
@@ -1015,6 +1054,121 @@ mod tests {
         assert_eq!(cell(&april, graced, "2026-04").deadline.as_deref(), Some("2026-05-03"));
         assert_eq!(statuses(&april, graced), vec!["pending"]);
         assert_eq!(statuses(&board(&conn, "2026-04", 1, "2026-05-04", None).unwrap(), graced), vec!["missing"]);
+    }
+
+    fn window(board: &BillsBoard, schedule_id: i64, month: &str) -> (Option<String>, Option<String>, Option<String>) {
+        let found = cell(board, schedule_id, month);
+        (found.deadline.clone(), found.window_start.clone(), found.window_end.clone())
+    }
+
+    fn dated(deadline: &str, start: &str, end: &str) -> (Option<String>, Option<String>, Option<String>) {
+        (Some(deadline.into()), Some(start.into()), Some(end.into()))
+    }
+
+    #[test]
+    fn a_payment_after_the_deadline_but_in_the_due_month_is_paid_late() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let power = category(&conn, "expense", Some("operating"), "Electricity");
+        let pln = account(&conn, "PLN");
+        let ticket = schedule(&conn, bill(flat, gas));
+        let on_deadline = schedule(&conn, bill(flat, water));
+        let day_after = schedule(&conn, bill(flat, power));
+        spend(&conn, "2026-10-29", pln, 1.0, 54000, gas, Some(flat));
+        spend(&conn, "2026-10-17", pln, 1.0, 54000, water, Some(flat));
+        spend(&conn, "2026-10-18", pln, 1.0, 54000, power, Some(flat));
+        let shown = board(&conn, "2026-11", 2, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&shown, ticket), vec!["late", "missing"]);
+        assert_eq!(cell(&shown, ticket, "2026-10").paid, Some(54000));
+        assert_eq!(window(&shown, ticket, "2026-10"), dated("2026-10-17", "2026-10-01", "2026-10-31"));
+        assert_eq!(window(&shown, ticket, "2026-11"), dated("2026-11-17", "2026-11-01", "2026-11-30"));
+        assert_eq!(statuses(&shown, on_deadline), vec!["paid", "missing"]);
+        assert_eq!(statuses(&shown, day_after), vec!["late", "missing"]);
+    }
+
+    #[test]
+    fn the_last_day_of_the_window_counts_and_the_next_day_belongs_to_the_next_period() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let pln = account(&conn, "PLN");
+        let month_end = schedule(&conn, bill(flat, gas));
+        let next_month = schedule(&conn, bill(flat, water));
+        spend(&conn, "2026-10-31", pln, 1.0, 54000, gas, Some(flat));
+        spend(&conn, "2026-11-01", pln, 1.0, 54000, water, Some(flat));
+        let shown = board(&conn, "2026-11", 2, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&shown, month_end), vec!["late", "missing"]);
+        assert_eq!(statuses(&shown, next_month), vec!["missing", "paid"]);
+        assert_eq!(cell(&shown, next_month, "2026-11").paid, Some(54000));
+    }
+
+    #[test]
+    fn grace_into_the_next_month_extends_the_window_and_is_never_late() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { due_day: 28, grace_days: 7, expected_amount: Some(10000), ..bill(flat, gas) });
+        spend(&conn, "2026-11-04", pln, 1.0, 10000, gas, Some(flat));
+        let shown = board(&conn, "2026-11", 2, "2026-12-10", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["paid", "missing"]);
+        assert_eq!(window(&shown, id, "2026-10"), dated("2026-11-04", "2026-10-06", "2026-11-04"));
+        assert_eq!(window(&shown, id, "2026-11"), dated("2026-12-05", "2026-11-05", "2026-12-05"));
+    }
+
+    #[test]
+    fn windows_follow_the_clamped_due_date_at_the_month_end() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let power = category(&conn, "expense", Some("operating"), "Electricity");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let pln = account(&conn, "PLN");
+        let day30 = schedule(&conn, BillScheduleInput { due_day: 30, grace_days: 0, ..bill(flat, power) });
+        let day31 = schedule(&conn, BillScheduleInput { due_day: 31, grace_days: 3, ..bill(flat, water) });
+        spend(&conn, "2026-03-31", pln, 1.0, 54000, power, Some(flat));
+        spend(&conn, "2026-03-03", pln, 1.0, 54000, water, Some(flat));
+        let shown = board(&conn, "2026-03", 2, "2026-04-10", None).unwrap();
+        assert_eq!(window(&shown, day30, "2026-02"), dated("2026-02-28", "2026-02-01", "2026-02-28"));
+        assert_eq!(window(&shown, day30, "2026-03"), dated("2026-03-30", "2026-03-01", "2026-03-31"));
+        assert_eq!(statuses(&shown, day30), vec!["missing", "late"]);
+        assert_eq!(window(&shown, day31, "2026-02"), dated("2026-03-03", "2026-02-04", "2026-03-03"));
+        assert_eq!(window(&shown, day31, "2026-03"), dated("2026-04-03", "2026-03-04", "2026-04-03"));
+        assert_eq!(statuses(&shown, day31), vec!["paid", "missing"]);
+    }
+
+    #[test]
+    fn longer_frequencies_run_the_window_over_the_cycle_months() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let power = category(&conn, "expense", Some("operating"), "Electricity");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let pln = account(&conn, "PLN");
+        let bimonthly = schedule(&conn, BillScheduleInput { frequency: "bimonthly".into(), grace_days: 5, ..bill(flat, power) });
+        let quarterly = schedule(&conn, BillScheduleInput { frequency: "quarterly".into(), due_day: 5, grace_days: 0, ..bill(flat, water) });
+        spend(&conn, "2026-02-20", pln, 1.0, 54000, power, Some(flat));
+        spend(&conn, "2026-05-16", pln, 1.0, 54000, power, Some(flat));
+        spend(&conn, "2025-12-20", pln, 1.0, 54000, water, Some(flat));
+        spend(&conn, "2026-04-06", pln, 1.0, 54000, water, Some(flat));
+        let shown = board(&conn, "2026-07", 7, "2026-07-29", None).unwrap();
+        assert_eq!(statuses(&shown, bimonthly), vec!["missing", "none", "paid", "none", "late", "none", "missing"]);
+        assert_eq!(window(&shown, bimonthly, "2026-03"), dated("2026-03-15", "2026-02-01", "2026-03-31"));
+        assert_eq!(statuses(&shown, quarterly), vec!["paid", "none", "none", "late", "none", "none", "missing"]);
+        assert_eq!(window(&shown, quarterly, "2026-04"), dated("2026-04-05", "2026-02-01", "2026-04-30"));
+        assert_eq!(window(&shown, quarterly, "2026-01"), dated("2026-01-05", "2025-11-01", "2026-01-31"));
+    }
+
+    #[test]
+    fn an_unusual_amount_wins_over_a_late_payment() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        spend(&conn, "2026-10-29", pln, 1.0, 99000, gas, Some(flat));
+        assert_eq!(statuses(&board(&conn, "2026-10", 1, "2026-11-29", None).unwrap(), id), vec!["unusual"]);
     }
 
     #[test]
@@ -1202,6 +1356,19 @@ mod tests {
         let rule = repeat(&conn, "expense", flat, gas, false);
         assert_eq!(due(&conn, id, "2026-11", "2026-11-12"), ("pending", Some((rule, "2026-11-10".into()))));
         assert_eq!(due(&conn, id, "2026-11", "2026-11-09"), ("pending", None));
+    }
+
+    #[test]
+    fn a_recurring_occurrence_after_the_deadline_is_offered_for_its_own_month() {
+        let (mut conn, flat, gas, id) = recurring_setup();
+        let rule = repeat(&conn, "expense", flat, gas, false);
+        conn.execute("UPDATE bill_schedules SET due_day = 5, grace_days = 0 WHERE id = ?1", params![id]).unwrap();
+        let today = "2026-11-29";
+        assert_eq!(due(&conn, id, "2026-10", today), ("missing", Some((rule, "2026-10-10".into()))));
+        assert_eq!(due(&conn, id, "2026-11", today), ("missing", Some((rule, "2026-11-10".into()))));
+        recurring::confirm(&mut conn, rule, "2026-10-10").unwrap();
+        assert_eq!(due(&conn, id, "2026-10", today), ("late", None));
+        assert_eq!(due(&conn, id, "2026-11", today), ("missing", Some((rule, "2026-11-10".into()))));
     }
 
     #[test]

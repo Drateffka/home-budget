@@ -209,13 +209,15 @@ export interface BillScheduleInput {
   active_from: string;
 }
 
-export type BillStatus = 'none' | 'paid' | 'unusual' | 'missing' | 'pending' | 'skipped';
+export type BillStatus = 'none' | 'paid' | 'late' | 'unusual' | 'missing' | 'pending' | 'skipped';
 
 export interface BillCell {
   month: string;
   status: BillStatus;
   due_date: string | null;
   deadline: string | null;
+  window_start: string | null;
+  window_end: string | null;
   paid: number | null;
   expected: number;
   recurring: { rule_id: number; date: string; description: string } | null;

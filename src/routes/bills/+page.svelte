@@ -12,7 +12,7 @@
   type Filter = 'all' | 'missing' | 'unusual';
 
   const periods = 6;
-  const legend: Status[] = ['paid', 'missing', 'unusual', 'skipped', 'pending', 'none'];
+  const legend: Status[] = ['paid', 'late', 'missing', 'unusual', 'skipped', 'pending', 'none'];
 
   let board = $state<BillsBoard | null>(null);
   let filter = $state<Filter>('all');
@@ -46,7 +46,7 @@
   const summary = $derived.by(() => {
     const last = rows.map((row) => row.cells[row.cells.length - 1]?.status);
     const count = (status: Status) => last.filter((s) => s === status).length;
-    return { paid: count('paid'), missing: count('missing'), unusual: count('unusual'), pending: count('pending') };
+    return { paid: count('paid') + count('late'), missing: count('missing'), unusual: count('unusual'), pending: count('pending') };
   });
   const filters = $derived<{ key: Filter; label: string }[]>([
     { key: 'all', label: t('bills.filter_all', { count: counts.all }) },
@@ -241,7 +241,7 @@
             {#if cell.recurring}
               <button class="btn primary" type="button" disabled={busy} onclick={() => confirmRecurring(row, cell)}>{t('bills.confirm_recurring', { date: dateLabel(cell.recurring.date) })}</button>
             {/if}
-            {#if cell.status !== 'none' && cell.status !== 'paid'}
+            {#if cell.status !== 'none' && cell.status !== 'paid' && cell.status !== 'late'}
               <button class="btn" type="button" disabled={busy} onclick={() => toggleSkip(row, cell)}>{cell.status === 'skipped' ? t('bills.unskip') : t('bills.skip')}</button>
             {/if}
             <a class="btn ghost" href="/properties/{row.asset_id}"><Icon name="property" size={18} />{row.asset_name}</a>

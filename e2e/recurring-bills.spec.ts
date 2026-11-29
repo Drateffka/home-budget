@@ -3,7 +3,7 @@ import { goTo, isoDate, openProfileAfterRestart, startApp, startWithAccount } fr
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
-type Status = 'paid' | 'missing' | 'unusual' | 'pending' | 'skipped' | 'none';
+type Status = 'paid' | 'late' | 'missing' | 'unusual' | 'pending' | 'skipped' | 'none';
 type Frequency = 'monthly' | 'bimonthly' | 'quarterly' | 'yearly';
 
 const texts = {
@@ -17,7 +17,7 @@ const texts = {
     navName: (count: number) => (count === 0 ? 'Bills' : count === 1 ? 'Bills (1 needs attention)' : `Bills (${count} need attention)`),
     title: 'Bills control',
     table: 'Bills over the last 6 months',
-    status: { paid: 'Paid', missing: 'Missing', unusual: 'Unusual amount', pending: 'Not yet due', skipped: 'Not applicable', none: 'Not due this month' } as Record<Status, string>,
+    status: { paid: 'Paid', late: 'Paid late', missing: 'Missing', unusual: 'Unusual amount', pending: 'Not yet due', skipped: 'Not applicable', none: 'Not due this month' } as Record<Status, string>,
     details: 'Details',
     recurringTerm: 'Recurring payment',
     confirm: (date: string) => `Confirm the payment of ${date}`,
@@ -57,7 +57,7 @@ const texts = {
     navName: (count: number) => (count === 0 ? 'Rachunki' : `Rachunki (do sprawdzenia: ${count})`),
     title: 'Kontrola rachunków',
     table: 'Rachunki z ostatnich 6 miesięcy',
-    status: { paid: 'Zapłacone', missing: 'Brakuje', unusual: 'Nietypowa kwota', pending: 'Przed terminem', skipped: 'Nie dotyczy', none: 'Brak terminu w tym miesiącu' } as Record<Status, string>,
+    status: { paid: 'Zapłacone', late: 'Zapłacone po terminie', missing: 'Brakuje', unusual: 'Nietypowa kwota', pending: 'Przed terminem', skipped: 'Nie dotyczy', none: 'Brak terminu w tym miesiącu' } as Record<Status, string>,
     details: 'Szczegóły',
     recurringTerm: 'Płatność cykliczna',
     confirm: (date: string) => `Potwierdź płatność z ${date}`,
@@ -704,43 +704,50 @@ test('RBILL-08 an ended bill schedule is not linked: no Quick add hint, no "Pays
   await expect(settingsRule(page, 'Power')).toContainText(en.paysBill('Electricity · Flat A'));
 });
 
-test('RBILL-09 an occurrence dated outside its own month counts for the period whose window holds its date', async ({ page }) => {
+test('RBILL-09 an occurrence after the deadline is offered for its own month and pays it late; one inside the grace days of the next month counts for the previous period (TST-029)', async ({ page }) => {
   const account = await startEnglish(page);
   const flatA = await createProperty(page, 'Flat A');
   const gas = await createCategory(page, 'Gas');
+  const heating = await createCategory(page, 'Heating');
   await schedule(page, flatA, gas, { due_day: 10, grace_days: 0, expected_amount: 8_000, active_from: monthKey(-3) });
+  await schedule(page, flatA, heating, { due_day: 28, grace_days: 7, expected_amount: 5_000, active_from: monthKey(-3) });
   await recurring(page, account, day(-4, 20), 'Gas bill', [[8_000, gas, flatA]]);
+  await recurring(page, account, day(-3, 3), 'Heating bill', [[5_000, heating, flatA]]);
 
   let cells = await boardCellsOf(page, 'Gas');
   expect(cells.slice(0, 5).map((c) => [c.status, c.paid, c.recurring?.date ?? null])).toEqual([
     ['none', null, null],
     ['none', null, null],
-    ['paid', 8_000, null],
     ['missing', null, day(-3, 20)],
     ['missing', null, day(-2, 20)],
+    ['missing', null, day(-1, 20)],
+  ]);
+  const heatingCells = await boardCellsOf(page, 'Heating');
+  expect(heatingCells.slice(2, 4).map((c) => [c.status, c.paid, c.recurring?.date ?? null])).toEqual([
+    ['missing', null, day(-2, 3)],
+    ['missing', null, day(-1, 3)],
   ]);
 
   await refreshKpi(page);
   await openBoard(page);
   await cell(page, 'Gas', 'Flat A', -2, 'missing').click();
-  await expect.poll(() => recurringField(page)).toBe(`Gas bill, ${dateText(day(-3, 20))}`);
-  await confirmButton(page, day(-3, 20)).click();
+  await expect.poll(() => recurringField(page)).toBe(`Gas bill, ${dateText(day(-2, 20))}`);
+  await confirmButton(page, day(-2, 20)).click();
   await expect(statusToast(page, en.confirmed('Gas', 'Flat A', monthLabel(-2)))).toBeVisible();
-  await expect(cell(page, 'Gas', 'Flat A', -2, 'paid')).toBeVisible();
-  await expect(cell(page, 'Gas', 'Flat A', -3, 'paid')).toBeVisible();
+  await expect(cell(page, 'Gas', 'Flat A', -2, 'late')).toBeVisible();
+  await expect(cell(page, 'Gas', 'Flat A', -3, 'missing')).toBeVisible();
   await expect(cell(page, 'Gas', 'Flat A', -1, 'missing')).toBeVisible();
 
   await openMonth(page);
-  await pendingRow(page, day(-2, 20)).getByRole('button', { name: en.add, exact: true }).click();
-  await expect(pendingRow(page, day(-2, 20))).toHaveCount(0);
+  await pendingRow(page, day(-1, 20)).getByRole('button', { name: en.add, exact: true }).click();
+  await expect(pendingRow(page, day(-1, 20))).toHaveCount(0);
 
   cells = await boardCellsOf(page, 'Gas');
-  expect(cells.slice(2, 5).map((c) => [c.status, c.paid])).toEqual([
-    ['paid', 8_000],
-    ['paid', 8_000],
-    ['paid', 8_000],
+  expect(cells.slice(2, 5).map((c) => [c.status, c.paid, c.recurring?.date ?? null])).toEqual([
+    ['missing', null, day(-3, 20)],
+    ['late', 8_000, null],
+    ['late', 8_000, null],
   ]);
-  expect(cells[5].recurring?.date).toBe(day(-1, 20));
 });
 
 test('RBILL-10 Polish: Quick add hint, property page, Month row, Settings, board details, button and toast', async ({ page }) => {

@@ -4,7 +4,7 @@ import { dropDisposalColumns, goTo, isoDate, lastProfile, openProfileAfterRestar
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
-type Status = 'paid' | 'missing' | 'unusual' | 'pending' | 'skipped' | 'none';
+type Status = 'paid' | 'late' | 'missing' | 'unusual' | 'pending' | 'skipped' | 'none';
 type Frequency = 'monthly' | 'bimonthly' | 'quarterly' | 'yearly';
 
 const texts = {
@@ -24,10 +24,12 @@ const texts = {
     table: 'Bills over the last 6 months',
     hint: 'The last 6 months up to the month selected at the top, amounts in PLN. Choose a cell to see the details or to mark the period as not applicable.',
     columns: ['Property · bill', 'Expected'],
-    status: { paid: 'Paid', missing: 'Missing', unusual: 'Unusual amount', pending: 'Not yet due', skipped: 'Not applicable', none: 'Not due this month' } as Record<Status, string>,
+    status: { paid: 'Paid', late: 'Paid late', missing: 'Missing', unusual: 'Unusual amount', pending: 'Not yet due', skipped: 'Not applicable', none: 'Not due this month' } as Record<Status, string>,
     frequencies: { monthly: 'monthly', bimonthly: 'every 2 months', quarterly: 'quarterly', yearly: 'yearly' } as Record<Frequency, string>,
     rule: (frequency: Frequency, dueDay: number) => `${texts.en.frequencies[frequency]}, due day ${dueDay}`,
     legend: 'Legend',
+    legendLate: "Paid after the due day and grace days, but within the bill's period",
+    shortLate: 'late',
     details: 'Details',
     detailsTitle: (bill: string, property: string, month: string) => `${bill} · ${property}, ${month}`,
     close: 'Close details',
@@ -79,10 +81,12 @@ const texts = {
     table: 'Rachunki z ostatnich 6 miesięcy',
     hint: 'Ostatnie 6 miesięcy do miesiąca wybranego na górze, kwoty w PLN. Wybierz komórkę, aby zobaczyć szczegóły albo oznaczyć okres jako „nie dotyczy”.',
     columns: ['Nieruchomość · rachunek', 'Oczekiwana'],
-    status: { paid: 'Zapłacone', missing: 'Brakuje', unusual: 'Nietypowa kwota', pending: 'Przed terminem', skipped: 'Nie dotyczy', none: 'Brak terminu w tym miesiącu' } as Record<Status, string>,
+    status: { paid: 'Zapłacone', late: 'Zapłacone po terminie', missing: 'Brakuje', unusual: 'Nietypowa kwota', pending: 'Przed terminem', skipped: 'Nie dotyczy', none: 'Brak terminu w tym miesiącu' } as Record<Status, string>,
     frequencies: { monthly: 'co miesiąc', bimonthly: 'co 2 miesiące', quarterly: 'co kwartał', yearly: 'co rok' } as Record<Frequency, string>,
     rule: (frequency: Frequency, dueDay: number) => `${texts.pl.frequencies[frequency]}, do ${dueDay}.`,
     legend: 'Legenda',
+    legendLate: 'Zapłacone po terminie i dniach tolerancji, ale w okresie rachunku',
+    shortLate: 'późno',
     details: 'Szczegóły',
     detailsTitle: (bill: string, property: string, month: string) => `${bill} · ${property}, ${month}`,
     close: 'Zamknij szczegóły',
@@ -236,6 +240,8 @@ interface BoardCell {
   status: Status;
   due_date: string | null;
   deadline: string | null;
+  window_start: string | null;
+  window_end: string | null;
   paid: number | null;
   expected: number;
 }
@@ -632,7 +638,7 @@ test('BOARD-03 a bill counts as paid inside its window: grace into the next mont
   await expect.poll(() => boardCells(page)).toEqual([row('Gas', 'Flat A', ['none', 'paid', 'paid', 'missing', 'paid', 'pending'])]);
   await expect(boardTable(page).getByRole('link', { name: 'Flat A', exact: true })).toHaveAttribute('href', `/properties/${flatA}`);
   const legend = page.getByRole('list', { name: en.legend, exact: true });
-  await expect(legend.getByRole('listitem')).toHaveCount(6);
+  await expect(legend.getByRole('listitem')).toHaveCount(7);
 
   await expect(details(page)).toBeHidden();
   const first = cell(page, 'Gas', 'Flat A', -4, 'paid');
@@ -701,7 +707,7 @@ test('BOARD-03 a bill counts as paid inside its window: grace into the next mont
   await expect.poll(() => boardCells(page)).toEqual([row('Gas', 'Flat A', ['paid', 'paid', 'missing', 'paid', 'pending', 'pending'], 1)]);
 });
 
-test('BOARD-04 every 2 months, quarterly and yearly bills: due months only, windows reach back one whole period, also before the first period', async ({ page }) => {
+test('BOARD-04 every 2 months, quarterly and yearly bills: due months only, a window runs from the day after the previous window to the end of the due month, also before the first period (TST-029)', async ({ page }) => {
   const account = await startEnglish(page);
   const flatA = await createProperty(page, 'Flat A');
   const electricity = await createCategory(page, 'Electricity');
@@ -712,10 +718,12 @@ test('BOARD-04 every 2 months, quarterly and yearly bills: due months only, wind
   const yearly = await schedule(page, flatA, insurance, { frequency: 'yearly', due_day: 15, grace_days: 10, expected_amount: 100_000, active_from: monthKey(-2) });
   await spend(page, account, day(-4, 15), 'Power on the deadline', [[30_000, electricity, flatA]]);
   await spend(page, account, day(-3, 20), 'Power in a month without a due date', [[30_000, electricity, flatA]]);
-  await spend(page, account, day(-2, 16), 'Power after the deadline', [[30_000, electricity, flatA]]);
-  await spend(page, account, day(-6, 5), 'Water on the virtual deadline', [[15_000, water, flatA]]);
+  await spend(page, account, day(-2, 16), 'Power after the deadline in the same window', [[30_000, electricity, flatA]]);
+  await spend(page, account, day(-1, 1), 'Power early for the next due month', [[30_000, electricity, flatA]]);
+  await spend(page, account, lastDay(-6), 'Water at the end of the virtual previous window', [[15_000, water, flatA]]);
   await spend(page, account, day(-3, 6), 'Water after the deadline', [[15_000, water, flatA]]);
-  await spend(page, account, day(-14, 26), 'Insurance a year early', [[100_000, insurance, flatA]]);
+  await spend(page, account, day(-1, 20), 'Water in a month without a due date', [[15_000, water, flatA]]);
+  await spend(page, account, lastDay(-14), 'Insurance before the yearly window', [[100_000, insurance, flatA]]);
 
   await refreshKpi(page);
   await openBoard(page);
@@ -725,27 +733,48 @@ test('BOARD-04 every 2 months, quarterly and yearly bills: due months only, wind
     ['Water', `Flat A · ${en.rule('quarterly', 5)}`, 'PLN 150'],
   ]);
   await expect.poll(() => boardCells(page)).toEqual([
-    row('Electricity', 'Flat A', ['none', 'paid', 'none', 'paid', 'none', 'paid']),
-    row('Insurance', 'Flat A', ['none', 'none', 'none', 'paid', 'none', 'none']),
-    row('Water', 'Flat A', ['none', 'none', 'missing', 'none', 'none', 'paid']),
+    row('Electricity', 'Flat A', ['none', 'paid', 'none', 'unusual', 'none', 'paid']),
+    row('Insurance', 'Flat A', ['none', 'none', 'none', 'missing', 'none', 'none']),
+    row('Water', 'Flat A', ['none', 'none', 'late', 'none', 'none', 'paid']),
   ]);
 
-  await cell(page, 'Water', 'Flat A', -3, 'missing').click();
+  await cell(page, 'Water', 'Flat A', -3, 'late').click();
   await expect.poll(() => detailFields(page)).toEqual([
-    [en.fields.status, en.status.missing],
+    [en.fields.status, en.status.late],
     [en.fields.due, dateText(day(-3, 5))],
     [en.fields.deadline, dateText(day(-3, 5))],
-    [en.fields.paid, '–'],
+    [en.fields.paid, 'PLN 150'],
     [en.fields.expected, 'PLN 150'],
   ]);
-  await cell(page, 'Insurance', 'Flat A', -2, 'paid').click();
+  await expect(details(page).getByRole('button', { name: en.skip, exact: true })).toHaveCount(0);
+  await cell(page, 'Insurance', 'Flat A', -2, 'missing').click();
   await expect.poll(() => detailFields(page)).toEqual([
-    [en.fields.status, en.status.paid],
+    [en.fields.status, en.status.missing],
     [en.fields.due, dateText(day(-2, 15))],
     [en.fields.deadline, dateText(day(-2, 25))],
-    [en.fields.paid, 'PLN 1,000'],
+    [en.fields.paid, '–'],
     [en.fields.expected, 'PLN 1,000'],
   ]);
+  await cell(page, 'Electricity', 'Flat A', -2, 'unusual').click();
+  await expect.poll(() => detailFields(page).then((fields) => fields.slice(0, 4))).toEqual([
+    [en.fields.status, en.status.unusual],
+    [en.fields.due, dateText(day(-2, 10))],
+    [en.fields.deadline, dateText(day(-2, 15))],
+    [en.fields.paid, 'PLN 600'],
+  ]);
+
+  const stored = await board(page);
+  const windows = (category: string) =>
+    stored.rows.find((r) => r.category_name === category)!.cells.map((c) => [c.month, c.status, c.deadline, c.window_start, c.window_end]);
+  expect(windows('Electricity').filter(([, status]) => status !== 'none')).toEqual([
+    [monthKey(-4), 'paid', day(-4, 15), day(-5, 1), lastDay(-4)],
+    [monthKey(-2), 'unusual', day(-2, 15), day(-3, 1), lastDay(-2)],
+    [monthKey(0), 'paid', day(0, 15), day(-1, 1), lastDay(0)],
+  ]);
+  expect(stored.rows.flatMap((r) => r.cells.filter((c) => c.status === 'none').map((c) => [c.window_start, c.window_end]))).toEqual(Array(12).fill([null, null]));
+  expect(windows('Water')[2]).toEqual([monthKey(-3), 'late', day(-3, 5), day(-5, 1), lastDay(-3)]);
+  expect(windows('Water')[5]).toEqual([monthKey(0), 'paid', day(0, 5), day(-2, 1), lastDay(0)]);
+  expect(windows('Insurance')[3]).toEqual([monthKey(-2), 'missing', day(-2, 25), day(-13, 1), lastDay(-2)]);
 
   expect(await setSkip(page, power, monthKey(-3), true)).toBe('bill_not_due');
   expect(await setSkip(page, power, monthKey(-6), true)).toBe('bill_not_due');
@@ -1291,7 +1320,7 @@ test('BOARD-13 bills control in Polish: sidebar, dashboard card, board, statuses
     row('Prąd', 'Mieszkanie', ['none', 'none', 'none', 'none', 'none', 'missing'], -1, 'pl'),
     row('Woda', 'Mieszkanie', ['none', 'none', 'none', 'none', 'none', 'unusual'], -1, 'pl'),
   ]);
-  await expect(page.getByRole('list', { name: pl.legend, exact: true }).getByRole('listitem')).toHaveCount(6);
+  await expect(page.getByRole('list', { name: pl.legend, exact: true }).getByRole('listitem')).toHaveCount(7);
 
   await chooseProperty(page, 'Mieszkanie', 'pl');
   await expect(filterNote(page)).toHaveText(pl.filterNote('Mieszkanie'));
@@ -1386,4 +1415,134 @@ test('BOARD-14 at 960x640 the board, the details and the dashboard card fit with
   ]) {
     await expectInsideWidth(page, locator);
   }
+});
+
+test('BOARD-16 a bill paid after the deadline but inside its window is paid late: boundaries, grace into the next month, not counted as an alert (TST-029)', async ({ page }) => {
+  const account = await startEnglish(page);
+  const flatA = await createProperty(page, 'Flat A');
+  const gas = await createCategory(page, 'Gas');
+  const water = await createCategory(page, 'Water');
+  const heating = await createCategory(page, 'Heating');
+  const electricity = await createCategory(page, 'Electricity');
+  const internet = await createCategory(page, 'Internet');
+  await schedule(page, flatA, gas, { due_day: 10, grace_days: 7, expected_amount: 10_000, active_from: monthKey(-3) });
+  await schedule(page, flatA, water, { due_day: 10, grace_days: 0, expected_amount: 10_000, active_from: monthKey(-3) });
+  await schedule(page, flatA, heating, { due_day: 28, grace_days: 7, expected_amount: 10_000, active_from: monthKey(-3) });
+  await schedule(page, flatA, electricity, { due_day: 10, grace_days: 0, expected_amount: 10_000, active_from: monthKey(-1) });
+  await schedule(page, flatA, internet, { expected_amount: 10_000, active_from: monthKey(-1) });
+  const heatingDeadline = (offset: number) => addDays(day(offset, 28), 7);
+  await spend(page, account, day(-3, 28), 'Gas paid late in its month', [[10_000, gas, flatA]]);
+  await spend(page, account, day(-2, 17), 'Gas paid on the deadline', [[10_000, gas, flatA]]);
+  await spend(page, account, day(-1, 18), 'Gas paid a day after the deadline', [[10_000, gas, flatA]]);
+  await spend(page, account, lastDay(-3), 'Water paid on the last day of the window', [[10_000, water, flatA]]);
+  await spend(page, account, day(-1, 1), 'Water paid on the 1st of the next month', [[10_000, water, flatA]]);
+  await spend(page, account, day(-2, 3), 'Heating paid within grace in the next month', [[10_000, heating, flatA]]);
+  await spend(page, account, heatingDeadline(-2), 'Heating paid on the deadline in the next month', [[10_000, heating, flatA]]);
+  await spend(page, account, addDays(heatingDeadline(-2), 1), 'Heating paid a day after the deadline', [[10_000, heating, flatA]]);
+  await spend(page, account, day(-1, 20), 'Electricity late and too high', [[20_000, electricity, flatA]]);
+
+  await openDashboard(page);
+  await previousMonth(page);
+  await expectBadge(page, 2);
+  await expect.poll(() => widgetRows(page)).toEqual([
+    [en.status.missing, 'Flat A · Internet', en.due(dateText(lastDay(-1)))],
+    [en.status.unusual, 'Flat A · Electricity', en.due(dateText(day(-1, 10)))],
+  ]);
+
+  await openBoard(page);
+  await expect(summary(page)).toHaveText(en.summary(monthLabel(-1), 3, 1, 1, 0));
+  await expect.poll(() => boardCells(page)).toEqual([
+    row('Electricity', 'Flat A', ['none', 'none', 'none', 'none', 'none', 'unusual'], -1),
+    row('Gas', 'Flat A', ['none', 'none', 'none', 'late', 'paid', 'late'], -1),
+    row('Heating', 'Flat A', ['none', 'none', 'none', 'paid', 'paid', 'paid'], -1),
+    row('Internet', 'Flat A', ['none', 'none', 'none', 'none', 'none', 'missing'], -1),
+    row('Water', 'Flat A', ['none', 'none', 'none', 'late', 'missing', 'paid'], -1),
+  ]);
+  expect(await filterState(page)).toEqual([
+    [en.filters(5, 2, 1)[0], 'true'],
+    [en.filters(5, 2, 1)[1], 'false'],
+    [en.filters(5, 2, 1)[2], 'false'],
+  ]);
+  const late = cell(page, 'Gas', 'Flat A', -3, 'late');
+  await expect(late).toHaveText(en.shortLate);
+  await expect(late).toHaveAttribute('title', en.legendLate);
+  const legend = page.getByRole('list', { name: en.legend, exact: true });
+  await expect(legend.getByRole('listitem')).toHaveCount(7);
+  await expect(legend.getByRole('listitem').filter({ hasText: en.legendLate })).toContainText(en.shortLate);
+
+  await late.click();
+  await expect(details(page).getByRole('heading', { name: en.detailsTitle('Gas', 'Flat A', monthLabel(-3)), exact: true })).toBeVisible();
+  await expect.poll(() => detailFields(page)).toEqual([
+    [en.fields.status, en.status.late],
+    [en.fields.due, dateText(day(-3, 10))],
+    [en.fields.deadline, dateText(day(-3, 17))],
+    [en.fields.paid, 'PLN 100'],
+    [en.fields.expected, 'PLN 100'],
+  ]);
+  await expect(details(page).getByRole('button', { name: en.skip, exact: true })).toHaveCount(0);
+  await expect(details(page).getByRole('button', { name: en.unskip, exact: true })).toHaveCount(0);
+
+  await chooseFilter(page, en.filters(5, 2, 1)[1]);
+  await expect.poll(() => boardRows(page).then((rows) => rows.map((r) => r[0]))).toEqual(['Internet', 'Water']);
+  await chooseFilter(page, en.filters(5, 2, 1)[2]);
+  await expect.poll(() => boardRows(page).then((rows) => rows.map((r) => r[0]))).toEqual(['Electricity']);
+  await chooseFilter(page, en.filters(5, 2, 1)[0]);
+
+  const stored = await board(page, monthKey(-1));
+  const cellsOf = (category: string) => stored.rows.find((r) => r.category_name === category)!.cells;
+  expect(cellsOf('Gas').slice(3).map((c) => [c.status, c.due_date, c.deadline, c.window_start, c.window_end, c.paid])).toEqual([
+    ['late', day(-3, 10), day(-3, 17), day(-3, 1), lastDay(-3), 10_000],
+    ['paid', day(-2, 10), day(-2, 17), day(-2, 1), lastDay(-2), 10_000],
+    ['late', day(-1, 10), day(-1, 17), day(-1, 1), lastDay(-1), 10_000],
+  ]);
+  expect(cellsOf('Heating').slice(3).map((c) => [c.status, c.deadline, c.window_start, c.window_end])).toEqual([
+    ['paid', heatingDeadline(-3), addDays(heatingDeadline(-4), 1), heatingDeadline(-3)],
+    ['paid', heatingDeadline(-2), addDays(heatingDeadline(-3), 1), heatingDeadline(-2)],
+    ['paid', heatingDeadline(-1), addDays(heatingDeadline(-2), 1), heatingDeadline(-1)],
+  ]);
+  expect(cellsOf('Water').slice(3).map((c) => [c.status, c.paid])).toEqual([
+    ['late', 10_000],
+    ['missing', null],
+    ['paid', 10_000],
+  ]);
+
+  await openDetail(page, 'Flat A');
+  await expect(pageBillsTable(page).getByRole('columnheader').nth(2)).toHaveAccessibleName(`Status, ${monthLabel(-1)}`);
+  await expect.poll(() => pageStatusColumn(page).then((rows) => rows.find((r) => r[0] === 'Gas'))).toEqual(['Gas', en.status.late, en.due(dateText(day(-1, 10)))]);
+});
+
+test('BOARD-17 paid late in Polish: cell name, short text, tooltip, legend, details and the badge (TST-029)', async ({ page }) => {
+  const account = await startPolish(page);
+  const flat = await createProperty(page, 'Mieszkanie');
+  const gas = await createCategory(page, 'Gaz');
+  await schedule(page, flat, gas, { due_day: 10, grace_days: 0, expected_amount: 5_000, active_from: monthKey(-1) });
+  await spend(page, account, day(-1, 20), 'Gaz po terminie', [[5_000, gas, flat]]);
+
+  await openDashboard(page, 'pl');
+  await previousMonth(page, 'pl');
+  await expectBadge(page, 0, 'pl');
+  await expect(widget(page, 'pl')).toBeHidden();
+  await openBoard(page, 'pl');
+  await expect(summary(page, 'pl')).toHaveText(pl.summary(monthLabel(-1, 'pl'), 1, 0, 0, 0));
+  const late = cell(page, 'Gaz', 'Mieszkanie', -1, 'late', 'pl');
+  await expect(late).toHaveAccessibleName(`Gaz, Mieszkanie, ${monthLabel(-1, 'pl')}: Zapłacone po terminie`);
+  await expect(late).toHaveText(pl.shortLate);
+  await expect(late).toHaveAttribute('title', pl.legendLate);
+  const legend = page.getByRole('list', { name: pl.legend, exact: true });
+  await expect(legend.getByRole('listitem')).toHaveCount(7);
+  await expect(legend.getByRole('listitem').filter({ hasText: pl.legendLate })).toContainText(pl.shortLate);
+  expect(await filterState(page, 'pl')).toEqual([
+    [pl.filters(1, 0, 0)[0], 'true'],
+    [pl.filters(1, 0, 0)[1], 'false'],
+    [pl.filters(1, 0, 0)[2], 'false'],
+  ]);
+  await late.click();
+  await expect.poll(() => detailFields(page, 'pl')).toEqual([
+    [pl.fields.status, pl.status.late],
+    [pl.fields.due, dateText(day(-1, 10), 'pl')],
+    [pl.fields.deadline, dateText(day(-1, 10), 'pl')],
+    [pl.fields.paid, '50 zł'],
+    [pl.fields.expected, '50 zł'],
+  ]);
+  await expect(details(page, 'pl').getByRole('button', { name: pl.skip, exact: true })).toHaveCount(0);
 });
