@@ -282,6 +282,8 @@ export interface RemovedSchedule {
   ended: string | null;
 }
 
+export type CategoryScope = 'general' | 'property' | 'property_group';
+
 export interface Category {
   id: number;
   kind: 'income' | 'expense';
@@ -289,6 +291,7 @@ export interface Category {
   name: string;
   parent_id: number | null;
   sort_order: number;
+  scope: CategoryScope;
   archived: boolean;
   usage: number;
   plans: number;
@@ -372,6 +375,7 @@ export interface BudgetRow {
   category_id: number;
   name: string;
   kind: 'income' | 'expense';
+  scope: CategoryScope;
   planned: number | null;
   actual: number;
   previous_actual: number;
@@ -489,8 +493,8 @@ export const api = {
     invoke<void>('set_bill_payment_period', { scheduleId, transactionId, period }),
   billTrend: (month: string, months: number) => invoke<BillTrend>('bill_trend', { month, months }),
   listCategories: () => invoke<Category[]>('list_categories'),
-  createCategory: (kind: string, name: string, expenseClass: string | null) =>
-    invoke<number>('create_category', { kind, name, expenseClass }),
+  createCategory: (kind: string, name: string, expenseClass: string | null, scope: 'general' | 'property' = 'general') =>
+    invoke<number>('create_category', { kind, name, expenseClass, scope }),
   updateCategory: (id: number, name: string, expenseClass: string | null) =>
     invoke<void>('update_category', { id, name, expenseClass }),
   setCategoryArchived: (id: number, archived: boolean) => invoke<void>('set_category_archived', { id, archived }),

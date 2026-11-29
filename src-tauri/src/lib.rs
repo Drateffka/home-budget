@@ -5,6 +5,7 @@ mod dates;
 mod db;
 mod maintenance;
 mod profiles;
+mod property_categories;
 mod property_types;
 mod recurring;
 

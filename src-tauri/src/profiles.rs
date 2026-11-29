@@ -236,7 +236,7 @@ pub fn migrate_legacy(base: &Path, root: &Path) -> Res<Option<String>> {
         return Ok(None);
     }
     let (locale, created) = {
-        let conn = db::open(&legacy).map_err(err)?;
+        let conn = db::open_profile(&legacy, Some(&root.join("Bad Boy Budget").join("backups")))?;
         let locale = read_settings(&conn).map_err(err)?.get("locale").cloned().unwrap_or_else(|| "pl".into());
         db::seed_categories(&conn, &locale).map_err(err)?;
         conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").map_err(err)?;
@@ -280,7 +280,7 @@ pub fn create(base: &Path, name: &str, avatar: &str, locale: &str, photo: Option
     Ok(profile)
 }
 
-pub fn open(base: &Path, id: &str) -> Res<Active> {
+pub fn open(base: &Path, id: &str, backups: Option<&Path>) -> Res<Active> {
     let mut registry = load_registry(base)?;
     if !registry.profiles.iter().any(|p| p.id == id) {
         return Err("not_found".into());
@@ -289,7 +289,7 @@ pub fn open(base: &Path, id: &str) -> Res<Active> {
     if !path.is_file() {
         return Err("profile_missing".into());
     }
-    let conn = db::open(&path).map_err(err)?;
+    let conn = db::open_profile(&path, backups)?;
     registry.last_profile = Some(id.to_string());
     save_registry(base, &registry)?;
     Ok(Active { id: id.to_string(), path, conn })
@@ -403,7 +403,7 @@ pub fn inspect(path: &Path) -> Res<ImportCandidate> {
 
 fn copy_into(source: &Path, target: &Path, photo: Option<&[u8]>) -> Res<String> {
     read_only(source)?.execute("VACUUM INTO ?1", params![target.to_string_lossy()]).map_err(err)?;
-    let conn = db::open(target).map_err(err)?;
+    let conn = db::open_profile(target, None)?;
     conn.execute(
         "DELETE FROM settings WHERE key IN (?1, ?2, ?3, ?4)",
         params![STORED_NAME, STORED_AVATAR, ONBOARDING_KEY, maintenance::BACKUP_DIR_KEY],
@@ -542,7 +542,8 @@ pub fn open_profile(app: AppHandle, state: State<Db>, id: String) -> Res<mainten
     let mut active = state.active.lock().map_err(err)?;
     *active = None;
     state.undo.lock().map_err(err)?.clear();
-    let opened = open(&state.base, &id)?;
+    let backups = maintenance::folder_in(&maintenance::files_root(&app)?, &id, "backups");
+    let opened = open(&state.base, &id, Some(&backups))?;
     let backup = maintenance::daily_backup(&app, &opened.id, &opened.conn);
     *active = Some(opened);
     Ok(backup)
@@ -685,7 +686,7 @@ mod tests {
         assert_eq!(registry.profiles[0].name, "My budget");
         assert_eq!(registry.last_profile.as_deref(), Some(id.as_str()));
         assert!(registry.show_picker);
-        let active = open(&base, &id).unwrap();
+        let active = open(&base, &id, None).unwrap();
         let balance: i64 = active.conn.query_row("SELECT opening_balance FROM accounts WHERE name = 'PKO'", [], |r| r.get(0)).unwrap();
         assert_eq!(balance, 5000);
         drop(active);
@@ -715,7 +716,7 @@ mod tests {
         assert_eq!(anna.name, "Anna");
         assert_ne!(anna.id, jan.id);
         {
-            let active = open(&base, &anna.id).unwrap();
+            let active = open(&base, &anna.id, None).unwrap();
             active
                 .conn
                 .execute(
@@ -726,7 +727,7 @@ mod tests {
             let food: i64 = active.conn.query_row("SELECT COUNT(*) FROM categories WHERE name = 'Food'", [], |r| r.get(0)).unwrap();
             assert_eq!(food, 1);
         }
-        let active = open(&base, &jan.id).unwrap();
+        let active = open(&base, &jan.id, None).unwrap();
         let accounts: i64 = active.conn.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0)).unwrap();
         assert_eq!(accounts, 0);
         let locale = read_settings(&active.conn).unwrap().get("locale").cloned();
@@ -734,7 +735,7 @@ mod tests {
         drop(active);
         assert_eq!(profile_locale(&base, &anna.id).as_deref(), Some("en"));
         assert_eq!(load_registry(&base).unwrap().last_profile.as_deref(), Some(jan.id.as_str()));
-        assert_eq!(open(&base, "nobody").err().as_deref(), Some("not_found"));
+        assert_eq!(open(&base, &"nobody", None).err().as_deref(), Some("not_found"));
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -744,16 +745,16 @@ mod tests {
         let anna = create(&base, "Anna", "odi-sage", "pl", None).unwrap();
         let file = base.join("anna.bbb");
         {
-            let active = open(&base, &anna.id).unwrap();
+            let active = open(&base, &anna.id, None).unwrap();
             assert!(needs_onboarding(&active.conn).unwrap());
             export(&base, &anna.id, Some(&active), &file).unwrap();
         }
         let copy = import(&base, &file, "Anna copy", "odi-sage", None).unwrap();
-        assert!(!needs_onboarding(&open(&base, &copy.id).unwrap().conn).unwrap());
+        assert!(!needs_onboarding(&open(&base, &copy.id, None).unwrap().conn).unwrap());
         let legacy = temp_base("onboarding-legacy");
         db::open(&legacy.join(DB_FILE)).unwrap();
         let migrated = migrate_legacy(&legacy, &legacy).unwrap().unwrap();
-        assert!(!needs_onboarding(&open(&legacy, &migrated).unwrap().conn).unwrap());
+        assert!(!needs_onboarding(&open(&legacy, &migrated, None).unwrap().conn).unwrap());
         fs::remove_dir_all(base).unwrap();
         fs::remove_dir_all(legacy).unwrap();
     }
@@ -800,7 +801,7 @@ mod tests {
     fn export_writes_a_consistent_copy_of_an_open_or_closed_profile() {
         let base = temp_base("export");
         let anna = create(&base, "Anna", "odi-plum", "en", None).unwrap();
-        let active = open(&base, &anna.id).unwrap();
+        let active = open(&base, &anna.id, None).unwrap();
         add_account(&active.conn, "PKO", 1234);
         let target = base.join("Anna.bbb");
         fs::write(&target, "old").unwrap();
@@ -833,7 +834,7 @@ mod tests {
         let anna = create(&base, "Anna", "odi-blue", "en", None).unwrap();
         let file = base.join("Anna 2026.bbb");
         {
-            let active = open(&base, &anna.id).unwrap();
+            let active = open(&base, &anna.id, None).unwrap();
             add_account(&active.conn, "PKO", 500);
             export(&base, &anna.id, Some(&active), &file).unwrap();
         }
@@ -843,7 +844,7 @@ mod tests {
         let registry = load_registry(&base).unwrap();
         assert_eq!(registry.profiles.len(), 2);
         assert_eq!(registry.profiles[1].name, "Anna copy");
-        let active = open(&base, &copy.id).unwrap();
+        let active = open(&base, &copy.id, None).unwrap();
         let balance: i64 = active.conn.query_row("SELECT opening_balance FROM accounts WHERE name = 'PKO'", [], |r| r.get(0)).unwrap();
         assert_eq!(balance, 500);
         let settings = read_settings(&active.conn).unwrap();
@@ -906,7 +907,7 @@ mod tests {
         let root = base.join("documents");
         let anna = create(&base, "Anna", "odi-sage", "pl", None).unwrap();
         let jan = create(&base, "Jan", "odi-blue", "pl", None).unwrap();
-        let mut active = Some(open(&base, &anna.id).unwrap());
+        let mut active = Some(open(&base, &anna.id, None).unwrap());
         add_account(&active.as_ref().unwrap().conn, "PKO", 700);
         let backup = delete(&base, &root, &anna.id, &mut active).unwrap().unwrap();
         assert!(active.is_none());
@@ -921,7 +922,7 @@ mod tests {
         assert_eq!(registry.profiles.len(), 1);
         assert_eq!(registry.last_profile, None);
         let ola = create(&base, "Ola", "odi-plum", "pl", None).unwrap();
-        let mut jan_open = Some(open(&base, &jan.id).unwrap());
+        let mut jan_open = Some(open(&base, &jan.id, None).unwrap());
         assert_eq!(delete(&base, &root, &anna.id, &mut jan_open).err().as_deref(), Some("not_found"));
         assert!(delete(&base, &root, &ola.id, &mut jan_open).unwrap().is_some());
         assert_eq!(jan_open.as_ref().map(|a| a.id.as_str()), Some(jan.id.as_str()));
@@ -1028,7 +1029,7 @@ mod tests {
         assert_eq!(stored_photo(&base, &anna.id), None);
         let plain = create(&base, "Ola", "odi-sage", "pl", Some(&photo)).unwrap();
         assert_eq!(stored_photo(&base, &plain.id), None);
-        let active = open(&base, &jan.id).unwrap();
+        let active = open(&base, &jan.id, None).unwrap();
         let renamed = rename(&base, &jan.id, "Jan", "photo", Some(&png()), Some(&active)).unwrap();
         assert_eq!(renamed.avatar, PHOTO_AVATAR);
         assert_eq!(read_photo(&active.conn), Some(data_url(&png(), "image/png")));
@@ -1076,7 +1077,7 @@ mod tests {
         let anna = create(&base, "Anna", "photo", "en", Some(&photo)).unwrap();
         let file = base.join("Anna.bbb");
         {
-            let active = open(&base, &anna.id).unwrap();
+            let active = open(&base, &anna.id, None).unwrap();
             export(&base, &anna.id, Some(&active), &file).unwrap();
         }
         let candidate = inspect(&file).unwrap();

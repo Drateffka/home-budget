@@ -9,6 +9,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_asset_disposal.sql"),
     include_str!("../migrations/0006_bill_payment_overrides.sql"),
     include_str!("../migrations/0007_property_types.sql"),
+    include_str!("../migrations/0008_property_categories.sql"),
 ];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[
@@ -79,17 +80,62 @@ pub fn data_dir_override() -> Option<PathBuf> {
 }
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
-    let conn = Connection::open(path)?;
-    conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+    let conn = connect(path)?;
     migrate(&conn)?;
     seed_defaults(&conn)?;
     Ok(conn)
 }
 
+fn connect(path: &Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+    Ok(conn)
+}
+
+pub fn open_profile(path: &Path, backups: Option<&Path>) -> Result<Connection, String> {
+    let conn = connect(path).map_err(|e| e.to_string())?;
+    let backup = match backups {
+        Some(dir) => backup_before_migration(&conn, dir)?,
+        None => None,
+    };
+    if let Err(error) = migrate(&conn) {
+        let detail = crate::property_categories::unplaced_detail(&error).unwrap_or_else(|| error.to_string());
+        let shown = backup.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        return Err(format!("migration_failed|{shown}|{detail}"));
+    }
+    seed_defaults(&conn).map_err(|e| e.to_string())?;
+    Ok(conn)
+}
+
+fn backup_before_migration(conn: &Connection, dir: &Path) -> Result<Option<PathBuf>, String> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if version < 1 || version >= schema_version() {
+        return Ok(None);
+    }
+    let transactions: i64 = conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if transactions == 0 {
+        return Ok(None);
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("migration_backup_failed|{e}"))?;
+    let suffix = format!("-before-{:04}", schema_version());
+    crate::maintenance::write_backup(conn, dir, &suffix).map(Some).map_err(|e| format!("migration_backup_failed|{e}"))
+}
+
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
-        conn.execute_batch(&format!("BEGIN; {sql} PRAGMA user_version = {}; COMMIT;", index + 1))?;
+        let number = index + 1;
+        conn.execute_batch("BEGIN;")?;
+        let applied = conn.execute_batch(sql).and_then(|_| {
+            if number == crate::property_categories::MIGRATION_VERSION {
+                crate::property_categories::migrate_existing(conn)?;
+            }
+            conn.execute_batch(&format!("PRAGMA user_version = {number}; COMMIT;"))
+        });
+        if let Err(error) = applied {
+            let _ = conn.execute_batch("ROLLBACK;");
+            return Err(error);
+        }
     }
     Ok(())
 }
@@ -130,6 +176,7 @@ pub fn seed_categories(conn: &Connection, locale: &str) -> rusqlite::Result<()> 
             params![name, order as i64],
         )?;
     }
+    crate::property_categories::seed(conn, locale)?;
     Ok(())
 }
 

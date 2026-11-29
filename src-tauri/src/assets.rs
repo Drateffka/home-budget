@@ -992,7 +992,8 @@ mod tests {
     }
 
     fn category_of(conn: &Connection, kind: &str, class: Option<&str>, name: &str) -> i64 {
-        conn.execute("INSERT INTO categories (kind, expense_class, name) VALUES (?1, ?2, ?3)", params![kind, class, name]).unwrap();
+        let scope = if kind == "expense" { "property" } else { "general" };
+        conn.execute("INSERT INTO categories (kind, expense_class, name, scope) VALUES (?1, ?2, ?3, ?4)", params![kind, class, name, scope]).unwrap();
         conn.last_insert_rowid()
     }
 

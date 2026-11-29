@@ -205,7 +205,7 @@ fn validate(conn: &Connection, id: Option<i64>, input: &BillScheduleInput, activ
         None => None,
     };
     let category: Option<(String, Option<String>, bool)> = conn
-        .query_row("SELECT kind, expense_class, archived_at IS NOT NULL FROM categories WHERE id = ?1", params![input.category_id], |r| {
+        .query_row("SELECT kind, expense_class, archived_at IS NOT NULL FROM categories WHERE id = ?1 AND scope = 'property'", params![input.category_id], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })
         .optional()
@@ -881,7 +881,13 @@ mod tests {
     }
 
     fn category(conn: &Connection, kind: &str, class: Option<&str>, name: &str) -> i64 {
-        conn.execute("INSERT INTO categories (kind, expense_class, name) VALUES (?1, ?2, ?3)", params![kind, class, name]).unwrap();
+        let scope = if kind == "expense" { "property" } else { "general" };
+        conn.execute("INSERT INTO categories (kind, expense_class, name, scope) VALUES (?1, ?2, ?3, ?4)", params![kind, class, name, scope]).unwrap();
+        conn.last_insert_rowid()
+    }
+
+    fn old_category(conn: &Connection, name: &str) -> i64 {
+        conn.execute("INSERT INTO categories (kind, expense_class, name) VALUES ('expense', 'operating', ?1)", params![name]).unwrap();
         conn.last_insert_rowid()
     }
 
@@ -974,11 +980,15 @@ mod tests {
         let rent = category(&conn, "income", None, "Rent");
         let old = category(&conn, "expense", Some("operating"), "Old");
         conn.execute("UPDATE categories SET archived_at = datetime('now') WHERE id = ?1", params![old]).unwrap();
+        conn.execute("INSERT INTO categories (kind, expense_class, name) VALUES ('expense', 'operating', 'General gas')", []).unwrap();
+        let general = conn.last_insert_rowid();
+        conn.execute("INSERT INTO categories (kind, name, scope) VALUES ('expense', 'Properties', 'property_group')", []).unwrap();
+        let group = conn.last_insert_rowid();
         let check = |input: BillScheduleInput| write_schedule(&conn, None, &input).unwrap_err();
         assert_eq!(check(bill(999, gas)), "not_found");
         assert_eq!(check(bill(car, gas)), "bill_asset_invalid");
         assert_eq!(check(bill(gold, gas)), "bill_asset_invalid");
-        for category_id in [roof, rent, old, 999] {
+        for category_id in [roof, rent, old, general, group, 999] {
             assert_eq!(check(bill(flat, category_id)), "bill_category_invalid", "{category_id}");
         }
         assert_eq!(check(BillScheduleInput { frequency: "weekly".into(), ..bill(flat, gas) }), "invalid_frequency");
@@ -1619,7 +1629,7 @@ mod tests {
         conn.execute_batch(include_str!("../migrations/0003_profile_photo.sql")).unwrap();
         conn.execute_batch("PRAGMA user_version = 3; INSERT INTO currencies (code, name, is_base) VALUES ('PLN', 'zloty', 1);").unwrap();
         let flat = asset(&conn, "Flat", "real_estate", "rental");
-        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let gas = old_category(&conn, "Gas");
         conn.execute(
             "INSERT INTO bill_schedules (asset_id, category_id, frequency, due_day, expected_amount, grace_days, active_from) VALUES (?1, ?2, 'monthly', 10, NULL, 7, '2026-01-01')",
             params![flat, gas],
@@ -1886,9 +1896,14 @@ mod tests {
         }
         conn.execute_batch("PRAGMA user_version = 5; INSERT INTO currencies (code, name, is_base) VALUES ('PLN', 'zloty', 1);").unwrap();
         let flat = asset(&conn, "Flat", "real_estate", "rental");
-        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let gas = old_category(&conn, "Gas");
         let pln = account(&conn, "PLN");
-        let id = schedule(&conn, bill(flat, gas));
+        conn.execute(
+            "INSERT INTO bill_schedules (asset_id, category_id, frequency, due_day, expected_amount, grace_days, active_from) VALUES (?1, ?2, 'monthly', 10, 54000, 7, '2026-01')",
+            params![flat, gas],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
         set_skip(&conn, id, "2026-09", true).unwrap();
         let payment = spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
         db::migrate(&conn).unwrap();

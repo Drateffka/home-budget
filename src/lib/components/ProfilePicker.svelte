@@ -12,7 +12,7 @@
   import Logo from './Logo.svelte';
 
   let adding = $state<{ name: string; avatar: AvatarKey; photo: string | null; locale: Locale } | null>(null);
-  let error = $state('');
+  let error = $state(app.pickerError);
   let busy = $state(false);
   let nameInput = $state<HTMLInputElement | null>(null);
   let menuFor = $state<string | null>(null);
@@ -26,6 +26,7 @@
     if (busy) return;
     busy = true;
     error = '';
+    app.pickerError = '';
     try {
       await openProfile(id);
       goto('/');

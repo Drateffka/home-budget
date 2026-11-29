@@ -109,7 +109,37 @@
     return schedules.filter((s) => s.active_to === null && lines.some((l) => l.categoryId === s.category_id && l.assetId === s.asset_id));
   });
 
-  const kindCategories = $derived(categories.filter((c) => c.kind === kind && !c.archived));
+  function scopeFor(lineAssetId: number | null) {
+    return kind === 'expense' && lineAssetId !== null ? 'property' : 'general';
+  }
+
+  function categoriesFor(lineAssetId: number | null) {
+    const scope = scopeFor(lineAssetId);
+    return categories.filter((c) => c.kind === kind && !c.archived && c.scope === scope);
+  }
+
+  function fitsAsset(lineCategoryId: number | null, lineAssetId: number | null) {
+    const category = categories.find((c) => c.id === lineCategoryId);
+    return !category || category.scope === scopeFor(lineAssetId);
+  }
+
+  async function onAssetChange() {
+    assetTouched = true;
+    if (fitsAsset(categoryId, assetId)) return;
+    categoryId = null;
+    await tick();
+    dialog?.querySelector<HTMLElement>('.chips .chip, .chips select')?.focus();
+  }
+
+  async function onLineAssetChange(index: number) {
+    const line = splitLines[index];
+    if (!line || fitsAsset(line.categoryId, line.assetId)) return;
+    line.categoryId = null;
+    await tick();
+    dialog?.querySelectorAll<HTMLSelectElement>('.split-row select:first-child')[index]?.focus();
+  }
+
+  const kindCategories = $derived(categoriesFor(assetId));
   const frequent = $derived([...kindCategories].sort((a, b) => b.usage - a.usage || a.sort_order - b.sort_order).slice(0, 8));
   const others = $derived(kindCategories.filter((c) => !frequent.some((f) => f.id === c.id)));
   const fromAccount = $derived(accounts.find((a) => a.id === accountId));
@@ -179,8 +209,8 @@
   function applySuggestion(s: Suggestion) {
     description = s.description;
     if (s.kind !== kind) kind = s.kind;
-    categoryId = s.category_id;
     if (!assetTouched) assetId = propertiesOn && assetOptions.some((a) => a.id === s.asset_id && !a.archived) ? s.asset_id : null;
+    categoryId = categoriesFor(assetId).some((c) => c.id === s.category_id) ? s.category_id : null;
     accountId = s.account_id;
     if (!amountText) amountText = amountInput(s.amount);
     suggestions = [];
@@ -371,10 +401,10 @@
             <div class="split-row" class:with-asset={showAssets}>
               <select class="input" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
                 <option value={null}>–</option>
-                {#each kindCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
+                {#each categoriesFor(line.assetId) as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
               </select>
               {#if showAssets}
-                <select class="input" aria-label={t('tx.line_asset', { n: i + 1 })} bind:value={line.assetId}>
+                <select class="input" aria-label={t('tx.line_asset', { n: i + 1 })} bind:value={line.assetId} onchange={() => onLineAssetChange(i)}>
                   <option value={null}>{t('tx.asset_none')}</option>
                   {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
                 </select>
@@ -423,7 +453,7 @@
         {#if showAssets}
           <label class="field">
             {t('tx.asset')}
-            <select class="input" bind:value={assetId} onchange={() => (assetTouched = true)}>
+            <select class="input" bind:value={assetId} onchange={onAssetChange}>
               <option value={null}>{t('tx.asset_none')}</option>
               {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
             </select>

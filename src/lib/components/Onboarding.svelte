@@ -41,7 +41,7 @@
     3: 'onboarding.accounts_title',
     4: 'onboarding.categories_title',
   };
-  const expenses = $derived(categories.filter((c) => c.kind === 'expense' && !c.archived));
+  const expenses = $derived(categories.filter((c) => c.kind === 'expense' && c.scope === 'general' && !c.archived));
   const incomes = $derived(categories.filter((c) => c.kind === 'income' && !c.archived));
 
   api.listCurrencies().then(async (list) => {

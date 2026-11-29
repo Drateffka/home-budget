@@ -6,6 +6,7 @@
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from '$lib/components/Icon.svelte';
+  import CategoryEditor from '$lib/components/CategoryEditor.svelte';
   import PropertyTypes from '$lib/components/PropertyTypes.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
   import { toast } from '$lib/toast.svelte';
@@ -20,6 +21,9 @@
   let typesOpen = $state(false);
   let typesOpener: HTMLElement | null = null;
   let typesDialog: HTMLDivElement | undefined = $state();
+  let costCategoriesOpen = $state(false);
+  let costCategoriesOpener: HTMLElement | null = null;
+  let costCategoriesDialog: HTMLDivElement | undefined = $state();
   let loaded = $state(false);
   let figures = $state<PropertyMonth | null>(null);
   let editor = $state<{ id: number | null; form: AssetInput; priceText: string; dateText: string } | null>(null);
@@ -295,6 +299,19 @@
     typesOpener = null;
   }
 
+  async function openCostCategories() {
+    costCategoriesOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    costCategoriesOpen = true;
+    await tick();
+    costCategoriesDialog?.focus();
+  }
+
+  function closeCostCategories() {
+    costCategoriesOpen = false;
+    costCategoriesOpener?.focus();
+    costCategoriesOpener = null;
+  }
+
   function typeLine(asset: Asset, disposed: boolean) {
     return [asset.property_type_name, disposed ? t(`properties.role.${asset.role}`) : null, asset.notes || null].filter(Boolean).join(' · ');
   }
@@ -304,6 +321,9 @@
     if (typesOpen) {
       event.preventDefault();
       closeTypes();
+    } else if (costCategoriesOpen) {
+      event.preventDefault();
+      closeCostCategories();
     } else if (editor) {
       event.preventDefault();
       closeEditor();
@@ -324,6 +344,7 @@
     </div>
     {#if enabled}
       <div class="tools">
+        <button class="btn" type="button" onclick={openCostCategories}>{t('property_categories.open')}</button>
         <button class="btn" type="button" onclick={openTypes}>{t('property_types.title')}</button>
         <button class="btn primary" type="button" onclick={() => openEditor(null)}><Icon name="plus" size={18} stroke={2} />{t('properties.new')}</button>
       </div>
@@ -476,6 +497,18 @@
       <PropertyTypes />
       <div class="types-actions">
         <button class="btn" type="button" onclick={closeTypes}>{t('common.close')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if costCategoriesOpen}
+  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeCostCategories()}>
+    <Toasts docked />
+    <div class="dialog wide" role="dialog" aria-modal="true" aria-label={t('property_categories.title')} tabindex="-1" bind:this={costCategoriesDialog}>
+      <CategoryEditor scope="property" />
+      <div class="types-actions">
+        <button class="btn" type="button" onclick={closeCostCategories}>{t('common.close')}</button>
       </div>
     </div>
   </div>
@@ -879,6 +912,10 @@
     border: 1px solid var(--line);
     border-radius: var(--radius);
     padding: 24px;
+  }
+
+  .dialog.wide {
+    width: 760px;
   }
 
   form {

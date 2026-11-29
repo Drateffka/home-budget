@@ -594,7 +594,7 @@
   "property.bill_new": "Oczekuj tego rachunku",
   "property.bill_edit": "Zmień rachunek",
   "property.bill_category": "Kategoria",
-  "property.bill_no_categories": "Brak kategorii wydatków operacyjnych. Dodaj ją w Ustawieniach, w części Finanse.",
+  "property.bill_no_categories": "Brak operacyjnych kategorii nieruchomości. Dodaj ją przyciskiem „Kategorie kosztów” na stronie Nieruchomości albo w Ustawieniach, w części Finanse.",
   "property.bill_frequency": "Jak często",
   "property.bill_frequency.monthly": "co miesiąc",
   "property.bill_frequency.bimonthly": "co 2 miesiące",
@@ -749,5 +749,17 @@
   "error.disposal_in_future": "Data nie może być z przyszłości.",
   "error.invalid_sale_price": "Podaj cenę sprzedaży (0 lub więcej).",
   "error.account_archived": "To konto jest zarchiwizowane. Wybierz inne.",
-  "error.sale_transaction_locked": "To jest sprzedaż nieruchomości. Aby ją zmienić, cofnij sprzedaż na liście nieruchomości."
+  "error.sale_transaction_locked": "To jest sprzedaż nieruchomości. Aby ją zmienić, cofnij sprzedaż na liście nieruchomości.",
+  "property_categories.title": "Kategorie nieruchomości",
+  "property_categories.open": "Kategorie kosztów",
+  "property_categories.group_note": "jeden wiersz w budżecie i na pulpicie",
+  "property_categories.hint": "Tę listę widzisz w szybkim dodawaniu po wybraniu nieruchomości i w oczekiwanych rachunkach (tylko kategorie operacyjne). Te koszty liczą się do wydatków, a w budżecie i na pulpicie tworzą jeden wiersz. Scalać można tylko kategorie z tej listy.",
+  "error.invalid_category": "Tej kategorii nie można tu użyć.",
+  "error.property_category_required": "Wydatek na nieruchomość wymaga kategorii z listy kategorii nieruchomości.",
+  "error.property_required": "Kategoria nieruchomości wymaga wybranej nieruchomości.",
+  "error.merge_scope_mismatch": "Scalać można tylko kategorie z tej samej listy.",
+  "error.category_group_locked": "Wiersza zbiorczego nieruchomości nie można archiwizować ani usunąć, możesz tylko zmienić jego nazwę.",
+  "error.migration_failed": "Nie udało się zaktualizować danych profilu ({detail}). Nic nie zostało zmienione. Kopia sprzed aktualizacji: {backup}",
+  "error.migration_failed_no_backup": "Nie udało się zaktualizować danych profilu ({detail}). Nic nie zostało zmienione.",
+  "error.migration_backup_failed": "Nie udało się zapisać kopii przed aktualizacją danych ({detail}). Profil nie został otwarty ani zmieniony."
 }

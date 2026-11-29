@@ -1,4 +1,5 @@
 use crate::db;
+use crate::property_categories;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -573,6 +574,7 @@ pub struct Category {
     name: String,
     parent_id: Option<i64>,
     sort_order: i64,
+    scope: String,
     archived: bool,
     usage: i64,
     plans: i64,
@@ -590,11 +592,11 @@ pub fn list_categories(state: State<Db>) -> Res<Vec<Category>> {
 
 fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Category>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.archived_at IS NOT NULL,
+        "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.scope, c.archived_at IS NOT NULL,
                 (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id),
                 (SELECT COUNT(*) FROM budgets b WHERE b.category_id = c.id), {RULES_USING_CATEGORY},
                 (SELECT COUNT(*) FROM bill_schedules s WHERE s.category_id = c.id)
-         FROM categories c ORDER BY c.kind, c.archived_at IS NOT NULL, c.sort_order, c.name"
+         FROM categories c ORDER BY c.scope, c.kind, c.archived_at IS NOT NULL, c.sort_order, c.name"
     ))?;
     let rows = stmt.query_map([], |r| {
         Ok(Category {
@@ -604,55 +606,78 @@ fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Category>> {
             name: r.get(3)?,
             parent_id: r.get(4)?,
             sort_order: r.get(5)?,
-            archived: r.get(6)?,
-            usage: r.get(7)?,
-            plans: r.get(8)?,
-            rules: r.get(9)?,
-            bills: r.get(10)?,
+            scope: r.get(6)?,
+            archived: r.get(7)?,
+            usage: r.get(8)?,
+            plans: r.get(9)?,
+            rules: r.get(10)?,
+            bills: r.get(11)?,
         })
     })?;
     rows.collect()
 }
 
 #[tauri::command]
-pub fn create_category(state: State<Db>, kind: String, name: String, expense_class: Option<String>) -> Res<i64> {
+pub fn create_category(state: State<Db>, kind: String, name: String, expense_class: Option<String>, scope: Option<String>) -> Res<i64> {
+    with_conn(&state, |conn| insert_category(conn, &kind, &name, expense_class, scope.as_deref().unwrap_or("general")))
+}
+
+pub(crate) fn insert_category(conn: &Connection, kind: &str, name: &str, expense_class: Option<String>, scope: &str) -> Res<i64> {
     if name.trim().is_empty() {
         return Err("name_required".into());
     }
+    if !["general", "property"].contains(&scope) || (scope == "property" && kind != "expense") || !["income", "expense"].contains(&kind) {
+        return Err("invalid_category".into());
+    }
     let class = if kind == "expense" { Some(expense_class.unwrap_or_else(|| "operating".into())) } else { None };
-    with_db(&state, |conn| {
-        conn.execute(
-            "INSERT INTO categories (kind, expense_class, name, sort_order)
-             VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE kind = ?1))",
-            params![kind, class, name.trim()],
-        )?;
-        Ok(conn.last_insert_rowid())
-    })
+    conn.execute(
+        "INSERT INTO categories (kind, expense_class, name, scope, sort_order)
+         VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE kind = ?1 AND scope = ?4))",
+        params![kind, class, name.trim(), scope],
+    )
+    .map_err(err)?;
+    Ok(conn.last_insert_rowid())
+}
+
+fn category_scope(conn: &Connection, id: i64) -> Res<String> {
+    conn.query_row("SELECT scope FROM categories WHERE id = ?1", params![id], |r| r.get(0)).optional().map_err(err)?.ok_or_else(|| "not_found".into())
 }
 
 #[tauri::command]
 pub fn update_category(state: State<Db>, id: i64, name: String, expense_class: Option<String>) -> Res<()> {
+    with_conn(&state, |conn| change_category(conn, id, &name, expense_class))
+}
+
+pub(crate) fn change_category(conn: &Connection, id: i64, name: &str, expense_class: Option<String>) -> Res<()> {
     if name.trim().is_empty() {
         return Err("name_required".into());
     }
-    with_db(&state, |conn| {
-        conn.execute(
-            "UPDATE categories SET name = ?2, expense_class = CASE WHEN kind = 'expense' THEN COALESCE(?3, expense_class) ELSE NULL END WHERE id = ?1",
-            params![id, name.trim(), expense_class],
-        )?;
-        Ok(())
-    })
+    category_scope(conn, id)?;
+    conn.execute(
+        "UPDATE categories SET name = ?2,
+                expense_class = CASE WHEN scope = 'property_group' OR kind <> 'expense' THEN NULL ELSE COALESCE(?3, expense_class) END
+         WHERE id = ?1",
+        params![id, name.trim(), expense_class],
+    )
+    .map_err(err)?;
+    Ok(())
 }
 
 #[tauri::command]
 pub fn set_category_archived(state: State<Db>, id: i64, archived: bool) -> Res<()> {
-    with_db(&state, |conn| {
-        conn.execute(
-            "UPDATE categories SET archived_at = CASE WHEN ?2 THEN datetime('now') ELSE NULL END WHERE id = ?1",
-            params![id, archived],
-        )?;
-        Ok(())
-    })
+    with_conn(&state, |conn| archive_category(conn, id, archived))
+}
+
+pub(crate) fn archive_category(conn: &Connection, id: i64, archived: bool) -> Res<()> {
+    if category_scope(conn, id)? == "property_group" {
+        return Err("category_group_locked".into());
+    }
+    conn.execute(
+        "UPDATE categories SET archived_at = CASE WHEN ?2 THEN datetime('now') ELSE NULL END WHERE id = ?1",
+        params![id, archived],
+    )
+    .map_err(err)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -674,6 +699,9 @@ pub(crate) fn remove_category(conn: &mut Connection, id: i64) -> Res<Deleted> {
         .optional()
         .map_err(err)?
         .ok_or("not_found")?;
+    if category_scope(conn, id)? == "property_group" {
+        return Err("category_group_locked".into());
+    }
     if used > 0 {
         return Err("category_in_use".into());
     }
@@ -692,6 +720,10 @@ const MERGE_BILL_CONFLICT: &str = "SELECT EXISTS (SELECT 1 FROM bill_schedules s
        AND (s.active_to IS NULL OR s.active_to >= t.active_from) AND (t.active_to IS NULL OR t.active_to >= s.active_from))";
 
 pub(crate) fn merge(conn: &mut Connection, from_id: i64, into_id: i64) -> Res<()> {
+    let (from_scope, into_scope) = (category_scope(conn, from_id)?, category_scope(conn, into_id)?);
+    if from_scope != into_scope || from_scope == "property_group" || from_id == into_id {
+        return Err("merge_scope_mismatch".into());
+    }
     let conflict: bool = conn.query_row(MERGE_BILL_CONFLICT, params![from_id, into_id], |r| r.get(0)).map_err(err)?;
     if conflict {
         return Err("merge_bill_conflict".into());
@@ -1046,12 +1078,40 @@ fn ensure_not_sale(conn: &Connection, id: i64) -> Res<()> {
     if sale { Err("sale_transaction_locked".into()) } else { Ok(()) }
 }
 
+pub(crate) fn ensure_category_scopes(conn: &Connection, input: &TransactionInput) -> Res<()> {
+    if input.kind == "transfer" {
+        return Ok(());
+    }
+    for line in &input.lines {
+        let Some(category_id) = line.category_id else { continue };
+        let scope: Option<String> =
+            conn.query_row("SELECT scope FROM categories WHERE id = ?1", params![category_id], |r| r.get(0)).optional().map_err(err)?;
+        let Some(scope) = scope else { continue };
+        if scope == "property_group" {
+            return Err("invalid_category".into());
+        }
+        let property = match line.asset_id {
+            Some(asset_id) => property_categories::is_property(conn, asset_id).map_err(err)?,
+            None => false,
+        };
+        if input.kind == "expense" && property && scope != "property" {
+            return Err("property_category_required".into());
+        }
+        if scope == "property" && !property {
+            return Err("property_required".into());
+        }
+    }
+    Ok(())
+}
+
 pub fn save_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
     if let Some(id) = id {
         ensure_not_sale(conn, id)?;
     }
     ensure_assets_assignable(conn, id, input)?;
     ensure_value_increases_allowed(conn, input)?;
+    validate_transaction(conn, input)?;
+    ensure_category_scopes(conn, input)?;
     write_transaction(conn, id, input)
 }
 
@@ -1258,10 +1318,13 @@ pub fn category_months(state: State<Db>, from_month: String, to_month: String, a
 
 fn query_category_months(conn: &Connection, from_month: &str, to_month: &str, asset_id: Option<i64>) -> rusqlite::Result<Vec<CategoryMonth>> {
     let mut stmt = conn.prepare(
-        "SELECT v.category_id, c.name, c.kind, v.month, SUM(v.base_amount)
-         FROM line_values v JOIN categories c ON c.id = v.category_id
+        "SELECT c.id, c.name, c.kind, v.month, SUM(v.base_amount)
+         FROM line_values v
+         JOIN categories c ON c.id = CASE WHEN ?3 IS NULL AND v.category_scope = 'property'
+                                          THEN COALESCE((SELECT g.id FROM categories g WHERE g.scope = 'property_group' ORDER BY g.id LIMIT 1), v.category_id)
+                                          ELSE v.category_id END
          WHERE v.month BETWEEN ?1 AND ?2 AND (?3 IS NULL OR v.asset_id = ?3)
-         GROUP BY v.category_id, v.month ORDER BY c.kind, c.sort_order, v.month",
+         GROUP BY c.id, v.month ORDER BY c.kind, c.sort_order, v.month",
     )?;
     let rows = stmt.query_map(params![from_month, to_month, asset_id], |r| {
         Ok(CategoryMonth { category_id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, month: r.get(3)?, total: r.get(4)? })
@@ -1274,6 +1337,7 @@ pub struct BudgetRow {
     category_id: i64,
     name: String,
     kind: String,
+    scope: String,
     planned: Option<i64>,
     actual: i64,
     previous_actual: i64,
@@ -1282,46 +1346,61 @@ pub struct BudgetRow {
 
 #[tauri::command]
 pub fn budget(state: State<Db>, month: String) -> Res<Vec<BudgetRow>> {
-    let previous = shift_month(&month, -1);
-    let six_ago = shift_month(&month, -6);
-    with_db(&state, |conn| {
-        let mut stmt = conn.prepare(
-            "SELECT c.id, c.name, c.kind,
-                    (SELECT planned FROM budgets b WHERE b.month = ?1 AND b.category_id = c.id),
-                    COALESCE((SELECT SUM(base_amount) FROM line_values v WHERE v.category_id = c.id AND v.month = ?1), 0),
-                    COALESCE((SELECT SUM(base_amount) FROM line_values v WHERE v.category_id = c.id AND v.month = ?2), 0),
-                    COALESCE((SELECT SUM(base_amount) / NULLIF(COUNT(DISTINCT month), 0) FROM line_values v
-                              WHERE v.category_id = c.id AND v.month BETWEEN ?3 AND ?2), 0)
-             FROM categories c WHERE c.archived_at IS NULL ORDER BY c.kind DESC, c.sort_order, c.name",
-        )?;
-        let rows = stmt.query_map(params![month, previous, six_ago], |r| {
-            Ok(BudgetRow {
-                category_id: r.get(0)?,
-                name: r.get(1)?,
-                kind: r.get(2)?,
-                planned: r.get(3)?,
-                actual: r.get(4)?,
-                previous_actual: r.get(5)?,
-                average: r.get(6)?,
-            })
-        })?;
-        rows.collect()
-    })
+    with_db(&state, |conn| budget_rows(conn, &month))
+}
+
+fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Vec<BudgetRow>> {
+    let previous = shift_month(month, -1);
+    let six_ago = shift_month(month, -6);
+    let with_properties = properties_on(conn)?;
+    let mut stmt = conn.prepare(
+        "WITH matched AS (
+             SELECT c.id AS category_id, v.month, v.base_amount
+             FROM categories c JOIN line_values v
+               ON (c.scope = 'property_group' AND v.category_scope = 'property') OR (c.scope = 'general' AND v.category_id = c.id)
+         )
+         SELECT c.id, c.name, c.kind, c.scope,
+                (SELECT planned FROM budgets b WHERE b.month = ?1 AND b.category_id = c.id),
+                COALESCE((SELECT SUM(base_amount) FROM matched m WHERE m.category_id = c.id AND m.month = ?1), 0),
+                COALESCE((SELECT SUM(base_amount) FROM matched m WHERE m.category_id = c.id AND m.month = ?2), 0),
+                COALESCE((SELECT SUM(base_amount) / NULLIF(COUNT(DISTINCT month), 0) FROM matched m
+                          WHERE m.category_id = c.id AND m.month BETWEEN ?3 AND ?2), 0)
+         FROM categories c WHERE c.archived_at IS NULL AND c.scope <> 'property' ORDER BY c.kind DESC, c.sort_order, c.name",
+    )?;
+    let rows = stmt.query_map(params![month, previous, six_ago], |r| {
+        Ok(BudgetRow {
+            category_id: r.get(0)?,
+            name: r.get(1)?,
+            kind: r.get(2)?,
+            scope: r.get(3)?,
+            planned: r.get(4)?,
+            actual: r.get(5)?,
+            previous_actual: r.get(6)?,
+            average: r.get(7)?,
+        })
+    })?;
+    let mut list: Vec<BudgetRow> = rows.collect::<rusqlite::Result<_>>()?;
+    list.retain(|row| {
+        row.scope != "property_group" || with_properties || row.planned.is_some() || row.actual != 0 || row.previous_actual != 0 || row.average != 0
+    });
+    Ok(list)
 }
 
 #[tauri::command]
 pub fn set_budget(state: State<Db>, month: String, category_id: i64, planned: Option<i64>) -> Res<()> {
-    with_db(&state, |conn| {
-        let tx = conn.transaction()?;
-        tx.execute("DELETE FROM budgets WHERE month = ?1 AND category_id = ?2", params![month, category_id])?;
-        if let Some(value) = planned {
-            tx.execute(
-                "INSERT INTO budgets (month, category_id, planned) VALUES (?1, ?2, ?3)",
-                params![month, category_id, value],
-            )?;
-        }
-        tx.commit()
-    })
+    with_conn(&state, |conn| write_budget(conn, &month, category_id, planned))
+}
+
+fn write_budget(conn: &mut Connection, month: &str, category_id: i64, planned: Option<i64>) -> Res<()> {
+    if category_scope(conn, category_id)? == "property" {
+        return Err("invalid_category".into());
+    }
+    let tx = conn.transaction().map_err(err)?;
+    tx.execute("DELETE FROM budgets WHERE month = ?1 AND category_id = ?2", params![month, category_id]).map_err(err)?;
+    if let Some(value) = planned {
+        tx.execute("INSERT INTO budgets (month, category_id, planned) VALUES (?1, ?2, ?3)", params![month, category_id, value]).map_err(err)?;
+    }
+    tx.commit().map_err(err)
 }
 
 #[tauri::command]
@@ -1942,6 +2021,12 @@ mod tests {
         assert_eq!(log.position("anna", last).unwrap_err(), "undo_expired");
     }
 
+    const PROPERTY_TWIN: i64 = 1000;
+
+    fn on_property(category: i64, asset_id: Option<i64>) -> i64 {
+        if asset_id.is_some() { category + PROPERTY_TWIN } else { category }
+    }
+
     fn asset_expense(food: i64, description: &str, lines: Vec<(i64, Option<i64>)>) -> TransactionInput {
         TransactionInput {
             kind: "expense".into(),
@@ -1951,7 +2036,10 @@ mod tests {
             to_account_id: None,
             amount: lines.iter().map(|(amount, _)| amount).sum(),
             amount_to: None,
-            lines: lines.into_iter().map(|(amount, asset_id)| LineInput { amount, category_id: Some(food), asset_id, increases_asset_value: false }).collect(),
+            lines: lines
+                .into_iter()
+                .map(|(amount, asset_id)| LineInput { amount, category_id: Some(on_property(food, asset_id)), asset_id, increases_asset_value: false })
+                .collect(),
         }
     }
 
@@ -1963,7 +2051,9 @@ mod tests {
     fn setup_assets(conn: &Connection) {
         conn.execute_batch(
             "INSERT INTO assets (id, kind, role, name, currency) VALUES (1, 'real_estate', 'rental', 'Flat', 'PLN');
-             INSERT INTO assets (id, kind, role, name, currency, archived_at) VALUES (2, 'real_estate', 'own_use', 'Old house', 'PLN', '2026-01-15 10:00:00');",
+             INSERT INTO assets (id, kind, role, name, currency, archived_at) VALUES (2, 'real_estate', 'own_use', 'Old house', 'PLN', '2026-01-15 10:00:00');
+             INSERT INTO categories (id, kind, expense_class, name, scope)
+             SELECT id + 1000, kind, expense_class, name, 'property' FROM categories WHERE scope = 'general' AND kind = 'expense';",
         )
         .unwrap();
     }
@@ -2113,11 +2203,17 @@ mod tests {
         assert_eq!((garage.income, garage.operating_expenses, garage.capital_expenses), (0, 300, 0));
         let months = query_category_months(&conn, "2026-01", "2026-12", Some(1)).unwrap();
         let cell = |cat: i64, month: &str| months.iter().find(|m| m.category_id == cat && m.month == month).map(|m| m.total);
-        assert_eq!(cell(food, "2026-02"), Some(5600));
-        assert_eq!(cell(food, "2026-03"), Some(700));
+        assert_eq!(cell(food + PROPERTY_TWIN, "2026-02"), Some(5600));
+        assert_eq!(cell(food + PROPERTY_TWIN, "2026-03"), Some(700));
         assert_eq!(cell(salary, "2026-02"), Some(200000));
+        assert_eq!(cell(food, "2026-02"), None);
         let all = query_category_months(&conn, "2026-01", "2026-12", None).unwrap();
-        assert_eq!(all.iter().find(|m| m.category_id == food && m.month == "2026-02").map(|m| m.total), Some(10800));
+        let group = category(&conn, "Nieruchomości");
+        let total = |cat: i64, month: &str| all.iter().find(|m| m.category_id == cat && m.month == month).map(|m| m.total);
+        assert_eq!(total(food, "2026-02"), Some(400 + 2500 + 2000));
+        assert_eq!(total(group, "2026-02"), Some(1000 + 600 + 300 + 50000 + 4000));
+        assert_eq!(total(group, "2026-03"), Some(700));
+        assert_eq!(total(food + PROPERTY_TWIN, "2026-02"), None);
     }
 
     #[test]
@@ -2261,5 +2357,129 @@ mod tests {
         assert!(!currency(&conn, "AED").unwrap().nbp);
         conn.execute("INSERT INTO exchange_rates (currency, date, rate, source) VALUES ('AED', '2026-11-28', 1.1, 'nbp')", []).unwrap();
         assert!(currency(&conn, "AED").unwrap().nbp);
+    }
+
+    fn property_setup() -> Connection {
+        let conn = setup();
+        conn.execute_batch(
+            "INSERT INTO assets (id, kind, role, name, currency) VALUES (1, 'real_estate', 'rental', 'Flat', 'PLN'), (2, 'real_estate', 'own_use', 'Home', 'PLN'),
+                 (3, 'vehicle', 'vehicle', 'Car', 'PLN');",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn lines_expense(kind: &str, date: &str, lines: Vec<(i64, i64, Option<i64>, bool)>) -> TransactionInput {
+        TransactionInput {
+            kind: kind.into(),
+            date: date.into(),
+            description: String::new(),
+            account_id: 1,
+            to_account_id: None,
+            amount: lines.iter().map(|l| l.0).sum(),
+            amount_to: None,
+            lines: lines
+                .into_iter()
+                .map(|(amount, category, asset_id, increases)| LineInput { amount, category_id: Some(category), asset_id, increases_asset_value: increases })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn each_line_must_use_the_list_of_its_property() {
+        let mut conn = property_setup();
+        let food = category(&conn, "Jedzenie");
+        let power = category(&conn, "Prąd");
+        let group = category(&conn, "Nieruchomości");
+        let salary = category(&conn, "Wynagrodzenie");
+        let mut check = |kind: &str, lines: Vec<(i64, i64, Option<i64>, bool)>| save_transaction(&mut conn, None, &lines_expense(kind, "2026-02-10", lines));
+        assert_eq!(check("expense", vec![(1000, food, Some(1), false)]).unwrap_err(), "property_category_required");
+        assert_eq!(check("expense", vec![(1000, power, None, false)]).unwrap_err(), "property_required");
+        assert_eq!(check("expense", vec![(1000, power, Some(3), false)]).unwrap_err(), "property_required");
+        assert_eq!(check("expense", vec![(1000, group, Some(1), false)]).unwrap_err(), "invalid_category");
+        assert_eq!(check("expense", vec![(500, power, Some(1), false), (500, food, Some(2), false)]).unwrap_err(), "property_category_required");
+        assert!(check("expense", vec![(500, power, Some(1), false), (300, power, Some(2), false), (200, food, None, false)]).is_ok());
+        assert!(check("expense", vec![(1000, food, Some(3), false)]).is_ok());
+        assert!(check("income", vec![(1000, salary, Some(1), false)]).is_ok());
+    }
+
+    #[test]
+    fn the_value_increase_works_with_a_capital_property_category() {
+        let mut conn = property_setup();
+        let repairs = category(&conn, "Remonty");
+        let power = category(&conn, "Prąd");
+        let irregular = category(&conn, "Nieregularne");
+        let save = |conn: &mut Connection, lines| save_transaction(conn, None, &lines_expense("expense", "2026-02-10", lines));
+        assert!(save(&mut conn, vec![(1000, repairs, Some(1), true)]).is_ok());
+        assert_eq!(save(&mut conn, vec![(1000, power, Some(1), true)]).unwrap_err(), "value_increase_not_allowed");
+        assert_eq!(save(&mut conn, vec![(1000, repairs, Some(2), true)]).unwrap_err(), "value_increase_not_allowed");
+        assert_eq!(save(&mut conn, vec![(1000, irregular, Some(1), true)]).unwrap_err(), "property_category_required");
+    }
+
+    #[test]
+    fn the_budget_shows_one_properties_row_with_one_plan() {
+        let mut conn = property_setup();
+        let food = category(&conn, "Jedzenie");
+        let power = category(&conn, "Prąd");
+        let repairs = category(&conn, "Remonty");
+        let group = category(&conn, "Nieruchomości");
+        save_transaction(&mut conn, None, &lines_expense("expense", "2026-02-10", vec![(1000, power, Some(1), false), (4000, repairs, Some(2), false), (700, food, None, false)])).unwrap();
+        save_transaction(&mut conn, None, &lines_expense("expense", "2026-01-10", vec![(2000, power, Some(1), false)])).unwrap();
+        let without_module = budget_rows(&conn, "2026-02").unwrap();
+        assert!(without_module.iter().any(|r| r.category_id == group));
+        assert!(!without_module.iter().any(|r| r.category_id == power || r.category_id == repairs));
+        assert_eq!(write_budget(&mut conn, "2026-02", power, Some(100)).unwrap_err(), "invalid_category");
+        write_budget(&mut conn, "2026-02", group, Some(9000)).unwrap();
+        let rows = budget_rows(&conn, "2026-02").unwrap();
+        let properties = rows.iter().find(|r| r.category_id == group).unwrap();
+        assert_eq!((properties.scope.as_str(), properties.planned, properties.actual, properties.previous_actual), ("property_group", Some(9000), 5000, 2000));
+        assert_eq!(properties.average, 2000);
+        assert_eq!(rows.iter().find(|r| r.category_id == food).unwrap().actual, 700);
+        let month = summary(&conn, "2026-02", None).unwrap();
+        assert_eq!((month.operating_expenses, month.capital_expenses, month.planned_expenses), (1700, 4000, 9000));
+    }
+
+    #[test]
+    fn an_empty_properties_row_shows_only_with_the_module_on() {
+        let conn = property_setup();
+        let group = category(&conn, "Nieruchomości");
+        assert!(!budget_rows(&conn, "2026-02").unwrap().iter().any(|r| r.category_id == group));
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('module_properties', '1')", []).unwrap();
+        assert!(budget_rows(&conn, "2026-02").unwrap().iter().any(|r| r.category_id == group));
+    }
+
+    #[test]
+    fn categories_merge_only_within_their_list_and_the_group_row_is_locked() {
+        let mut conn = property_setup();
+        let food = category(&conn, "Jedzenie");
+        let power = category(&conn, "Prąd");
+        let gas = category(&conn, "Gaz");
+        let group = category(&conn, "Nieruchomości");
+        assert_eq!(merge(&mut conn, food, power).unwrap_err(), "merge_scope_mismatch");
+        assert_eq!(merge(&mut conn, power, food).unwrap_err(), "merge_scope_mismatch");
+        assert_eq!(merge(&mut conn, power, group).unwrap_err(), "merge_scope_mismatch");
+        assert_eq!(merge(&mut conn, power, power).unwrap_err(), "merge_scope_mismatch");
+        save_transaction(&mut conn, None, &lines_expense("expense", "2026-02-10", vec![(1000, gas, Some(1), false)])).unwrap();
+        merge(&mut conn, gas, power).unwrap();
+        let moved: i64 = conn.query_row("SELECT category_id FROM transaction_lines", [], |r| r.get(0)).unwrap();
+        assert_eq!(moved, power);
+        assert_eq!(remove_category(&mut conn, group).unwrap_err(), "category_group_locked");
+        assert_eq!(archive_category(&conn, group, true).unwrap_err(), "category_group_locked");
+        change_category(&conn, group, "Mieszkania", Some("capital".into())).unwrap();
+        let (name, class): (String, Option<String>) =
+            conn.query_row("SELECT name, expense_class FROM categories WHERE id = ?1", params![group], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((name.as_str(), class), ("Mieszkania", None));
+    }
+
+    #[test]
+    fn property_categories_are_created_as_expenses_in_their_own_list() {
+        let conn = property_setup();
+        let id = insert_category(&conn, "expense", " Ochrona ", Some("operating".into()), "property").unwrap();
+        let (scope, sort): (String, i64) = conn.query_row("SELECT scope, sort_order FROM categories WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((scope.as_str(), sort), ("property", 10));
+        assert_eq!(insert_category(&conn, "income", "Najem", None, "property").unwrap_err(), "invalid_category");
+        assert_eq!(insert_category(&conn, "expense", "Grupa", None, "property_group").unwrap_err(), "invalid_category");
+        let listed = query_categories(&conn).unwrap();
+        assert_eq!(listed.iter().filter(|c| c.scope == "property").count(), 11);
     }
 }

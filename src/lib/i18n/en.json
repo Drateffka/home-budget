@@ -594,7 +594,7 @@
   "property.bill_new": "Expect this bill",
   "property.bill_edit": "Edit bill",
   "property.bill_category": "Category",
-  "property.bill_no_categories": "There are no operating expense categories. Add one in Settings, under Finances.",
+  "property.bill_no_categories": "There are no operating property categories. Add one with “Cost categories” on the Properties page or in Settings, under Finances.",
   "property.bill_frequency": "How often",
   "property.bill_frequency.monthly": "monthly",
   "property.bill_frequency.bimonthly": "every 2 months",
@@ -749,5 +749,17 @@
   "error.disposal_in_future": "The date cannot be in the future.",
   "error.invalid_sale_price": "Enter the sale price (0 or more).",
   "error.account_archived": "This account is archived. Choose another one.",
-  "error.sale_transaction_locked": "This is a property sale. To change it, undo the sale in the list of properties."
+  "error.sale_transaction_locked": "This is a property sale. To change it, undo the sale in the list of properties.",
+  "property_categories.title": "Property categories",
+  "property_categories.open": "Cost categories",
+  "property_categories.group_note": "one line in the budget and on the dashboard",
+  "property_categories.hint": "This list is offered in Quick add once a property is chosen and in expected bills (operating categories only). These costs count as expenses and form one line in the budget and on the dashboard. Only categories from this list can be merged with each other.",
+  "error.invalid_category": "This category cannot be used here.",
+  "error.property_category_required": "An expense on a property needs a category from the property categories list.",
+  "error.property_required": "A property category needs a property.",
+  "error.merge_scope_mismatch": "Only categories from the same list can be merged.",
+  "error.category_group_locked": "The properties summary line cannot be archived or deleted; you can only rename it.",
+  "error.migration_failed": "The profile data could not be updated ({detail}). Nothing was changed. Copy from before the update: {backup}",
+  "error.migration_failed_no_backup": "The profile data could not be updated ({detail}). Nothing was changed.",
+  "error.migration_backup_failed": "The copy before the data update could not be written ({detail}). The profile was not opened or changed."
 }

@@ -1,4 +1,4 @@
-use crate::commands::{Db, LineInput, Res, TransactionInput, ensure_value_increases_allowed, err, validate_transaction, with_conn, with_db, write_transaction};
+use crate::commands::{Db, LineInput, Res, TransactionInput, ensure_category_scopes, ensure_value_increases_allowed, err, validate_transaction, with_conn, with_db, write_transaction};
 use crate::dates;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -419,6 +419,7 @@ fn create(conn: &Connection, transaction_id: i64, frequency: &str, interval: i64
     let template = template_of(conn, transaction_id).map_err(err)?;
     let end_date = end_date.filter(|d| !d.is_empty());
     check_schedule(frequency, interval, &template.date, end_date.as_deref())?;
+    ensure_category_scopes(conn, &template)?;
     insert_rule(conn, transaction_id, &template, frequency, interval, auto_confirm, end_date).map_err(err)
 }
 
@@ -486,6 +487,7 @@ fn update_rule(conn: &mut Connection, id: i64, input: RuleInput, today: Option<&
     let end_date = input.end_date.filter(|d| !d.is_empty());
     check_schedule(&input.frequency, input.interval, &template.date, end_date.as_deref())?;
     validate_transaction(conn, &template)?;
+    ensure_category_scopes(conn, &template)?;
     ensure_kept_assets(conn, &old.template, &template)?;
     ensure_value_increases_allowed(conn, &template)?;
     let (_, _, day) = dates::parse(&template.date);
@@ -992,10 +994,15 @@ mod tests {
             "INSERT INTO assets (id, kind, role, name, currency, archived_at) VALUES (7, 'real_estate', 'rental', 'Flat', 'PLN', '2026-10-01');",
         )
         .unwrap();
-        let input = edit(&conn, id, |i| i.template.lines[0].asset_id = Some(7));
+        let rent: i64 = conn.query_row("SELECT id FROM categories WHERE name = 'Czynsz' AND scope = 'property'", [], |r| r.get(0)).unwrap();
+        let input = edit(&conn, id, |i| {
+            i.template.lines[0].asset_id = Some(7);
+            i.template.lines[0].category_id = Some(rent);
+        });
         assert_eq!(update_rule(&mut conn, id, input, None).unwrap_err(), "asset_archived");
         let mut template = rule_of(&conn, id).template;
         template.lines[0].asset_id = Some(7);
+        template.lines[0].category_id = Some(rent);
         conn.execute("UPDATE recurring_rules SET template = ?2 WHERE id = ?1", params![id, serde_json::to_string(&template).unwrap()]).unwrap();
         let input = edit(&conn, id, |i| set_amount(i, 120));
         assert!(update_rule(&mut conn, id, input, None).is_ok());

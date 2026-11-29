@@ -37,6 +37,11 @@ export function t(key: string, params?: Record<string, string | number>): string
 
 export function errorText(error: unknown): string {
   const code = String(error);
+  if (code.startsWith('migration_failed|')) {
+    const [, backup, detail] = code.split('|');
+    return backup ? t('error.migration_failed', { backup, detail }) : t('error.migration_failed_no_backup', { detail });
+  }
+  if (code.startsWith('migration_backup_failed|')) return t('error.migration_backup_failed', { detail: code.slice('migration_backup_failed|'.length) });
   const key = `error.${code}`;
   return dictionaries[current][key] ? t(key) : t('error.generic', { error: code });
 }

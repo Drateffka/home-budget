@@ -60,9 +60,16 @@ Seeded on every open (`INSERT OR IGNORE`, `db::CURRENCIES`): PLN (base) and ever
 | kind | TEXT | `income` / `expense` |
 | expense_class | TEXT NULL | `operating` (default) / `capital`; expense only, set once per category (ADR-0014) |
 | name | TEXT | editable |
-| parent_id | INTEGER NULL FK -> categories | one level |
+| parent_id | INTEGER NULL FK -> categories | one level (unused) |
 | sort_order | INTEGER | |
 | archived_at | TEXT NULL | |
+| scope | TEXT | `general` (default) / `property` / `property_group` (BBB-086, ADR-0022, migration 0008) |
+
+Scopes (BBB-086): `general` is the ordinary list (income and expense). `property` is the list of property cost categories: always `kind = 'expense'`, with its own `expense_class`; an expense line with a property (asset of kind `real_estate`/`other`, role `rental`/`own_use`) must use one, and a line without a property must not (`property_category_required`, `property_required`; checked in `save_transaction`, `create_recurring` and `update_recurring_rule`; generated recurring occurrences are not re-checked). Income lines and vehicle lines always use `general`. `property_group` is exactly one row, `kind = 'expense'`, `expense_class` NULL, the budget and dashboard line "Nieruchomości" / "Properties"; it is never used on a line (`invalid_category`), can only be renamed (`category_group_locked` for archive and delete) and holds the plan of the whole Properties line in `budgets`. Property categories have no plans (`set_budget` refuses them with `invalid_category`). Merge works only within one scope (`merge_scope_mismatch`, also for the group row and for merging a category into itself).
+
+New profiles (`seed_categories(locale)`): the general defaults as before, then the group row (sort order -1, so it is the first expense row of the budget) and ten property categories in the profile language: Czynsz / Rent and service charge, Ogrzewanie / Heating, Prąd / Electricity, Gaz / Gas, Woda / Water, Internet / Internet, Wyposażenie / Equipment (`capital`), Remonty / Repairs (`capital`), Ubezpieczenie / Insurance, Podatek od nieruchomości / Property tax; the rest `operating`.
+
+Migration 0008 (SQL plus a Rust step in the same transaction, `src-tauri/src/property_categories.rs`): adds `scope`, recreates `line_values` with `category_scope`; on a database that already has categories it seeds the group row and the ten defaults in the `locale` setting (Polish without one) and moves dev-build data: every expense line with a property, every expense recurring-template line with a property, every import rule with a property and an expense category, and every bill schedule moves to the property category with the same name and class (names compared trimmed, case- and Polish-diacritics-insensitive), else to a new property category with the old name and class (one per old category). Only `category_id` changes, so monthly totals by kind and class stay identical; general categories, plans, income and vehicle lines are not touched. Anything that cannot be placed (a line or schedule whose category is missing or not an expense category) aborts the whole migration: nothing changes, `user_version` stays 7 and opening the profile fails with `migration_failed|<backup path>|<what>` (e.g. `bill_schedule 4`), shown in the profile picker with the backup path. Before any pending migration on an existing database (user_version 1 or more) with at least one transaction, `open_profile` writes `backup-<timestamp>-before-<target version, 4 digits>.db` (now `-before-0008`) into the profile's backup folder (if that fails: `migration_backup_failed|<detail>`, nothing is opened). Profile open, the single-database migration and backup restore make this backup; a `.bbb` import migrates its own copy, so the source file is the backup and the error has no path. An empty database (new profile) gets only the schema; `seed_categories` adds the rows.
 
 ### assets (ADR-0008, ADR-0014)
 
@@ -174,7 +181,7 @@ Value increase rules (BBB-037): `LineInput.increases_asset_value` (default false
 | column | type | notes |
 |---|---|---|
 | month | TEXT | `YYYY-MM` |
-| category_id | INTEGER NULL FK | planned income/expense per category |
+| category_id | INTEGER NULL FK | planned income/expense per category; general categories and the `property_group` row only (BBB-086) |
 | goal_id | INTEGER NULL FK | planned goal contribution, only when goals exist (ADR-0009, ADR-0014) |
 | planned | INTEGER | in base currency |
 | | | UNIQUE (month, category_id, goal_id); exactly one of them set |
@@ -190,7 +197,7 @@ Value increase rules (BBB-037): `LineInput.increases_asset_value` (default false
 |---|---|---|
 | id | INTEGER PK | |
 | asset_id | INTEGER FK -> assets | |
-| category_id | INTEGER FK -> categories | |
+| category_id | INTEGER FK -> categories | an active `property` category of class `operating` (BBB-086; `bill_category_invalid` otherwise, an archived one stays valid on its own schedule) |
 | frequency | TEXT | `monthly`, `bimonthly`, `quarterly`, `yearly` |
 | due_day | INTEGER | day of month |
 | expected_amount | INTEGER NULL | NULL = use the 12-month average; base currency |
@@ -370,7 +377,9 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
 - **Closing balance of A for month M** = opening balance(M) + net movement in M.
 - **Base value of a transaction** = `amount x rate_to_base`. Stored once; never changes when rates are updated. Editing keeps `rate_to_base` unless the date or account changes.
 - **Base valuation of a balance on day d** = balance x `rate(account currency, d)`.
-- **Income / operating expenses / capital expenses of a period** = sum of `base(line amount)` of lines by category kind and class, dated in the period. Transfers are excluded.
+- **Income / operating expenses / capital expenses of a period** = sum of `base(line amount)` of lines by category kind and class, dated in the period. Transfers are excluded. Property categories are expense categories, so they count here like any other (BBB-086).
+- **Budget rows** (BBB-086): one row per active general category and one row for the `property_group` row; property categories have no rows. The group row's actual, previous month and 6-month average are sums of `line_values` with `category_scope = 'property'` (operating and capital); its plan is stored on the group row's id. The group row is left out while the Properties module is off and it has no plan and no amounts.
+- **Expenses by category and the category x month heat map** (`category_months`, BBB-086): without a property filter every property-category line counts under the group row (one "Properties" item); with the property filter (`asset_id`) the property categories are listed individually.
 - **Monthly result** = income - operating expenses (ADR-0009).
 - **Cash flow** = monthly result - capital expenses.
 - **Savings rate** = cash flow / income (empty when income = 0).

@@ -121,7 +121,7 @@
   const editedCategoryId = $derived(billEditor && billEditor.id !== null ? (activeBills.find((b) => b.id === billEditor?.id)?.category_id ?? null) : null);
   const billCategories = $derived(
     categories
-      .filter((c) => c.kind === 'expense' && c.expense_class !== 'capital' && (!c.archived || c.id === editedCategoryId))
+      .filter((c) => c.scope === 'property' && c.expense_class !== 'capital' && (!c.archived || c.id === editedCategoryId))
       .sort((a, b) => a.name.localeCompare(b.name, intlLocale())),
   );
 

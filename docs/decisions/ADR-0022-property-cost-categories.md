@@ -1,7 +1,7 @@
 # ADR-0022: Property cost categories
 
 - **Date:** 2026-11-29
-- **Status:** Accepted (owner answers 2026-11-29, migration simplified by the tester)
+- **Status:** Accepted (owner answers 2026-11-29, migration simplified by the tester); Implemented 2026-11-29 (BBB-086, see `docs/log.md`)
 - **Backlog:** BBB-086 (related: BBB-037, BBB-039..042, BBB-074, BBB-081, BBB-085)
 
 ## Context

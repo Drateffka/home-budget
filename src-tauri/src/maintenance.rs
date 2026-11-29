@@ -63,7 +63,7 @@ fn is_backup_name(name: &str) -> bool {
     let shape_ok = stamp.len() == 17
         && stamp.iter().enumerate().all(|(i, c)| if [4, 7, 10].contains(&i) { *c == '-' } else { c.is_ascii_digit() });
     let suffix: String = rest.chars().skip(17).collect();
-    shape_ok && (suffix.is_empty() || (suffix.starts_with('-') && suffix[1..].chars().all(|c| c.is_ascii_lowercase() || c == '-')))
+    shape_ok && (suffix.is_empty() || (suffix.starts_with('-') && suffix[1..].chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')))
 }
 
 fn backup_files(dir: &Path) -> Vec<PathBuf> {
@@ -184,7 +184,7 @@ pub fn restore_file(conn: &mut Connection, path: &Path, source: &Path, dir: &Pat
         let _ = fs::remove_file(PathBuf::from(format!("{}{suffix}", path.to_string_lossy())));
     }
     fs::copy(source, path).map_err(err)?;
-    *conn = db::open(path).map_err(err)?;
+    *conn = db::open_profile(path, Some(dir))?;
     take_custom_backup_dir(conn).map(|_| ())
 }
 

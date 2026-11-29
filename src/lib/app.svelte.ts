@@ -23,6 +23,7 @@ export const app = $state({
   quickAdd: { open: false, editing: null as Transaction | null, rule: null as RecurringRule | null },
   helpOpen: false,
   startupError: '',
+  pickerError: '',
 });
 
 export function propertyFilter(): number | null {
@@ -84,7 +85,8 @@ export async function startApp() {
     try {
       await openProfile(state.last_profile);
       return;
-    } catch {
+    } catch (e) {
+      app.pickerError = errorText(e);
       app.phase = 'picker';
       return;
     }
