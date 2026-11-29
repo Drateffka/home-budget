@@ -27,7 +27,7 @@
 | 1 | 0.0.1 | Foundation | Done |
 | 2 | 0.0.2 | Everyday use | Done |
 | 3 | 0.0.3 | Stabilisation and distribution | Done |
-| 4 | 0.1.0 | Assets and properties | In progress |
+| 4 | 0.1.0 | Assets and properties | In test |
 | 5 | 0.2.0 | Bills control | To do |
 | 6 | 0.3.0 | Vehicles | To do |
 | 7 | 0.4.0 | Loans, leasing and net worth | To do |
@@ -105,7 +105,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-035 | Properties view | M | List of properties with this month's costs, income and result; own-use homes show monthly cost of living | Done |
 | BBB-036 | Asset detail page | L | Per property: category x month matrix, monthly P&L (rental), capex shown separately, yield (rental), cost comparison between properties | Done |
 | BBB-037 | Capitalised capex | S | A capital expense on a rental property can be marked "increases value" and is added to its valuation | Done |
-| BBB-038 | Filter by asset | S | Month view and dashboard can be filtered to one property | In test |
+| BBB-038 | Filter by asset | S | Month view and dashboard can be filtered to one property | Done |
 
 ## Phase 5: Bills control, v0.2.0
 
