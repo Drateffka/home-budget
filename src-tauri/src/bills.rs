@@ -40,21 +40,9 @@ fn clamped_due(month: &str, due_day: i64) -> String {
     dates::format(year, mon, due_day.clamp(1, dates::days_in_month(year, mon)))
 }
 
-pub fn twelve_month_average(conn: &Connection, asset_id: i64, category_id: i64, frequency: &str, month: &str) -> Res<i64> {
-    let step = step_months(frequency).ok_or("invalid_frequency")?;
-    let from = shift_month(month, -(AVERAGE_MONTHS as i32 - 1));
-    let to = shift_month(month, 0);
-    let total: i64 = conn
-        .query_row(
-            "SELECT COALESCE(SUM(base_amount), 0) FROM line_values
-             WHERE asset_id = ?1 AND category_id = ?2 AND category_kind = 'expense' AND expense_class = 'operating'
-               AND month BETWEEN ?3 AND ?4",
-            params![asset_id, category_id, from, to],
-            |r| r.get(0),
-        )
-        .map_err(err)?;
-    let periods = AVERAGE_MONTHS / step;
-    Ok((total as f64 / periods as f64).round() as i64)
+fn period_average(conn: &Connection, schedule: &BoardSchedule, month: &str, today: &str) -> Res<i64> {
+    let months = [start_of_month(month)?[0..7].to_string()];
+    Ok(ledger(conn, schedule, &months, today)?.average(schedule, &months[0]))
 }
 
 #[derive(Serialize, Debug)]
@@ -161,7 +149,20 @@ fn query_schedules(conn: &Connection, asset_id: Option<i64>, month: &str, today:
             if schedule.active_to.is_none() {
                 schedule.recurring = paying_rules(&rules, schedule.asset_id, schedule.category_id);
             }
-            schedule.average = twelve_month_average(conn, schedule.asset_id, schedule.category_id, &schedule.frequency, month)?;
+            let reference = BoardSchedule {
+                id: schedule.id,
+                asset_id: schedule.asset_id,
+                asset_name: String::new(),
+                category_id: schedule.category_id,
+                category_name: String::new(),
+                frequency: schedule.frequency.clone(),
+                due_day: schedule.due_day,
+                expected_amount: schedule.expected_amount,
+                grace_days: schedule.grace_days,
+                active_from: schedule.active_from.clone(),
+                active_to: schedule.active_to.clone(),
+            };
+            schedule.average = period_average(conn, &reference, month, today)?;
             schedule.expected = schedule.expected_amount.unwrap_or(schedule.average);
             schedule.in_use = in_use(&schedule.active_from, &schedule.frequency, schedule.due_day, today);
             Ok(schedule)
@@ -334,8 +335,32 @@ pub fn list_bill_schedules(state: State<Db>, asset_id: Option<i64>, month: Strin
 }
 
 #[tauri::command]
-pub fn bill_average(state: State<Db>, asset_id: i64, category_id: i64, frequency: String, month: String) -> Res<i64> {
-    with_conn(&state, |conn| twelve_month_average(conn, asset_id, category_id, &frequency, &month))
+pub fn bill_average(state: State<Db>, schedule_id: Option<i64>, input: BillScheduleInput, month: String, today: String) -> Res<i64> {
+    with_conn(&state, |conn| draft_average(conn, schedule_id, &input, &month, &today))
+}
+
+fn draft_average(conn: &Connection, schedule_id: Option<i64>, input: &BillScheduleInput, month: &str, today: &str) -> Res<i64> {
+    step_months(&input.frequency).ok_or("invalid_frequency")?;
+    if !(1..=31).contains(&input.due_day) {
+        return Err("invalid_due_day".into());
+    }
+    if !(0..=MAX_GRACE_DAYS).contains(&input.grace_days) {
+        return Err("invalid_grace_days".into());
+    }
+    let draft = BoardSchedule {
+        id: schedule_id.unwrap_or(0),
+        asset_id: input.asset_id,
+        asset_name: String::new(),
+        category_id: input.category_id,
+        category_name: String::new(),
+        frequency: input.frequency.clone(),
+        due_day: input.due_day,
+        expected_amount: None,
+        grace_days: input.grace_days,
+        active_from: start_of_month(&input.active_from)?,
+        active_to: None,
+    };
+    period_average(conn, &draft, month, today)
 }
 
 #[tauri::command]
@@ -500,27 +525,46 @@ struct Ledger {
     step: i64,
     payments: Vec<Payment>,
     periods: Vec<Period>,
+    skips: Vec<String>,
+    today: String,
 }
 
 impl Ledger {
     fn expected(&self, schedule: &BoardSchedule, month: &str) -> i64 {
-        if let Some(amount) = schedule.expected_amount {
-            return amount;
+        schedule.expected_amount.unwrap_or_else(|| self.average(schedule, month))
+    }
+
+    fn average(&self, schedule: &BoardSchedule, month: &str) -> i64 {
+        let (due_day, grace_days) = (schedule.due_day, schedule.grace_days);
+        let (mut total, mut counted) = (0, 0);
+        for back in 1..=AVERAGE_MONTHS {
+            let earlier = shift_month(month, -(back as i32));
+            if due_in(schedule, &earlier).is_none() {
+                continue;
+            }
+            let start = window_start_of(&earlier, self.step, due_day, grace_days);
+            let end = window_end_of(&earlier, due_day, grace_days);
+            let paid: Vec<i64> = self.payments.iter().filter(|p| p.date >= start && p.date <= end).map(|p| p.amount).collect();
+            let overdue = self.today > deadline_of(&earlier, due_day, grace_days);
+            if !paid.is_empty() || (overdue && !self.skips.contains(&earlier)) {
+                total += paid.iter().sum::<i64>();
+                counted += 1;
+            }
         }
-        let start = window_start_of(month, self.step, schedule.due_day, schedule.grace_days);
-        let from = dates::add_months(&start, -AVERAGE_MONTHS, dates::parse(&start).2);
-        let total: i64 = self.payments.iter().filter(|p| p.date.as_str() >= from.as_str() && p.date < start).map(|p| p.amount).sum();
-        (total as f64 / (AVERAGE_MONTHS / self.step) as f64).round() as i64
+        if counted == 0 {
+            return 0;
+        }
+        (total as f64 / counted as f64).round() as i64
     }
 }
 
-fn ledger(conn: &Connection, schedule: &BoardSchedule, months: &[String]) -> Res<Ledger> {
+fn ledger(conn: &Connection, schedule: &BoardSchedule, months: &[String], today: &str) -> Res<Ledger> {
     let step = step_months(&schedule.frequency).ok_or("invalid_frequency")?;
     let (due_day, grace_days) = (schedule.due_day, schedule.grace_days);
     let first_month = schedule.active_from[0..7].to_string();
     let end = shift_month(&months[months.len() - 1], step as i32);
-    let earliest = window_start_of(&months[0], step, due_day, grace_days).min(window_start_of(&first_month, step, due_day, grace_days));
-    let from = dates::add_months(&earliest, -AVERAGE_MONTHS, dates::parse(&earliest).2);
+    let earliest_month = months[0].as_str().min(first_month.as_str());
+    let from = window_start_of(&shift_month(earliest_month, -(AVERAGE_MONTHS as i32)), step, due_day, grace_days);
     let to = window_end_of(&end, due_day, grace_days);
     let payments = schedule_payments(conn, schedule, &from, &to)?;
     let skips: Vec<String> = conn
@@ -531,7 +575,7 @@ fn ledger(conn: &Connection, schedule: &BoardSchedule, months: &[String]) -> Res
         .prepare("SELECT transaction_id, period FROM bill_payment_overrides WHERE schedule_id = ?1")
         .and_then(|mut stmt| stmt.query_map(params![schedule.id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .map_err(err)?;
-    let mut ledger = Ledger { step, payments, periods: Vec::new() };
+    let mut ledger = Ledger { step, payments, periods: Vec::new(), skips, today: today.to_string() };
     let mut month = first_month;
     while month <= end {
         let Some(due) = due_in(schedule, &month) else { break };
@@ -539,7 +583,7 @@ fn ledger(conn: &Connection, schedule: &BoardSchedule, months: &[String]) -> Res
         ledger.periods.push(Period {
             window_start: window_start_of(&month, step, due_day, grace_days),
             window_end: window_end_of(&month, due_day, grace_days),
-            skipped: skips.contains(&month),
+            skipped: ledger.skips.contains(&month),
             month: month.clone(),
             due,
             expected,
@@ -684,7 +728,7 @@ pub fn board(conn: &Connection, month: &str, periods: i64, today: &str, asset_id
     let rows = board_schedules(conn, &months[0], &month, asset_id)?
         .into_iter()
         .map(|schedule| {
-            let ledger = ledger(conn, &schedule, &months)?;
+            let ledger = ledger(conn, &schedule, &months, today)?;
             let cells = months.iter().map(|m| period_cell(&schedule, &ledger, &rules, m, today)).collect();
             Ok(BoardRow {
                 schedule_id: schedule.id,
@@ -842,6 +886,7 @@ pub fn trend(conn: &Connection, month: &str, count: i64) -> Res<BillTrend> {
         .collect::<rusqlite::Result<_>>()
         .map_err(err)?;
     let schedules = board_schedules(conn, "0000-01", "9999-12", None)?;
+    let as_of = clamped_due(&month, 31);
     let mut categories: Vec<TrendCategory> = Vec::new();
     let mut series = Vec::new();
     for (category_id, category_name, asset_id, asset_name) in pairs {
@@ -850,7 +895,7 @@ pub fn trend(conn: &Connection, month: &str, count: i64) -> Res<BillTrend> {
         }
         let mut payments: BTreeMap<i64, Payment> = BTreeMap::new();
         for schedule in schedules.iter().filter(|s| s.asset_id == asset_id && s.category_id == category_id) {
-            for payment in ledger(conn, schedule, &months)?.payments {
+            for payment in ledger(conn, schedule, &months, &as_of)?.payments {
                 let known = payments.get(&payment.transaction_id).is_some_and(|p| p.period.is_some());
                 if !known {
                     payments.insert(payment.transaction_id, payment);
@@ -1028,8 +1073,90 @@ mod tests {
         assert_eq!(write_schedule(&conn, Some(other), &bill(flat, gas)).unwrap_err(), "bill_category_invalid");
     }
 
+    fn expected_in(conn: &Connection, schedule_id: i64, month: &str, today: &str) -> i64 {
+        cell(&board(conn, month, 1, today, None).unwrap(), schedule_id, month).expected
+    }
+
+    fn listed_average(conn: &Connection, schedule_id: i64, month: &str, today: &str) -> (i64, i64) {
+        let found = query_schedules(conn, None, month, today).unwrap().into_iter().find(|s| s.id == schedule_id).unwrap();
+        (found.average, found.expected)
+    }
+
     #[test]
-    fn average_is_the_twelve_month_total_per_due_period() {
+    fn a_new_schedule_averages_over_the_periods_since_its_first_period() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { expected_amount: None, active_from: "2026-08".into(), ..bill(flat, gas) });
+        spend(&conn, "2026-05-05", pln, 1.0, 99999, gas, Some(flat));
+        spend(&conn, "2026-08-05", pln, 1.0, 30000, gas, Some(flat));
+        spend(&conn, "2026-09-05", pln, 1.0, 33000, gas, Some(flat));
+        spend(&conn, "2026-10-05", pln, 1.0, 36000, gas, Some(flat));
+        spend(&conn, "2026-11-05", pln, 1.0, 34000, gas, Some(flat));
+
+        let november = board(&conn, "2026-11", 1, "2026-11-29", None).unwrap();
+        assert_eq!((cell(&november, id, "2026-11").status, cell(&november, id, "2026-11").expected), ("paid", 33000));
+        assert_eq!(listed_average(&conn, id, "2026-11", "2026-11-29"), (33000, 33000));
+        let draft = BillScheduleInput { expected_amount: None, active_from: "2026-08".into(), ..bill(flat, gas) };
+        assert_eq!(draft_average(&conn, Some(id), &draft, "2026-11", "2026-11-29").unwrap(), 33000);
+        assert_eq!(draft_average(&conn, None, &draft, "2026-11", "2026-11-29").unwrap(), 33000);
+        assert_eq!(expected_in(&conn, id, "2026-08", "2026-11-29"), 0);
+        assert_eq!(listed_average(&conn, id, "2026-08", "2026-11-29"), (0, 0));
+        assert_eq!(draft_average(&conn, None, &BillScheduleInput { frequency: "weekly".into(), ..draft }, "2026-11", "2026-11-29").unwrap_err(), "invalid_frequency");
+    }
+
+    #[test]
+    fn a_period_not_yet_due_counts_only_once_paid() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { expected_amount: None, active_from: "2026-08".into(), ..bill(flat, gas) });
+        spend(&conn, "2026-08-05", pln, 1.0, 30000, gas, Some(flat));
+        spend(&conn, "2026-09-05", pln, 1.0, 33000, gas, Some(flat));
+        spend(&conn, "2026-10-05", pln, 1.0, 36000, gas, Some(flat));
+        assert_eq!(expected_in(&conn, id, "2026-12", "2026-11-12"), 33000);
+        assert_eq!(expected_in(&conn, id, "2026-12", "2026-11-18"), 24750);
+        spend(&conn, "2026-11-06", pln, 1.0, 37000, gas, Some(flat));
+        assert_eq!(expected_in(&conn, id, "2026-12", "2026-11-12"), 34000);
+    }
+
+    #[test]
+    fn a_quarterly_average_divides_by_the_quarters_since_the_first_period() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let waste = category(&conn, "expense", Some("operating"), "Waste");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { frequency: "quarterly".into(), due_day: 15, grace_days: 0, expected_amount: None, active_from: "2026-02".into(), ..bill(flat, waste) });
+        spend(&conn, "2026-02-10", pln, 1.0, 60000, waste, Some(flat));
+        spend(&conn, "2026-05-12", pln, 1.0, 66000, waste, Some(flat));
+        spend(&conn, "2026-08-14", pln, 1.0, 70000, waste, Some(flat));
+        let august = board(&conn, "2026-08", 1, "2026-08-20", None).unwrap();
+        assert_eq!((cell(&august, id, "2026-08").status, cell(&august, id, "2026-08").expected), ("paid", 63000));
+        assert_eq!(listed_average(&conn, id, "2026-08", "2026-08-20"), (63000, 63000));
+        assert_eq!(expected_in(&conn, id, "2026-09", "2026-09-20"), (60000 + 66000 + 70000) / 3);
+    }
+
+    #[test]
+    fn a_period_marked_not_applicable_counts_only_with_a_payment() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { expected_amount: None, active_from: "2026-07".into(), ..bill(flat, gas) });
+        spend(&conn, "2026-07-05", pln, 1.0, 30000, gas, Some(flat));
+        spend(&conn, "2026-09-05", pln, 1.0, 36000, gas, Some(flat));
+        assert_eq!(expected_in(&conn, id, "2026-11", "2026-11-29"), 16500);
+        set_skip(&conn, id, "2026-08", true).unwrap();
+        assert_eq!(expected_in(&conn, id, "2026-11", "2026-11-29"), 22000);
+        assert_eq!(listed_average(&conn, id, "2026-11", "2026-11-29"), (22000, 22000));
+        set_skip(&conn, id, "2026-09", true).unwrap();
+        assert_eq!(expected_in(&conn, id, "2026-11", "2026-11-29"), 22000);
+    }
+
+    #[test]
+    fn a_long_running_monthly_schedule_still_averages_over_twelve_periods() {
         let conn = setup();
         let flat = asset(&conn, "Flat", "real_estate", "rental");
         let other = asset(&conn, "Studio", "real_estate", "rental");
@@ -1037,26 +1164,20 @@ mod tests {
         let power = category(&conn, "expense", Some("operating"), "Electricity");
         let pln = account(&conn, "PLN");
         let eur = account(&conn, "EUR");
-        spend(&conn, "2025-11-30", pln, 1.0, 99999, gas, Some(flat));
-        spend(&conn, "2025-12-01", pln, 1.0, 23000, gas, Some(flat));
-        spend(&conn, "2026-02-03", pln, 1.0, 21000, gas, Some(flat));
-        spend(&conn, "2026-06-10", eur, 4.25, 4000, gas, Some(flat));
-        spend(&conn, "2026-11-28", pln, 1.0, 18000, gas, Some(flat));
-        spend(&conn, "2026-12-01", pln, 1.0, 77777, gas, Some(flat));
+        let id = schedule(&conn, BillScheduleInput { expected_amount: None, active_from: "2024-01".into(), ..bill(flat, gas) });
+        spend(&conn, "2025-10-31", pln, 1.0, 99999, gas, Some(flat));
+        for month in ["2025-11", "2025-12", "2026-01", "2026-02", "2026-04", "2026-05", "2026-07", "2026-08", "2026-09", "2026-10"] {
+            spend(&conn, &format!("{month}-05"), pln, 1.0, 12000, gas, Some(flat));
+        }
+        spend(&conn, "2026-06-05", eur, 4.0, 3000, gas, Some(flat));
         spend(&conn, "2026-05-05", pln, 1.0, 50000, gas, Some(other));
         spend(&conn, "2026-05-05", pln, 1.0, 40000, power, Some(flat));
         spend(&conn, "2026-05-05", pln, 1.0, 30000, gas, None);
-        let total = 23000 + 21000 + 17000 + 18000;
-        assert_eq!(twelve_month_average(&conn, flat, gas, "monthly", "2026-11").unwrap(), (total as f64 / 12.0).round() as i64);
-        assert_eq!(twelve_month_average(&conn, flat, gas, "bimonthly", "2026-11").unwrap(), (total as f64 / 6.0).round() as i64);
-        assert_eq!(twelve_month_average(&conn, flat, gas, "quarterly", "2026-11").unwrap(), (total as f64 / 4.0).round() as i64);
-        assert_eq!(twelve_month_average(&conn, flat, gas, "yearly", "2026-11").unwrap(), total);
-        assert_eq!(twelve_month_average(&conn, flat, gas, "monthly", "2024-01").unwrap(), 0);
-        assert_eq!(twelve_month_average(&conn, flat, gas, "weekly", "2026-11").unwrap_err(), "invalid_frequency");
-
-        write_schedule(&conn, None, &BillScheduleInput { frequency: "quarterly".into(), expected_amount: None, ..bill(flat, gas) }).unwrap();
-        let listed = query_schedules(&conn, Some(flat), "2026-11", "2026-11-29").unwrap();
-        assert_eq!((listed[0].average, listed[0].expected), (19750, 19750));
+        assert_eq!(expected_in(&conn, id, "2026-11", "2026-11-29"), 11000);
+        assert_eq!(listed_average(&conn, id, "2026-11", "2026-11-29"), (11000, 11000));
+        conn.execute("UPDATE bill_schedules SET expected_amount = 54000 WHERE id = ?1", params![id]).unwrap();
+        assert_eq!(listed_average(&conn, id, "2026-11", "2026-11-29"), (11000, 54000));
+        assert_eq!(expected_in(&conn, id, "2026-11", "2026-11-29"), 54000);
     }
 
     #[test]

@@ -615,7 +615,7 @@
   "property.bill_amount_average_none": "12-month average (no expenses in this period)",
   "property.bill_amount_fixed": "Fixed amount",
   "property.bill_amount_value": "Amount ({currency})",
-  "property.bill_average_hint": "The average is this property's expenses in this category over 12 months ({from} – {to}), divided by the number of periods in a year.",
+  "property.bill_average_hint": "Average over the bill's periods in the 12 months before {month}: this property's expenses in this category divided by the number of periods since the first period that have passed or been paid. A period marked not applicable with no payment does not count.",
   "property.bill_grace": "Grace days",
   "property.bill_grace_hint": "How many days after the due day to wait before the bill counts as missing.",
   "property.bill_saved": "Bill saved.",

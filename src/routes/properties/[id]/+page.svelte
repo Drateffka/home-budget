@@ -3,7 +3,7 @@
   import { page } from '$app/state';
   import { api, type Account, type Asset, type BillCell, type BillFrequency, type BillSchedule, type Category, type Disposal, type PropertyDetail } from '$lib/api';
   import { app, openCategoryEditor, refresh, showPropertyTransactions, toastDeleted } from '$lib/app.svelte';
-  import { amountInput, currentMonth, dateLabel, money, moneyShort, monthLabel, monthShort, parseAmount, shiftMonth, signedMoney, today } from '$lib/format';
+  import { amountInput, currentMonth, dateLabel, money, moneyShort, monthLabel, monthShort, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import BillStatus from '$lib/components/BillStatus.svelte';
@@ -106,14 +106,26 @@
 
   $effect(() => {
     const id = assetId;
+    const scheduleId = billEditor?.id ?? null;
     const categoryId = billEditor?.categoryId ?? null;
     const frequency = billEditor?.frequency;
+    const dueDay = wholeNumber(billEditor?.dueDay ?? null);
+    const graceDays = wholeNumber(billEditor?.graceDays ?? null);
+    const startMonth = billEditor?.startMonth ?? '';
     const month = app.month;
     billAverage = null;
-    if (categoryId === null || !frequency) return;
-    api.billAverage(id, categoryId, frequency, month).then((average) => {
-      if (billEditor?.categoryId === categoryId && billEditor.frequency === frequency && id === assetId) billAverage = average;
-    });
+    if (categoryId === null || !frequency || dueDay === null || graceDays === null || !startMonth) return;
+    const input = { asset_id: id, category_id: categoryId, frequency, due_day: dueDay, expected_amount: null, grace_days: graceDays, active_from: startMonth };
+    let current = true;
+    api.billAverage(scheduleId, input, month, today()).then(
+      (average) => {
+        if (current) billAverage = average;
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
   });
 
   const saleAccounts = $derived(accounts.filter((a) => !a.archived && a.type !== 'loan'));
@@ -703,7 +715,7 @@
           {#if billEditor.fixed}
             <label class="field">{t('property.bill_amount_value', { currency: app.baseCurrency })}<input class="input num" bind:value={billEditor.amountText} use:amountMask inputmode="decimal" required /></label>
           {/if}
-          <p class="muted small form-hint" id="bill-average-hint">{t('property.bill_average_hint', { from: monthLabel(shiftMonth(app.month, -11)), to: monthLabel(app.month) })}</p>
+          <p class="muted small form-hint" id="bill-average-hint">{t('property.bill_average_hint', { month: monthLabel(app.month) })}</p>
         </fieldset>
         {#if billError}<p class="error" role="alert">{billError}</p>{/if}
         <div class="dialog-actions">

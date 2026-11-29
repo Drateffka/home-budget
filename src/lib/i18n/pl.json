@@ -615,7 +615,7 @@
   "property.bill_amount_average_none": "Średnia z 12 miesięcy (brak wydatków w tym okresie)",
   "property.bill_amount_fixed": "Stała kwota",
   "property.bill_amount_value": "Kwota ({currency})",
-  "property.bill_average_hint": "Średnia to wydatki tej nieruchomości w tej kategorii z 12 miesięcy ({from} – {to}), podzielone przez liczbę okresów w roku.",
+  "property.bill_average_hint": "Średnia z okresów rachunku w 12 miesiącach przed okresem {month}: wydatki tej nieruchomości w tej kategorii podzielone przez liczbę okresów od pierwszego okresu, które już minęły lub zostały opłacone. Okres „nie dotyczy” bez płatności się nie liczy.",
   "property.bill_grace": "Dni tolerancji",
   "property.bill_grace_hint": "Ile dni po terminie poczekać, zanim rachunek zostanie uznany za brakujący.",
   "property.bill_saved": "Zapisano rachunek.",

@@ -488,8 +488,8 @@ export const api = {
   propertyDetail: (assetId: number, month: string) => invoke<PropertyDetail>('property_detail', { assetId, month }),
   listBillSchedules: (assetId: number | null, month: string, today: string) =>
     invoke<BillSchedule[]>('list_bill_schedules', { assetId, month, today }),
-  billAverage: (assetId: number, categoryId: number, frequency: BillFrequency, month: string) =>
-    invoke<number>('bill_average', { assetId, categoryId, frequency, month }),
+  billAverage: (scheduleId: number | null, input: BillScheduleInput, month: string, today: string) =>
+    invoke<number>('bill_average', { scheduleId, input, month, today }),
   createBillSchedule: (input: BillScheduleInput) => invoke<number>('create_bill_schedule', { input }),
   updateBillSchedule: (id: number, input: BillScheduleInput) => invoke<void>('update_bill_schedule', { id, input }),
   removeBillSchedule: (id: number, today: string) => invoke<RemovedSchedule>('remove_bill_schedule', { id, today }),
