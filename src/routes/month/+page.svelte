@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { api, type Account, type BudgetRow, type Kind, type PendingOccurrence, type Transaction } from '$lib/api';
+  import { api, type Account, type BudgetRow, type CategoryScope, type Kind, type Line, type PendingOccurrence, type Transaction } from '$lib/api';
   import { app, matchesProperty, openQuickAdd, propertyFilter, refresh } from '$lib/app.svelte';
   import { tick } from 'svelte';
-  import { billNames, dayLabel, money, monthInText, monthLabel, monthShort, moneyShort, signedMoney, today } from '$lib/format';
+  import { billNames, dateLabel, dayLabel, money, monthInText, monthLabel, monthShort, moneyShort, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import PropertyFilter from '$lib/components/PropertyFilter.svelte';
@@ -164,20 +164,195 @@
     return tx.kind === 'transfer' ? `${tx.account_name} → ${tx.to_account_name}` : tx.account_name;
   }
 
-  function propertyLines(tx: Transaction) {
-    return tx.lines.filter((l) => matchesProperty(assetId, l.asset_id));
+  type CategoryGroup = 'expense' | 'property' | 'income';
+  type Choice = { id: number; name: string };
+  type CategoryChoice = Choice & { group: CategoryGroup };
+
+  let filtersOpen = $state(false);
+  let filtersButton = $state<HTMLButtonElement>();
+  let filtersPanel = $state<HTMLDivElement>();
+  let chipList = $state<HTMLDivElement>();
+  let chosenCategories = $state<CategoryChoice[]>([]);
+  let chosenAccounts = $state<Choice[]>([]);
+  let dayRange = $state<{ from: number; to: number } | null>(null);
+  let categoryScopes = $state<Map<number, CategoryScope>>(new Map());
+
+  $effect(() => {
+    void app.version;
+    let current = true;
+    api.listCategories().then(
+      (list) => {
+        if (current) categoryScopes = new Map(list.map((c) => [c.id, c.scope]));
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  });
+
+  $effect(() => {
+    void period;
+    dayRange = null;
+  });
+
+  function isoDate(date: Date): string {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }
+
+  const periodStart = $derived(period.length === 4 ? new Date(Number(period), 0, 1) : new Date(Number(period.slice(0, 4)), Number(period.slice(5, 7)) - 1, 1));
+  const periodEnd = $derived(period.length === 4 ? new Date(Number(period), 11, 31) : new Date(periodStart.getFullYear(), periodStart.getMonth() + 1, 0));
+  const periodDays = $derived(Math.round((periodEnd.getTime() - periodStart.getTime()) / 86400000) + 1);
+
+  function dayDate(index: number): string {
+    return isoDate(new Date(periodStart.getFullYear(), periodStart.getMonth(), periodStart.getDate() + index));
+  }
+
+  const rangeFrom = $derived(dayRange?.from ?? 0);
+  const rangeTo = $derived(dayRange?.to ?? periodDays - 1);
+  const dateFilterOn = $derived(!showAllYears && (rangeFrom > 0 || rangeTo < periodDays - 1));
+  const fromDate = $derived(dayDate(rangeFrom));
+  const toDate = $derived(dayDate(rangeTo));
+  const categoryIds = $derived(chosenCategories.map((c) => c.id));
+  const accountIds = $derived(chosenAccounts.map((a) => a.id));
+  const lineFilterOn = $derived(assetId !== null || categoryIds.length > 0);
+  const extraFiltersOn = $derived(categoryIds.length > 0 || accountIds.length > 0 || dateFilterOn);
+  const anyFilterOn = $derived(extraFiltersOn || filter !== 'all');
+  const filterCount = $derived(chosenCategories.length + chosenAccounts.length + (dateFilterOn ? 1 : 0));
+
+  function setFrom(value: number) {
+    dayRange = { from: Math.min(value, rangeTo), to: rangeTo };
+  }
+
+  function setTo(value: number) {
+    dayRange = { from: rangeFrom, to: Math.max(value, rangeFrom) };
+  }
+
+  function lineMatches(line: Line): boolean {
+    return matchesProperty(assetId, line.asset_id) && (categoryIds.length === 0 || (line.category_id !== null && categoryIds.includes(line.category_id)));
+  }
+
+  function matchedLines(tx: Transaction) {
+    return tx.lines.filter(lineMatches);
   }
 
   function isPart(tx: Transaction): boolean {
-    return assetId !== null && tx.kind !== 'transfer' && propertyLines(tx).length < tx.lines.length;
+    return lineFilterOn && tx.kind !== 'transfer' && matchedLines(tx).length < tx.lines.length;
   }
 
   function shownAmount(tx: Transaction): number {
-    return isPart(tx) ? propertyLines(tx).reduce((sum, l) => sum + l.amount, 0) : tx.amount;
+    return isPart(tx) ? matchedLines(tx).reduce((sum, l) => sum + l.amount, 0) : tx.amount;
   }
 
   function shownBase(tx: Transaction): number {
-    return isPart(tx) ? propertyLines(tx).reduce((sum, l) => sum + (l.base_amount ?? 0), 0) : tx.base_amount;
+    return isPart(tx) ? matchedLines(tx).reduce((sum, l) => sum + (l.base_amount ?? 0), 0) : tx.base_amount;
+  }
+
+  function passesFilters(tx: Transaction): boolean {
+    if (categoryIds.length > 0 && matchedLines(tx).length === 0) return false;
+    if (accountIds.length > 0 && !accountIds.includes(tx.account_id) && !(tx.to_account_id !== null && accountIds.includes(tx.to_account_id))) return false;
+    if (dateFilterOn && (tx.date < fromDate || tx.date > toDate)) return false;
+    return true;
+  }
+
+  function sortedChoices(found: Map<number, string>, chosen: Choice[]): Choice[] {
+    const all = new Map(found);
+    for (const c of chosen) if (!all.has(c.id)) all.set(c.id, c.name);
+    return [...all].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  function categoryGroup(kind: Kind, categoryId: number): CategoryGroup {
+    if (kind === 'income') return 'income';
+    const scope = categoryScopes.get(categoryId);
+    return propertiesOn && scope !== undefined && scope !== 'general' ? 'property' : 'expense';
+  }
+
+  const groupKeys: Record<CategoryGroup, string> = {
+    expense: 'month.filter_expense_categories',
+    property: 'month.filter_property_categories',
+    income: 'month.filter_income_categories',
+  };
+
+  const categoryGroups = $derived.by(() => {
+    const found: Record<CategoryGroup, Map<number, string>> = { expense: new Map(), property: new Map(), income: new Map() };
+    for (const tx of source) {
+      for (const line of tx.lines) {
+        if (line.category_id === null || !line.category_name) continue;
+        found[categoryGroup(tx.kind, line.category_id)].set(line.category_id, line.category_name);
+      }
+    }
+    return (['expense', 'property', 'income'] as CategoryGroup[])
+      .map((group) => ({
+        group,
+        items: sortedChoices(
+          found[group],
+          chosenCategories.filter((c) => c.group === group),
+        ),
+      }))
+      .filter((g) => g.items.length > 0);
+  });
+
+  const accountChoices = $derived.by(() => {
+    const found = new Map<number, string>();
+    for (const tx of source) {
+      found.set(tx.account_id, tx.account_name);
+      if (tx.to_account_id !== null && tx.to_account_name) found.set(tx.to_account_id, tx.to_account_name);
+    }
+    return sortedChoices(found, chosenAccounts);
+  });
+
+  function toggleCategory(choice: Choice, group: CategoryGroup, on: boolean) {
+    chosenCategories = chosenCategories.filter((c) => c.id !== choice.id);
+    if (on) chosenCategories = [...chosenCategories, { ...choice, group }];
+  }
+
+  function toggleAccount(choice: Choice, on: boolean) {
+    chosenAccounts = chosenAccounts.filter((c) => c.id !== choice.id);
+    if (on) chosenAccounts = [...chosenAccounts, choice];
+  }
+
+  type ActiveChip = { key: string; name: string; remove: () => void };
+
+  const activeChips = $derived.by(() => {
+    const chips: ActiveChip[] = [];
+    if (dateFilterOn) chips.push({ key: 'dates', name: `${dateLabel(fromDate)} – ${dateLabel(toDate)}`, remove: () => (dayRange = null) });
+    for (const c of chosenCategories) chips.push({ key: `c${c.id}`, name: c.name, remove: () => toggleCategory(c, c.group, false) });
+    for (const a of chosenAccounts) chips.push({ key: `a${a.id}`, name: a.name, remove: () => toggleAccount(a, false) });
+    return chips;
+  });
+
+  async function removeChip(index: number) {
+    activeChips[index].remove();
+    await tick();
+    const buttons = chipList?.querySelectorAll<HTMLButtonElement>('button.chip-remove') ?? [];
+    (buttons[Math.min(index, buttons.length - 1)] ?? filtersButton)?.focus();
+  }
+
+  async function clearFilters() {
+    filter = 'all';
+    chosenCategories = [];
+    chosenAccounts = [];
+    dayRange = null;
+    if (filtersOpen) return;
+    await tick();
+    filtersButton?.focus();
+  }
+
+  async function openFilters() {
+    filtersOpen = true;
+    await tick();
+    filtersPanel?.querySelector<HTMLElement>('input, .panel-body button')?.focus();
+  }
+
+  function closeFilters() {
+    filtersOpen = false;
+    filtersButton?.focus();
+  }
+
+  function onFiltersKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    closeFilters();
   }
 
   function amountLabel(tx: Transaction): string {
@@ -195,16 +370,18 @@
     return '';
   }
 
+  const filtered = $derived(extraFiltersOn ? source.filter(passesFilters) : source);
+
   const counts = $derived({
-    all: source.length,
-    expense: source.filter((x) => x.kind === 'expense').length,
-    income: source.filter((x) => x.kind === 'income').length,
-    transfer: source.filter((x) => x.kind === 'transfer').length,
+    all: filtered.length,
+    expense: filtered.filter((x) => x.kind === 'expense').length,
+    income: filtered.filter((x) => x.kind === 'income').length,
+    transfer: filtered.filter((x) => x.kind === 'transfer').length,
   });
 
   const visible = $derived.by(() => {
     const needle = query.toLowerCase();
-    return source.filter((tx) => {
+    return filtered.filter((tx) => {
       if (filter !== 'all' && tx.kind !== filter) return false;
       if (showAllYears || !needle) return true;
       const haystack = [tx.description, categoryLabel(tx), assetLabel(tx), accountLabel(tx), (tx.amount / 100).toFixed(2), (tx.amount / 100).toFixed(2).replace('.', ',')].join(' ').toLowerCase();
@@ -232,6 +409,17 @@
     }
     return groups;
   });
+
+  const visibleTotals = $derived.by(() => {
+    let income = 0;
+    let expenses = 0;
+    for (const tx of visible) {
+      if (tx.kind === 'income' && tx.sale_asset_id === null) income += shownBase(tx);
+      if (tx.kind === 'expense') expenses += shownBase(tx);
+    }
+    return { income, expenses };
+  });
+  const showTotals = $derived(anyFilterOn || assetId !== null || query !== '');
 
   const planned = $derived(budget.filter((b) => b.kind === 'expense' && (b.planned ?? 0) > 0));
   const showBudget = $derived(!app.wholeYear || plannedMonths > 0);
@@ -282,7 +470,9 @@
   }
 
   function onWindowPointerdown(event: PointerEvent) {
-    if (!pickerOpen || !(event.target instanceof Node)) return;
+    if (!(event.target instanceof Node)) return;
+    if (filtersOpen && !filtersPanel?.contains(event.target) && !filtersButton?.contains(event.target)) filtersOpen = false;
+    if (!pickerOpen) return;
     if (picker?.contains(event.target) || periodButton?.contains(event.target)) return;
     closePicker();
   }
@@ -384,8 +574,79 @@
         <button class="chip" type="button" aria-pressed={filter === f.value} onclick={() => (filter = f.value)}>{t(f.key)} · {counts[f.value]}</button>
       {/each}
     </div>
+    <div class="filters-anchor">
+      <button class="chip filters-button" class:active={filterCount > 0} type="button" bind:this={filtersButton} aria-haspopup="dialog" aria-expanded={filtersOpen} aria-controls="transaction-filters" onclick={() => (filtersOpen ? closeFilters() : openFilters())}>
+        {filterCount > 0 ? `${t('month.filters')} · ${filterCount}` : t('month.filters')}
+        <Icon name="chevron-down" size={16} stroke={2} />
+      </button>
+      {#if filtersOpen}
+        <div class="filters-panel card" id="transaction-filters" role="dialog" tabindex="-1" aria-label={t('month.filters_dialog')} bind:this={filtersPanel} onkeydown={onFiltersKeydown}>
+          <div class="panel-head">
+            <h2>{t('month.filters_dialog')}</h2>
+            <button class="btn icon ghost" type="button" aria-label={t('month.filters_close')} title={t('month.filters_close')} onclick={closeFilters}><Icon name="close" size={18} stroke={2} /></button>
+          </div>
+          <div class="panel-body">
+            {#if showAllYears}
+              <p class="muted small">{t('month.filter_dates_all_years')}</p>
+            {:else}
+              <fieldset>
+                <legend>{t('month.filter_dates')}</legend>
+                <label class="range">
+                  <span class="range-label">{t('month.filter_from')}: <strong class="num">{dateLabel(fromDate)}</strong></span>
+                  <input type="range" min="0" max={periodDays - 1} step="1" value={rangeFrom} aria-label={t('month.filter_from')} aria-valuetext={dateLabel(fromDate)} oninput={(e) => {
+                      setFrom(Number(e.currentTarget.value));
+                      e.currentTarget.value = String(rangeFrom);
+                    }} />
+                </label>
+                <label class="range">
+                  <span class="range-label">{t('month.filter_to')}: <strong class="num">{dateLabel(toDate)}</strong></span>
+                  <input type="range" min="0" max={periodDays - 1} step="1" value={rangeTo} aria-label={t('month.filter_to')} aria-valuetext={dateLabel(toDate)} oninput={(e) => {
+                      setTo(Number(e.currentTarget.value));
+                      e.currentTarget.value = String(rangeTo);
+                    }} />
+                </label>
+              </fieldset>
+            {/if}
+            {#each categoryGroups as g (g.group)}
+              <fieldset>
+                <legend>{t(groupKeys[g.group])}</legend>
+                {#each g.items as item (item.id)}
+                  <label class="check"><input type="checkbox" checked={categoryIds.includes(item.id)} onchange={(e) => toggleCategory(item, g.group, e.currentTarget.checked)} /><span>{item.name}</span></label>
+                {/each}
+              </fieldset>
+            {/each}
+            {#if accountChoices.length > 0}
+              <fieldset>
+                <legend>{t('month.filter_accounts')}</legend>
+                {#each accountChoices as item (item.id)}
+                  <label class="check"><input type="checkbox" checked={accountIds.includes(item.id)} onchange={(e) => toggleAccount(item, e.currentTarget.checked)} /><span>{item.name}</span></label>
+                {/each}
+              </fieldset>
+            {/if}
+            {#if categoryGroups.length === 0 && accountChoices.length === 0}
+              <p class="muted small">{t('month.filter_nothing')}</p>
+            {/if}
+          </div>
+          <div class="panel-foot">
+            <button class="btn" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>
+          </div>
+        </div>
+      {/if}
+    </div>
     <PropertyFilter note="filter.month_note" />
   </div>
+
+  {#if activeChips.length > 0 || filter !== 'all'}
+    <div class="active-filters" role="group" aria-label={t('month.active_filters')} bind:this={chipList}>
+      {#each activeChips as chip, i (chip.key)}
+        <span class="filter-chip">
+          <span>{chip.name}</span>
+          <button class="chip-remove" type="button" aria-label={t('month.filter_remove', { name: chip.name })} title={t('month.filter_remove', { name: chip.name })} onclick={() => removeChip(i)}><Icon name="close" size={14} stroke={2} /></button>
+        </span>
+      {/each}
+      <button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>
+    </div>
+  {/if}
 
   <div class="layout">
     <section class="card list" aria-label={t('nav.month')}>
@@ -394,6 +655,9 @@
           <h2>{t('month.all_years')}</h2>
           <button class="link" type="button" onclick={backToPeriod}>{t('month.back_to', { period: app.wholeYear ? year : monthLabel(app.month) })}</button>
         </div>
+      {/if}
+      {#if showTotals && !searchPending && visible.length > 0}
+        <p class="totals num" aria-live="polite">{t('month.visible_totals', { income: signedMoney(visibleTotals.income, app.baseCurrency, 2), expenses: signedMoney(-visibleTotals.expenses, app.baseCurrency, 2) })}</p>
       {/if}
       {#if searchPending}
         <div class="empty"></div>
@@ -406,9 +670,15 @@
             <p>{t('month.none_in_month', { period: monthInText(app.month) })}</p>
             <button class="link" type="button" onclick={() => (app.wholeYear = true)}>{t('month.search_year', { year })}</button>
           {/if}
+          {#if anyFilterOn}<button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>{/if}
         </div>
       {:else if !showAllYears && transactions.length === 0}
         <div class="empty">{t(emptyKey())}</div>
+      {:else if visible.length === 0 && anyFilterOn && !query}
+        <div class="empty fallback">
+          <p>{t('month.no_filter_results')}</p>
+          <button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>
+        </div>
       {:else if visible.length === 0}
         <div class="empty">{t('month.no_results')}</div>
       {:else}
@@ -665,6 +935,169 @@
 
   .part {
     white-space: nowrap;
+  }
+
+  .filters-anchor {
+    position: relative;
+  }
+
+  .filters-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .filters-button.active {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    font-weight: 600;
+  }
+
+  .filters-panel {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 10;
+    width: 360px;
+    max-width: calc(100vw - 48px);
+    max-height: max(260px, calc(100vh - 240px));
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  }
+
+  .panel-head,
+  .panel-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+  }
+
+  .panel-head {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .panel-head h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .panel-foot {
+    border-top: 1px solid var(--line);
+    justify-content: flex-end;
+  }
+
+  .panel-body {
+    overflow-y: auto;
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .panel-body p {
+    margin: 0;
+  }
+
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  legend {
+    padding: 0;
+    margin-bottom: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .range {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+  }
+
+  .range input {
+    width: 100%;
+  }
+
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .check span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .active-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 4px 0 12px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    font-size: 12px;
+    max-width: 260px;
+  }
+
+  .filter-chip > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chip-remove {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  .chip-remove:hover {
+    background: var(--surface);
+  }
+
+  .chip-remove:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+
+  .totals {
+    margin: 0;
+    padding: 10px 20px;
+    font-size: 13px;
+    border-bottom: 1px solid var(--line);
+    color: var(--muted);
   }
 
   .layout {

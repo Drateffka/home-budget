@@ -507,6 +507,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-090: Strona Rachunki pokazuje nowe problemy (brak rachunku, nietypowa kwota) z przyciskiem „OK, widzę”; plakietka wraca dopiero przy nowym problemie. Przed aktualizacją bazy powstaje kopia zapasowa.
   - BBB-091: Na tablicy rachunków kliknięcie nazwy rachunku pokazuje historię jego wpłat dla nieruchomości (data, kwota, okres, link do transakcji); całą komórkę stanu można kliknąć.
   - BBB-096: Zakładka „Miesiąc” nazywa się teraz „Transakcje”. Kliknięcie nazwy miesiąca otwiera wybór miesiąca i roku z opcją „Cały rok” (transakcje, sumy, budżet i salda za rok); wyszukiwanie bez wyników proponuje cały rok, a potem wszystkie lata.
+  - BBB-095: W Transakcjach są filtry kategorii, kont i zakresu dat (suwak); aktywne filtry widać jako etykiety, a „Wyczyść filtry” usuwa je naraz.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -562,6 +563,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-090: The Bills page lists new problems (missing bill, unusual amount) with an "OK, got it" button; the badge comes back only for a new problem. A backup is made before the database upgrade.
   - BBB-091: On the bills board, clicking a bill's name shows its payment history for the property (date, amount, period, link to the transaction); the whole status cell is clickable.
   - BBB-096: The "Month" tab is now "Transactions". Clicking the month name opens a month and year picker with "Whole year" (the year's transactions, sums, budget and balances); a search with no results offers the whole year, then all years.
+  - BBB-095: Transactions can be filtered by categories, accounts and a date range (slider); active filters show as chips and "Clear filters" removes them at once.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -1071,3 +1073,7 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 ## 2026-11-29 (developer: ADR-0023 accepted)
 
 - ADR-0023 (Transactions view: month picker, whole year, search fallback, filters) accepted by the tester for the owner, with one change: the year budget sums all monthly plans per category and compares them with the whole year's actuals, and says how many months have a plan ("Plan na 3 z 12 miesięcy" / "Plan for 3 of 12 months"); hidden when no month has a plan. "Left in budget" in the year KPI uses the same rule. Defaults kept: the top bar stays for all-years results; the KPI bar and the side panel ignore the BBB-095 filters.
+
+## 2026-11-29 (developer: BBB-095)
+
+- Transactions filters are client-side in a "Filtry" / "Filters" popover: the panel lists only categories and accounts present in the shown data (plus chosen ones); the date range resets when the period changes and is not applied in all-years results; categories and accounts stay while on the page; kind chip counts follow the panel filters but not the search; the visible-totals line also shows when only the property filter is on (the KPI bar ignores it too).
