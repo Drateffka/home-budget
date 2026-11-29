@@ -116,7 +116,7 @@ pub fn asset_value(conn: &Connection, asset_id: i64, date: &str) -> rusqlite::Re
         (entered, purchase) => entered.or(purchase),
     };
     let after = manual.as_ref().map_or("", |(manual_date, _)| manual_date.as_str());
-    let increments: Vec<Valuation> = capitalised(conn, asset_id, date)?.into_iter().filter(|v| v.date.as_str() > after).collect();
+    let increments: Vec<Valuation> = capitalised(conn, asset_id, date)?.into_iter().filter(|v| v.date.as_str() >= after).collect();
     let added: i64 = increments.iter().map(|v| v.value).sum();
     let last_added = increments.iter().map(|v| v.date.clone()).max();
     Ok(match (manual, last_added) {
@@ -152,7 +152,7 @@ fn in_asset_currency(conn: &Connection, line: (i64, f64, &str), asset_currency: 
 
 fn capitalised(conn: &Connection, asset_id: i64, until: &str) -> rusqlite::Result<Vec<Valuation>> {
     let mut stmt = conn.prepare(
-        "SELECT date, value FROM asset_valuations WHERE asset_id = ?1 AND source = 'capitalised' AND date <= ?2",
+        "SELECT date, value FROM asset_valuations WHERE asset_id = ?1 AND source = 'capitalised' AND date <= ?2 ORDER BY date, value",
     )?;
     let mut found: Vec<Valuation> = stmt
         .query_map(params![asset_id, until], |r| Ok(stored(r.get(0)?, r.get(1)?, "capitalised".into())))?
@@ -165,7 +165,8 @@ fn capitalised(conn: &Connection, asset_id: i64, until: &str) -> rusqlite::Resul
          JOIN categories c ON c.id = l.category_id
          JOIN assets a ON a.id = l.asset_id
          WHERE l.asset_id = ?1 AND l.increases_asset_value = 1 AND l.to_account_id IS NULL AND t.kind = 'expense'
-           AND c.kind = 'expense' AND c.expense_class = 'capital' AND a.role = 'rental' AND t.date <= ?2",
+           AND c.kind = 'expense' AND c.expense_class = 'capital' AND a.role = 'rental' AND t.date <= ?2
+         ORDER BY t.date, l.id",
     )?;
     let lines: Vec<(i64, i64, String, String, String, i64, f64, String, String)> = stmt
         .query_map(params![asset_id, until], |r| {
@@ -188,6 +189,10 @@ fn capitalised(conn: &Connection, asset_id: i64, until: &str) -> rusqlite::Resul
     Ok(found)
 }
 
+fn is_full_value(source: &str) -> bool {
+    source != "capitalised"
+}
+
 fn query_valuations(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<Valuation>> {
     let mut stmt = conn.prepare("SELECT date, value FROM asset_valuations WHERE asset_id = ?1 AND source = 'manual'")?;
     let mut rows: Vec<Valuation> = stmt
@@ -197,7 +202,13 @@ fn query_valuations(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<Va
         rows.push(stored(date, value, "purchase".into()));
     }
     rows.extend(capitalised(conn, asset_id, LAST_DATE)?);
-    rows.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.source.cmp(&a.source)).then_with(|| b.line_id.cmp(&a.line_id)));
+    rows.sort_by(|a, b| {
+        b.date
+            .cmp(&a.date)
+            .then_with(|| is_full_value(&a.source).cmp(&is_full_value(&b.source)))
+            .then_with(|| b.line_id.cmp(&a.line_id))
+            .then_with(|| b.value.cmp(&a.value))
+    });
     Ok(rows)
 }
 
@@ -955,12 +966,12 @@ mod tests {
         .unwrap();
         assert_eq!(asset_value(&conn, id, "2023-12-31").unwrap(), Some((500000, "2023-01-10".into())));
         write_valuation(&mut conn, id, None, "2024-06-30", 66000000, TODAY).unwrap();
-        assert_eq!(asset_value(&conn, id, "2024-06-30").unwrap(), Some((66000000, "2024-06-30".into())));
-        assert_eq!(asset_value(&conn, id, "2026-03-31").unwrap(), Some((67850000, "2026-03-15".into())));
+        assert_eq!(asset_value(&conn, id, "2024-06-30").unwrap(), Some((66300000, "2024-06-30".into())));
+        assert_eq!(asset_value(&conn, id, "2026-03-31").unwrap(), Some((68150000, "2026-03-15".into())));
         write_valuation(&mut conn, id, None, "2026-06-30", 72000000, TODAY).unwrap();
         assert_eq!(asset_value(&conn, id, "2026-12-31").unwrap(), Some((72000000, "2026-06-30".into())));
         assert_eq!(asset_value(&conn, id, "2022-12-31").unwrap(), None);
-        assert_eq!(values(&conn, id)[2..4], [("2024-06-30".into(), 66000000, "manual".into()), ("2024-06-30".into(), 300000, "capitalised".into())]);
+        assert_eq!(values(&conn, id)[2..4], [("2024-06-30".into(), 300000, "capitalised".into()), ("2024-06-30".into(), 66000000, "manual".into())]);
 
         let listed = &query_assets(&conn, false).unwrap()[0];
         assert_eq!((listed.value, listed.value_date.as_deref()), (Some(72000000), Some("2026-06-30")));
@@ -1316,7 +1327,7 @@ mod tests {
         assert_eq!(query_property_month(&conn, "2026-03").unwrap().totals.rental_capex, 1850000);
 
         write_valuation(&mut conn, c.rental, None, "2026-03-15", 70000000, TODAY).unwrap();
-        assert_eq!(asset_value(&conn, c.rental, "2026-03-31").unwrap(), Some((70000000, "2026-03-15".into())));
+        assert_eq!(asset_value(&conn, c.rental, "2026-03-31").unwrap(), Some((71850000, "2026-03-15".into())));
         write_valuation(&mut conn, c.rental, Some("2026-03-15"), "2026-06-30", 72000000, TODAY).unwrap();
         assert_eq!(asset_value(&conn, c.rental, "2026-05-31").unwrap(), Some((67850000, "2026-03-15".into())));
         assert_eq!(asset_value(&conn, c.rental, "2026-06-30").unwrap(), Some((72000000, "2026-06-30".into())));
@@ -1620,7 +1631,7 @@ mod tests {
             "INSERT INTO asset_valuations (asset_id, date, value, source) VALUES ({id}, '2021-06-15', 100000, 'capitalised'), ({id}, '2023-01-10', 500000, 'capitalised');"
         ))
         .unwrap();
-        assert_eq!(asset_value(&conn, id, "2023-12-31").unwrap(), Some((63000000, "2023-01-10".into())));
+        assert_eq!(asset_value(&conn, id, "2023-12-31").unwrap(), Some((63100000, "2023-01-10".into())));
         let later = write_asset(&conn, None, &bought("New", Some("2027-02-01"), Some(40000000))).unwrap();
         assert_eq!(asset_value(&conn, later, TODAY).unwrap(), None);
         assert_eq!(asset_value(&conn, later, "2027-02-01").unwrap(), Some((40000000, "2027-02-01".into())));
@@ -1637,5 +1648,52 @@ mod tests {
         assert_eq!(asset_value(&conn, other, "2026-01-01").unwrap(), Some((3000000, "2022-01-01".into())));
         assert_eq!(crate::commands::net_worth(&conn, "2021-12-31").unwrap(), (0, false));
         assert_eq!(crate::commands::net_worth(&conn, "2022-01-01").unwrap(), (53000000, false));
+    }
+
+    #[test]
+    fn a_flagged_line_on_the_valuation_day_adds_to_it() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        write_valuation(&mut conn, c.rental, None, "2026-03-15", 66000000, TODAY).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-03-10", c.pln, vec![line(100000, c.repair, Some(c.rental), true)])).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, vec![line(1850000, c.repair, Some(c.rental), true)])).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-04-02", c.pln, vec![line(50000, c.repair, Some(c.rental), true)])).unwrap();
+        assert_eq!(asset_value(&conn, c.rental, "2026-03-14").unwrap(), Some((100000, "2026-03-10".into())));
+        assert_eq!(asset_value(&conn, c.rental, "2026-03-15").unwrap(), Some((67850000, "2026-03-15".into())));
+        assert_eq!(asset_value(&conn, c.rental, "2026-04-01").unwrap(), Some((67850000, "2026-03-15".into())));
+        assert_eq!(asset_value(&conn, c.rental, "2026-04-02").unwrap(), Some((67900000, "2026-04-02".into())));
+        assert_eq!(crate::commands::net_worth(&conn, "2026-03-31").unwrap().0, 67850000 - 1950000);
+        assert_eq!(query_property_detail(&conn, c.rental, "2026-03").unwrap().value, Some(67850000));
+        let listed = query_assets(&conn, false).unwrap().into_iter().find(|a| a.id == c.rental).unwrap();
+        assert_eq!((listed.value, listed.value_date.as_deref()), (Some(67900000), Some("2026-04-02")));
+        let history: Vec<(String, i64, String)> = values(&conn, c.rental);
+        assert_eq!(
+            history,
+            vec![
+                ("2026-04-02".into(), 50000, "capitalised".into()),
+                ("2026-03-15".into(), 1850000, "capitalised".into()),
+                ("2026-03-15".into(), 66000000, "manual".into()),
+                ("2026-03-10".into(), 100000, "capitalised".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_flagged_line_on_the_purchase_date_adds_to_the_purchase_price() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        write_asset(&conn, Some(c.rental), &bought("Flat", Some("2026-03-15"), Some(62500000))).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-03-10", c.pln, vec![line(100000, c.repair, Some(c.rental), true)])).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-03-15", c.pln, vec![line(1850000, c.repair, Some(c.rental), true)])).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-04-02", c.pln, vec![line(50000, c.repair, Some(c.rental), true)])).unwrap();
+        assert_eq!(asset_value(&conn, c.rental, "2026-03-15").unwrap(), Some((64350000, "2026-03-15".into())));
+        assert_eq!(asset_value(&conn, c.rental, "2026-04-02").unwrap(), Some((64400000, "2026-04-02".into())));
+        assert_eq!(query_property_detail(&conn, c.rental, "2026-03").unwrap().value, Some(64350000));
+        let sources: Vec<(String, String)> = values(&conn, c.rental).into_iter().map(|v| (v.0, v.2)).collect();
+        assert_eq!(sources[1..3], [("2026-03-15".into(), "capitalised".into()), ("2026-03-15".into(), "purchase".into())]);
+
+        write_valuation(&mut conn, c.rental, None, "2026-03-15", 64000000, TODAY).unwrap();
+        assert_eq!(asset_value(&conn, c.rental, "2026-03-15").unwrap(), Some((65850000, "2026-03-15".into())));
+        assert_eq!(values(&conn, c.rental).iter().filter(|v| v.0 == "2026-03-15").count(), 2);
     }
 }

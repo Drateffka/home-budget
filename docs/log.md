@@ -498,6 +498,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-041: Poprawka: na dużych ekranach strony zajmują całą szerokość okna, a Pomoc (także „Co nowego”) jest szersza.
   - BBB-093: Szybkie dodawanie: nieruchomość jest nad kategorią, a kwota na dole formularza, przed powtarzaniem i przyciskami; kursor startuje w opisie.
   - BBB-092: Przy wyborze kategorii w szybkim dodawaniu, regule cyklicznej i oknie rachunku jest link „Edytuj kategorie”; gdy coś już wpisano, aplikacja najpierw pyta.
+  - TST-033: Poprawka: nakład zwiększający wartość z tą samą datą co wycena (albo zakup) dolicza się do wartości tego dnia.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -544,6 +545,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-041: Fix: on large screens pages use the full window width, and Help (including "What's new") is wider.
   - BBB-093: Quick add: the property comes before the category and the amount is at the bottom, before Repeat and the buttons; the cursor starts in the description.
   - BBB-092: Quick add, the recurring rule and the bill dialog have an "Edit categories" link next to the category; if something was already entered, the app asks first.
+  - TST-033: Fix: a value-increasing outlay dated on the day of a valuation (or the purchase) is added to that day's value.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -1021,3 +1023,7 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - E2E: transactions 11/11, undo 8/8, layout 8/8, smoke 3/3, asset-field 7/7, property-categories 4/4, bill-schedules 3/3, data 4/4.
 - Object names in confirmations are rendered as text in `<strong>` (no raw HTML). TST-032: "never disappears" not reproduced for success toasts; the stack now stays under the dialog with its timers; error toasts stay until closed by design. The owner checks it in the manual test.
 - TST-032, 037, 038, 039, 041, BBB-092, 093 -> Done.
+
+## 2026-11-29 (developer: TST-033)
+
+- Property value rule changed (replaces the BBB-037 same-day rule): a capitalised increment dated on or after the latest manual or purchase valuation counts on top of it, the same day included; increments dated before the valuation are taken as included in it. One place computes it (`asset_value` in `src-tauri/src/assets.rs`), used by the properties list, net worth (KPI bar, dashboard), the detail page value and yield. The valuation history lists same-day increments above the valuation they add to, with a deterministic tie order.
