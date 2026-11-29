@@ -107,6 +107,38 @@ test('ACC-04 EUR account without a rate blocks transactions', async ({ page }) =
   await expect(quickAdd(page).getByRole('alert')).toContainText('no exchange rate');
 });
 
+test('ACC-26 a currency outside the NBP list gets a manual rate and works in an account and a transaction in the base currency (BBB-082)', async ({ page }) => {
+  await startWithAccount(page);
+  const rates = page.locator('aside.rates');
+  await rates.getByRole('button', { name: 'Add a currency not on the NBP list', exact: true }).click();
+  const form = page.getByRole('form', { name: 'Add a currency not on the NBP list' });
+  await form.getByLabel('Currency code', { exact: true }).fill('bbc');
+  await form.getByLabel('Currency name', { exact: true }).fill('Bad Boy Coin');
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Currency BBC added. Enter its rate.' })).toBeVisible();
+  await expect(rates).toContainText('Bad Boy Coin · no NBP rate, enter it yourself');
+  await expect(rates.getByRole('button', { name: 'Delete currency BBC', exact: true })).toBeVisible();
+
+  const rateRow = rates.locator('.rate-row').filter({ hasText: 'BBC' });
+  await rateRow.getByLabel('BBC rate: PLN per 1 BBC').fill('2.5');
+  await rateRow.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(rates).toContainText(/\d{4}-\d{2}-\d{2}: 2[.,]5/);
+
+  await createAccount(page, { name: 'Coins', currency: 'BBC', balance: '100' });
+  await expect(page.locator('.card.account', { hasText: 'Coins' })).toContainText('100.00');
+  await expect(kpi(page, 'Net worth')).toContainText('1,250');
+  await expect(rates.getByRole('button', { name: 'Delete currency BBC', exact: true })).toHaveCount(0);
+
+  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
+  await fillTransaction(page, { amount: '10', category: 'Food', description: 'Coin snack' });
+  await quickAdd(page).getByLabel('From account').selectOption({ label: 'Coins · BBC' });
+  await quickAdd(page).getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(quickAdd(page)).toBeHidden();
+  await expect(page.locator('.card.account', { hasText: 'Coins' })).toContainText('90.00');
+  await expect(kpi(page, 'Expenses')).toContainText('25');
+  await expect(kpi(page, 'Net worth')).toContainText('1,225');
+});
+
 test('SPL-01 a split 60 + 40 is saved as two lines; editing keeps its lines and checks the sum', async ({ page }) => {
   await startWithAccount(page);
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();

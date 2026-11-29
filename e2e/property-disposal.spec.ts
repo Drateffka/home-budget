@@ -497,7 +497,7 @@ test('DISP-01 selling a property from its detail page: the buttons only there, t
   const disposed = group(page, en.disposedGroup);
   await expect(disposed.getByRole('columnheader')).toHaveText(en.disposedHeaders);
   const soldRow = row(disposed, 'Flat A');
-  await expect(soldRow.getByRole('rowheader')).toContainText('Real estate · Rental');
+  await expect(soldRow.getByRole('rowheader')).toContainText('Apartment · Rental');
   await expect(statusCell(soldRow).locator('.status')).toHaveText(spaced(en.soldStatus(dateText(today), 'PLN 600,000')));
   await expect(statusCell(soldRow).locator('.sub')).toHaveText('Buyer paid in full');
   await expect(monthCell(soldRow).locator('.num')).toHaveText(spaced('+PLN 1,700'));

@@ -2,7 +2,7 @@ import { readdirSync, rmSync } from 'node:fs';
 import { test, expect } from './fixtures';
 import type { App } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
-import { acceptConfirm, addTransaction, cancelConfirm, confirmation, createAccount, goTo, kpi, profileFolder, quickAdd, startWithAccount } from './helpers';
+import { acceptConfirm, addTransaction, cancelConfirm, confirmation, createAccount, goTo, openFinanceSettings, kpi, profileFolder, quickAdd, startWithAccount } from './helpers';
 
 const deleteTransactionConfirm = { title: 'Delete the transaction?', message: 'Delete for sure? You can undo it for a few seconds.', button: 'Delete' };
 const deleteSpareConfirm = { title: 'Delete the account?', message: 'Delete the account Spare? You can undo it for a few seconds.', button: 'Delete' };
@@ -126,7 +126,7 @@ test('ACC-20 deleting an unused account or category offers Undo, which brings it
   await expect(accountCard(page, 'Spare')).toContainText('50.00');
   await expect(kpi(page, 'Net worth')).toContainText('1,050');
 
-  await goTo(page, 'Settings');
+  await openFinanceSettings(page);
   await expect(categoryRow(page, 'Gifts')).toBeVisible();
   await page.getByRole('button', { name: 'Delete: Gifts', exact: true }).click();
   await expect(confirmation(page)).toHaveCount(0);
@@ -143,7 +143,7 @@ test('ACC-20 deleting an unused account or category offers Undo, which brings it
 
 test('TX-28 Undo of a transaction whose category was deleted after it is blocked, kept, and works after the category is restored', async ({ page }) => {
   await startWithAccount(page, { name: 'PKO', balance: '1000' });
-  await goTo(page, 'Settings');
+  await openFinanceSettings(page);
   await page.getByLabel('Category name').fill('Cinema');
   await page.getByRole('button', { name: 'New category' }).click();
   await expect(categoryRow(page, 'Cinema')).toBeVisible();
@@ -152,7 +152,7 @@ test('TX-28 Undo of a transaction whose category was deleted after it is blocked
   await deleteTransaction(page, 'Movie night');
   const txToast = statusToast(page, 'Transaction deleted.');
   await expect(txToast).toBeVisible();
-  await goTo(page, 'Settings');
+  await openFinanceSettings(page);
   await page.getByRole('button', { name: 'Delete: Cinema', exact: true }).click();
   const catToast = statusToast(page, 'Category Cinema deleted.');
   await expect(catToast).toBeVisible();
@@ -268,7 +268,7 @@ test('CONF-03 over Quick add Esc and Ctrl+Enter in the confirmation do not save 
 test('CONF-09 deleting a recurring transaction asks with its own message; Cancel keeps the rule, Delete removes it and keeps the added transaction', async ({ page }) => {
   await startWithAccount(page);
   await addTransaction(page, { amount: '50', category: 'Bills', description: 'Rent', repeat: 'Every month' });
-  await goTo(page, 'Settings');
+  await openFinanceSettings(page);
   const rule = page.locator('.rule', { hasText: 'Rent' });
   await expect(rule).toBeVisible();
   const expected = { title: 'Delete the recurring transaction?', message: 'Transactions already added stay; no new ones are created. This cannot be undone.', button: 'Delete' };

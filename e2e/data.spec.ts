@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
-import { acceptConfirm, addTransaction, cancelConfirm, confirmation, firstOfMonth, goTo, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
+import { acceptConfirm, addTransaction, cancelConfirm, confirmation, firstOfMonth, goTo, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
 
 async function setPlan(page: Page, category: string, value: string) {
   const field = page.getByLabel(`Plan: ${category}`, { exact: true });
@@ -31,7 +31,7 @@ test('CAT-07 merge moves transactions and archives the source; a category with o
   await addTransaction(page, { amount: '10', category: 'Gifts', description: 'Flowers' });
   await goTo(page, 'Budget');
   await setPlan(page, 'Food', '100');
-  await goTo(page, 'Settings');
+  await openFinanceSettings(page);
   const food = page.locator('.cat', { has: page.locator('.name', { hasText: /^Food$/ }) });
   await expect(food.locator('.usage')).toHaveText('0 lines · plan');
   await expect(page.getByRole('button', { name: 'Delete: Food', exact: true })).toHaveCount(0);

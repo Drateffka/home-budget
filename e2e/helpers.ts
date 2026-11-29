@@ -183,3 +183,13 @@ export function acceptConfirm(page: Page, expected: ConfirmExpectation = {}) {
 export function cancelConfirm(page: Page, expected: ConfirmExpectation = {}) {
   return answerConfirm(page, false, expected);
 }
+
+export async function openFinanceSettings(page: Page, language: 'English' | 'Polski' = 'English') {
+  const english = language === 'English';
+  await goTo(page, english ? 'Settings' : 'Ustawienia');
+  const sections = page.getByRole('group', { name: english ? 'Settings sections' : 'Części ustawień' });
+  await expect(sections.getByRole('link', { name: english ? 'App' : 'Aplikacja', exact: true })).toHaveAttribute('aria-current', 'page');
+  const finances = sections.getByRole('link', { name: english ? 'Finances' : 'Finanse', exact: true });
+  await finances.click();
+  await expect(finances).toHaveAttribute('aria-current', 'page');
+}

@@ -9,6 +9,7 @@ import {
   addTransaction,
   createAccount,
   goTo,
+  openFinanceSettings,
   lastProfile,
   openProfile,
   openProfileAfterRestart,
@@ -265,7 +266,7 @@ test('PRF-01 first start creates the first profile with name, avatar and languag
   expect(registry.last_profile).toBe(registry.profiles[0].id);
   expect(existsSync(app.file('profiles', registry.profiles[0].id, 'budget.db'))).toBe(true);
   expect(existsSync(app.file('budget.db'))).toBe(false);
-  await goTo(page, 'Settings');
+  await openFinanceSettings(page);
   await expect(page.locator('.cat .name', { hasText: /^Food$/ })).toBeVisible();
 });
 
@@ -299,7 +300,7 @@ test('PRF-02 after a restart the picker shows a tile per profile and Add profile
   expect(kuba.avatar).toBe('odi-blue');
   expect(registry.last_profile).toBe(kuba.id);
   expect(existsSync(app.file('profiles', kuba.id, 'budget.db'))).toBe(true);
-  await goTo(page, 'Ustawienia');
+  await openFinanceSettings(page, 'Polski');
   await expect(page.locator('.cat .name', { hasText: /^Jedzenie$/ })).toBeVisible();
   await app.restart();
   await expect(pickerHeading(app.page)).toHaveText('Kto dziś budżetuje?');

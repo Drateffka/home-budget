@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { confirmation, goTo, isoDate, kpi, startApp } from './helpers';
+import { confirmation, goTo, isoDate, kpi, openFinanceSettings, startApp } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'pl' | 'en';
@@ -19,10 +19,8 @@ const texts = {
     rental: 'Na wynajem',
     ownUse: 'Do własnego użytku',
     disposedGroup: 'Sprzedane i przekazane',
-    realEstate: 'Nieruchomość',
-    other: 'Inne',
     name: 'Nazwa',
-    kind: 'Rodzaj',
+    type: 'Typ',
     role: 'Przeznaczenie',
     date: 'Data zakupu',
     price: 'Cena zakupu',
@@ -58,10 +56,8 @@ const texts = {
     rental: 'Rental',
     ownUse: 'Own use',
     disposedGroup: 'Sold and handed over',
-    realEstate: 'Real estate',
-    other: 'Other',
     name: 'Name',
-    kind: 'Kind',
+    type: 'Type',
     role: 'Use',
     date: 'Purchase date',
     price: 'Purchase price',
@@ -87,7 +83,7 @@ const texts = {
 
 interface PropertyData {
   name: string;
-  kind?: 'realEstate' | 'other';
+  type?: string;
   role?: 'rental' | 'ownUse';
   date?: string;
   price?: string;
@@ -95,9 +91,9 @@ interface PropertyData {
   notes?: string;
 }
 
-const flat: PropertyData = { name: 'Mieszkanie Wrocław', kind: 'realEstate', role: 'rental', date: '2019-03-15', price: '450000', currency: 'PLN', notes: '52 m2, 3 pokoje' };
-const garage: PropertyData = { name: 'Garaż', kind: 'other', role: 'rental' };
-const house: PropertyData = { name: 'Dom nad jeziorem', kind: 'realEstate', role: 'ownUse', date: '2010-06-01', price: '250000,50', currency: 'EUR' };
+const flat: PropertyData = { name: 'Mieszkanie Wrocław', type: 'Mieszkanie', role: 'rental', date: '2019-03-15', price: '450000', currency: 'PLN', notes: '52 m2, 3 pokoje' };
+const garage: PropertyData = { name: 'Garaż', type: 'Działka', role: 'rental' };
+const house: PropertyData = { name: 'Dom nad jeziorem', type: 'Dom', role: 'ownUse', date: '2010-06-01', price: '250000,50', currency: 'EUR' };
 
 async function startPolish(page: Page) {
   await startApp(page, 'Polski');
@@ -159,7 +155,7 @@ async function fillProperty(page: Page, data: PropertyData, language: Language =
   const t = texts[language];
   const dialog = propertyDialog(page, language);
   await dialog.getByLabel(t.name, { exact: true }).fill(data.name);
-  if (data.kind) await combo(dialog, t.kind).selectOption({ label: t[data.kind] });
+  if (data.type) await combo(dialog, t.type).selectOption({ label: data.type });
   if (data.role) await combo(dialog, t.role).selectOption({ label: t[data.role] });
   if (data.date !== undefined) await dialog.getByLabel(t.date, { exact: true }).fill(data.date);
   if (data.price !== undefined) await dialog.getByLabel(t.price, { exact: true }).fill(data.price);
@@ -408,8 +404,8 @@ test('PROP-01 the Properties module shows its page without a restart; the empty 
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
   await expect(dialog.getByLabel('Nazwa', { exact: true })).toBeFocused();
   await expect(dialog.getByLabel('Nazwa', { exact: true })).toHaveValue('');
-  await expect(combo(dialog, 'Rodzaj').locator('option:checked')).toHaveText('Nieruchomość');
-  await expect(combo(dialog, 'Rodzaj').locator('option')).toHaveText(['Nieruchomość', 'Inne']);
+  await expect(combo(dialog, 'Typ').locator('option:checked')).toHaveText('Mieszkanie');
+  await expect(combo(dialog, 'Typ').locator('option')).toHaveText(['Mieszkanie', 'Dom', 'Bliźniak', 'Działka']);
   await expect(combo(dialog, 'Przeznaczenie').locator('option:checked')).toHaveText('Na wynajem');
   await expect(combo(dialog, 'Przeznaczenie').locator('option')).toHaveText(['Na wynajem', 'Do własnego użytku']);
   await expect(combo(dialog, 'Waluta')).toHaveValue('PLN');
@@ -425,8 +421,8 @@ test('PROP-01 the Properties module shows its page without a restart; the empty 
   await expect(page.getByRole('heading', { name: texts.pl.emptyTitle })).toHaveCount(0);
   await addProperty(page, garage);
   await addProperty(page, house);
-  await addProperty(page, { name: 'Altana', kind: 'other', role: 'ownUse', date: '2020-05-01' });
-  await addProperty(page, { name: 'Działka', kind: 'other', role: 'ownUse', price: '80000' });
+  await addProperty(page, { name: 'Altana', type: 'Działka', role: 'ownUse', date: '2020-05-01' });
+  await addProperty(page, { name: 'Działka', type: 'Działka', role: 'ownUse', price: '80000' });
 
   expect(await groupNames(page)).toEqual(['Na wynajem', 'Do własnego użytku']);
   const rental = group(page, 'Na wynajem');
@@ -438,7 +434,7 @@ test('PROP-01 the Properties module shows its page without a restart; the empty 
 
   const flatRow = row(rental, flat.name);
   await expect(flatRow.getByRole('rowheader')).toContainText(flat.name);
-  await expect(flatRow.getByRole('rowheader')).toContainText('Nieruchomość · 52 m2, 3 pokoje');
+  await expect(flatRow.getByRole('rowheader')).toContainText('Mieszkanie · 52 m2, 3 pokoje');
   await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
   expect(await shownValue(page, flat.name)).toEqual({ value: '450 000 zł', asOf: 'z 15.03.2019' });
   const editButton = flatRow.getByRole('button', { name: 'Edytuj: Mieszkanie Wrocław', exact: true });
@@ -449,12 +445,12 @@ test('PROP-01 the Properties module shows its page without a restart; the empty 
   await expect(page.getByRole('button', { name: /^Archiwizuj/ })).toHaveCount(0);
 
   const garageRow = row(rental, garage.name);
-  await expect(garageRow.getByRole('rowheader')).toHaveText(/^\s*Garaż\s*Inne\s*$/);
+  await expect(garageRow.getByRole('rowheader')).toHaveText(/^\s*Garaż\s*Działka\s*$/);
   await expect(cells(garageRow).purchase).toHaveCount(0);
   await expect(garageRow.getByRole('rowheader')).not.toContainText('Zakup');
 
   const houseRow = row(ownUse, house.name);
-  await expect(houseRow.getByRole('rowheader')).toHaveText(/^\s*Dom nad jeziorem\s*Nieruchomość\s*Zakup: 01\.06\.2010 · 250\s000,50\s€\s*$/);
+  await expect(houseRow.getByRole('rowheader')).toHaveText(/^\s*Dom nad jeziorem\s*Dom\s*Zakup: 01\.06\.2010 · 250\s000,50\s€\s*$/);
   await expect(cells(houseRow).purchase).toHaveText(/^Zakup: 01\.06\.2010 · 250\s000,50\s€$/);
   await expect(cells(row(ownUse, 'Altana')).purchase).toHaveText('Zakup: 01.05.2020');
   await expect(cells(row(ownUse, 'Działka')).purchase).toHaveText(/^Zakup: 80\s000\szł$/);
@@ -469,7 +465,7 @@ test('PROP-04 editing a property shows its values and moves it when the use chan
   const dialog = page.getByRole('dialog', { name: texts.pl.editTitle, exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel('Nazwa', { exact: true })).toHaveValue('Mieszkanie Wrocław');
-  await expect(combo(dialog, 'Rodzaj').locator('option:checked')).toHaveText('Nieruchomość');
+  await expect(combo(dialog, 'Typ').locator('option:checked')).toHaveText('Mieszkanie');
   await expect(combo(dialog, 'Przeznaczenie').locator('option:checked')).toHaveText('Na wynajem');
   await expect(dialog.getByLabel('Data zakupu', { exact: true })).toHaveValue('2019-03-15');
   await expect(dialog.getByLabel('Cena zakupu', { exact: true })).toHaveValue(/^450\s?000([,.]00)?$/);
@@ -481,7 +477,7 @@ test('PROP-04 editing a property shows its values and moves it when the use chan
 
   await page.getByRole('button', { name: 'Edytuj: Garaż', exact: true }).click();
   await expect(dialog).toBeVisible();
-  await expect(combo(dialog, 'Rodzaj').locator('option:checked')).toHaveText('Inne');
+  await expect(combo(dialog, 'Typ').locator('option:checked')).toHaveText('Działka');
   await expect(dialog.getByLabel('Data zakupu', { exact: true })).toHaveValue('');
   await expect(dialog.getByLabel('Cena zakupu', { exact: true })).toHaveValue('');
   await fillProperty(page, { name: 'Garaż podziemny', role: 'ownUse', date: '2021-01-10', price: '30000', notes: 'miejsce 12' });
@@ -492,16 +488,60 @@ test('PROP-04 editing a property shows its values and moves it when the use chan
   expect(await groupNames(page)).toEqual(['Na wynajem', 'Do własnego użytku']);
   expect(await rowNames(group(page, 'Na wynajem'))).toEqual(['Mieszkanie Wrocław']);
   const moved = row(group(page, 'Do własnego użytku'), 'Garaż podziemny');
-  await expect(moved.getByRole('rowheader')).toContainText('Inne · miejsce 12');
+  await expect(moved.getByRole('rowheader')).toContainText('Działka · miejsce 12');
   await expect(cells(moved).purchase).toHaveText(/^Zakup: 10\.01\.2021 · 30\s000\szł$/);
   await expect(page.getByRole('button', { name: 'Edytuj: Garaż', exact: true })).toHaveCount(0);
   const flatRow = row(group(page, 'Na wynajem'), flat.name);
   await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
 });
 
+test('PROP-15 a property type added in Settings is offered in the form; a type in use cannot be deleted until no property has it', async ({ page }) => {
+  await startWithModule(page);
+  await addProperty(page, garage);
+  const garageRow = row(group(page, 'Na wynajem'), garage.name);
+  await expect(garageRow.getByRole('rowheader')).toHaveText(/^\s*Garaż\s*Działka\s*$/);
+
+  await page.locator('.page-head').getByRole('button', { name: 'Typy nieruchomości', exact: true }).click();
+  const typesDialog = page.getByRole('dialog', { name: 'Typy nieruchomości', exact: true });
+  await expect(typesDialog).toBeVisible();
+  const typeList = typesDialog.getByRole('list', { name: 'Typy nieruchomości' });
+  await expect(typeList.locator('.name')).toHaveText(['Mieszkanie', 'Dom', 'Bliźniak', 'Działka']);
+  await expect(typeList.getByRole('listitem').filter({ hasText: 'Działka' })).toContainText('nieruchomości: 1');
+  await expect(typesDialog.getByRole('button', { name: 'Usuń: Działka', exact: true })).toHaveCount(0);
+  await expect(typesDialog.getByRole('button', { name: 'Usuń: Bliźniak', exact: true })).toBeVisible();
+  await typesDialog.getByRole('button', { name: 'Zamknij', exact: true }).click();
+  await expect(typesDialog).toBeHidden();
+
+  await openFinanceSettings(page, 'Polski');
+  const settingsTypes = page.getByRole('list', { name: 'Typy nieruchomości' });
+  await page.getByLabel('Nazwa typu', { exact: true }).fill('Garaż');
+  await page.getByRole('button', { name: 'Dodaj typ', exact: true }).click();
+  await expect(settingsTypes.locator('.name')).toHaveText(['Mieszkanie', 'Dom', 'Bliźniak', 'Działka', 'Garaż']);
+
+  await openProperties(page);
+  await page.getByRole('button', { name: 'Edytuj: Garaż', exact: true }).click();
+  const dialog = propertyDialog(page);
+  await expect(combo(dialog, 'Typ').locator('option:checked')).toHaveText('Działka');
+  await fillProperty(page, { name: 'Garaż', type: 'Garaż' });
+  await dialog.getByRole('button', { name: 'Zapisz', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(garageRow.getByRole('rowheader')).toHaveText(/^\s*Garaż\s*Garaż\s*$/);
+
+  await openFinanceSettings(page, 'Polski');
+  await expect(settingsTypes.getByRole('listitem').filter({ hasText: 'Działka' })).toContainText('nieruchomości: 0');
+  await page.getByRole('button', { name: 'Usuń: Działka', exact: true }).click();
+  await expect(toast(page, 'Usunięto typ Działka.')).toBeVisible();
+  await expect(settingsTypes.locator('.name')).toHaveText(['Mieszkanie', 'Dom', 'Bliźniak', 'Garaż']);
+  await expect(page.getByRole('button', { name: 'Usuń: Garaż', exact: true })).toHaveCount(0);
+
+  await openProperties(page);
+  await page.getByRole('button', { name: 'Edytuj: Garaż', exact: true }).click();
+  await expect(combo(dialog, 'Typ').locator('option')).toHaveText(['Mieszkanie', 'Dom', 'Bliźniak', 'Garaż']);
+});
+
 test('VAL-01 the purchase price with its date is the first valuation: a read-only row, the value in the list and net worth from the purchase date; a price without a date only prefills the form; valuations are listed newest first and the latest one is the value', async ({ page }) => {
   await startWithFlat(page);
-  const plot: PropertyData = { name: 'Działka', kind: 'other', role: 'ownUse', price: '80000' };
+  const plot: PropertyData = { name: 'Działka', type: 'Działka', role: 'ownUse', price: '80000' };
   await addProperty(page, plot);
   const t = valuationTexts.pl;
   const purchaseRow = '15.03.2019 | Cena zakupu zmień w „Edytuj” | 450 000 zł';

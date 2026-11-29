@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import type { App } from './fixtures';
-import { goTo, lastProfile, openProfileAfterRestart, startApp, startWithAccount } from './helpers';
+import { goTo, openFinanceSettings, lastProfile, openProfileAfterRestart, startApp, startWithAccount } from './helpers';
 
 const appVersion: string = JSON.parse(readFileSync('package.json', 'utf-8')).version;
 
@@ -89,7 +89,7 @@ test('GEN-02 English start seeds English categories, shows the version and the s
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   }
   await expect(nav.getByRole('link')).toHaveCount(6);
-  await goTo(page, 'Settings');
+  await openFinanceSettings(page);
   for (const name of ['Housing', 'Bills', 'Food', 'Other']) await expect(page.locator('.cat .name', { hasText: new RegExp(`^${name}$`) })).toBeVisible();
   await page.getByRole('tab', { name: 'Income' }).click();
   for (const name of ['Salary', 'Interest', 'Refunds', 'Other income']) await expect(page.locator('.cat .name', { hasText: new RegExp(`^${name}$`) })).toBeVisible();
@@ -97,7 +97,7 @@ test('GEN-02 English start seeds English categories, shows the version and the s
 
 test('GEN-03 Polish start seeds Polish categories', async ({ page }) => {
   await startApp(page, 'Polski');
-  await goTo(page, 'Ustawienia');
+  await openFinanceSettings(page, 'Polski');
   await expect(page.locator('.cat .name', { hasText: /^Jedzenie$/ })).toBeVisible();
 });
 
