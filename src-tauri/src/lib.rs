@@ -80,6 +80,8 @@ pub fn run() {
             commands::app_state,
             commands::set_setting,
             commands::list_currencies,
+            commands::add_currency,
+            commands::delete_currency,
             commands::set_rate,
             commands::set_base_currency,
             commands::complete_onboarding,

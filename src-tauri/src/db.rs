@@ -26,7 +26,39 @@ const CURRENCIES: &[(&str, &str, bool)] = &[
     ("USD", "US dollar", false),
     ("GBP", "pound sterling", false),
     ("CHF", "Swiss franc", false),
+    ("AUD", "Australian dollar", false),
+    ("BRL", "Brazilian real", false),
+    ("CAD", "Canadian dollar", false),
+    ("CLP", "Chilean peso", false),
+    ("CNY", "Chinese yuan", false),
+    ("CZK", "Czech koruna", false),
+    ("DKK", "Danish krone", false),
+    ("HKD", "Hong Kong dollar", false),
+    ("HUF", "Hungarian forint", false),
+    ("IDR", "Indonesian rupiah", false),
+    ("ILS", "Israeli new shekel", false),
+    ("INR", "Indian rupee", false),
+    ("ISK", "Icelandic krona", false),
+    ("JPY", "Japanese yen", false),
+    ("KRW", "South Korean won", false),
+    ("MXN", "Mexican peso", false),
+    ("MYR", "Malaysian ringgit", false),
+    ("NOK", "Norwegian krone", false),
+    ("NZD", "New Zealand dollar", false),
+    ("PHP", "Philippine peso", false),
+    ("RON", "Romanian leu", false),
+    ("SEK", "Swedish krona", false),
+    ("SGD", "Singapore dollar", false),
+    ("THB", "Thai baht", false),
+    ("TRY", "Turkish lira", false),
+    ("UAH", "Ukrainian hryvnia", false),
+    ("XDR", "SDR (IMF)", false),
+    ("ZAR", "South African rand", false),
 ];
+
+pub fn is_nbp_currency(code: &str) -> bool {
+    CURRENCIES.iter().any(|(known, _, _)| *known == code)
+}
 
 const EXPENSE_CATEGORIES_PL: &[&str] = &[
     "Mieszkanie", "Rachunki", "Jedzenie", "Transport", "Zdrowie", "Rozrywka", "Ubrania", "Prezenty", "Nieregularne", "Inne",

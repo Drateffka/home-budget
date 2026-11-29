@@ -3,7 +3,7 @@
   import { tick } from 'svelte';
   import { api, type AccountInput, type AccountType, type Category, type Currency } from '$lib/api';
   import { app, finishOnboarding } from '$lib/app.svelte';
-  import { parseAmount, today } from '$lib/format';
+  import { currencyName, parseAmount, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from './Icon.svelte';
@@ -24,6 +24,9 @@
 
   let step = $state(2);
   let currencies = $state<Currency[]>([]);
+  const popular = ['PLN', 'EUR', 'USD', 'GBP', 'CHF'];
+  const popularCurrencies = $derived(currencies.filter((c) => popular.includes(c.code)));
+  const otherCurrencies = $derived(currencies.filter((c) => !popular.includes(c.code)));
   let base = $state(app.baseCurrency);
   let nextKey = 1;
   let drafts = $state<Draft[]>([emptyDraft()]);
@@ -214,14 +217,22 @@
       {#if step === 2}
         <p class="muted">{t('onboarding.currency_hint')}</p>
         <div class="currencies" role="radiogroup" aria-label={t('onboarding.currency_title')}>
-          {#each currencies as currency (currency.code)}
+          {#each popularCurrencies as currency (currency.code)}
             <label class="currency" class:checked={base === currency.code}>
               <input type="radio" name="base-currency" value={currency.code} bind:group={base} />
               <strong>{currency.code}</strong>
-              <span class="muted">{currency.name}</span>
+              <span class="muted">{currencyName(currency)}</span>
             </label>
           {/each}
         </div>
+        {#if otherCurrencies.length > 0}
+          <label class="field other-base">{t('onboarding.other_currency')}
+            <select class="input" value={popular.includes(base) ? '' : base} onchange={(e) => e.currentTarget.value && (base = e.currentTarget.value)}>
+              <option value="">–</option>
+              {#each otherCurrencies as currency (currency.code)}<option value={currency.code}>{currency.code} · {currencyName(currency)}</option>{/each}
+            </select>
+          </label>
+        {/if}
         <p class="note" class:warn={base !== 'PLN'}><Icon name="info" size={16} />{t('onboarding.currency_nbp')}</p>
       {:else if step === 3}
         <p class="muted">{t('onboarding.accounts_hint')}</p>
@@ -385,6 +396,10 @@
     border: 1px solid var(--line);
     border-radius: var(--radius-s);
     cursor: pointer;
+  }
+
+  .other-base {
+    max-width: 320px;
   }
 
   .currency.checked {

@@ -45,6 +45,8 @@ export interface Currency {
   is_base: boolean;
   rate: number | null;
   rate_date: string | null;
+  nbp: boolean;
+  in_use: boolean;
 }
 
 export interface Account {
@@ -439,6 +441,8 @@ export const api = {
   closeProfile: () => invoke<void>('close_profile'),
   setSetting: (key: string, value: string) => invoke<void>('set_setting', { key, value }),
   listCurrencies: () => invoke<Currency[]>('list_currencies'),
+  addCurrency: (code: string, name: string) => invoke<string>('add_currency', { code, name }),
+  deleteCurrency: (code: string) => invoke<void>('delete_currency', { code }),
   setBaseCurrency: (code: string) => invoke<void>('set_base_currency', { code }),
   completeOnboarding: (accounts: AccountInput[]) => invoke<void>('complete_onboarding', { accounts }),
   setRate: (currency: string, date: string, rate: number) => invoke<void>('set_rate', { currency, date, rate }),

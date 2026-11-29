@@ -271,29 +271,88 @@ pub fn set_setting(state: State<Db>, key: String, value: String) -> Res<()> {
     })
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 pub struct Currency {
     code: String,
     name: String,
     is_base: bool,
     rate: Option<f64>,
     rate_date: Option<String>,
+    nbp: bool,
+    in_use: bool,
 }
 
 #[tauri::command]
 pub fn list_currencies(state: State<Db>) -> Res<Vec<Currency>> {
-    with_db(&state, |conn| {
-        let mut stmt = conn.prepare(
-            "SELECT c.code, c.name, c.is_base,
-                    (SELECT rate FROM exchange_rates r WHERE r.currency = c.code ORDER BY date DESC LIMIT 1),
-                    (SELECT date FROM exchange_rates r WHERE r.currency = c.code ORDER BY date DESC LIMIT 1)
-             FROM currencies c ORDER BY c.is_base DESC, c.code",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(Currency { code: r.get(0)?, name: r.get(1)?, is_base: r.get(2)?, rate: r.get(3)?, rate_date: r.get(4)? })
-        })?;
-        rows.collect()
-    })
+    with_db(&state, |conn| currencies(conn))
+}
+
+fn currencies(conn: &Connection) -> rusqlite::Result<Vec<Currency>> {
+    let mut stmt = conn.prepare(
+        "SELECT c.code, c.name, c.is_base,
+                (SELECT rate FROM exchange_rates r WHERE r.currency = c.code ORDER BY date DESC LIMIT 1),
+                (SELECT date FROM exchange_rates r WHERE r.currency = c.code ORDER BY date DESC LIMIT 1),
+                EXISTS (SELECT 1 FROM exchange_rates r WHERE r.currency = c.code AND r.source = 'nbp'),
+                EXISTS (SELECT 1 FROM accounts a WHERE a.currency = c.code)
+                    OR EXISTS (SELECT 1 FROM assets a WHERE a.currency = c.code)
+                    OR EXISTS (SELECT 1 FROM leasing_contracts l WHERE l.currency = c.code)
+         FROM currencies c ORDER BY c.is_base DESC, c.code",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        let code: String = r.get(0)?;
+        let fetched: bool = r.get(5)?;
+        Ok(Currency {
+            nbp: fetched || db::is_nbp_currency(&code),
+            code,
+            name: r.get(1)?,
+            is_base: r.get(2)?,
+            rate: r.get(3)?,
+            rate_date: r.get(4)?,
+            in_use: r.get(6)?,
+        })
+    })?;
+    rows.collect()
+}
+
+#[tauri::command]
+pub fn add_currency(state: State<Db>, code: String, name: String) -> Res<String> {
+    with_conn(&state, |conn| insert_currency(conn, &code, &name))
+}
+
+fn insert_currency(conn: &Connection, code: &str, name: &str) -> Res<String> {
+    let code = code.trim().to_uppercase();
+    if code.len() != 3 || !code.chars().all(|c| c.is_ascii_uppercase()) {
+        return Err("invalid_currency_code".into());
+    }
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("name_required".into());
+    }
+    let exists: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM currencies WHERE code = ?1)", params![code], |r| r.get(0)).map_err(err)?;
+    if exists || db::is_nbp_currency(&code) {
+        return Err("currency_exists".into());
+    }
+    conn.execute("INSERT INTO currencies (code, name, is_base) VALUES (?1, ?2, 0)", params![code, name]).map_err(err)?;
+    Ok(code)
+}
+
+#[tauri::command]
+pub fn delete_currency(state: State<Db>, code: String) -> Res<()> {
+    with_conn(&state, |conn| remove_currency(conn, &code))
+}
+
+fn remove_currency(conn: &mut Connection, code: &str) -> Res<()> {
+    let currency = currencies(conn).map_err(err)?.into_iter().find(|c| c.code == code).ok_or("not_found")?;
+    if currency.nbp || currency.is_base {
+        return Err("currency_not_custom".into());
+    }
+    if currency.in_use {
+        return Err("currency_in_use".into());
+    }
+    let tx = conn.transaction().map_err(err)?;
+    tx.execute("DELETE FROM exchange_rates WHERE currency = ?1", params![code]).map_err(err)?;
+    tx.execute("DELETE FROM currencies WHERE code = ?1", params![code]).map_err(err)?;
+    tx.commit().map_err(err)
 }
 
 #[tauri::command]
@@ -2117,5 +2176,90 @@ mod tests {
         crate::assets::dispose_asset(&mut conn, 1, &sale, "2026-11-29").unwrap();
         let found: Vec<(String, String)> = suggestions(&conn, "Sprze").unwrap().into_iter().map(|s| (s.description, s.kind)).collect();
         assert_eq!(found, vec![("Sprzedaż: Flat".to_string(), "expense".to_string())]);
+    }
+
+    fn currency(conn: &Connection, code: &str) -> Option<Currency> {
+        currencies(conn).unwrap().into_iter().find(|c| c.code == code)
+    }
+
+    #[test]
+    fn every_nbp_currency_is_seeded_for_onboarding() {
+        let conn = setup();
+        let all = currencies(&conn).unwrap();
+        assert_eq!(all[0].code, "PLN");
+        assert!(all.len() >= 30);
+        assert!(all.iter().all(|c| c.nbp));
+        let eur = currency(&conn, "EUR").unwrap();
+        assert!(eur.in_use && !eur.is_base);
+        assert!(!currency(&conn, "NOK").unwrap().in_use);
+    }
+
+    #[test]
+    fn a_custom_currency_is_added_with_a_valid_unused_code() {
+        let conn = setup();
+        assert_eq!(insert_currency(&conn, " vnd ", " dong ").unwrap(), "VND");
+        let vnd = currency(&conn, "VND").unwrap();
+        assert_eq!((vnd.name.as_str(), vnd.nbp, vnd.in_use, vnd.rate), ("dong", false, false, None));
+        assert_eq!(insert_currency(&conn, "VND", "dong").unwrap_err(), "currency_exists");
+        assert_eq!(insert_currency(&conn, "eur", "euro").unwrap_err(), "currency_exists");
+        for code in ["VN", "VNDD", "V1D", "ŁÓD", ""] {
+            assert_eq!(insert_currency(&conn, code, "x").unwrap_err(), "invalid_currency_code", "{code}");
+        }
+        assert_eq!(insert_currency(&conn, "AED", "  ").unwrap_err(), "name_required");
+        assert!(currency(&conn, "AED").is_none());
+        set_rate_for(&conn, "VND", "2026-11-01", 0.00016);
+        assert_eq!(db::rate_to_base(&conn, "VND", "2026-11-15").unwrap(), Some(0.00016));
+        assert!(db::rate_to_base(&conn, "AED", "2026-11-15").unwrap().is_none());
+    }
+
+    fn set_rate_for(conn: &Connection, code: &str, date: &str, rate: f64) {
+        conn.execute("INSERT INTO exchange_rates (currency, date, rate, source) VALUES (?1, ?2, ?3, 'manual')", params![code, date, rate]).unwrap();
+    }
+
+    #[test]
+    fn a_custom_currency_without_a_rate_gives_missing_rate() {
+        let mut conn = setup();
+        insert_currency(&conn, "VND", "dong").unwrap();
+        conn.execute("INSERT INTO accounts (id, name, type, currency, opening_date) VALUES (9, 'Hanoi', 'cash', 'VND', '2026-01-01')", []).unwrap();
+        let food = category(&conn, "Jedzenie");
+        let input = TransactionInput {
+            kind: "expense".into(),
+            date: "2026-11-10".into(),
+            description: String::new(),
+            account_id: 9,
+            to_account_id: None,
+            amount: 5000,
+            amount_to: None,
+            lines: vec![LineInput { amount: 5000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
+        };
+        assert_eq!(save_transaction(&mut conn, None, &input).unwrap_err(), "missing_rate");
+        set_rate_for(&conn, "VND", "2026-11-01", 0.00016);
+        assert!(save_transaction(&mut conn, None, &input).is_ok());
+    }
+
+    #[test]
+    fn only_an_unused_custom_currency_can_be_removed() {
+        let mut conn = setup();
+        insert_currency(&conn, "VND", "dong").unwrap();
+        set_rate_for(&conn, "VND", "2026-11-01", 0.00016);
+        conn.execute("INSERT INTO accounts (id, name, type, currency, opening_date) VALUES (9, 'Hanoi', 'cash', 'VND', '2026-01-01')", []).unwrap();
+        assert_eq!(remove_currency(&mut conn, "VND").unwrap_err(), "currency_in_use");
+        conn.execute("DELETE FROM accounts WHERE id = 9", []).unwrap();
+        remove_currency(&mut conn, "VND").unwrap();
+        assert!(currency(&conn, "VND").is_none());
+        let rates: i64 = conn.query_row("SELECT COUNT(*) FROM exchange_rates WHERE currency = 'VND'", [], |r| r.get(0)).unwrap();
+        assert_eq!(rates, 0);
+        assert_eq!(remove_currency(&mut conn, "NOK").unwrap_err(), "currency_not_custom");
+        assert_eq!(remove_currency(&mut conn, "PLN").unwrap_err(), "currency_not_custom");
+        assert_eq!(remove_currency(&mut conn, "VND").unwrap_err(), "not_found");
+    }
+
+    #[test]
+    fn a_custom_currency_with_an_nbp_rate_counts_as_nbp() {
+        let conn = setup();
+        insert_currency(&conn, "AED", "dirham").unwrap();
+        assert!(!currency(&conn, "AED").unwrap().nbp);
+        conn.execute("INSERT INTO exchange_rates (currency, date, rate, source) VALUES ('AED', '2026-11-28', 1.1, 'nbp')", []).unwrap();
+        assert!(currency(&conn, "AED").unwrap().nbp);
     }
 }

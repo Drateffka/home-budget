@@ -23,6 +23,8 @@
 | name | TEXT | |
 | is_base | INTEGER | exactly one = 1 (base currency) |
 
+Seeded on every open (`INSERT OR IGNORE`, `db::CURRENCIES`): PLN (base) and every currency of NBP table A (BBB-082), with English names; the UI shows NBP currency names in the app language. Custom currencies (BBB-082) are rows the user added with `add_currency(code, name)`: code trimmed and upper-cased, exactly three letters A–Z (`invalid_currency_code`), not already in the table or the NBP list (`currency_exists`), name trimmed and required (`name_required`); returns the code. No schema change: whether a currency is from NBP is derived, `nbp` = the code is in the seeded NBP list or has at least one `exchange_rates` row with `source = 'nbp'`. `list_currencies` returns `nbp` and `in_use` (an account, asset or leasing contract uses it). `delete_currency(code)` removes a custom currency and its rates in one transaction; refused for an NBP or base currency (`currency_not_custom`), a used one (`currency_in_use`) or an unknown one (`not_found`). `fetch_nbp_rates` is unchanged: it inserts and rates only the codes NBP returns, so a custom code NBP does not publish keeps its manual rates; `rate_to_base` and `missing_rate` work the same for custom currencies.
+
 ### exchange_rates
 
 | column | type | notes |

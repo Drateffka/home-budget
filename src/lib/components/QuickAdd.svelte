@@ -161,7 +161,7 @@
       return;
     }
     suggestTimer = setTimeout(async () => {
-      suggestions = (await api.suggest(prefix)).filter((s) => s.description !== description);
+      suggestions = (await api.suggest(prefix)).filter((s) => s.description !== description && (!rule || s.kind === kind));
       placeSuggestions();
     }, 150);
   }
@@ -351,7 +351,7 @@
 
       <div class="segmented" role="tablist" aria-label={t('tx.kind')}>
         {#each ['expense', 'income', 'transfer'] as const as option (option)}
-          <button type="button" role="tab" aria-selected={kind === option} onclick={() => setKind(option)}>{t(`kind.${option}`)}</button>
+          <button type="button" role="tab" aria-selected={kind === option} disabled={!!rule && option !== kind} onclick={() => setKind(option)}>{t(`kind.${option}`)}</button>
         {/each}
       </div>
 
@@ -783,6 +783,11 @@
 
   .pays-bill {
     color: var(--accent-ink);
+  }
+
+  .segmented button:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
 
   .repeat-row {

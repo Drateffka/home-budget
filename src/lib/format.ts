@@ -1,4 +1,15 @@
 import { intlLocale } from './i18n/index.svelte';
+import type { Currency } from './api';
+
+export function currencyName(currency: Currency): string {
+  if (!currency.nbp) return currency.name;
+  try {
+    const name = new Intl.DisplayNames([intlLocale()], { type: 'currency' }).of(currency.code);
+    return name && name !== currency.code ? name : currency.name;
+  } catch {
+    return currency.name;
+  }
+}
 
 export function money(minor: number, currency = 'PLN', decimals = 2): string {
   return new Intl.NumberFormat(intlLocale(), {

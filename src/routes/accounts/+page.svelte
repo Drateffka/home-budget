@@ -1,7 +1,8 @@
 <script lang="ts">
   import { api, type Account, type AccountInput, type AccountType, type Currency } from '$lib/api';
   import { app, refresh, toastDeleted } from '$lib/app.svelte';
-  import { amountInput, money, moneyShort, parseAmount, signedMoney, today } from '$lib/format';
+  import { tick } from 'svelte';
+  import { amountInput, currencyName, money, moneyShort, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from '$lib/components/Icon.svelte';
@@ -44,7 +45,7 @@
   );
   const usedCurrencies = $derived(new Set(accounts.filter((a) => !a.archived).map((a) => a.currency)));
   let added = $state<string[]>([]);
-  const rateCurrencies = $derived(currencies.filter((c) => !c.is_base && (usedCurrencies.has(c.code) || added.includes(c.code))));
+  const rateCurrencies = $derived(currencies.filter((c) => !c.is_base && (usedCurrencies.has(c.code) || added.includes(c.code) || !c.nbp)));
   const otherCurrencies = $derived(currencies.filter((c) => !c.is_base && !rateCurrencies.includes(c)));
 
   function openEditor(account: Account | null) {
@@ -145,6 +146,69 @@
   function addCurrency(code: string) {
     if (code) added = [...added, code];
   }
+
+  let customOpen = $state(false);
+  let customCode = $state('');
+  let customName = $state('');
+  let customCodeField: HTMLInputElement | undefined = $state();
+  let ratesHeading: HTMLHeadingElement | undefined = $state();
+
+  async function openCustom() {
+    customOpen = true;
+    await tick();
+    customCodeField?.focus();
+  }
+
+  async function closeCustomOnEscape(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    customOpen = false;
+    await tick();
+    document.querySelector<HTMLButtonElement>('.add-custom')?.focus();
+  }
+
+  async function addCustomCurrency() {
+    try {
+      const code = await api.addCurrency(customCode, customName);
+      added = [...added, code];
+      customCode = '';
+      customName = '';
+      customOpen = false;
+      toast.success(t('accounts.custom_added', { code }));
+      refresh();
+      await waitForRateInput(code);
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  }
+
+  async function waitForRateInput(code: string) {
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await tick();
+      const input = document.querySelector<HTMLInputElement>(`[data-rate-for="${code}"]`);
+      if (input) return input.focus();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+
+  async function deleteCurrency(code: string) {
+    const confirmed = await ask({
+      title: t('confirm.delete_currency_title'),
+      message: t('confirm.delete_currency_message', { code }),
+      confirmLabel: t('common.delete'),
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await api.deleteCurrency(code);
+      added = added.filter((c) => c !== code);
+      toast.success(t('accounts.currency_deleted', { code }));
+      refresh();
+      ratesHeading?.focus();
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  }
 </script>
 
 <div class="page">
@@ -206,7 +270,7 @@
 
     <aside class="card rates">
       <div class="rates-head">
-        <h2>{t('accounts.rates')}</h2>
+        <h2 tabindex="-1" bind:this={ratesHeading}>{t('accounts.rates')}</h2>
         <button class="btn small-btn" type="button" onclick={fetchNbp} disabled={fetching}><Icon name="refresh" size={14} stroke={2} />{t('accounts.nbp')}</button>
       </div>
       <span class="muted small">{t('accounts.base', { code: app.baseCurrency })}</span>
@@ -214,18 +278,32 @@
         {#if rateInputs[currency.code]}
           <div class="rate-row">
             <strong>{currency.code}</strong>
-            <input class="input num" aria-label={t('accounts.rate_for', { code: currency.code, base: app.baseCurrency })} bind:value={rateInputs[currency.code].rate} use:amountMask={6} inputmode="decimal" />
+            <input class="input num" data-rate-for={currency.code} aria-label={t('accounts.rate_for', { code: currency.code, base: app.baseCurrency })} bind:value={rateInputs[currency.code].rate} use:amountMask={6} inputmode="decimal" />
             <input class="input" type="date" aria-label={t('accounts.rate_date', { code: currency.code })} bind:value={rateInputs[currency.code].date} />
             <button class="btn small-btn" type="button" onclick={() => saveRate(currency.code)}>{t('common.save')}</button>
+            {#if !currency.nbp && !currency.in_use}
+              <button class="btn icon ghost remove-currency" type="button" aria-label={t('accounts.delete_currency', { code: currency.code })} title={t('accounts.delete_currency', { code: currency.code })} onclick={() => deleteCurrency(currency.code)}><Icon name="trash" size={16} /></button>
+            {/if}
           </div>
+          {#if !currency.nbp}<span class="custom tiny">{currency.name} · {t('accounts.custom_marker')}</span>{/if}
           {#if currency.rate_date}<span class="muted tiny num">{currency.rate_date}: {currency.rate}</span>{/if}
         {/if}
       {/each}
       {#if otherCurrencies.length > 0}
         <select class="input" aria-label={t('accounts.currency')} onchange={(e) => addCurrency(e.currentTarget.value)}>
           <option value="">+ {t('accounts.currency')}</option>
-          {#each otherCurrencies as currency (currency.code)}<option value={currency.code}>{currency.code} · {currency.name}</option>{/each}
+          {#each otherCurrencies as currency (currency.code)}<option value={currency.code}>{currency.code} · {currencyName(currency)}</option>{/each}
         </select>
+      {/if}
+      {#if customOpen}
+        <form class="custom-form" aria-label={t('accounts.add_custom')} onsubmit={(e) => { e.preventDefault(); addCustomCurrency(); }}>
+          <input class="input code-input" bind:this={customCodeField} bind:value={customCode} aria-label={t('accounts.custom_code')} placeholder="ABC" maxlength="3" autocomplete="off" oninput={() => (customCode = customCode.toUpperCase())} onkeydown={closeCustomOnEscape} />
+          <input class="input" bind:value={customName} aria-label={t('accounts.custom_name')} placeholder={t('accounts.custom_name')} maxlength="40" autocomplete="off" onkeydown={closeCustomOnEscape} />
+          <button class="btn small-btn primary" type="submit">{t('common.add')}</button>
+          <button class="btn small-btn" type="button" onclick={() => (customOpen = false)}>{t('common.cancel')}</button>
+        </form>
+      {:else}
+        <button class="btn ghost small-btn add-custom" type="button" onclick={openCustom}><Icon name="plus" size={14} stroke={2} />{t('accounts.add_custom')}</button>
       {/if}
       <p class="note">{t('accounts.rates_note')}</p>
     </aside>
@@ -246,7 +324,7 @@
         </label>
         <label class="field">{t('accounts.currency')}
           <select class="input" bind:value={editor.form.currency}>
-            {#each currencies as currency (currency.code)}<option value={currency.code}>{currency.code}</option>{/each}
+            {#each currencies as currency (currency.code)}<option value={currency.code} title={currencyName(currency)}>{currency.code}</option>{/each}
           </select>
         </label>
       </div>
@@ -397,6 +475,31 @@
   .rate-row input[type='date'] {
     grid-column: 2;
     grid-row: 2;
+  }
+
+  .remove-currency {
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: end;
+  }
+
+  .custom {
+    color: var(--warn-fg);
+    margin-top: -6px;
+  }
+
+  .custom-form {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .code-input {
+    text-transform: uppercase;
+  }
+
+  .add-custom {
+    align-self: flex-start;
   }
 
   .note {

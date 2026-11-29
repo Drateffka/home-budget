@@ -477,6 +477,9 @@ pub fn update_recurring_rule(state: State<Db>, id: i64, input: RuleInput, today:
 fn update_rule(conn: &mut Connection, id: i64, input: RuleInput, today: Option<&str>) -> Res<CatchUp> {
     let old = find_rule(conn, id)?;
     let mut template = input.template;
+    if template.kind != old.template.kind {
+        return Err("kind_locked".into());
+    }
     if template.kind == "transfer" {
         template.lines.clear();
     }
@@ -971,6 +974,7 @@ mod tests {
             (edit(&conn, id, |i| i.interval = 0), "invalid_frequency"),
             (edit(&conn, id, |i| i.template.account_id = 99), "account_required"),
             (edit(&conn, id, |i| i.template.date = String::new()), "date_required"),
+            (edit(&conn, id, |i| i.template.kind = "income".into()), "kind_locked"),
         ];
         for (input, code) in cases {
             assert_eq!(update_rule(&mut conn, id, input, Some("2026-11-01")).unwrap_err(), code);
