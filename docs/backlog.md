@@ -27,7 +27,7 @@
 | 1 | 0.0.1 | Foundation | Done |
 | 2 | 0.0.2 | Everyday use | Done |
 | 3 | 0.0.3 | Stabilisation and distribution | Done |
-| 4 | 0.1.0 | Assets and properties | In test |
+| 4 | 0.1.0 | Assets and properties | In progress |
 | 5 | 0.2.0 | Bills control | In progress |
 | 6 | 0.3.0 | Vehicles | To do |
 | 7 | 0.4.0 | Loans, leasing and net worth | To do |
@@ -106,6 +106,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-036 | Asset detail page | L | Per property: category x month matrix, monthly P&L (rental), capex shown separately, yield (rental), cost comparison between properties | Done |
 | BBB-037 | Capitalised capex | S | A capital expense on a rental property can be marked "increases value" and is added to its valuation | Done |
 | BBB-038 | Filter by asset | S | Month view and dashboard can be filtered to one property | Done |
+| BBB-074 | Sell or hand over a property instead of archiving | M | Owner decision 2026-11-29: "Archive" on a property is replaced by two actions. "Sell" asks for the date, the price and the account; the money goes to that account and the property leaves net worth from the sale date. "Hand over" (e.g. a gift) asks only for the date; no money moves and the property leaves net worth from that date. Sold and handed-over properties keep their history (detail page, past months, transactions) and are listed in their own group with the date. Existing archived properties are migrated or shown as handed over | To do |
+| BBB-075 | README: unblocking the Windows installer | S | The Windows part of the README (PL and EN) describes what worked on the client's laptop: in Edge the hidden "Keep anyway" option (under the "..." menu of the download), then file Properties > "Unblock" before running the setup, which then starts without a SmartScreen warning | To do |
 
 ## Phase 5: Bills control, v0.2.0
 
@@ -193,6 +195,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-020 | KPI bar wraps into two rows when the net worth value is long | 0.0.3 | 0.0.3 | Done |
 | TST-021 | Help tour footer sometimes ends below the dialog in Polish at 960x640 | 0.0.3 | 0.1.0 | Done |
 | TST-022 | Esc does not close Quick add after focus leaves the dialog | 0.0.3 | 0.1.0 | Done |
+| TST-023 | A valuation can be dated in the future | 0.0.3 |  | To do |
+| TST-024 | Skipping the accounts step still opens the new account form | 0.0.3 |  | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
@@ -335,9 +339,25 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Actual:** nothing happens; the Esc handler sits on the dialog element, so once focus has fallen back to the page body the key never reaches it and the scrim stays.
 - **Resolution:** Esc is now handled on the window while Quick add is open, so it closes the dialog wherever focus is (the Properties page ignores Esc while Quick add is open, so only Quick add closes). Focus also stays in the dialog: picking a suggestion moves it to the description field, and after a failed save it returns to the element that had it (the Save button) or to the amount field.
 
+### TST-023 (P3, BBB-033)
+
+- **Found by:** owner decision on an open question, 2026-11-29.
+- **Steps:** Properties > a property's value > Valuations; enter a date after today and a value; Add.
+- **Expected:** a valuation cannot be dated after today. The date field does not offer future dates, and the backend refuses them with an error translated in PL and EN.
+- **Actual:** the valuation is saved and shown in the list with its future date.
+
+### TST-024 (P2, BBB-024)
+
+- **Found by:** the owner on the client's laptop, 2026-11-29.
+- **Steps:** create a new profile; in the onboarding wizard, on step 3 "Twoje konta", click "Pomiń na razie".
+- **Expected:** the user chose not to add an account, so no add-account form opens. The app lands on a screen without an open dialog; the empty state of Accounts still offers adding one.
+- **Actual:** Accounts opens with the new account form already open.
+- **Note:** features.md (Profiles, Finish / Skip for now) describes the old behaviour and must be updated with the fix.
+
 ## Ideas (not planned yet)
 
 - Sync between family members' computers.
 - Shared household budget across several people.
 - Attachments (receipt photos, invoices) on transactions.
 - Meter readings for utilities (open question 1).
+- From the bills mockup, kept as tasks for later (owner, 2026-11-29: "na razie nie"): a bill warning on the properties list rows; a "not applicable" button in each row of the bills board; a side schedule editor on the board ("Oczekuj nowego rachunku").
