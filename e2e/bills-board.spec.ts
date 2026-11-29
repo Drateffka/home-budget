@@ -560,7 +560,6 @@ test('BOARD-01 the Bills item shows with the module on and at least one schedule
 });
 
 test('BOARD-02 the badge counts missing and unusual bills of all properties in the selected month and follows the month, the property filter does not apply and a new payment updates it', async ({ page }) => {
-  test.skip(now.getDate() === 1, 'on the 1st of a month no bill of the current month can be missing yet');
   const account = await startEnglish(page);
   const flatA = await createProperty(page, 'Flat A');
   const flatB = await createProperty(page, 'Flat B');
@@ -568,47 +567,48 @@ test('BOARD-02 the badge counts missing and unusual bills of all properties in t
   const water = await createCategory(page, 'Water');
   const gas = await createCategory(page, 'Gas');
   const internet = await createCategory(page, 'Internet');
-  await schedule(page, flatA, electricity, { due_day: 1, active_from: monthKey(-1) });
+  await schedule(page, flatA, electricity, { active_from: monthKey(-1) });
   await schedule(page, flatA, water, { expected_amount: 10_000 });
   await schedule(page, flatA, gas, { expected_amount: 20_000 });
   await schedule(page, flatB, internet);
-  await schedule(page, flatB, electricity, { due_day: 1 });
+  await schedule(page, flatB, electricity, { expected_amount: 10_000 });
   await spend(page, account, day(0, 1), 'Water A', [[15_000, water, flatA]]);
   await spend(page, account, day(0, 1), 'Gas A', [[20_000, gas, flatA]]);
+  await spend(page, account, day(0, 1), 'Power B', [[5_000, electricity, flatB]]);
 
   await refreshKpi(page);
-  await expectBadge(page, 3);
+  await expectBadge(page, 2);
 
   await openDashboard(page);
   await expect(widget(page)).toBeVisible();
   await expect.poll(() => widgetRows(page)).toEqual([
-    [en.status.missing, 'Flat A · Electricity', en.due(dateText(day(0, 1)))],
-    [en.status.missing, 'Flat B · Electricity', en.due(dateText(day(0, 1)))],
     [en.status.unusual, 'Flat A · Water', en.due(dateText(lastDay(0)))],
+    [en.status.unusual, 'Flat B · Electricity', en.due(dateText(lastDay(0)))],
   ]);
 
   await previousMonth(page);
   await expectBadge(page, 1);
+  await expect.poll(() => widgetRows(page)).toEqual([[en.status.missing, 'Flat A · Electricity', en.due(dateText(lastDay(-1)))]]);
   await nextMonth(page, 'en', 0);
-  await expectBadge(page, 3);
+  await expectBadge(page, 2);
 
   await chooseProperty(page, 'Flat B');
-  await expectBadge(page, 3);
-  await expect.poll(() => widgetRows(page)).toEqual([[en.status.missing, 'Flat B · Electricity', en.due(dateText(day(0, 1)))]]);
+  await expectBadge(page, 2);
+  await expect.poll(() => widgetRows(page)).toEqual([[en.status.unusual, 'Flat B · Electricity', en.due(dateText(lastDay(0)))]]);
 
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
   const dialog = quickAdd(page);
-  await fillTransaction(page, { amount: '80', category: 'Electricity', date: day(0, 1), description: 'Power B' });
+  await fillTransaction(page, { amount: '50', category: 'Electricity', date: day(0, 1), description: 'Power B rest' });
   await dialog.getByRole('combobox', { name: /^Property/ }).selectOption({ label: 'Flat B' });
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expectBadge(page, 2);
+  await expectBadge(page, 1);
   await expect(widget(page)).toBeHidden();
 
   await openBoard(page);
   await expect(filterNote(page)).toHaveText(en.filterNote('Flat B'));
   await expect(summary(page)).toHaveText(en.summary(monthLabel(0), 1, 0, 0, 1));
-  await expectBadge(page, 2);
+  await expectBadge(page, 1);
 });
 
 test('BOARD-03 a bill counts as paid inside its window: grace into the next month, the deadline itself, a later payment for the next period; details panel; KPI arrows move the months', async ({ page }) => {
@@ -1196,9 +1196,10 @@ test('BOARD-12 skips survive a restart; a 0.0.3 profile without bill_skips is up
   const flatA = await createProperty(page, 'Flat A');
   const electricity = await createCategory(page, 'Electricity');
   const water = await createCategory(page, 'Water');
-  const power = await schedule(page, flatA, electricity, { due_day: 10, active_from: monthKey(-2) });
+  const power = await schedule(page, flatA, electricity, { active_from: monthKey(-2) });
   await schedule(page, flatA, water, { expected_amount: 10_000, active_from: monthKey(-2) });
   await spend(page, account, day(-2, 5), 'Water', [[10_000, water, flatA]]);
+  await spend(page, account, day(0, 1), 'Water high', [[20_000, water, flatA]]);
   expect(await setSkip(page, power, monthKey(-2), true)).toBe('no error');
 
   await app.restart();
@@ -1222,11 +1223,11 @@ test('BOARD-12 skips survive a restart; a 0.0.3 profile without bill_skips is up
   await app.launch();
   await openProfileAfterRestart(app);
   page = app.page;
-  await expectBadge(page, now.getDate() > 10 ? 1 : 0);
+  await expectBadge(page, 1);
   await openBoard(page);
   await expect.poll(() => boardCells(page)).toEqual([
-    row('Electricity', 'Flat A', ['none', 'none', 'none', 'missing', 'missing', now.getDate() > 10 ? 'missing' : 'pending']),
-    row('Water', 'Flat A', ['none', 'none', 'none', 'paid', 'missing', 'pending']),
+    row('Electricity', 'Flat A', ['none', 'none', 'none', 'missing', 'missing', 'pending']),
+    row('Water', 'Flat A', ['none', 'none', 'none', 'paid', 'missing', 'unusual']),
   ]);
   await cell(page, 'Water', 'Flat A', -1, 'missing').click();
   await details(page).getByRole('button', { name: en.skip, exact: true }).click();
