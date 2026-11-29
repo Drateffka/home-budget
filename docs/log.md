@@ -1077,3 +1077,9 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 ## 2026-11-29 (developer: BBB-095)
 
 - Transactions filters are client-side in a "Filtry" / "Filters" popover: the panel lists only categories and accounts present in the shown data (plus chosen ones); the date range resets when the period changes and is not applied in all-years results; categories and accounts stay while on the page; kind chip counts follow the panel filters but not the search; the visible-totals line also shows when only the property filter is on (the KPI bar ignores it too).
+
+## 2026-11-29 (tester: retest of batch D, end of round 2)
+
+- Batch D: BBB-096 (0081aaf), BBB-095 (9c3d7f4), tests fdad83f, ADR-0023 Accepted (9039b75); debug exe of 23:04 (newer than the changed sources, unchanged during the run). `npm run check` 0/0, `cargo test` 219/219; `year_budget_rows` checked: plans summed per category, actuals for the whole year.
+- E2E: transactions-periods 3/3, search 1/1, transactions 11/11, layout 8/8, smoke 3/3, property-categories 4/4, data 4/4 (the developer's full slim suite: 97/97 in 22 specs).
+- BBB-095, BBB-096 -> Done. All remarks of the owner's second manual test are built; phases 4 and 5 -> In test, waiting for the owner's check. No open questions for the owner.
