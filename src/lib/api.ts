@@ -221,6 +221,16 @@ export interface BillCell {
   paid: number | null;
   expected: number;
   recurring: { rule_id: number; date: string; description: string } | null;
+  payments: BillPayment[];
+  move_to: string[];
+}
+
+export interface BillPayment {
+  transaction_id: number;
+  date: string;
+  description: string;
+  amount: number;
+  manual: boolean;
 }
 
 export interface BillsBoardRow {
@@ -448,6 +458,8 @@ export const api = {
   billsBoard: (month: string, periods: number, today: string, assetId: number | null = null) =>
     invoke<BillsBoard>('bills_board', { month, periods, today, assetId }),
   setBillSkip: (scheduleId: number, month: string, skipped: boolean) => invoke<void>('set_bill_skip', { scheduleId, month, skipped }),
+  setBillPaymentPeriod: (scheduleId: number, transactionId: number, period: string | null) =>
+    invoke<void>('set_bill_payment_period', { scheduleId, transactionId, period }),
   billTrend: (month: string, months: number) => invoke<BillTrend>('bill_trend', { month, months }),
   listCategories: () => invoke<Category[]>('list_categories'),
   createCategory: (kind: string, name: string, expenseClass: string | null) =>

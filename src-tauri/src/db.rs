@@ -7,6 +7,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0003_profile_photo.sql"),
     include_str!("../migrations/0004_bill_skips.sql"),
     include_str!("../migrations/0005_asset_disposal.sql"),
+    include_str!("../migrations/0006_bill_payment_overrides.sql"),
 ];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[

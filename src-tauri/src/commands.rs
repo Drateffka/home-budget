@@ -1018,6 +1018,7 @@ pub(crate) fn remove_transaction(conn: &mut Connection, id: i64) -> Res<Deleted>
         rows_of(&tx, "transactions", "id", id)?,
         rows_of(&tx, "transaction_lines", "transaction_id", id)?,
         rows_of(&tx, "transaction_tags", "transaction_id", id)?,
+        rows_of(&tx, "bill_payment_overrides", "transaction_id", id)?,
     ];
     if rows[0].values.is_empty() {
         return Err("not_found".into());

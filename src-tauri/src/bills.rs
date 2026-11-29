@@ -385,6 +385,17 @@ pub struct BillCell {
     paid: Option<i64>,
     expected: i64,
     recurring: Option<DueOccurrence>,
+    payments: Vec<BillPayment>,
+    move_to: Vec<String>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct BillPayment {
+    transaction_id: i64,
+    date: String,
+    description: String,
+    amount: i64,
+    manual: bool,
 }
 
 #[derive(Serialize, Debug)]
@@ -421,20 +432,29 @@ fn due_in(schedule: &BoardSchedule, month: &str) -> Option<String> {
     }
 }
 
-struct MatchedLines {
-    count: i64,
-    total: i64,
-    first_date: Option<String>,
+struct Payment {
+    transaction_id: i64,
+    date: String,
+    description: String,
+    amount: i64,
 }
 
-fn matching_lines(conn: &Connection, schedule: &BoardSchedule, from: &str, to: &str) -> Res<MatchedLines> {
-    conn.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(base_amount), 0), MIN(date) FROM line_values
-         WHERE asset_id = ?1 AND category_id = ?2 AND category_kind = 'expense' AND expense_class = 'operating'
-           AND date BETWEEN ?3 AND ?4",
-        params![schedule.asset_id, schedule.category_id, from, to],
-        |r| Ok(MatchedLines { count: r.get(0)?, total: r.get(1)?, first_date: r.get(2)? }),
-    )
+fn schedule_payments(conn: &Connection, schedule: &BoardSchedule, from: &str, to: &str) -> Res<Vec<Payment>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT v.transaction_id, MIN(v.date), t.description, SUM(v.base_amount)
+             FROM line_values v JOIN transactions t ON t.id = v.transaction_id
+             WHERE v.asset_id = ?1 AND v.category_id = ?2 AND v.category_kind = 'expense' AND v.expense_class = 'operating'
+               AND (v.date BETWEEN ?3 AND ?4 OR v.transaction_id IN (SELECT transaction_id FROM bill_payment_overrides WHERE schedule_id = ?5))
+             GROUP BY v.transaction_id
+             ORDER BY MIN(v.date), v.transaction_id",
+        )
+        .map_err(err)?;
+    stmt.query_map(params![schedule.asset_id, schedule.category_id, from, to, schedule.id], |r| {
+        Ok(Payment { transaction_id: r.get(0)?, date: r.get(1)?, description: r.get(2)?, amount: r.get(3)? })
+    })
+    .map_err(err)?
+    .collect::<rusqlite::Result<_>>()
     .map_err(err)
 }
 
@@ -452,19 +472,104 @@ fn window_start_of(month: &str, step: i64, due_day: i64, grace_days: i64) -> Str
     dates::add_days(&window_end_of(&shift_month(month, -(step as i32)), due_day, grace_days), 1)
 }
 
-fn period_cell(conn: &Connection, schedule: &BoardSchedule, rules: &[BillRule], month: &str, today: &str) -> Res<BillCell> {
-    let step = step_months(&schedule.frequency).ok_or("invalid_frequency")?;
-    let window_start = window_start_of(month, step, schedule.due_day, schedule.grace_days);
-    let window_end = window_end_of(month, schedule.due_day, schedule.grace_days);
-    let expected = match schedule.expected_amount {
-        Some(amount) => amount,
-        None => {
-            let before = matching_lines(conn, schedule, &dates::add_months(&window_start, -AVERAGE_MONTHS, dates::parse(&window_start).2), &dates::add_days(&window_start, -1))?;
-            (before.total as f64 / (AVERAGE_MONTHS / step) as f64).round() as i64
+struct Period {
+    month: String,
+    due: String,
+    window_start: String,
+    window_end: String,
+    expected: i64,
+    skipped: bool,
+    paid: i64,
+    assigned: Vec<(usize, bool)>,
+}
+
+impl Period {
+    fn filled(&self) -> bool {
+        self.skipped || (!self.assigned.is_empty() && (self.expected == 0 || self.paid * 100 >= self.expected * (100 - UNUSUAL_PERCENT)))
+    }
+
+    fn assign(&mut self, index: usize, amount: i64, manual: bool) {
+        self.assigned.push((index, manual));
+        self.paid += amount;
+    }
+}
+
+struct Ledger {
+    step: i64,
+    payments: Vec<Payment>,
+    periods: Vec<Period>,
+}
+
+impl Ledger {
+    fn expected(&self, schedule: &BoardSchedule, month: &str) -> i64 {
+        if let Some(amount) = schedule.expected_amount {
+            return amount;
         }
-    };
-    let Some(due) = due_in(schedule, month) else {
-        return Ok(BillCell {
+        let start = window_start_of(month, self.step, schedule.due_day, schedule.grace_days);
+        let from = dates::add_months(&start, -AVERAGE_MONTHS, dates::parse(&start).2);
+        let total: i64 = self.payments.iter().filter(|p| p.date.as_str() >= from.as_str() && p.date < start).map(|p| p.amount).sum();
+        (total as f64 / (AVERAGE_MONTHS / self.step) as f64).round() as i64
+    }
+}
+
+fn ledger(conn: &Connection, schedule: &BoardSchedule, months: &[String]) -> Res<Ledger> {
+    let step = step_months(&schedule.frequency).ok_or("invalid_frequency")?;
+    let (due_day, grace_days) = (schedule.due_day, schedule.grace_days);
+    let first_month = schedule.active_from[0..7].to_string();
+    let end = shift_month(&months[months.len() - 1], step as i32);
+    let earliest = window_start_of(&months[0], step, due_day, grace_days).min(window_start_of(&first_month, step, due_day, grace_days));
+    let from = dates::add_months(&earliest, -AVERAGE_MONTHS, dates::parse(&earliest).2);
+    let to = window_end_of(&end, due_day, grace_days);
+    let payments = schedule_payments(conn, schedule, &from, &to)?;
+    let skips: Vec<String> = conn
+        .prepare("SELECT period FROM bill_skips WHERE schedule_id = ?1")
+        .and_then(|mut stmt| stmt.query_map(params![schedule.id], |r| r.get(0))?.collect())
+        .map_err(err)?;
+    let overrides: Vec<(i64, String)> = conn
+        .prepare("SELECT transaction_id, period FROM bill_payment_overrides WHERE schedule_id = ?1")
+        .and_then(|mut stmt| stmt.query_map(params![schedule.id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(err)?;
+    let mut ledger = Ledger { step, payments, periods: Vec::new() };
+    let mut month = first_month;
+    while month <= end {
+        let Some(due) = due_in(schedule, &month) else { break };
+        let expected = ledger.expected(schedule, &month);
+        ledger.periods.push(Period {
+            window_start: window_start_of(&month, step, due_day, grace_days),
+            window_end: window_end_of(&month, due_day, grace_days),
+            skipped: skips.contains(&month),
+            month: month.clone(),
+            due,
+            expected,
+            paid: 0,
+            assigned: Vec::new(),
+        });
+        month = shift_month(&month, step as i32);
+    }
+    let mut automatic = Vec::new();
+    for (index, payment) in ledger.payments.iter().enumerate() {
+        let manual = overrides.iter().find(|(id, period)| *id == payment.transaction_id && due_in(schedule, period).is_some());
+        match manual {
+            Some((_, period)) => {
+                if let Some(target) = ledger.periods.iter_mut().find(|p| &p.month == period) {
+                    target.assign(index, payment.amount, true);
+                }
+            }
+            None => automatic.push(index),
+        }
+    }
+    for index in automatic {
+        let (date, amount) = (ledger.payments[index].date.as_str(), ledger.payments[index].amount);
+        let Some(home) = ledger.periods.iter().position(|p| p.window_start.as_str() <= date && date <= p.window_end.as_str()) else { continue };
+        let ahead = home + 1 < ledger.periods.len() && ledger.periods[home].filled() && !ledger.periods[home + 1].filled();
+        ledger.periods[if ahead { home + 1 } else { home }].assign(index, amount, false);
+    }
+    Ok(ledger)
+}
+
+fn period_cell(schedule: &BoardSchedule, ledger: &Ledger, rules: &[BillRule], month: &str, today: &str) -> BillCell {
+    let Some(period) = ledger.periods.iter().find(|p| p.month == month) else {
+        return BillCell {
             month: month.to_string(),
             status: "none",
             due_date: None,
@@ -472,28 +577,37 @@ fn period_cell(conn: &Connection, schedule: &BoardSchedule, rules: &[BillRule], 
             window_start: None,
             window_end: None,
             paid: None,
-            expected,
+            expected: ledger.expected(schedule, month),
             recurring: None,
-        });
+            payments: Vec::new(),
+            move_to: Vec::new(),
+        };
     };
     let deadline = deadline_of(month, schedule.due_day, schedule.grace_days);
-    let matched = matching_lines(conn, schedule, &window_start, &window_end)?;
-    let (lines, paid) = (matched.count, matched.total);
-    let late = matched.first_date.is_some_and(|first| first > deadline);
-    let skipped: bool = conn
-        .query_row(
-            "SELECT EXISTS (SELECT 1 FROM bill_skips WHERE schedule_id = ?1 AND period = ?2)",
-            params![schedule.id, month],
-            |r| r.get(0),
-        )
-        .map_err(err)?;
-    let status = if skipped {
+    let mut payments: Vec<BillPayment> = period
+        .assigned
+        .iter()
+        .map(|&(index, manual)| {
+            let payment = &ledger.payments[index];
+            BillPayment {
+                transaction_id: payment.transaction_id,
+                date: payment.date.clone(),
+                description: payment.description.clone(),
+                amount: payment.amount,
+                manual,
+            }
+        })
+        .collect();
+    payments.sort_by(|a, b| a.date.cmp(&b.date).then(a.transaction_id.cmp(&b.transaction_id)));
+    let paid = !payments.is_empty();
+    let late = payments.first().is_some_and(|first| first.date > deadline);
+    let status = if period.skipped {
         "skipped"
-    } else if lines > 0 && is_unusual(paid, expected) {
+    } else if paid && is_unusual(period.paid, period.expected) {
         "unusual"
     } else if late {
         "late"
-    } else if lines > 0 {
+    } else if paid {
         "paid"
     } else if today > deadline.as_str() {
         "missing"
@@ -501,20 +615,27 @@ fn period_cell(conn: &Connection, schedule: &BoardSchedule, rules: &[BillRule], 
         "pending"
     };
     let recurring = match status {
-        "missing" | "pending" if schedule.active_to.is_none() => due_occurrence(rules, schedule.asset_id, schedule.category_id, &window_start, &window_end),
+        "missing" | "pending" if schedule.active_to.is_none() => due_occurrence(rules, schedule.asset_id, schedule.category_id, &period.window_start, &period.window_end),
         _ => None,
     };
-    Ok(BillCell {
+    let move_to = if paid {
+        [-2, -1, 1, 2].iter().map(|k| shift_month(month, (k * ledger.step) as i32)).filter(|m| due_in(schedule, m).is_some()).collect()
+    } else {
+        Vec::new()
+    };
+    BillCell {
         month: month.to_string(),
         status,
-        due_date: Some(due),
+        due_date: Some(period.due.clone()),
         deadline: Some(deadline),
-        window_start: Some(window_start),
-        window_end: Some(window_end),
-        paid: (lines > 0).then_some(paid),
-        expected,
+        window_start: Some(period.window_start.clone()),
+        window_end: Some(period.window_end.clone()),
+        paid: paid.then_some(period.paid),
+        expected: period.expected,
         recurring,
-    })
+        payments,
+        move_to,
+    }
 }
 
 fn board_schedules(conn: &Connection, first: &str, last: &str, asset_id: Option<i64>) -> Res<Vec<BoardSchedule>> {
@@ -557,7 +678,8 @@ pub fn board(conn: &Connection, month: &str, periods: i64, today: &str, asset_id
     let rows = board_schedules(conn, &months[0], &month, asset_id)?
         .into_iter()
         .map(|schedule| {
-            let cells = months.iter().map(|m| period_cell(conn, &schedule, &rules, m, today)).collect::<Res<Vec<_>>>()?;
+            let ledger = ledger(conn, &schedule, &months)?;
+            let cells = months.iter().map(|m| period_cell(&schedule, &ledger, &rules, m, today)).collect();
             Ok(BoardRow {
                 schedule_id: schedule.id,
                 asset_id: schedule.asset_id,
@@ -576,18 +698,45 @@ pub fn board(conn: &Connection, month: &str, periods: i64, today: &str, asset_id
     Ok(BillsBoard { schedules, months, rows })
 }
 
+struct ScheduleRange {
+    asset_id: i64,
+    category_id: i64,
+    active_from: String,
+    frequency: String,
+    due_day: i64,
+    active_to: Option<String>,
+}
+
+impl ScheduleRange {
+    fn is_due(&self, month: &str) -> bool {
+        due_date(&self.active_from, &self.frequency, self.due_day, month).is_some_and(|due| self.active_to.as_ref().is_none_or(|end| due <= *end))
+    }
+}
+
+fn schedule_range(conn: &Connection, schedule_id: i64) -> Res<ScheduleRange> {
+    conn.query_row(
+        "SELECT asset_id, category_id, active_from, frequency, due_day, active_to FROM bill_schedules WHERE id = ?1",
+        params![schedule_id],
+        |r| {
+            Ok(ScheduleRange {
+                asset_id: r.get(0)?,
+                category_id: r.get(1)?,
+                active_from: r.get(2)?,
+                frequency: r.get(3)?,
+                due_day: r.get(4)?,
+                active_to: r.get(5)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(err)?
+    .ok_or_else(|| "not_found".into())
+}
+
 fn set_skip(conn: &Connection, schedule_id: i64, month: &str, skipped: bool) -> Res<()> {
     let month = start_of_month(month)?[0..7].to_string();
-    let schedule: Option<(String, String, i64, Option<String>)> = conn
-        .query_row("SELECT active_from, frequency, due_day, active_to FROM bill_schedules WHERE id = ?1", params![schedule_id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-        })
-        .optional()
-        .map_err(err)?;
-    let (active_from, frequency, due_day, active_to) = schedule.ok_or("not_found")?;
-    let due = due_date(&active_from, &frequency, due_day, &month);
-    let in_range = due.is_some_and(|due| active_to.is_none_or(|end| due <= end));
-    if skipped && !in_range {
+    let schedule = schedule_range(conn, schedule_id)?;
+    if skipped && !schedule.is_due(&month) {
         return Err("bill_not_due".into());
     }
     let sql = if skipped {
@@ -599,6 +748,37 @@ fn set_skip(conn: &Connection, schedule_id: i64, month: &str, skipped: bool) -> 
     Ok(())
 }
 
+fn set_payment_period(conn: &Connection, schedule_id: i64, transaction_id: i64, period: Option<&str>) -> Res<()> {
+    let schedule = schedule_range(conn, schedule_id)?;
+    let Some(period) = period else {
+        conn.execute("DELETE FROM bill_payment_overrides WHERE schedule_id = ?1 AND transaction_id = ?2", params![schedule_id, transaction_id])
+            .map_err(err)?;
+        return Ok(());
+    };
+    let month = start_of_month(period)?[0..7].to_string();
+    let pays: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM line_values WHERE transaction_id = ?1 AND asset_id = ?2 AND category_id = ?3
+                              AND category_kind = 'expense' AND expense_class = 'operating')",
+            params![transaction_id, schedule.asset_id, schedule.category_id],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    if !pays {
+        return Err("bill_payment_invalid".into());
+    }
+    if !schedule.is_due(&month) {
+        return Err("bill_not_due".into());
+    }
+    conn.execute(
+        "INSERT INTO bill_payment_overrides (transaction_id, schedule_id, period) VALUES (?1, ?2, ?3)
+         ON CONFLICT (transaction_id, schedule_id) DO UPDATE SET period = excluded.period",
+        params![transaction_id, schedule_id, month],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn bills_board(state: State<Db>, month: String, periods: i64, today: String, asset_id: Option<i64>) -> Res<BillsBoard> {
     with_conn(&state, |conn| board(conn, &month, periods, &today, asset_id))
@@ -607,6 +787,11 @@ pub fn bills_board(state: State<Db>, month: String, periods: i64, today: String,
 #[tauri::command]
 pub fn set_bill_skip(state: State<Db>, schedule_id: i64, month: String, skipped: bool) -> Res<()> {
     with_conn(&state, |conn| set_skip(conn, schedule_id, &month, skipped))
+}
+
+#[tauri::command]
+pub fn set_bill_payment_period(state: State<Db>, schedule_id: i64, transaction_id: i64, period: Option<String>) -> Res<()> {
+    with_conn(&state, |conn| set_payment_period(conn, schedule_id, transaction_id, period.as_deref()))
 }
 
 const MAX_TREND_MONTHS: i64 = 24;
@@ -708,7 +893,7 @@ mod tests {
         conn.last_insert_rowid()
     }
 
-    fn spend(conn: &Connection, date: &str, account: i64, rate: f64, amount: i64, category: i64, asset: Option<i64>) {
+    fn spend(conn: &Connection, date: &str, account: i64, rate: f64, amount: i64, category: i64, asset: Option<i64>) -> i64 {
         conn.execute(
             "INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES ('expense', ?1, 'bill', ?2, ?3, ?4)",
             params![date, account, amount, rate],
@@ -720,6 +905,7 @@ mod tests {
             params![id, amount, category, asset],
         )
         .unwrap();
+        id
     }
 
     fn bill(asset_id: i64, category_id: i64) -> BillScheduleInput {
@@ -1016,7 +1202,7 @@ mod tests {
     }
 
     #[test]
-    fn a_payment_within_grace_counts_for_its_own_period_and_a_late_one_for_the_next() {
+    fn a_payment_within_grace_counts_for_its_own_period_and_extra_ones_prepay_the_next() {
         let conn = setup();
         let flat = asset(&conn, "Flat", "real_estate", "rental");
         let gas = category(&conn, "expense", Some("operating"), "Gas");
@@ -1036,7 +1222,8 @@ mod tests {
         spend(&conn, "2026-11-04", pln, 1.0, 10000, water, Some(flat));
         spend(&conn, "2026-11-05", pln, 1.0, 10000, water, Some(flat));
         let shown = board(&conn, "2026-11", 3, "2026-12-10", None).unwrap();
-        assert_eq!((cell(&shown, late, "2026-10").paid, cell(&shown, late, "2026-11").paid), (Some(20000), Some(10000)));
+        assert_eq!((cell(&shown, late, "2026-10").paid, cell(&shown, late, "2026-11").paid), (Some(10000), Some(10000)));
+        assert_eq!(statuses(&board(&conn, "2026-12", 1, "2026-12-10", None).unwrap(), late), vec!["paid"]);
     }
 
     #[test]
@@ -1534,5 +1721,180 @@ mod tests {
         assert_eq!(shown.series.iter().map(|s| (s.category_id, s.asset_id)).collect::<Vec<_>>(), vec![(gas, flat), (water, flat)]);
         assert_eq!(series(&shown, flat, gas)[1], Some(9000));
         assert!(trend(&conn, "2026-11", 1).unwrap().series.iter().all(|s| s.category_id == gas));
+    }
+
+    fn payments_of(board: &BillsBoard, schedule_id: i64, month: &str) -> Vec<(i64, bool)> {
+        cell(board, schedule_id, month).payments.iter().map(|p| (p.transaction_id, p.manual)).collect()
+    }
+
+    #[test]
+    fn a_second_payment_in_a_paid_period_prepays_the_next_one() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        let october = spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
+        let november = spend(&conn, "2026-10-25", pln, 1.0, 54000, gas, Some(flat));
+        let shown = board(&conn, "2026-11", 2, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["paid", "paid"]);
+        assert_eq!((cell(&shown, id, "2026-10").paid, cell(&shown, id, "2026-11").paid), (Some(54000), Some(54000)));
+        assert_eq!(payments_of(&shown, id, "2026-10"), vec![(october, false)]);
+        assert_eq!(payments_of(&shown, id, "2026-11"), vec![(november, false)]);
+        assert_eq!(cell(&shown, id, "2026-11").move_to, vec!["2026-09", "2026-10", "2026-12", "2027-01"]);
+        assert_eq!(statuses(&board(&conn, "2026-12", 1, "2026-12-29", None).unwrap(), id), vec!["missing"]);
+
+        let third = spend(&conn, "2026-10-28", pln, 1.0, 54000, gas, Some(flat));
+        let shown = board(&conn, "2026-11", 2, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["unusual", "paid"]);
+        assert_eq!(payments_of(&shown, id, "2026-10"), vec![(october, false), (third, false)]);
+    }
+
+    #[test]
+    fn an_early_payment_pays_the_older_period_while_it_is_unpaid() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        let early = spend(&conn, "2026-10-25", pln, 1.0, 54000, gas, Some(flat));
+        let shown = board(&conn, "2026-11", 2, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["late", "missing"]);
+        assert_eq!(payments_of(&shown, id, "2026-10"), vec![(early, false)]);
+        assert!(cell(&shown, id, "2026-11").move_to.is_empty());
+    }
+
+    #[test]
+    fn partial_payments_in_one_window_add_up_before_any_prepayment() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        spend(&conn, "2026-10-05", pln, 1.0, 30000, gas, Some(flat));
+        spend(&conn, "2026-10-08", pln, 1.0, 24000, gas, Some(flat));
+        spend(&conn, "2026-10-20", pln, 1.0, 54000, gas, Some(flat));
+        let shown = board(&conn, "2026-11", 2, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["paid", "paid"]);
+        assert_eq!((cell(&shown, id, "2026-10").paid, cell(&shown, id, "2026-11").paid), (Some(54000), Some(54000)));
+    }
+
+    #[test]
+    fn a_payment_can_be_moved_to_an_earlier_or_a_later_period_and_back() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        let october = spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
+        let late = spend(&conn, "2026-11-03", pln, 1.0, 54000, gas, Some(flat));
+        let shown = |today: &str| board(&conn, "2026-11", 3, today, None).unwrap();
+        assert_eq!(statuses(&shown("2026-11-29"), id), vec!["missing", "paid", "paid"]);
+
+        set_payment_period(&conn, id, late, Some("2026-09")).unwrap();
+        let moved = shown("2026-11-29");
+        assert_eq!(statuses(&moved, id), vec!["late", "paid", "missing"]);
+        assert_eq!(payments_of(&moved, id, "2026-09"), vec![(late, true)]);
+
+        set_payment_period(&conn, id, late, None).unwrap();
+        set_payment_period(&conn, id, october, Some("2026-12-15")).unwrap();
+        let ahead = shown("2026-11-29");
+        assert_eq!(statuses(&ahead, id), vec!["missing", "missing", "paid"]);
+        assert_eq!(payments_of(&ahead, id, "2026-11"), vec![(late, false)]);
+        let december = board(&conn, "2026-12", 1, "2026-12-29", None).unwrap();
+        assert_eq!((statuses(&december, id), payments_of(&december, id, "2026-12")), (vec!["paid"], vec![(october, true)]));
+
+        set_payment_period(&conn, id, october, None).unwrap();
+        set_payment_period(&conn, id, october, None).unwrap();
+        assert_eq!(statuses(&shown("2026-11-29"), id), vec!["missing", "paid", "paid"]);
+
+        let other = category(&conn, "expense", Some("operating"), "Water");
+        let water = spend(&conn, "2026-10-10", pln, 1.0, 1000, other, Some(flat));
+        assert_eq!(set_payment_period(&conn, id, water, Some("2026-10")).unwrap_err(), "bill_payment_invalid");
+        assert_eq!(set_payment_period(&conn, id, 999, Some("2026-10")).unwrap_err(), "bill_payment_invalid");
+        assert_eq!(set_payment_period(&conn, 999, late, Some("2026-10")).unwrap_err(), "not_found");
+        assert_eq!(set_payment_period(&conn, id, late, Some("2025-12")).unwrap_err(), "bill_not_due");
+        assert_eq!(set_payment_period(&conn, id, late, Some("2026-13")).unwrap_err(), "invalid_date");
+    }
+
+    #[test]
+    fn a_moved_payment_stays_moved_after_an_edit_and_a_deleted_one_comes_back_with_its_period() {
+        let mut conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        let payment = spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
+        set_payment_period(&conn, id, payment, Some("2026-11")).unwrap();
+        set_payment_period(&conn, id, payment, Some("2026-09")).unwrap();
+        set_payment_period(&conn, id, payment, Some("2026-11")).unwrap();
+        assert_eq!(statuses(&board(&conn, "2026-11", 2, "2026-11-29", None).unwrap(), id), vec!["missing", "paid"]);
+
+        let edited = crate::commands::TransactionInput {
+            kind: "expense".into(),
+            date: "2026-10-12".into(),
+            description: "Gas".into(),
+            account_id: pln,
+            to_account_id: None,
+            amount: 50000,
+            amount_to: None,
+            lines: vec![crate::commands::LineInput { amount: 50000, category_id: Some(gas), asset_id: Some(flat), increases_asset_value: false }],
+        };
+        crate::commands::save_transaction(&mut conn, Some(payment), &edited).unwrap();
+        let rebuilt = board(&conn, "2026-11", 2, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&rebuilt, id), vec!["missing", "paid"]);
+        assert_eq!(payments_of(&rebuilt, id, "2026-11"), vec![(payment, true)]);
+
+        let deleted = crate::commands::remove_transaction(&mut conn, payment).unwrap();
+        let left: i64 = conn.query_row("SELECT COUNT(*) FROM bill_payment_overrides", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 0);
+        assert_eq!(statuses(&board(&conn, "2026-11", 2, "2026-11-29", None).unwrap(), id), vec!["missing", "missing"]);
+        let mut log = crate::commands::UndoLog::default();
+        let token = log.push("p", deleted);
+        log.undo(&mut conn, "p", token).unwrap();
+        let restored = board(&conn, "2026-11", 2, "2026-11-29", None).unwrap();
+        assert_eq!(payments_of(&restored, id, "2026-11"), vec![(payment, true)]);
+    }
+
+    #[test]
+    fn an_override_to_a_month_that_is_no_longer_due_falls_back_to_automatic() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        let payment = spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
+        set_payment_period(&conn, id, payment, Some("2026-11")).unwrap();
+        conn.execute("UPDATE bill_schedules SET frequency = 'bimonthly', active_from = '2026-10-01' WHERE id = ?1", params![id]).unwrap();
+        let shown = board(&conn, "2026-11", 3, "2026-11-29", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["none", "paid", "none"]);
+        assert_eq!(payments_of(&shown, id, "2026-10"), vec![(payment, false)]);
+    }
+
+    #[test]
+    fn the_overrides_migration_upgrades_a_database_from_version_five() {
+        let conn = Connection::open_in_memory().unwrap();
+        for sql in [
+            include_str!("../migrations/0001_initial.sql"),
+            include_str!("../migrations/0002_recurring_occurrences.sql"),
+            include_str!("../migrations/0003_profile_photo.sql"),
+            include_str!("../migrations/0004_bill_skips.sql"),
+            include_str!("../migrations/0005_asset_disposal.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.execute_batch("PRAGMA user_version = 5; INSERT INTO currencies (code, name, is_base) VALUES ('PLN', 'zloty', 1);").unwrap();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        set_skip(&conn, id, "2026-09", true).unwrap();
+        let payment = spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
+        db::migrate(&conn).unwrap();
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, db::schema_version());
+        assert_eq!(statuses(&board(&conn, "2026-11", 3, "2026-11-29", None).unwrap(), id), vec!["skipped", "paid", "missing"]);
+        set_payment_period(&conn, id, payment, Some("2026-11")).unwrap();
+        assert_eq!(statuses(&board(&conn, "2026-11", 3, "2026-11-29", None).unwrap(), id), vec!["skipped", "missing", "paid"]);
     }
 }

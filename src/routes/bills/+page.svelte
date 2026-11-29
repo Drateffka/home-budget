@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { api, type BillCell, type BillsBoard, type BillsBoardRow, type BillStatus as Status } from '$lib/api';
+  import { tick } from 'svelte';
+  import { api, type BillCell, type BillPayment, type BillsBoard, type BillsBoardRow, type BillStatus as Status } from '$lib/api';
   import { app, propertyFilter, refresh } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import BillTrend from '$lib/components/BillTrend.svelte';
@@ -18,6 +19,7 @@
   let filter = $state<Filter>('all');
   let selected = $state<{ scheduleId: number; month: string } | null>(null);
   let busy = $state(false);
+  let detailsHeading = $state<HTMLHeadingElement | null>(null);
 
   const enabled = $derived(app.settings.module_properties === '1');
   const assetId = $derived(propertyFilter());
@@ -104,6 +106,33 @@
     } finally {
       busy = false;
     }
+  }
+
+  async function assignPayment(row: BillsBoardRow, payment: BillPayment, period: string | null) {
+    if (busy) return;
+    busy = true;
+    try {
+      await api.setBillPaymentPeriod(row.schedule_id, payment.transaction_id, period);
+      const date = dateLabel(payment.date);
+      toast.success(period ? t('bills.payment_moved', { date, month: monthLabel(period) }) : t('bills.payment_auto_done', { date }));
+      refresh();
+      await tick();
+      detailsHeading?.focus();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      busy = false;
+    }
+  }
+
+  function moveChosen(select: HTMLSelectElement, row: BillsBoardRow, payment: BillPayment) {
+    const period = select.value;
+    select.value = '';
+    if (period) assignPayment(row, payment, period);
+  }
+
+  function paymentParams(payment: BillPayment) {
+    return { date: dateLabel(payment.date), amount: base(payment.amount) };
   }
 
   async function toggleSkip(row: BillsBoardRow, cell: BillCell) {
@@ -216,7 +245,7 @@
         {#if details}
           {@const { row, cell } = details}
           <div class="section-head">
-            <h2>{t('bills.details_title', { bill: row.category_name, property: row.asset_name, month: monthLabel(cell.month) })}</h2>
+            <h2 tabindex="-1" bind:this={detailsHeading}>{t('bills.details_title', { bill: row.category_name, property: row.asset_name, month: monthLabel(cell.month) })}</h2>
             <button class="btn ghost icon" type="button" aria-label={t('bills.close_details')} title={t('bills.close_details')} onclick={() => (selected = null)}><Icon name="close" size={18} /></button>
           </div>
           <dl>
@@ -237,6 +266,35 @@
             {/if}
           </dl>
           {#if cell.status === 'none'}<p class="muted">{t('bills.detail_none')}</p>{/if}
+          {#if cell.payments.length > 0}
+            <div class="payments">
+              <h3>{t('bills.payments')}</h3>
+              <ul>
+                {#each cell.payments as payment (payment.transaction_id)}
+                  <li>
+                    <span class="payment-text">
+                      <span class="num">{dateLabel(payment.date)}</span>
+                      {#if payment.description}<span>{payment.description}</span>{/if}
+                      <span class="num amount">{base(payment.amount)}</span>
+                      {#if payment.manual}<span class="manual small">{t('bills.payment_manual')}</span>{/if}
+                    </span>
+                    <span class="payment-actions">
+                      {#if cell.move_to.length > 0}
+                        <select class="input" aria-label={t('bills.move_payment_label', paymentParams(payment))} value="" disabled={busy} onchange={(e) => moveChosen(e.currentTarget, row, payment)}>
+                          <option value="" disabled>{t('bills.move_payment')}</option>
+                          {#each cell.move_to as month (month)}<option value={month}>{monthLabel(month)}</option>{/each}
+                        </select>
+                      {/if}
+                      {#if payment.manual}
+                        <button class="btn" type="button" aria-label={t('bills.payment_auto_label', paymentParams(payment))} disabled={busy} onclick={() => assignPayment(row, payment, null)}>{t('bills.payment_auto')}</button>
+                      {/if}
+                    </span>
+                  </li>
+                {/each}
+              </ul>
+              <p class="muted small note">{t('bills.payment_note')}</p>
+            </div>
+          {/if}
           <div class="detail-actions">
             {#if cell.recurring}
               <button class="btn primary" type="button" disabled={busy} onclick={() => confirmRecurring(row, cell)}>{t('bills.confirm_recurring', { date: dateLabel(cell.recurring.date) })}</button>
@@ -462,6 +520,82 @@
   dd {
     margin: 0;
     font-weight: 600;
+  }
+
+  h2:focus {
+    outline: none;
+  }
+
+  h2:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .payments {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .payments h3 {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .payments ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .payments li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .payment-text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .amount {
+    font-weight: 600;
+  }
+
+  .manual {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+
+  .payment-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .payment-actions select {
+    width: auto;
+  }
+
+  .note {
+    margin: 0;
+    line-height: 1.5;
   }
 
   .detail-actions {
