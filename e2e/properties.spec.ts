@@ -272,6 +272,26 @@ test('PROP-01 the Properties item appears and disappears with the module, withou
   await expect(navLink(page)).toBeVisible();
 });
 
+test('MOD-03 Settings > Modules: Properties has no in-progress suffix and opens its page; Vehicles and Goals are still in progress', async ({ page }) => {
+  await startPolish(page);
+  await goTo(page, texts.pl.settings);
+  const hint = (name: string) => page.locator('label.toggle').filter({ has: page.getByText(name, { exact: true }) }).locator('small');
+  const soon = 'Moduł w przygotowaniu';
+
+  await expect(hint('Nieruchomości')).toHaveText('Koszty i przychody osobno dla każdego mieszkania i domu.');
+  await expect(hint('Nieruchomości')).not.toContainText('w przygotowaniu');
+  await expect(hint('Pożyczki i leasing')).toHaveText('Pożyczki w obie strony oraz umowy leasingu.');
+  await expect(hint('Pojazdy')).toHaveText(`Koszty aut, tankowania, spalanie i przypomnienia. · ${soon}`);
+  await expect(hint('Cele')).toHaveText(`Odkładanie na konkretne cele, np. wakacje. · ${soon}`);
+
+  await moduleToggle(page).check();
+  await expect(moduleToggle(page)).toBeChecked();
+  await expect(navLink(page)).toBeVisible();
+  await openProperties(page);
+  await expect(page.getByText(texts.pl.moduleOff)).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: texts.pl.emptyTitle })).toBeVisible();
+});
+
 test('PROP-02 the empty state and the add dialog defaults', async ({ page }) => {
   await startWithModule(page);
   const empty = page.getByRole('region', { name: texts.pl.emptyTitle });

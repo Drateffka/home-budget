@@ -243,6 +243,8 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | DSH-02 | P2 | M | Charts: income vs expenses, net worth trend, expenses by category, heat map | Readable in both themes and both languages; values match the Month view |
 | DSH-03 | P3 | M | Year with no data | Empty state, no broken charts |
 
+Known gaps: DSH-01 to DSH-03 are not automated as their own spec. Dashboard behaviour under the property filter is covered by PFLT-07, PFLT-08 and PFLT-10 (`e2e/property-filter.spec.ts`).
+
 ### 5.10 Backups and restore (BBB-019)
 
 | ID | P | Method | Case | Expected |
@@ -281,7 +283,7 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 |---|---|---|---|---|
 | MOD-01 | P2 | E2E | All modules off by default | No asset field, no module views |
 | MOD-02 | P2 | E2E | Turn Loans on and off | Loan account type appears/disappears; data kept |
-| MOD-03 | P3 | E2E | Properties, Vehicles, Goals toggles | Hint "coming soon"; no broken views; texts without broken characters (TST-001 regression) |
+| MOD-03 | P3 | E2E | Properties, Vehicles, Goals toggles in Settings > Modules (Polish UI; `e2e/properties.spec.ts`) | Properties hint is "Koszty i przychody osobno dla każdego mieszkania i domu." with no in-progress suffix, and turning it on shows the Properties sidebar item and page (phase 4 done); Vehicles and Goals hints still end with " · Moduł w przygotowaniu" / " · Module in progress"; Loans hint has no suffix; no broken views; texts without broken characters (TST-001 regression) |
 | MOD-04 | P3 | E2E | TST-019. Settings: where "Exchange rates" lives | "Exchange rates" heading and the NBP auto-fetch toggle are in the Modules card, below the Modules heading; the CSV export card has neither |
 
 ### 5.13 Installers and CI (BBB-006, BBB-021)
