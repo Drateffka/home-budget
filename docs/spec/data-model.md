@@ -329,7 +329,7 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
 - **Reminder status:** `overdue` when due_date < today or the latest odometer >= due_odometer_km; `upcoming` within 30 days or 1 000 km.
 - **Net-worth change decomposition** = monthly result - capital expenses + valuation changes (assets, FX, investment accounts). Capitalised capital lines count as valuation changes instead of capital expenses.
 - **Asset P&L for a period** (`rental`) = income lines with that asset - operating expense lines with that asset; capital lines shown separately.
-- **Asset yield** (`rental` only) = annual P&L / latest valuation.
+- **Asset yield** (`rental` only) = annual P&L / latest valuation. BBB-036: annual P&L = the result of the 12 months ending with the selected month; the valuation is the asset value on the last day of that period (see asset_valuations) x `rate(asset currency, that day)`; no yield without a value, with a value of 0 or without a rate.
 - **Monthly cost per place** (`own_use`, `vehicle`) = operating expense lines with that asset in the month; for comparison only, no yield.
 - **Property month figures** (BBB-035, command `property_month(month)` in `src-tauri/src/assets.rs`): for every non-archived asset of kind `real_estate` or `other` with role `rental` or `own_use`, from `line_values` (so transfers and transfer parts of splits are excluded, amounts are `base_amount` with the stored `rate_to_base`) with `month = M`:
   - `income` = sum of lines whose category kind is `income`;
@@ -338,6 +338,12 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
   - `result` = `income - costs` (shown for `rental`; for `own_use` the UI shows `costs` as the monthly cost of living);
   - `totals`: `rental_income`, `rental_costs`, `rental_capex`, `rental_result` (sums over `rental` rows) and `own_use_costs`, `own_use_capex` (sums over `own_use` rows).
   Rows come sorted by name; a property without lines has zeros. Lines of archived properties are left out entirely. No schema change.
+- **Property detail** (BBB-036, command `property_detail(asset_id, month)` in `src-tauri/src/assets.rs`, error `not_found` for an unknown asset): period = the 12 months `M-11 .. M`; same sources and classes as property month figures (`line_values`, lines with that `asset_id`, archived or not):
+  - `rows`: one per category with income or operating expense lines in the period: `values` per month and `total`; income categories first, then by name;
+  - `income`, `costs`, `capex`, `result` per month (`result = income - costs`) and `totals` (sums, plus `average_costs = round(costs / 12)`);
+  - `capex_lines`: capital-class expense lines in the period (transaction id, date, description, category name, base amount), newest first; never part of `rows`, `costs` or `result`;
+  - `value`, `value_date`: asset value on the last day of the period in the asset currency; `value_base` = value x `rate(asset currency, that day)` (empty without a rate); `yield_rate = totals.result / value_base` when `value_base > 0`;
+  - `comparison`: every non-archived asset of kind `real_estate`/`other` with role `rental`/`own_use`, plus the asset itself: operating costs in the period and `average = round(costs / 12)`, sorted by costs descending. Each `costs` equals the sum of `property_month(m).costs` over the 12 months.
 - **Bill status for (schedule, period)**:
   - `paid` when a matching line (asset, category) is dated in the period;
   - `missing` when there is none by the due day + `grace_days`;

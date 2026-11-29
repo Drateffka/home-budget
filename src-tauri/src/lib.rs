@@ -95,6 +95,7 @@ pub fn run() {
             assets::save_asset_valuation,
             assets::delete_asset_valuation,
             assets::property_month,
+            assets::property_detail,
             commands::list_categories,
             commands::create_category,
             commands::update_category,

@@ -370,6 +370,190 @@ pub fn property_month(state: State<Db>, month: String) -> Res<PropertyMonth> {
     with_db(&state, |conn| query_property_month(conn, &month))
 }
 
+const DETAIL_MONTHS: i32 = 12;
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct DetailRow {
+    category_id: i64,
+    name: String,
+    kind: String,
+    values: Vec<i64>,
+    total: i64,
+}
+
+#[derive(Serialize, Debug, Default, PartialEq)]
+pub struct DetailTotals {
+    income: i64,
+    costs: i64,
+    capex: i64,
+    result: i64,
+    average_costs: i64,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct CapexLine {
+    transaction_id: i64,
+    date: String,
+    description: String,
+    category: String,
+    amount: i64,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct ComparisonRow {
+    asset_id: i64,
+    name: String,
+    role: String,
+    costs: i64,
+    average: i64,
+}
+
+#[derive(Serialize, Debug)]
+pub struct PropertyDetail {
+    asset_id: i64,
+    month: String,
+    months: Vec<String>,
+    rows: Vec<DetailRow>,
+    income: Vec<i64>,
+    costs: Vec<i64>,
+    capex: Vec<i64>,
+    result: Vec<i64>,
+    totals: DetailTotals,
+    capex_lines: Vec<CapexLine>,
+    value: Option<i64>,
+    value_date: Option<String>,
+    value_base: Option<i64>,
+    yield_rate: Option<f64>,
+    comparison: Vec<ComparisonRow>,
+}
+
+fn average(total: i64) -> i64 {
+    (total as f64 / DETAIL_MONTHS as f64).round() as i64
+}
+
+fn query_property_detail(conn: &Connection, asset_id: i64, month: &str) -> Res<PropertyDetail> {
+    ensure_asset(conn, asset_id)?;
+    let currency: String = conn.query_row("SELECT currency FROM assets WHERE id = ?1", params![asset_id], |r| r.get(0)).map_err(err)?;
+    let months: Vec<String> = (0..DETAIL_MONTHS).map(|i| crate::commands::shift_month(month, i - DETAIL_MONTHS + 1)).collect();
+    let (from, to) = (months[0].clone(), months[months.len() - 1].clone());
+    let index = |m: &str| months.iter().position(|x| x == m);
+    let size = months.len();
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT v.category_id, c.name, v.category_kind, v.month, SUM(v.base_amount)
+             FROM line_values v JOIN categories c ON c.id = v.category_id
+             WHERE v.asset_id = ?1 AND v.month BETWEEN ?2 AND ?3
+               AND (v.category_kind = 'income' OR (v.category_kind = 'expense' AND v.expense_class = 'operating'))
+             GROUP BY v.category_id, v.month",
+        )
+        .map_err(err)?;
+    let cells: Vec<(i64, String, String, String, i64)> = stmt
+        .query_map(params![asset_id, from, to], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        .map_err(err)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(err)?;
+    let mut rows: Vec<DetailRow> = Vec::new();
+    let mut income = vec![0; size];
+    let mut costs = vec![0; size];
+    for (category_id, name, kind, cell_month, amount) in cells {
+        let Some(i) = index(&cell_month) else { continue };
+        if kind == "income" { income[i] += amount } else { costs[i] += amount }
+        let row = match rows.iter_mut().position(|r| r.category_id == category_id) {
+            Some(position) => &mut rows[position],
+            None => {
+                rows.push(DetailRow { category_id, name, kind, values: vec![0; size], total: 0 });
+                rows.last_mut().unwrap()
+            }
+        };
+        row.values[i] += amount;
+        row.total += amount;
+    }
+    rows.sort_by(|a, b| (a.kind != "income").cmp(&(b.kind != "income")).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then(a.category_id.cmp(&b.category_id)));
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT v.transaction_id, v.date, t.description, c.name, v.month, v.base_amount
+             FROM line_values v JOIN transactions t ON t.id = v.transaction_id JOIN categories c ON c.id = v.category_id
+             WHERE v.asset_id = ?1 AND v.month BETWEEN ?2 AND ?3 AND v.category_kind = 'expense' AND v.expense_class = 'capital'
+             ORDER BY v.date DESC, v.line_id DESC",
+        )
+        .map_err(err)?;
+    let mut capex = vec![0; size];
+    let mut capex_lines = Vec::new();
+    let found: Vec<(i64, String, String, String, String, i64)> = stmt
+        .query_map(params![asset_id, from, to], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+        .map_err(err)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(err)?;
+    for (transaction_id, date, description, category, line_month, amount) in found {
+        if let Some(i) = index(&line_month) {
+            capex[i] += amount;
+        }
+        capex_lines.push(CapexLine { transaction_id, date, description, category, amount });
+    }
+
+    let result: Vec<i64> = income.iter().zip(&costs).map(|(i, c)| i - c).collect();
+    let totals = DetailTotals {
+        income: income.iter().sum(),
+        costs: costs.iter().sum(),
+        capex: capex.iter().sum(),
+        result: result.iter().sum(),
+        average_costs: average(costs.iter().sum()),
+    };
+
+    let end = crate::commands::month_end(&to);
+    let valued = asset_value(conn, asset_id, &end).map_err(err)?;
+    let value_base = match &valued {
+        Some((value, _)) => crate::db::rate_to_base(conn, &currency, &end).map_err(err)?.map(|rate| (*value as f64 * rate).round() as i64),
+        None => None,
+    };
+    let yield_rate = value_base.filter(|v| *v > 0).map(|v| totals.result as f64 / v as f64);
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT a.id, a.name, a.role,
+                COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'operating' THEN v.base_amount END), 0)
+             FROM assets a
+             LEFT JOIN line_values v ON v.asset_id = a.id AND v.month BETWEEN ?2 AND ?3
+             WHERE a.id = ?1 OR (a.archived_at IS NULL AND a.kind IN ('real_estate', 'other') AND a.role IN ('rental', 'own_use'))
+             GROUP BY a.id",
+        )
+        .map_err(err)?;
+    let mut comparison: Vec<ComparisonRow> = stmt
+        .query_map(params![asset_id, from, to], |r| {
+            let costs: i64 = r.get(3)?;
+            Ok(ComparisonRow { asset_id: r.get(0)?, name: r.get(1)?, role: r.get(2)?, costs, average: average(costs) })
+        })
+        .map_err(err)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(err)?;
+    comparison.sort_by(|a, b| b.costs.cmp(&a.costs).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+
+    Ok(PropertyDetail {
+        asset_id,
+        month: month.to_string(),
+        months,
+        rows,
+        income,
+        costs,
+        capex,
+        result,
+        totals,
+        capex_lines,
+        value: valued.as_ref().map(|v| v.0),
+        value_date: valued.map(|v| v.1),
+        value_base,
+        yield_rate,
+        comparison,
+    })
+}
+
+#[tauri::command]
+pub fn property_detail(state: State<Db>, asset_id: i64, month: String) -> Res<PropertyDetail> {
+    with_conn(&state, |conn| query_property_detail(conn, asset_id, &month))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -645,5 +829,118 @@ mod tests {
         let month = query_property_month(&conn, "2026-11").unwrap();
         assert!(month.rows.is_empty());
         assert_eq!(month.totals, PropertyMonthTotals::default());
+    }
+
+    fn described(conn: &Connection, id: i64, description: &str) {
+        conn.execute("UPDATE transactions SET description = ?2 WHERE id = ?1", params![id, description]).unwrap();
+    }
+
+    #[test]
+    fn property_detail_builds_the_category_month_matrix() {
+        let mut conn = setup();
+        let rental = write_asset(&conn, None, &flat("Flat")).unwrap();
+        let studio = write_asset(&conn, None, &flat("Studio")).unwrap();
+        let home = write_asset(&conn, None, &AssetInput { role: "own_use".into(), ..flat("Home") }).unwrap();
+        let old = write_asset(&conn, None, &flat("Old flat")).unwrap();
+        write_asset(&conn, None, &AssetInput { kind: "vehicle".into(), role: "vehicle".into(), ..flat("Car") }).unwrap();
+        let rent = category_of(&conn, "income", None, "Rent");
+        let gas = category_of(&conn, "expense", Some("operating"), "Gas");
+        let power = category_of(&conn, "expense", None, "Power");
+        let repair = category_of(&conn, "expense", Some("capital"), "Renovation");
+        let pln = account_in(&conn, "Main", "PLN");
+        let eur = account_in(&conn, "Euro", "EUR");
+
+        post(&conn, "income", "2026-11-01", pln, 1.0, &[(420000, Some(rent), Some(rental))]);
+        post(&conn, "income", "2025-12-01", pln, 1.0, &[(400000, Some(rent), Some(rental))]);
+        post(&conn, "income", "2025-11-30", pln, 1.0, &[(390000, Some(rent), Some(rental))]);
+        post(&conn, "income", "2026-05-10", eur, 4.25, &[(10000, Some(rent), Some(rental))]);
+        post(&conn, "expense", "2026-11-30", pln, 1.0, &[(15000, Some(gas), Some(rental)), (8000, Some(power), Some(home)), (5000, Some(gas), None)]);
+        post(&conn, "expense", "2026-03-15", eur, 4.3, &[(1000, Some(power), Some(rental)), (2000, Some(gas), Some(studio))]);
+        post(&conn, "expense", "2026-12-01", pln, 1.0, &[(77700, Some(gas), Some(rental))]);
+        let renovation = post(&conn, "expense", "2026-06-20", pln, 1.0, &[(300000, Some(repair), Some(rental)), (12000, Some(gas), Some(rental))]);
+        described(&conn, renovation, "Bathroom");
+        let fridge = post(&conn, "expense", "2026-08-02", eur, 4.0, &[(50000, Some(repair), Some(rental))]);
+        described(&conn, fridge, "Fridge");
+        post(&conn, "expense", "2026-04-04", pln, 1.0, &[(12300, Some(gas), Some(old))]);
+        let principal = post(&conn, "expense", "2026-11-25", pln, 1.0, &[(40000, Some(gas), Some(rental))]);
+        conn.execute(
+            "INSERT INTO transaction_lines (transaction_id, amount, to_account_id, asset_id) VALUES (?1, 60000, ?2, ?3)",
+            params![principal, eur, rental],
+        )
+        .unwrap();
+        conn.execute("UPDATE transactions SET amount = 100000 WHERE id = ?1", params![principal]).unwrap();
+        archive_asset(&conn, old, true).unwrap();
+
+        let detail = query_property_detail(&conn, rental, "2026-11").unwrap();
+        assert_eq!(detail.months.first().map(String::as_str), Some("2025-12"));
+        assert_eq!(detail.months.last().map(String::as_str), Some("2026-11"));
+        assert_eq!(detail.months.len(), 12);
+        let at = |m: &str| detail.months.iter().position(|x| x == m).unwrap();
+        let names: Vec<(&str, &str, i64)> = detail.rows.iter().map(|r| (r.name.as_str(), r.kind.as_str(), r.total)).collect();
+        assert_eq!(names, vec![("Rent", "income", 862500), ("Gas", "expense", 67000), ("Power", "expense", 4300)]);
+        let rent_row = &detail.rows[0];
+        assert_eq!((rent_row.values[at("2025-12")], rent_row.values[at("2026-05")], rent_row.values[at("2026-11")]), (400000, 42500, 420000));
+        assert_eq!(rent_row.values.iter().filter(|v| **v != 0).count(), 3);
+        let gas_row = &detail.rows[1];
+        assert_eq!((gas_row.values[at("2026-06")], gas_row.values[at("2026-11")]), (12000, 55000));
+        assert_eq!(detail.income[at("2026-11")], 420000);
+        assert_eq!(detail.costs[at("2026-11")], 55000);
+        assert_eq!(detail.result[at("2026-11")], 365000);
+        assert_eq!(detail.result[at("2026-06")], -12000);
+        assert_eq!(detail.capex[at("2026-06")], 300000);
+        assert_eq!(detail.capex[at("2026-08")], 200000);
+        assert_eq!(detail.totals, DetailTotals { income: 862500, costs: 71300, capex: 500000, result: 791200, average_costs: 5942 });
+        assert_eq!(
+            detail.capex_lines.iter().map(|l| (l.date.as_str(), l.description.as_str(), l.category.as_str(), l.amount)).collect::<Vec<_>>(),
+            vec![("2026-08-02", "Fridge", "Renovation", 200000), ("2026-06-20", "Bathroom", "Renovation", 300000)]
+        );
+        assert_eq!(detail.capex_lines[1].transaction_id, renovation);
+        assert_eq!((detail.value, detail.value_base, detail.yield_rate), (None, None, None));
+
+        let compared: Vec<(i64, i64, i64)> = detail.comparison.iter().map(|c| (c.asset_id, c.costs, c.average)).collect();
+        assert_eq!(compared, vec![(rental, 71300, 5942), (studio, 8600, 717), (home, 8000, 667)]);
+        for row in &detail.comparison {
+            let summed: i64 = detail.months.iter().map(|m| figures(&query_property_month(&conn, m).unwrap(), row.asset_id).1).sum();
+            assert_eq!(summed, row.costs, "{}", row.name);
+        }
+
+        write_valuation(&mut conn, rental, None, "2026-06-30", 40000000).unwrap();
+        write_valuation(&mut conn, rental, None, "2026-12-15", 99000000).unwrap();
+        let detail = query_property_detail(&conn, rental, "2026-11").unwrap();
+        assert_eq!((detail.value, detail.value_date.as_deref(), detail.value_base), (Some(40000000), Some("2026-06-30"), Some(40000000)));
+        assert!((detail.yield_rate.unwrap() - 791200.0 / 40000000.0).abs() < 1e-12);
+
+        let home_detail = query_property_detail(&conn, home, "2026-11").unwrap();
+        assert_eq!(home_detail.rows.iter().map(|r| (r.name.as_str(), r.total)).collect::<Vec<_>>(), vec![("Power", 8000)]);
+        assert_eq!((home_detail.totals.costs, home_detail.totals.average_costs, home_detail.totals.capex), (8000, 667, 0));
+        assert!(home_detail.capex_lines.is_empty());
+
+        let old_detail = query_property_detail(&conn, old, "2026-11").unwrap();
+        assert_eq!(old_detail.totals.costs, 12300);
+        assert!(old_detail.comparison.iter().any(|c| c.asset_id == old));
+        assert_eq!(detail.comparison.iter().filter(|c| c.asset_id == old).count(), 0);
+
+        let earlier = query_property_detail(&conn, rental, "2026-01").unwrap();
+        assert_eq!(earlier.months.first().map(String::as_str), Some("2025-02"));
+        assert_eq!(earlier.totals.income, 790000);
+        assert_eq!((earlier.value, earlier.yield_rate), (None, None));
+        assert_eq!(query_property_detail(&conn, 999, "2026-11").unwrap_err(), "not_found");
+    }
+
+    #[test]
+    fn property_detail_values_foreign_currency_properties_at_the_period_end() {
+        let mut conn = setup();
+        conn.execute_batch("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-01-01', 4.0), ('EUR', '2026-12-01', 5.0);").unwrap();
+        let villa = write_asset(&conn, None, &AssetInput { currency: "EUR".into(), ..flat("Villa") }).unwrap();
+        let rent = category_of(&conn, "income", None, "Rent");
+        let pln = account_in(&conn, "Main", "PLN");
+        post(&conn, "income", "2026-10-01", pln, 1.0, &[(1200000, Some(rent), Some(villa))]);
+        write_valuation(&mut conn, villa, None, "2026-02-01", 10000000).unwrap();
+        let detail = query_property_detail(&conn, villa, "2026-11").unwrap();
+        assert_eq!((detail.value, detail.value_base), (Some(10000000), Some(40000000)));
+        assert!((detail.yield_rate.unwrap() - 0.03).abs() < 1e-12);
+        write_valuation(&mut conn, villa, Some("2026-02-01"), "2026-02-01", 0).unwrap();
+        let detail = query_property_detail(&conn, villa, "2026-11").unwrap();
+        assert_eq!((detail.value_base, detail.yield_rate), (Some(0), None));
     }
 }

@@ -115,6 +115,48 @@ export interface PropertyMonth {
   };
 }
 
+export interface PropertyDetailRow {
+  category_id: number;
+  name: string;
+  kind: 'income' | 'expense';
+  values: number[];
+  total: number;
+}
+
+export interface CapexLine {
+  transaction_id: number;
+  date: string;
+  description: string;
+  category: string;
+  amount: number;
+}
+
+export interface PropertyComparisonRow {
+  asset_id: number;
+  name: string;
+  role: AssetRole;
+  costs: number;
+  average: number;
+}
+
+export interface PropertyDetail {
+  asset_id: number;
+  month: string;
+  months: string[];
+  rows: PropertyDetailRow[];
+  income: number[];
+  costs: number[];
+  capex: number[];
+  result: number[];
+  totals: { income: number; costs: number; capex: number; result: number; average_costs: number };
+  capex_lines: CapexLine[];
+  value: number | null;
+  value_date: string | null;
+  value_base: number | null;
+  yield_rate: number | null;
+  comparison: PropertyComparisonRow[];
+}
+
 export interface Category {
   id: number;
   kind: 'income' | 'expense';
@@ -279,6 +321,7 @@ export const api = {
     invoke<void>('save_asset_valuation', { assetId, originalDate, date, value }),
   deleteAssetValuation: (assetId: number, date: string) => invoke<number>('delete_asset_valuation', { assetId, date }),
   propertyMonth: (month: string) => invoke<PropertyMonth>('property_month', { month }),
+  propertyDetail: (assetId: number, month: string) => invoke<PropertyDetail>('property_detail', { assetId, month }),
   listCategories: () => invoke<Category[]>('list_categories'),
   createCategory: (kind: string, name: string, expenseClass: string | null) =>
     invoke<number>('create_category', { kind, name, expenseClass }),

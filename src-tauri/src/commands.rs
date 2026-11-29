@@ -157,7 +157,7 @@ pub fn with_db<T>(state: &State<Db>, f: impl FnOnce(&mut Connection) -> rusqlite
     with_conn(state, |conn| f(conn).map_err(err))
 }
 
-fn month_end(month: &str) -> String {
+pub(crate) fn month_end(month: &str) -> String {
     let (year, mon) = parse_month(month);
     let days = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
     let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
@@ -171,7 +171,7 @@ fn parse_month(month: &str) -> (i32, i32) {
     (year, mon)
 }
 
-fn shift_month(month: &str, delta: i32) -> String {
+pub(crate) fn shift_month(month: &str, delta: i32) -> String {
     let (year, mon) = parse_month(month);
     let index = year * 12 + (mon - 1) + delta;
     format!("{:04}-{:02}", index.div_euclid(12), index.rem_euclid(12) + 1)

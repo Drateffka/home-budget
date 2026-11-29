@@ -350,7 +350,7 @@
                 <tr class:archived={asset.archived}>
                   <th scope="row" class="name-cell">
                     <div class="name-stack">
-                      <span class="name">{asset.name}</span>
+                      <a class="name" href="/properties/{asset.id}">{asset.name}</a>
                       <span class="sub muted" title={asset.notes || undefined}>
                         {t(`properties.kind.${asset.kind}`)}{group.key === 'archived' ? ` · ${t(`properties.role.${asset.role}`)}` : ''}{asset.notes ? ` · ${asset.notes}` : ''}
                       </span>
@@ -681,6 +681,18 @@
   .name {
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+
+  a.name {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-color: var(--line);
+    text-underline-offset: 3px;
+  }
+
+  a.name:hover {
+    color: var(--accent-ink);
+    text-decoration-color: currentColor;
   }
 
   .sub {

@@ -400,3 +400,17 @@ BBB-034 (property field on transactions, c79e26e) retested: `npm run check` 0 er
 ## 2026-11-29 - Retest of BBB-035 (tester)
 
 BBB-035 (properties view with this month's figures, 73a88e6) retested: `npm run check` 0 errors, `cargo test` 86/86, E2E `property-month.spec.ts` 15/15 and `properties.spec.ts` 26/26. A code read of `query_property_month` matches the agreed rules: operating costs in the result, capex separate, transfers excluded, amounts in the base currency at the stored rate. Status Done; PMON-16 (dark theme) goes to the owner's manual checks. To confirm with the owner later: an archived property disappears from past months too, so totals for a past month change after archiving.
+
+## 2026-11-29 (BBB-036)
+
+- **Property detail page** at `/properties/<id>` (SvelteKit dynamic route; the app is a SPA with the static adapter's `index.html` fallback, so it works like every other route). Reached from the property name in the list, which is now a link (archived properties too); all existing button names stay.
+- **Period:** the 12 months ending with the month selected in the KPI bar, not the calendar year: the yield needs 12 months, and the KPI bar arrows already move the month for every page, so no period switcher of its own (the mockup's "Ostatnie 12 mies. / 2026 / 2025" switch is left out). Always 12 full months, so no annualisation; months before the purchase simply count as zero.
+- **Same definitions as BBB-035:** income lines, operating expense lines and capital lines of the property from `line_values` (base currency, stored rate, transfers excluded), so the detail matches the list month by month. Capital outlays are only in their own list, never in the matrix, costs or result.
+- **Yield** = 12-month result / the property value on the last day of the period, converted at the rate of that day (same value rule as net worth). "–" with a hint without a value, with a value of 0 or without a rate.
+- **Own use:** cost-of-living row and an average per month (12-month costs / 12, months without costs count), plus the value card. Income lines of an own-use home are not shown, as in the list.
+- **Cost comparison:** all active properties of both roles, as in the accepted mockup (not only the same role), with the average monthly operating costs and the 12-month total; this property is highlighted and added even when archived.
+- **Left out:** bills (BBB-039), "increases value" (BBB-037), the valuation chart (BBB-070; the cards show the value and its date), links from numbers to transactions (the spec's acceptance item stays open; needs a filter by property, BBB-038).
+- **Layout:** the matrix scrolls sideways inside its card with the category column fixed; the page itself does not scroll sideways at 960x640.
+- New command `property_detail(asset_id, month)`; no schema change.
+- Coordinator defaults for the developer's open questions (owner away): the comparison shows both roles, as in the mockup; the monthly average always divides by 12; links from numbers to transactions wait for BBB-038; the value card and yield use the value at the period end (the list keeps the latest over all dates). Spec clarified after E2E: the "Total income" row is left out when the period has no income lines, and equal comparison totals are ordered by name.
+- E2E for BBB-036: PDET-01..17 in `e2e/property-detail.spec.ts` 17/17; property-month 15/15, properties 26/26, layout 8/8.
