@@ -467,6 +467,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-039: Rachunki nieruchomości: na stronie nieruchomości „Oczekuj tego rachunku” zapisuje oczekiwany rachunek (kategoria, co miesiąc / co 2 miesiące / co kwartał / co rok, termin, stała kwota albo średnia z 12 miesięcy, dni tolerancji); rachunki można zmieniać, kończyć i usuwać.
   - BBB-040: Kontrola rachunków: nowy ekran „Rachunki” pokazuje dla każdej nieruchomości i rachunku stan z ostatnich 6 miesięcy (zapłacone, brakuje, nietypowa kwota, przed terminem, nie dotyczy), z filtrami i szczegółami; okres można oznaczyć jako „nie dotyczy”. Plakietka w menu liczy rachunki do sprawdzenia, a panel pokazuje brakujące rachunki w tym miesiącu.
   - BBB-041: Cykliczne płatności rachunków: cykliczny wydatek z tą samą nieruchomością i kategorią co oczekiwany rachunek opłaca go; potwierdzenie (także z panelu szczegółów na tablicy rachunków) oznacza okres jako zapłacony, a pominięcie nie. Powiązanie widać na stronie nieruchomości, w widoku Miesiąc, w Ustawieniach i w szybkim dodawaniu.
+  - BBB-042: Trend rachunków: na stronie Rachunki nowy wykres pokazuje, jak zmieniała się kwota wybranego rachunku (np. gazu) w ostatnich 12 lub 24 miesiącach, osobno dla każdej nieruchomości; te same dane można zobaczyć w tabeli.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -482,6 +483,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-039: Property bills: on a property page, "Expect this bill" records an expected bill (category, monthly / every 2 months / quarterly / yearly, due day, a fixed amount or the 12-month average, grace days); bills can be edited, ended and removed.
   - BBB-040: Bills control: a new "Bills" screen shows, per property and bill, the status of the last 6 months (paid, missing, unusual amount, not yet due, not applicable), with filters and details; a period can be marked as not applicable. A badge in the menu counts bills that need attention, and the dashboard lists this month's missing bills.
   - BBB-041: Bills from recurring transactions: a recurring expense with the same property and category as an expected bill pays it; confirming it (also from the bills board details) marks the period as paid, skipping does not. The link is shown on the property page, in the Month view, in Settings and in Quick add.
+  - BBB-042: Bill trends: a new chart on the Bills page shows how the amount of a chosen bill (e.g. gas) changed over the last 12 or 24 months, separately for each property; the same data is available as a table.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -559,3 +561,27 @@ Bills from recurring transactions (developer; the owner was away, so the simples
 ## 2026-11-29 - Retest of BBB-041 and of the date-independent bills board tests (tester)
 
 BBB-041 (recurring expenses pay bills, 552cf19) and 33f01fe (BOARD-02 and BOARD-12 no longer depend on the day) retested on the current build: `npm run check` 0 errors, `cargo test` 126/126, E2E `recurring-bills.spec.ts` 11/11, `recurring.spec.ts` 6/6, `bills-board.spec.ts` 14/14, `bill-schedules.spec.ts` 15/15, `transactions.spec.ts` 22/22, `asset-field.spec.ts` 13/13. Status Done; RBILL-12 goes to the owner's manual checks. Follow-up for the developer: RBILL-07 should assert that an ended rule no longer shows "Opłaca rachunek" in Settings.
+
+## 2026-11-29 (BBB-042)
+
+Bill price trends (developer; the owner was away, so the simplest defaults were taken and are recorded here):
+
+- Place: one card "Trend rachunków" / "Bill trends" at the bottom of the bills board (not in the details panel and not on the property page): comparing properties for one bill needs all properties at once, which only the board has. Bill select (categories with a schedule in the period) and 12 / 24 months ending with the selected month (default 12).
+- Values per calendar month of the transaction date, not per bill period window: simpler to read as a price trend and to check against the Month view. Same lines as the bill status (operating expense lines of the property and category, base currency via the stored rate, no transfers or capital lines). A month without a line is `null` ("–" in the table, no point); the line joins the points across such months so bimonthly or quarterly bills stay one line.
+- Series: only properties with a schedule of that category overlapping the period (ended ones too); properties without a schedule are left out even if they have such expenses. Archived properties are left out, like the board; the BBB-038 property filter narrows the series and the bill list in the UI (one command for all categories, filtered on the client).
+- No expected amount reference line: it differs per property (fixed or average) and would double the number of lines; the board's details panel still shows it per period.
+- Accessibility: SVG `role="img"` with title and description, legend list, a "Pokaż tabelę" / "Show table" toggle with the exact values, each property with its own dash pattern and marker shape besides the colour. Six new categorical tokens `--series-1..6` in `theme.css` (light and dark sets, checked with a CVD and contrast palette validator; light colours are below 3:1 contrast on white, relieved by markers, legend and table). More than six properties on one bill would repeat a colour/dash/marker set; the client has five.
+- No new dependency, no migration (user_version stays 4).
+
+## 2026-11-29 - Owner answers after the night run
+
+- Valuations are entered by clicking the value itself; that is how it already works, with the value cell as the button.
+- Future-dated valuations are not allowed: TST-023.
+- Archiving a property is a strange concept. Replace it with "Sell" (the money goes to an account) and "Hand over" (no money): BBB-074, phase 4 reopened (In progress).
+- The Bills badge counting only the selected month is fine.
+- The skipped bills mockup items (warning on the properties list, per-row "not applicable", side schedule editor) are not wanted now; kept under Ideas.
+- The Windows installer on the client's laptop works after file Properties > "Unblock", with no SmartScreen prompt then. In Edge the "Keep anyway" option is well hidden. README update: BBB-075.
+- Bug from the client's laptop: "Skip for now" on the accounts step still opens the new account form: TST-024.
+- After phase 5 the owner tests every feature by hand from a Polish checklist (untracked working file `docs/testing/manual-test-pl.md`); fixes follow, then one release.
+- Coordinator defaults for BBB-042: no expected-amount reference line, no trend on the property page, values per calendar month of the transaction date, properties without a schedule of that bill get no line. Fixed after E2E: the chart is named by its title only and described by the range text (aria-describedby).
+- E2E for BBB-042: TREND-01..07 in `e2e/bill-trends.spec.ts` 7/7 after the fix; RBILL-07 now asserts an ended rule has no "Pays the bill" line in Settings (recurring-bills 11/11); bills-board 14/14, property-filter 11/11, layout 8/8.

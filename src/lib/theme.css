@@ -23,6 +23,12 @@
   --na-bg: #eceae3;
   --na-fg: #5c635c;
   --issue-row: #fbf3ee;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #6a4ce2;
   --radius: 14px;
   --radius-s: 10px;
   --font: 'Manrope Variable', system-ui, sans-serif;
@@ -54,6 +60,12 @@
   --na-bg: #2a302c;
   --na-fg: #a3aaa3;
   --issue-row: #241d19;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #9887ef;
   color-scheme: dark;
 }
 

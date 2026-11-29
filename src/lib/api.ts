@@ -224,6 +224,19 @@ export interface BillsBoard {
   rows: BillsBoardRow[];
 }
 
+export interface BillTrendSeries {
+  category_id: number;
+  asset_id: number;
+  asset_name: string;
+  values: (number | null)[];
+}
+
+export interface BillTrend {
+  months: string[];
+  categories: { category_id: number; category_name: string }[];
+  series: BillTrendSeries[];
+}
+
 export interface RemovedSchedule {
   token: number | null;
   ended: string | null;
@@ -415,6 +428,7 @@ export const api = {
   billsBoard: (month: string, periods: number, today: string, assetId: number | null = null) =>
     invoke<BillsBoard>('bills_board', { month, periods, today, assetId }),
   setBillSkip: (scheduleId: number, month: string, skipped: boolean) => invoke<void>('set_bill_skip', { scheduleId, month, skipped }),
+  billTrend: (month: string, months: number) => invoke<BillTrend>('bill_trend', { month, months }),
   listCategories: () => invoke<Category[]>('list_categories'),
   createCategory: (kind: string, name: string, expenseClass: string | null) =>
     invoke<number>('create_category', { kind, name, expenseClass }),

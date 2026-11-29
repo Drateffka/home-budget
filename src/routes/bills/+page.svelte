@@ -2,6 +2,7 @@
   import { api, type BillCell, type BillsBoard, type BillsBoardRow, type BillStatus as Status } from '$lib/api';
   import { app, propertyFilter, refresh } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
+  import BillTrend from '$lib/components/BillTrend.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import PropertyFilter from '$lib/components/PropertyFilter.svelte';
   import { dateLabel, moneyShort, monthLabel, monthShort, today } from '$lib/format';
@@ -247,6 +248,8 @@
           </div>
         {/if}
       </section>
+
+      <BillTrend {assetId} />
     {/if}
   {/if}
 </div>

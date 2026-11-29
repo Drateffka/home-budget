@@ -571,6 +571,77 @@ pub fn set_bill_skip(state: State<Db>, schedule_id: i64, month: String, skipped:
     with_conn(&state, |conn| set_skip(conn, schedule_id, &month, skipped))
 }
 
+const MAX_TREND_MONTHS: i64 = 24;
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct TrendCategory {
+    category_id: i64,
+    category_name: String,
+}
+
+#[derive(Serialize, Debug)]
+pub struct TrendSeries {
+    category_id: i64,
+    asset_id: i64,
+    asset_name: String,
+    values: Vec<Option<i64>>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct BillTrend {
+    months: Vec<String>,
+    categories: Vec<TrendCategory>,
+    series: Vec<TrendSeries>,
+}
+
+pub fn trend(conn: &Connection, month: &str, count: i64) -> Res<BillTrend> {
+    let month = start_of_month(month)?[0..7].to_string();
+    let count = count.clamp(1, MAX_TREND_MONTHS);
+    let months: Vec<String> = (0..count).rev().map(|back| shift_month(&month, -(back as i32))).collect();
+    let mut stmt = conn
+        .prepare(
+            "SELECT DISTINCT b.category_id, c.name, b.asset_id, a.name
+             FROM bill_schedules b JOIN assets a ON a.id = b.asset_id JOIN categories c ON c.id = b.category_id
+             WHERE a.archived_at IS NULL AND substr(b.active_from, 1, 7) <= ?2
+               AND (b.active_to IS NULL OR substr(b.active_to, 1, 7) >= ?1)
+             ORDER BY c.name COLLATE NOCASE, c.id, a.name COLLATE NOCASE, a.id",
+        )
+        .map_err(err)?;
+    let pairs: Vec<(i64, String, i64, String)> = stmt
+        .query_map(params![months[0], month], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .map_err(err)?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(err)?;
+    let mut sums = conn
+        .prepare(
+            "SELECT month, SUM(base_amount) FROM line_values
+             WHERE asset_id = ?1 AND category_id = ?2 AND category_kind = 'expense' AND expense_class = 'operating'
+               AND month BETWEEN ?3 AND ?4
+             GROUP BY month",
+        )
+        .map_err(err)?;
+    let mut categories: Vec<TrendCategory> = Vec::new();
+    let mut series = Vec::new();
+    for (category_id, category_name, asset_id, asset_name) in pairs {
+        if categories.last().is_none_or(|c| c.category_id != category_id) {
+            categories.push(TrendCategory { category_id, category_name });
+        }
+        let found: Vec<(String, i64)> = sums
+            .query_map(params![asset_id, category_id, months[0], month], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(err)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(err)?;
+        let values = months.iter().map(|m| found.iter().find(|(fm, _)| fm == m).map(|(_, total)| *total)).collect();
+        series.push(TrendSeries { category_id, asset_id, asset_name, values });
+    }
+    Ok(BillTrend { months, categories, series })
+}
+
+#[tauri::command]
+pub fn bill_trend(state: State<Db>, month: String, months: i64) -> Res<BillTrend> {
+    with_conn(&state, |conn| trend(conn, &month, months))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1205,5 +1276,96 @@ mod tests {
         assert_eq!(version, db::schema_version());
         set_skip(&conn, id, "2026-11", true).unwrap();
         assert_eq!(statuses(&board(&conn, "2026-11", 2, "2026-11-29", None).unwrap(), id), vec!["missing", "skipped"]);
+    }
+
+    fn series<'a>(trend: &'a BillTrend, asset_id: i64, category_id: i64) -> &'a [Option<i64>] {
+        &trend.series.iter().find(|s| s.asset_id == asset_id && s.category_id == category_id).unwrap().values
+    }
+
+    #[test]
+    fn the_trend_sums_each_calendar_month_per_property_in_base_currency() {
+        let conn = setup();
+        let flat2 = asset(&conn, "Flat 2", "real_estate", "rental");
+        let flat3 = asset(&conn, "Flat 3", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let eur = account(&conn, "EUR");
+        schedule(&conn, BillScheduleInput { active_from: "2026-01".into(), ..bill(flat2, gas) });
+        schedule(&conn, BillScheduleInput { active_from: "2026-01".into(), ..bill(flat3, gas) });
+        spend(&conn, "2026-08-31", pln, 1.0, 99999, gas, Some(flat2));
+        spend(&conn, "2026-09-01", pln, 1.0, 10000, gas, Some(flat2));
+        spend(&conn, "2026-09-20", pln, 1.0, 2500, gas, Some(flat2));
+        spend(&conn, "2026-10-05", eur, 4.25, 4000, gas, Some(flat2));
+        spend(&conn, "2026-12-01", pln, 1.0, 77777, gas, Some(flat2));
+        spend(&conn, "2026-10-07", pln, 1.0, 20000, gas, Some(flat3));
+
+        let shown = trend(&conn, "2026-11", 3).unwrap();
+        assert_eq!(shown.months, vec!["2026-09", "2026-10", "2026-11"]);
+        assert_eq!(shown.categories, vec![TrendCategory { category_id: gas, category_name: "Gas".into() }]);
+        assert_eq!(shown.series.iter().map(|s| s.asset_name.as_str()).collect::<Vec<_>>(), vec!["Flat 2", "Flat 3"]);
+        assert_eq!(series(&shown, flat2, gas), [Some(12500), Some(17000), None]);
+        assert_eq!(series(&shown, flat3, gas), [None, Some(20000), None]);
+        assert_eq!(trend(&conn, "2026-11-15", 0).unwrap().months, vec!["2026-11"]);
+        assert_eq!(trend(&conn, "2026-11", 99).unwrap().months.len(), 24);
+        assert_eq!(trend(&conn, "2026-11", 24).unwrap().months[0], "2024-12");
+        assert_eq!(trend(&conn, "2026-13", 12).unwrap_err(), "invalid_date");
+    }
+
+    #[test]
+    fn the_trend_counts_only_operating_expense_lines_of_the_property_and_category() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let studio = asset(&conn, "Studio", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let power = category(&conn, "expense", Some("operating"), "Electricity");
+        let pln = account(&conn, "PLN");
+        let eur = account(&conn, "EUR");
+        schedule(&conn, bill(flat, gas));
+        spend(&conn, "2026-11-04", pln, 1.0, 10000, gas, Some(flat));
+        spend(&conn, "2026-11-04", pln, 1.0, 30000, gas, Some(studio));
+        spend(&conn, "2026-11-04", pln, 1.0, 40000, power, Some(flat));
+        spend(&conn, "2026-11-04", pln, 1.0, 50000, gas, None);
+        conn.execute(
+            "INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base, to_account_id, amount_to) VALUES ('transfer', '2026-11-04', 'move', ?1, 10000, 1.0, ?2, 10000)",
+            params![pln, eur],
+        )
+        .unwrap();
+        let transfer = conn.last_insert_rowid();
+        conn.execute("INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id) VALUES (?1, 10000, ?2, ?3)", params![transfer, gas, flat]).unwrap();
+        let shown = trend(&conn, "2026-11", 1).unwrap();
+        assert_eq!(shown.series.len(), 1);
+        assert_eq!(series(&shown, flat, gas), [Some(10000)]);
+
+        conn.execute("UPDATE categories SET expense_class = 'capital' WHERE id = ?1", params![gas]).unwrap();
+        assert_eq!(series(&trend(&conn, "2026-11", 1).unwrap(), flat, gas), [None]);
+    }
+
+    #[test]
+    fn the_trend_lists_bills_of_active_properties_whose_range_overlaps_the_months() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let sold = asset(&conn, "Sold", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let power = category(&conn, "expense", Some("operating"), "Electricity");
+        let heat = category(&conn, "expense", Some("operating"), "Heating");
+        let old = schedule(&conn, BillScheduleInput { active_from: "2025-01".into(), ..bill(flat, gas) });
+        conn.execute("UPDATE bill_schedules SET active_to = '2025-06-30' WHERE id = ?1", params![old]).unwrap();
+        schedule(&conn, BillScheduleInput { active_from: "2026-09".into(), ..bill(flat, gas) });
+        let ended = schedule(&conn, BillScheduleInput { active_from: "2025-01".into(), ..bill(flat, water) });
+        conn.execute("UPDATE bill_schedules SET active_to = '2026-09-05' WHERE id = ?1", params![ended]).unwrap();
+        let gone = schedule(&conn, BillScheduleInput { active_from: "2025-01".into(), ..bill(flat, heat) });
+        conn.execute("UPDATE bill_schedules SET active_to = '2025-11-30' WHERE id = ?1", params![gone]).unwrap();
+        schedule(&conn, BillScheduleInput { active_from: "2027-01".into(), ..bill(flat, power) });
+        schedule(&conn, bill(sold, gas));
+        conn.execute("UPDATE assets SET archived_at = datetime('now') WHERE id = ?1", params![sold]).unwrap();
+        let pln = account(&conn, "PLN");
+        spend(&conn, "2026-01-15", pln, 1.0, 9000, gas, Some(flat));
+
+        let shown = trend(&conn, "2026-11", 12).unwrap();
+        assert_eq!(shown.categories.iter().map(|c| c.category_name.as_str()).collect::<Vec<_>>(), vec!["Gas", "Water"]);
+        assert_eq!(shown.series.iter().map(|s| (s.category_id, s.asset_id)).collect::<Vec<_>>(), vec![(gas, flat), (water, flat)]);
+        assert_eq!(series(&shown, flat, gas)[1], Some(9000));
+        assert!(trend(&conn, "2026-11", 1).unwrap().series.iter().all(|s| s.category_id == gas));
     }
 }

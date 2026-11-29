@@ -104,6 +104,7 @@ pub fn run() {
             bills::remove_bill_schedule,
             bills::bills_board,
             bills::set_bill_skip,
+            bills::bill_trend,
             commands::list_categories,
             commands::create_category,
             commands::update_category,

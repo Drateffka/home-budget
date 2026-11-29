@@ -625,7 +625,7 @@ test('RBILL-06 an automatic rule is not offered on the board; it pays the bill o
   ]);
 });
 
-test('RBILL-07 an ended rule is not listed on the property page and offers no payment; Settings shows it as ended', async ({ page }) => {
+test('RBILL-07 an ended rule is not listed on the property page and offers no payment; Settings shows it as ended without "Pays the bill"', async ({ page }) => {
   const account = await startEnglish(page);
   const flatA = await createProperty(page, 'Flat A');
   const electricity = await createCategory(page, 'Electricity');
@@ -644,12 +644,18 @@ test('RBILL-07 an ended rule is not listed on the property page and offers no pa
 
   await goTo(page, en.settings);
   await expect(settingsRule(page, 'Old power')).toContainText(en.ended);
+  await expect(settingsRule(page, 'Old power')).not.toContainText(en.paysBill(''));
+  await expect(settingsRule(page, 'Power')).toContainText(en.paysBill('Electricity · Flat A'));
 
   const power = (await invoke<{ id: number; description: string }[]>(page, 'list_recurring')).find((r) => r.description === 'Power')!.id;
   await invoke(page, 'update_recurring', { id: power, autoConfirm: false, endDate: day(-2, 1) });
   await openDetail(page, 'Flat A');
   await expect(pageBillRow(page, 'Electricity')).toBeVisible();
   await expect(pageBillRow(page, 'Electricity').locator('th')).not.toContainText(en.paidBy(''));
+  await goTo(page, en.settings);
+  await expect(settingsRule(page, 'Power')).toContainText(en.ended);
+  await expect(settingsRule(page, 'Power')).not.toContainText(en.paysBill(''));
+  await expect(settingsRule(page, 'Old power')).not.toContainText(en.paysBill(''));
 
   await refreshKpi(page);
   await openBoard(page);
