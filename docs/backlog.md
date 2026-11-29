@@ -234,8 +234,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-038 | Custom currency form: Cancel and Add buttons have uneven widths | 0.0.3 | | In test |
 | TST-039 | Delete confirmations are wordy and the object's name blends in | 0.0.3 | | In test |
 | TST-040 | Value increase is not offered for own-use properties | 0.0.3 | | To do |
-| TST-041 | Wide windows: pages and Help stop short of the window width | 0.0.3 | | To do |
-
+| TST-041 | Wide windows: pages and Help stop short of the window width | 0.0.3 | | In test |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.

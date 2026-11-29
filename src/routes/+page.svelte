@@ -416,7 +416,7 @@
   }
 
   .bar {
-    width: 14px;
+    width: clamp(14px, 25%, 28px);
     border-radius: 4px 4px 0 0;
   }
 

@@ -151,7 +151,7 @@
   }
 
   .dialog {
-    width: 560px;
+    width: clamp(560px, 55vw, 1040px);
     max-width: 100%;
     max-height: 100%;
     min-height: 0;

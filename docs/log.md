@@ -495,6 +495,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-038: Poprawka: przyciski „Dodaj” i „Anuluj” przy własnej walucie mają równą szerokość.
   - TST-032: Poprawka: powiadomienia przy otwartym oknie pokazują się pod oknem zamiast przeskakiwać nad nie.
   - TST-039: Poprawka: potwierdzenia to krótkie pytania (np. „Czy na pewno chcesz usunąć transakcję?”) bez zdania o cofaniu, a nazwa konta, kategorii czy reguły jest pogrubiona.
+  - TST-041: Poprawka: na dużych ekranach strony zajmują całą szerokość okna, a Pomoc (także „Co nowego”) jest szersza.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -538,6 +539,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-038: Fix: the "Add" and "Cancel" buttons of the custom currency form have equal widths.
   - TST-032: Fix: with a dialog open, notifications show under the dialog instead of jumping above it.
   - TST-039: Fix: confirmations are short questions (e.g. "Delete this transaction?") without the undo sentence, and the name of the account, category or rule is in bold.
+  - TST-041: Fix: on large screens pages use the full window width, and Help (including "What's new") is wider.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
