@@ -5,6 +5,7 @@ use crate::recurring::{self, BillRule};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use tauri::State;
 
 const AVERAGE_MONTHS: i64 = 12;
@@ -437,6 +438,7 @@ struct Payment {
     date: String,
     description: String,
     amount: i64,
+    period: Option<String>,
 }
 
 fn schedule_payments(conn: &Connection, schedule: &BoardSchedule, from: &str, to: &str) -> Res<Vec<Payment>> {
@@ -451,7 +453,7 @@ fn schedule_payments(conn: &Connection, schedule: &BoardSchedule, from: &str, to
         )
         .map_err(err)?;
     stmt.query_map(params![schedule.asset_id, schedule.category_id, from, to, schedule.id], |r| {
-        Ok(Payment { transaction_id: r.get(0)?, date: r.get(1)?, description: r.get(2)?, amount: r.get(3)? })
+        Ok(Payment { transaction_id: r.get(0)?, date: r.get(1)?, description: r.get(2)?, amount: r.get(3)?, period: None })
     })
     .map_err(err)?
     .collect::<rusqlite::Result<_>>()
@@ -550,6 +552,7 @@ fn ledger(conn: &Connection, schedule: &BoardSchedule, months: &[String]) -> Res
     for index in 0..ledger.payments.len() {
         let (transaction_id, amount) = (ledger.payments[index].transaction_id, ledger.payments[index].amount);
         if let Some((_, period)) = overrides.iter().find(|(id, period)| *id == transaction_id && due_in(schedule, period).is_some()) {
+            ledger.payments[index].period = Some(period.clone());
             manual.push((index, period.clone()));
             continue;
         }
@@ -557,7 +560,9 @@ fn ledger(conn: &Connection, schedule: &BoardSchedule, months: &[String]) -> Res
         let Some(home) = ledger.periods.iter().position(|p| p.window_start.as_str() <= date && date <= p.window_end.as_str()) else { continue };
         let periods = &ledger.periods;
         let ahead = home + 1 < periods.len() && !periods[home].skipped && periods[home].settled() && !periods[home + 1].skipped && !periods[home + 1].settled();
-        ledger.periods[if ahead { home + 1 } else { home }].assign(index, amount, false);
+        let target = if ahead { home + 1 } else { home };
+        ledger.payments[index].period = Some(ledger.periods[target].month.clone());
+        ledger.periods[target].assign(index, amount, false);
     }
     for (index, period) in manual {
         let amount = ledger.payments[index].amount;
@@ -836,26 +841,28 @@ pub fn trend(conn: &Connection, month: &str, count: i64) -> Res<BillTrend> {
         .map_err(err)?
         .collect::<rusqlite::Result<_>>()
         .map_err(err)?;
-    let mut sums = conn
-        .prepare(
-            "SELECT month, SUM(base_amount) FROM line_values
-             WHERE asset_id = ?1 AND category_id = ?2 AND category_kind = 'expense' AND expense_class = 'operating'
-               AND month BETWEEN ?3 AND ?4
-             GROUP BY month",
-        )
-        .map_err(err)?;
+    let schedules = board_schedules(conn, "0000-01", "9999-12", None)?;
     let mut categories: Vec<TrendCategory> = Vec::new();
     let mut series = Vec::new();
     for (category_id, category_name, asset_id, asset_name) in pairs {
         if categories.last().is_none_or(|c| c.category_id != category_id) {
             categories.push(TrendCategory { category_id, category_name });
         }
-        let found: Vec<(String, i64)> = sums
-            .query_map(params![asset_id, category_id, months[0], month], |r| Ok((r.get(0)?, r.get(1)?)))
-            .map_err(err)?
-            .collect::<rusqlite::Result<_>>()
-            .map_err(err)?;
-        let values = months.iter().map(|m| found.iter().find(|(fm, _)| fm == m).map(|(_, total)| *total)).collect();
+        let mut payments: BTreeMap<i64, Payment> = BTreeMap::new();
+        for schedule in schedules.iter().filter(|s| s.asset_id == asset_id && s.category_id == category_id) {
+            for payment in ledger(conn, schedule, &months)?.payments {
+                let known = payments.get(&payment.transaction_id).is_some_and(|p| p.period.is_some());
+                if !known {
+                    payments.insert(payment.transaction_id, payment);
+                }
+            }
+        }
+        let mut totals: BTreeMap<String, i64> = BTreeMap::new();
+        for payment in payments.into_values() {
+            let shown_in = payment.period.unwrap_or_else(|| payment.date[0..7].to_string());
+            *totals.entry(shown_in).or_default() += payment.amount;
+        }
+        let values = months.iter().map(|m| totals.get(m).copied()).collect();
         series.push(TrendSeries { category_id, asset_id, asset_name, values });
     }
     Ok(BillTrend { months, categories, series })
@@ -1732,6 +1739,65 @@ mod tests {
         assert_eq!(shown.series.iter().map(|s| (s.category_id, s.asset_id)).collect::<Vec<_>>(), vec![(gas, flat), (water, flat)]);
         assert_eq!(series(&shown, flat, gas)[1], Some(9000));
         assert!(trend(&conn, "2026-11", 1).unwrap().series.iter().all(|s| s.category_id == gas));
+    }
+
+    #[test]
+    fn the_trend_shows_a_payment_made_ahead_in_the_next_period() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        schedule(&conn, bill(flat, gas));
+        spend(&conn, "2026-10-05", pln, 1.0, 54000, gas, Some(flat));
+        spend(&conn, "2026-10-25", pln, 1.0, 53000, gas, Some(flat));
+        assert_eq!(series(&trend(&conn, "2026-11", 3).unwrap(), flat, gas), [None, Some(54000), Some(53000)]);
+    }
+
+    #[test]
+    fn the_trend_shows_a_late_payment_in_the_period_of_its_window() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let pln = account(&conn, "PLN");
+        schedule(&conn, BillScheduleInput { due_day: 25, grace_days: 10, ..bill(flat, gas) });
+        schedule(&conn, BillScheduleInput { frequency: "quarterly".into(), ..bill(flat, water) });
+        spend(&conn, "2026-11-03", pln, 1.0, 54000, gas, Some(flat));
+        spend(&conn, "2026-08-20", pln, 1.0, 12000, water, Some(flat));
+        let shown = trend(&conn, "2026-11", 4).unwrap();
+        assert_eq!(series(&shown, flat, gas), [None, None, Some(54000), None]);
+        assert_eq!(series(&shown, flat, water), [None, None, Some(12000), None]);
+    }
+
+    #[test]
+    fn the_trend_follows_a_manual_override_to_another_period() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
+        let late = spend(&conn, "2026-11-03", pln, 1.0, 50000, gas, Some(flat));
+        assert_eq!(series(&trend(&conn, "2026-11", 3).unwrap(), flat, gas), [None, Some(54000), Some(50000)]);
+        set_payment_period(&conn, id, late, Some("2026-09")).unwrap();
+        assert_eq!(series(&trend(&conn, "2026-11", 3).unwrap(), flat, gas), [Some(50000), Some(54000), None]);
+        set_payment_period(&conn, id, late, Some("2027-02")).unwrap();
+        assert_eq!(series(&trend(&conn, "2026-11", 3).unwrap(), flat, gas), [None, Some(54000), None]);
+    }
+
+    #[test]
+    fn the_trend_keeps_a_normal_payment_and_an_unmatched_one_in_their_own_month() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { active_from: "2026-10".into(), ..bill(flat, gas) });
+        spend(&conn, "2026-09-12", pln, 1.0, 30000, gas, Some(flat));
+        spend(&conn, "2026-10-08", pln, 1.0, 54000, gas, Some(flat));
+        spend(&conn, "2026-11-09", pln, 1.0, 55000, gas, Some(flat));
+        assert_eq!(series(&trend(&conn, "2026-11", 3).unwrap(), flat, gas), [Some(30000), Some(54000), Some(55000)]);
+        set_skip(&conn, id, "2026-10", true).unwrap();
+        assert_eq!(series(&trend(&conn, "2026-11", 3).unwrap(), flat, gas), [Some(30000), Some(54000), Some(55000)]);
     }
 
     fn payments_of(board: &BillsBoard, schedule_id: i64, month: &str) -> Vec<(i64, bool)> {

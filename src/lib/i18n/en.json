@@ -696,7 +696,7 @@
   "bills.empty_period": "No expected bills in these months.",
   "bills.empty_filter": "No bill matches the filter.",
   "bills.trend_title": "Bill trends",
-  "bills.trend_hint": "The bill's payments in each calendar month, in {currency}, for the properties that expect it. A month without a payment has no point.",
+  "bills.trend_hint": "The bill's payments in each month, counted in the period they pay as on the board, in {currency}, for the properties that expect it. A month without a payment has no point.",
   "bills.trend_category": "Bill",
   "bills.trend_period": "Trend period",
   "bills.trend_months": "{count} months",

@@ -696,7 +696,7 @@
   "bills.empty_period": "Brak oczekiwanych rachunków w tych miesiącach.",
   "bills.empty_filter": "Żaden rachunek nie pasuje do filtra.",
   "bills.trend_title": "Trend rachunków",
-  "bills.trend_hint": "Suma płatności rachunku w każdym miesiącu kalendarzowym, w {currency}, dla nieruchomości, które go oczekują. Miesiąc bez płatności nie ma punktu.",
+  "bills.trend_hint": "Suma płatności rachunku w każdym miesiącu, liczona w okresie, który opłacają, jak na tablicy, w {currency}, dla nieruchomości, które go oczekują. Miesiąc bez płatności nie ma punktu.",
   "bills.trend_category": "Rachunek",
   "bills.trend_period": "Okres trendu",
   "bills.trend_months": "{count} mies.",
