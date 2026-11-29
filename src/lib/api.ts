@@ -179,6 +179,7 @@ export interface BillSchedule {
   average: number;
   expected: number;
   in_use: boolean;
+  recurring: { rule_id: number; description: string }[];
 }
 
 export interface BillScheduleInput {
@@ -200,6 +201,7 @@ export interface BillCell {
   deadline: string | null;
   paid: number | null;
   expected: number;
+  recurring: { rule_id: number; date: string; description: string } | null;
 }
 
 export interface BillsBoardRow {
@@ -324,6 +326,12 @@ export interface BudgetRow {
 
 export type Frequency = 'weekly' | 'monthly' | 'yearly';
 
+export interface BillLink {
+  schedule_id: number;
+  asset_name: string;
+  category_name: string;
+}
+
 export interface RecurringRule {
   id: number;
   frequency: Frequency;
@@ -337,6 +345,7 @@ export interface RecurringRule {
   currency: string;
   account_name: string | null;
   category_name: string | null;
+  bills: BillLink[];
 }
 
 export interface PendingOccurrence {
@@ -348,6 +357,7 @@ export interface PendingOccurrence {
   currency: string;
   account_name: string | null;
   category_name: string | null;
+  bills: BillLink[];
 }
 
 export interface BackupFile {

@@ -91,6 +91,20 @@
     selected = same ? null : { scheduleId: row.schedule_id, month: cell.month };
   }
 
+  async function confirmRecurring(row: BillsBoardRow, cell: BillCell) {
+    if (busy || !cell.recurring) return;
+    busy = true;
+    try {
+      await api.confirmRecurring(cell.recurring.rule_id, cell.recurring.date);
+      toast.success(t('bills.confirmed_recurring', { bill: `${row.category_name} · ${row.asset_name}`, month: monthLabel(cell.month) }));
+      refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      busy = false;
+    }
+  }
+
   async function toggleSkip(row: BillsBoardRow, cell: BillCell) {
     if (busy) return;
     busy = true;
@@ -217,9 +231,15 @@
               <dt>{t('bills.detail_expected')}</dt>
               <dd class="num">{expectedText(row, cell)}{#if row.expected_amount === null}<span class="muted small block">{t('bills.average_note')}</span>{/if}</dd>
             </div>
+            {#if cell.recurring}
+              <div><dt>{t('bills.detail_recurring')}</dt><dd>{t('bills.recurring_due', { name: cell.recurring.description || row.category_name, date: dateLabel(cell.recurring.date) })}</dd></div>
+            {/if}
           </dl>
           {#if cell.status === 'none'}<p class="muted">{t('bills.detail_none')}</p>{/if}
           <div class="detail-actions">
+            {#if cell.recurring}
+              <button class="btn primary" type="button" disabled={busy} onclick={() => confirmRecurring(row, cell)}>{t('bills.confirm_recurring', { date: dateLabel(cell.recurring.date) })}</button>
+            {/if}
             {#if cell.status !== 'none' && cell.status !== 'paid'}
               <button class="btn" type="button" disabled={busy} onclick={() => toggleSkip(row, cell)}>{cell.status === 'skipped' ? t('bills.unskip') : t('bills.skip')}</button>
             {/if}

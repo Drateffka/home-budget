@@ -466,6 +466,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-022: Poprawka: Esc zamyka okno szybkiego dodawania także po kliknięciu podpowiedzi opisu albo po nieudanym zapisie.
   - BBB-039: Rachunki nieruchomości: na stronie nieruchomości „Oczekuj tego rachunku” zapisuje oczekiwany rachunek (kategoria, co miesiąc / co 2 miesiące / co kwartał / co rok, termin, stała kwota albo średnia z 12 miesięcy, dni tolerancji); rachunki można zmieniać, kończyć i usuwać.
   - BBB-040: Kontrola rachunków: nowy ekran „Rachunki” pokazuje dla każdej nieruchomości i rachunku stan z ostatnich 6 miesięcy (zapłacone, brakuje, nietypowa kwota, przed terminem, nie dotyczy), z filtrami i szczegółami; okres można oznaczyć jako „nie dotyczy”. Plakietka w menu liczy rachunki do sprawdzenia, a panel pokazuje brakujące rachunki w tym miesiącu.
+  - BBB-041: Cykliczne płatności rachunków: cykliczny wydatek z tą samą nieruchomością i kategorią co oczekiwany rachunek opłaca go; potwierdzenie (także z panelu szczegółów na tablicy rachunków) oznacza okres jako zapłacony, a pominięcie nie. Powiązanie widać na stronie nieruchomości, w widoku Miesiąc, w Ustawieniach i w szybkim dodawaniu.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -480,6 +481,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-022: Fix: Esc closes Quick add also after picking a description suggestion or after a failed save.
   - BBB-039: Property bills: on a property page, "Expect this bill" records an expected bill (category, monthly / every 2 months / quarterly / yearly, due day, a fixed amount or the 12-month average, grace days); bills can be edited, ended and removed.
   - BBB-040: Bills control: a new "Bills" screen shows, per property and bill, the status of the last 6 months (paid, missing, unusual amount, not yet due, not applicable), with filters and details; a period can be marked as not applicable. A badge in the menu counts bills that need attention, and the dashboard lists this month's missing bills.
+  - BBB-041: Bills from recurring transactions: a recurring expense with the same property and category as an expected bill pays it; confirming it (also from the bills board details) marks the period as paid, skipping does not. The link is shown on the property page, in the Month view, in Settings and in Quick add.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -540,3 +542,16 @@ BBB-040 (bills board, b1d476e) retested: `npm run check` 0 errors, `cargo test` 
 Upgrade check on a scratch copy of the owner's real profiles. Both copies were at user_version 2, the 0.0.3 schema. Migrations 0003 and 0004 were applied in order the way the app applies them. Result: both profiles went from v2 to v4, with integrity_check ok, 0 foreign key violations and row counts unchanged in every table. The new tables are `profile_photo` and `bill_skips`. The copy was deleted afterwards and the real folder was only read.
 
 Status Done; BOARD-15 (dark theme and keyboard) goes to the owner's manual checks. Known date-dependent tests: BOARD-02 skips itself on the 1st of a month, and the BOARD-12 badge assumes a day after the 10th. A full run on those days may need a note.
+
+## 2026-11-29 (BBB-041)
+
+Bills from recurring transactions (developer; the owner was away, so the simplest defaults were taken and are recorded here):
+
+- No stored link and no migration: a recurring rule pays a bill schedule when its template is an expense with a line of the schedule's property and category. The BBB-040 status already counts any such line dated in the period window, so a confirmed occurrence (an ordinary transaction) marks the period paid and an automatic rule does it when it runs; a skipped occurrence creates nothing and the period stays missing/pending. A `recurring_rules.bill_schedule_id` column would only duplicate this and could disagree with the lines, so it was not added. The 0.0.3 upgrade path is untouched (user_version stays 4).
+- The link holds while the schedule is open (`active_to` NULL); the property page lists only rules that still have an open or future occurrence.
+- Bills board details offer "Potwierdź płatność z <date>" / "Confirm the payment of <date>" for a missing or not-yet-due period when a linked rule that needs confirmation has a due, unhandled occurrence dated in that period's window (the earliest one); it calls the existing `confirm_recurring`. Automatic rules are not offered.
+- The link is shown in the Month view due rows, the Settings recurring list, the property page Bills card and as a status hint in Quick add when Repeat is on. The rule's frequency is not compared with the schedule's: an occurrence counts for whatever period window holds its date (same as a manual payment).
+- Not built (to keep the ticket S): a "Create recurring transaction" button prefilled from a schedule (would need Quick add prefill and a schedule-to-repeat frequency mapping; "every 2 months" and "every 3 months" exist in Repeat, so it can be added later without schema changes).
+- Fix round after E2E (RBILL-08): the board no longer offers "Potwierdź płatność z <date>" for any period of an ended schedule (`active_to` set); its cells keep their statuses, and `list_bill_schedules` returns no linked rules for it. For consistency the Settings recurring list shows no "Opłaca rachunek" on an ended rule (no next date); a still-pending occurrence of a rule past its end date keeps the hint in the Month view because confirming it still pays the bill.
+- Coordinator defaults for BBB-041 (owner away): no stored link (property + category match is enough); a "Create recurring transaction" button prefilled from a bill was left out to keep the ticket small; an ended schedule offers no recurring payment (RBILL-08 fix).
+- E2E for BBB-041: RBILL-01..11 in `e2e/recurring-bills.spec.ts` 11/11 after the fix; recurring and bills-board 20/20, bill-schedules 15/15, transactions 22/22, asset-field 13/13, layout 8/8.

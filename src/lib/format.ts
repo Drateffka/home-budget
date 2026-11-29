@@ -76,3 +76,7 @@ export function dateLabel(date: string): string {
   const [year, mon, day] = date.split('-').map(Number);
   return new Intl.DateTimeFormat(intlLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(year, mon - 1, day));
 }
+
+export function billNames(bills: { category_name: string; asset_name: string }[]): string {
+  return bills.map((b) => `${b.category_name} · ${b.asset_name}`).join(', ');
+}

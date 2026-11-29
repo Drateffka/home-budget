@@ -113,7 +113,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 |---|---|---|---|---|
 | BBB-039 | Bill schedules | M | From a property page: "expect this bill" with category, frequency (monthly, every 2 months, quarterly, yearly), due day, expected amount or 12-month average | Done |
 | BBB-040 | Bills board | M | Per property and period: paid / missing / unusual amount (over 20% from average); widget on the dashboard with what is missing this month | Done |
-| BBB-041 | Bills from recurring transactions | S | A recurring transaction can be linked to a bill schedule so confirming it marks the bill as paid | In progress |
+| BBB-041 | Bills from recurring transactions | S | A recurring transaction can be linked to a bill schedule so confirming it marks the bill as paid | In test |
 | BBB-042 | Bill price trends | S | Chart of a bill over time per property (e.g. gas in flat 2 vs flat 3) | To do |
 
 ## Phase 6: Vehicles, v0.3.0

@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, type Account, type Asset, type Category, type Frequency, type Kind, type Suggestion } from '$lib/api';
+  import { api, type Account, type Asset, type BillSchedule, type Category, type Frequency, type Kind, type Suggestion } from '$lib/api';
   import { app, closeQuickAdd, refresh, toastDeleted } from '$lib/app.svelte';
-  import { amountInput, currentMonth, parseAmount, today } from '$lib/format';
+  import { amountInput, billNames, currentMonth, parseAmount, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from './Icon.svelte';
@@ -13,6 +13,7 @@
   let accounts = $state<Account[]>([]);
   let categories = $state<Category[]>([]);
   let assets = $state<Asset[]>([]);
+  let schedules = $state<BillSchedule[]>([]);
   let kind = $state<Kind>(editing?.kind ?? 'expense');
   let amountText = $state(editing ? amountInput(editing.amount) : '');
   let amountToText = $state(editing?.amount_to ? amountInput(editing.amount_to) : '');
@@ -84,6 +85,12 @@
     }
   });
 
+  const paidBills = $derived.by(() => {
+    if (!propertiesOn || kind !== 'expense' || repeat === 'none') return [];
+    const lines = splitting ? splitLines : [{ categoryId, assetId }];
+    return schedules.filter((s) => s.active_to === null && lines.some((l) => l.categoryId === s.category_id && l.assetId === s.asset_id));
+  });
+
   const kindCategories = $derived(categories.filter((c) => c.kind === kind && !c.archived));
   const frequent = $derived([...kindCategories].sort((a, b) => b.usage - a.usage || a.sort_order - b.sort_order).slice(0, 8));
   const others = $derived(kindCategories.filter((c) => !frequent.some((f) => f.id === c.id)));
@@ -109,6 +116,14 @@
       }
     });
     amountField?.focus();
+  });
+
+  $effect(() => {
+    if (!propertiesOn) return;
+    api.listBillSchedules(null, app.month, today()).then(
+      (s) => (schedules = s),
+      () => (schedules = []),
+    );
   });
 
   function setKind(next: Kind) {
@@ -428,6 +443,9 @@
           <input type="checkbox" bind:checked={repeatAuto} />
           <span>{t('tx.repeat_auto')} <small class="hint">{t('tx.repeat_auto_hint')}</small></span>
         </label>
+        {#if paidBills.length > 0}
+          <p class="hint pays-bill" role="status">{t('tx.repeat_pays_bill', { bills: billNames(paidBills) })}</p>
+        {/if}
       {/if}
 
       <label class="field">
@@ -696,5 +714,9 @@
     font-size: 12px;
     color: var(--muted);
     font-weight: 500;
+  }
+
+  .pays-bill {
+    color: var(--accent-ink);
   }
 </style>

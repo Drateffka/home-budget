@@ -117,6 +117,66 @@ fn generate(conn: &mut Connection, rule: &mut Rule, date: &str) -> Res<i64> {
     Ok(id)
 }
 
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct BillLink {
+    schedule_id: i64,
+    asset_name: String,
+    category_name: String,
+}
+
+fn bill_targets(template: &TransactionInput) -> Vec<(i64, i64)> {
+    if template.kind != "expense" {
+        return Vec::new();
+    }
+    let mut targets: Vec<(i64, i64)> = template.lines.iter().filter_map(|l| Some((l.asset_id?, l.category_id?))).collect();
+    targets.sort();
+    targets.dedup();
+    targets
+}
+
+fn bill_links(conn: &Connection, template: &TransactionInput) -> rusqlite::Result<Vec<BillLink>> {
+    let mut stmt = conn.prepare(
+        "SELECT b.id, a.name, c.name FROM bill_schedules b JOIN assets a ON a.id = b.asset_id JOIN categories c ON c.id = b.category_id
+         WHERE b.asset_id = ?1 AND b.category_id = ?2 AND b.active_to IS NULL ORDER BY b.id",
+    )?;
+    let mut links: Vec<BillLink> = Vec::new();
+    for (asset_id, category_id) in bill_targets(template) {
+        for link in stmt.query_map(params![asset_id, category_id], |r| {
+            Ok(BillLink { schedule_id: r.get(0)?, asset_name: r.get(1)?, category_name: r.get(2)? })
+        })? {
+            let link = link?;
+            if !links.iter().any(|l| l.schedule_id == link.schedule_id) {
+                links.push(link);
+            }
+        }
+    }
+    Ok(links)
+}
+
+pub struct BillRule {
+    pub rule_id: i64,
+    pub description: String,
+    pub targets: Vec<(i64, i64)>,
+    pub due: Vec<String>,
+}
+
+pub fn bill_rules(conn: &Connection, today: &str) -> Res<Vec<BillRule>> {
+    Ok(load_rules(conn)
+        .map_err(err)?
+        .iter()
+        .filter(|rule| next_date(rule).is_some())
+        .filter_map(|rule| {
+            let targets = bill_targets(&rule.template);
+            (!targets.is_empty()).then(|| BillRule {
+                rule_id: rule.id,
+                description: rule.template.description.clone(),
+                targets,
+                due: if rule.auto_confirm { Vec::new() } else { due_dates(rule, today) },
+            })
+        })
+        .collect())
+}
+
 #[derive(Serialize)]
 pub struct RecurringRow {
     id: i64,
@@ -131,6 +191,7 @@ pub struct RecurringRow {
     currency: String,
     account_name: Option<String>,
     category_name: Option<String>,
+    bills: Vec<BillLink>,
 }
 
 #[derive(Serialize)]
@@ -143,6 +204,7 @@ pub struct PendingRow {
     currency: String,
     account_name: Option<String>,
     category_name: Option<String>,
+    bills: Vec<BillLink>,
 }
 
 fn describe(conn: &Connection, template: &TransactionInput) -> rusqlite::Result<(Option<String>, String, Option<String>)> {
@@ -161,28 +223,33 @@ fn describe(conn: &Connection, template: &TransactionInput) -> rusqlite::Result<
 
 #[tauri::command]
 pub fn list_recurring(state: State<Db>) -> Res<Vec<RecurringRow>> {
-    with_db(&state, |conn| {
-        load_rules(conn)?
-            .iter()
-            .map(|rule| {
-                let (account_name, currency, category_name) = describe(conn, &rule.template)?;
-                Ok(RecurringRow {
-                    id: rule.id,
-                    frequency: rule.frequency.clone(),
-                    interval: rule.interval,
-                    auto_confirm: rule.auto_confirm,
-                    end_date: rule.end_date.clone(),
-                    next_date: next_date(rule),
-                    kind: rule.template.kind.clone(),
-                    description: rule.template.description.clone(),
-                    amount: rule.template.amount,
-                    currency,
-                    account_name,
-                    category_name,
-                })
+    with_db(&state, |conn| recurring_rows(conn))
+}
+
+fn recurring_rows(conn: &Connection) -> rusqlite::Result<Vec<RecurringRow>> {
+    load_rules(conn)?
+        .iter()
+        .map(|rule| {
+            let (account_name, currency, category_name) = describe(conn, &rule.template)?;
+            let next_date = next_date(rule);
+            let bills = if next_date.is_some() { bill_links(conn, &rule.template)? } else { Vec::new() };
+            Ok(RecurringRow {
+                id: rule.id,
+                frequency: rule.frequency.clone(),
+                interval: rule.interval,
+                auto_confirm: rule.auto_confirm,
+                end_date: rule.end_date.clone(),
+                next_date,
+                kind: rule.template.kind.clone(),
+                description: rule.template.description.clone(),
+                amount: rule.template.amount,
+                currency,
+                account_name,
+                category_name,
+                bills,
             })
-            .collect()
-    })
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -191,6 +258,7 @@ pub fn pending_recurring(state: State<Db>, today: String) -> Res<Vec<PendingRow>
         let mut result = Vec::new();
         for rule in load_rules(conn)?.iter().filter(|r| !r.auto_confirm) {
             let (account_name, currency, category_name) = describe(conn, &rule.template)?;
+            let bills = bill_links(conn, &rule.template)?;
             for date in due_dates(rule, &today) {
                 result.push(PendingRow {
                     rule_id: rule.id,
@@ -201,6 +269,7 @@ pub fn pending_recurring(state: State<Db>, today: String) -> Res<Vec<PendingRow>
                     currency: currency.clone(),
                     account_name: account_name.clone(),
                     category_name: category_name.clone(),
+                    bills: bills.clone(),
                 });
             }
         }
@@ -214,7 +283,7 @@ pub fn run_auto_recurring(state: State<Db>, today: String) -> Res<i64> {
     with_conn(&state, |conn| run_auto(conn, &today))
 }
 
-fn run_auto(conn: &mut Connection, today: &str) -> Res<i64> {
+pub(crate) fn run_auto(conn: &mut Connection, today: &str) -> Res<i64> {
     let rules = load_rules(conn).map_err(err)?;
     let mut created = 0;
     for mut rule in rules.into_iter().filter(|r| r.auto_confirm) {
@@ -231,7 +300,7 @@ pub fn confirm_recurring(state: State<Db>, rule_id: i64, date: String) -> Res<i6
     with_conn(&state, |conn| confirm(conn, rule_id, &date))
 }
 
-fn confirm(conn: &mut Connection, rule_id: i64, date: &str) -> Res<i64> {
+pub(crate) fn confirm(conn: &mut Connection, rule_id: i64, date: &str) -> Res<i64> {
     if let Some(existing) = handled(conn, rule_id, date)? {
         return existing.ok_or_else(|| "already_handled".into());
     }
@@ -251,13 +320,15 @@ fn handled(conn: &Connection, rule_id: i64, date: &str) -> Res<Option<Option<i64
 
 #[tauri::command]
 pub fn skip_recurring(state: State<Db>, rule_id: i64, date: String) -> Res<()> {
-    with_conn(&state, |conn| {
-        if handled(conn, rule_id, &date)?.is_some() {
-            return Err("already_handled".into());
-        }
-        let mut rule = find_rule(conn, rule_id)?;
-        record(conn, &mut rule, &date, "skipped", None).map_err(err)
-    })
+    with_conn(&state, |conn| skip(conn, rule_id, &date))
+}
+
+pub(crate) fn skip(conn: &Connection, rule_id: i64, date: &str) -> Res<()> {
+    if handled(conn, rule_id, date)?.is_some() {
+        return Err("already_handled".into());
+    }
+    let mut rule = find_rule(conn, rule_id)?;
+    record(conn, &mut rule, date, "skipped", None).map_err(err)
 }
 
 fn find_rule(conn: &Connection, rule_id: i64) -> Res<Rule> {
@@ -483,6 +554,46 @@ mod tests {
         )
         .unwrap();
         assert!(!legacy.lines[0].increases_asset_value);
+    }
+
+    #[test]
+    fn bill_links_match_the_property_and_category_of_open_schedules() {
+        let conn = setup(false);
+        conn.execute_batch(
+            "INSERT INTO assets (id, kind, role, name, currency) VALUES (7, 'real_estate', 'rental', 'Flat', 'PLN'), (8, 'real_estate', 'rental', 'Loft', 'PLN');
+             INSERT INTO categories (id, kind, expense_class, name) VALUES (91, 'expense', 'operating', 'Gas'), (92, 'expense', 'operating', 'Power');
+             INSERT INTO bill_schedules (id, asset_id, category_id, frequency, due_day, active_from) VALUES (1, 7, 91, 'monthly', 10, '2026-01-01'), (2, 8, 91, 'monthly', 10, '2026-01-01');
+             INSERT INTO bill_schedules (id, asset_id, category_id, frequency, due_day, active_from, active_to) VALUES (3, 7, 92, 'monthly', 10, '2026-01-01', '2026-05-01');",
+        )
+        .unwrap();
+        let mut template = load(&conn).template;
+        let line = |amount, category_id, asset_id| LineInput { amount, category_id: Some(category_id), asset_id: Some(asset_id), increases_asset_value: false };
+        template.lines = vec![line(60, 91, 7), line(40, 92, 7)];
+        let links = bill_links(&conn, &template).unwrap();
+        assert_eq!(links, vec![BillLink { schedule_id: 1, asset_name: "Flat".into(), category_name: "Gas".into() }]);
+        template.lines = vec![line(100, 92, 8)];
+        assert!(bill_links(&conn, &template).unwrap().is_empty());
+        template.lines = vec![line(100, 91, 8)];
+        template.kind = "income".into();
+        assert!(bill_links(&conn, &template).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_ended_rule_lists_no_bills() {
+        let conn = setup(false);
+        conn.execute_batch(
+            "INSERT INTO assets (id, kind, role, name, currency) VALUES (7, 'real_estate', 'rental', 'Flat', 'PLN');
+             INSERT INTO categories (id, kind, expense_class, name) VALUES (91, 'expense', 'operating', 'Gas');
+             INSERT INTO bill_schedules (id, asset_id, category_id, frequency, due_day, active_from) VALUES (1, 7, 91, 'monthly', 10, '2026-01-01');",
+        )
+        .unwrap();
+        let mut template = load(&conn).template;
+        template.lines = vec![LineInput { amount: 100, category_id: Some(91), asset_id: Some(7), increases_asset_value: false }];
+        conn.execute("UPDATE recurring_rules SET template = ?1, auto_confirm = 1", params![serde_json::to_string(&template).unwrap()]).unwrap();
+        assert_eq!(recurring_rows(&conn).unwrap()[0].bills.len(), 1);
+        conn.execute("UPDATE recurring_rules SET end_date = '2026-08-15'", []).unwrap();
+        let row = &recurring_rows(&conn).unwrap()[0];
+        assert_eq!((row.next_date.as_deref(), row.bills.len()), (None, 0));
     }
 
     #[test]

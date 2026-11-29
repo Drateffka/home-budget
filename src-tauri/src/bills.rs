@@ -1,6 +1,7 @@
 use crate::assets::valid_date;
 use crate::commands::{Db, Deleted, Res, delete_with_undo, deleted_rows, err, shift_month, with_conn};
 use crate::dates;
+use crate::recurring::{self, BillRule};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -71,6 +72,42 @@ pub struct BillSchedule {
     average: i64,
     expected: i64,
     in_use: bool,
+    recurring: Vec<PayingRule>,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct PayingRule {
+    rule_id: i64,
+    description: String,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct DueOccurrence {
+    rule_id: i64,
+    date: String,
+    description: String,
+}
+
+fn paying_rules(rules: &[BillRule], asset_id: i64, category_id: i64) -> Vec<PayingRule> {
+    rules
+        .iter()
+        .filter(|rule| rule.targets.contains(&(asset_id, category_id)))
+        .map(|rule| PayingRule { rule_id: rule.rule_id, description: rule.description.clone() })
+        .collect()
+}
+
+fn due_occurrence(rules: &[BillRule], asset_id: i64, category_id: i64, from: &str, to: &str) -> Option<DueOccurrence> {
+    rules
+        .iter()
+        .filter(|rule| rule.targets.contains(&(asset_id, category_id)))
+        .flat_map(|rule| {
+            rule.due.iter().filter(|date| date.as_str() >= from && date.as_str() <= to).map(|date| DueOccurrence {
+                rule_id: rule.rule_id,
+                date: date.clone(),
+                description: rule.description.clone(),
+            })
+        })
+        .min_by(|a, b| a.date.cmp(&b.date).then(a.rule_id.cmp(&b.rule_id)))
 }
 
 #[derive(Deserialize)]
@@ -111,13 +148,18 @@ fn query_schedules(conn: &Connection, asset_id: Option<i64>, month: &str, today:
                 average: 0,
                 expected: 0,
                 in_use: false,
+                recurring: Vec::new(),
             })
         })
         .map_err(err)?
         .collect::<rusqlite::Result<_>>()
         .map_err(err)?;
+    let rules = recurring::bill_rules(conn, today)?;
     rows.into_iter()
         .map(|mut schedule| {
+            if schedule.active_to.is_none() {
+                schedule.recurring = paying_rules(&rules, schedule.asset_id, schedule.category_id);
+            }
             schedule.average = twelve_month_average(conn, schedule.asset_id, schedule.category_id, &schedule.frequency, month)?;
             schedule.expected = schedule.expected_amount.unwrap_or(schedule.average);
             schedule.in_use = in_use(&schedule.active_from, &schedule.frequency, schedule.due_day, today);
@@ -340,6 +382,7 @@ pub struct BillCell {
     deadline: Option<String>,
     paid: Option<i64>,
     expected: i64,
+    recurring: Option<DueOccurrence>,
 }
 
 #[derive(Serialize, Debug)]
@@ -387,7 +430,7 @@ fn matching_lines(conn: &Connection, schedule: &BoardSchedule, from: &str, to: &
     .map_err(err)
 }
 
-fn period_cell(conn: &Connection, schedule: &BoardSchedule, month: &str, today: &str) -> Res<BillCell> {
+fn period_cell(conn: &Connection, schedule: &BoardSchedule, rules: &[BillRule], month: &str, today: &str) -> Res<BillCell> {
     let step = step_months(&schedule.frequency).ok_or("invalid_frequency")?;
     let window_start = dates::add_days(&clamped_due(&shift_month(month, -(step as i32)), schedule.due_day), schedule.grace_days + 1);
     let window_end = dates::add_days(&clamped_due(month, schedule.due_day), schedule.grace_days);
@@ -399,7 +442,7 @@ fn period_cell(conn: &Connection, schedule: &BoardSchedule, month: &str, today: 
         }
     };
     let Some(due) = due_in(schedule, month) else {
-        return Ok(BillCell { month: month.to_string(), status: "none", due_date: None, deadline: None, paid: None, expected });
+        return Ok(BillCell { month: month.to_string(), status: "none", due_date: None, deadline: None, paid: None, expected, recurring: None });
     };
     let deadline = window_end;
     let (lines, paid) = matching_lines(conn, schedule, &window_start, &deadline)?;
@@ -421,6 +464,10 @@ fn period_cell(conn: &Connection, schedule: &BoardSchedule, month: &str, today: 
     } else {
         "pending"
     };
+    let recurring = match status {
+        "missing" | "pending" if schedule.active_to.is_none() => due_occurrence(rules, schedule.asset_id, schedule.category_id, &window_start, &deadline),
+        _ => None,
+    };
     Ok(BillCell {
         month: month.to_string(),
         status,
@@ -428,6 +475,7 @@ fn period_cell(conn: &Connection, schedule: &BoardSchedule, month: &str, today: 
         deadline: Some(deadline),
         paid: (lines > 0).then_some(paid),
         expected,
+        recurring,
     })
 }
 
@@ -467,10 +515,11 @@ pub fn board(conn: &Connection, month: &str, periods: i64, today: &str, asset_id
     let periods = periods.clamp(1, MAX_BOARD_PERIODS);
     let months: Vec<String> = (0..periods).rev().map(|back| shift_month(&month, -(back as i32))).collect();
     let schedules: i64 = conn.query_row("SELECT COUNT(*) FROM bill_schedules", [], |r| r.get(0)).map_err(err)?;
+    let rules = recurring::bill_rules(conn, today)?;
     let rows = board_schedules(conn, &months[0], &month, asset_id)?
         .into_iter()
         .map(|schedule| {
-            let cells = months.iter().map(|m| period_cell(conn, &schedule, m, today)).collect::<Res<Vec<_>>>()?;
+            let cells = months.iter().map(|m| period_cell(conn, &schedule, &rules, m, today)).collect::<Res<Vec<_>>>()?;
             Ok(BoardRow {
                 schedule_id: schedule.id,
                 asset_id: schedule.asset_id,
@@ -1019,6 +1068,121 @@ mod tests {
         assert_eq!(set_skip(&conn, ended, "2026-09", true).unwrap_err(), "bill_not_due");
         assert!(set_skip(&conn, ended, "2026-08", true).is_ok());
         assert!(board(&conn, "2026-11", 1, "2026-11-29", None).unwrap().rows.iter().all(|r| r.schedule_id == later));
+    }
+
+    fn repeat(conn: &Connection, kind: &str, asset_id: i64, category_id: i64, auto_confirm: bool) -> i64 {
+        let account_id: i64 = conn.query_row("SELECT MIN(id) FROM accounts", [], |r| r.get(0)).unwrap();
+        let template = crate::commands::TransactionInput {
+            kind: kind.into(),
+            date: "2026-09-10".into(),
+            description: "Gas monthly".into(),
+            account_id,
+            to_account_id: None,
+            amount: 54000,
+            amount_to: None,
+            lines: vec![crate::commands::LineInput { amount: 54000, category_id: Some(category_id), asset_id: Some(asset_id), increases_asset_value: false }],
+        };
+        conn.execute(
+            "INSERT INTO recurring_rules (template, frequency, interval, day, start_date, auto_confirm, last_generated)
+             VALUES (?1, 'monthly', 1, 10, '2026-09-10', ?2, '2026-09-10')",
+            params![serde_json::to_string(&template).unwrap(), auto_confirm],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    }
+
+    fn recurring_setup() -> (Connection, i64, i64, i64) {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { active_from: "2026-09".into(), ..bill(flat, gas) });
+        spend(&conn, "2026-09-10", pln, 1.0, 54000, gas, Some(flat));
+        (conn, flat, gas, id)
+    }
+
+    fn due(conn: &Connection, id: i64, month: &str, today: &str) -> (&'static str, Option<(i64, String)>) {
+        let board = board(conn, "2026-11", 3, today, None).unwrap();
+        let cell = cell(&board, id, month);
+        (cell.status, cell.recurring.as_ref().map(|r| (r.rule_id, r.date.clone())))
+    }
+
+    #[test]
+    fn confirming_a_linked_recurring_occurrence_pays_the_bill_and_skipping_does_not() {
+        let (mut conn, flat, gas, id) = recurring_setup();
+        let rule = repeat(&conn, "expense", flat, gas, false);
+        let today = "2026-11-29";
+        let listed = query_schedules(&conn, Some(flat), "2026-11", today).unwrap();
+        assert_eq!(listed[0].recurring, vec![PayingRule { rule_id: rule, description: "Gas monthly".into() }]);
+        assert_eq!(due(&conn, id, "2026-09", today), ("paid", None));
+        assert_eq!(due(&conn, id, "2026-10", today), ("missing", Some((rule, "2026-10-10".into()))));
+        assert_eq!(due(&conn, id, "2026-11", today), ("missing", Some((rule, "2026-11-10".into()))));
+
+        recurring::confirm(&mut conn, rule, "2026-10-10").unwrap();
+        assert_eq!(due(&conn, id, "2026-10", today), ("paid", None));
+        recurring::skip(&conn, rule, "2026-11-10").unwrap();
+        assert_eq!(due(&conn, id, "2026-11", today), ("missing", None));
+        assert_eq!(cell(&board(&conn, "2026-11", 3, today, None).unwrap(), id, "2026-11").paid, None);
+    }
+
+    #[test]
+    fn a_due_occurrence_is_offered_while_the_period_is_not_yet_due() {
+        let (conn, flat, gas, id) = recurring_setup();
+        let rule = repeat(&conn, "expense", flat, gas, false);
+        assert_eq!(due(&conn, id, "2026-11", "2026-11-12"), ("pending", Some((rule, "2026-11-10".into()))));
+        assert_eq!(due(&conn, id, "2026-11", "2026-11-09"), ("pending", None));
+    }
+
+    #[test]
+    fn an_automatic_linked_rule_pays_the_bill_when_it_runs() {
+        let (mut conn, flat, gas, id) = recurring_setup();
+        let rule = repeat(&conn, "expense", flat, gas, true);
+        let today = "2026-11-29";
+        assert_eq!(due(&conn, id, "2026-10", today), ("missing", None));
+        assert_eq!(recurring::run_auto(&mut conn, today).unwrap(), 2);
+        assert_eq!(due(&conn, id, "2026-10", today), ("paid", None));
+        assert_eq!(due(&conn, id, "2026-11", today), ("paid", None));
+        let listed = query_schedules(&conn, Some(flat), "2026-11", today).unwrap();
+        assert_eq!(listed[0].recurring.iter().map(|r| r.rule_id).collect::<Vec<_>>(), vec![rule]);
+    }
+
+    #[test]
+    fn a_rule_for_another_property_or_category_is_not_linked() {
+        let (mut conn, flat, gas, id) = recurring_setup();
+        let other_flat = asset(&conn, "Loft", "real_estate", "rental");
+        let power = category(&conn, "expense", Some("operating"), "Power");
+        let rent = category(&conn, "income", None, "Rent");
+        let rules = [
+            repeat(&conn, "expense", other_flat, gas, false),
+            repeat(&conn, "expense", flat, power, false),
+            repeat(&conn, "income", flat, rent, false),
+        ];
+        let today = "2026-11-29";
+        assert!(query_schedules(&conn, Some(flat), "2026-11", today).unwrap()[0].recurring.is_empty());
+        assert_eq!(due(&conn, id, "2026-10", today), ("missing", None));
+        for rule in rules {
+            recurring::confirm(&mut conn, rule, "2026-10-10").unwrap();
+        }
+        assert_eq!(due(&conn, id, "2026-10", today), ("missing", None));
+    }
+
+    #[test]
+    fn an_ended_schedule_offers_no_recurring_payment_and_keeps_its_status() {
+        let (conn, flat, gas, id) = recurring_setup();
+        repeat(&conn, "expense", flat, gas, false);
+        conn.execute("UPDATE bill_schedules SET active_to = '2026-11-20' WHERE id = ?1", params![id]).unwrap();
+        let today = "2026-11-29";
+        assert_eq!(due(&conn, id, "2026-10", today), ("missing", None));
+        assert_eq!(due(&conn, id, "2026-11", today), ("missing", None));
+        assert!(query_schedules(&conn, Some(flat), "2026-11", today).unwrap()[0].recurring.is_empty());
+    }
+
+    #[test]
+    fn an_ended_rule_is_no_longer_listed_as_paying_the_bill() {
+        let (conn, flat, gas, _) = recurring_setup();
+        let rule = repeat(&conn, "expense", flat, gas, true);
+        conn.execute("UPDATE recurring_rules SET end_date = '2026-09-30' WHERE id = ?1", params![rule]).unwrap();
+        assert!(query_schedules(&conn, Some(flat), "2026-11", "2026-11-29").unwrap()[0].recurring.is_empty());
     }
 
     #[test]

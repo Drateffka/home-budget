@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, type Account, type BudgetRow, type Kind, type PendingOccurrence, type Transaction } from '$lib/api';
   import { app, openQuickAdd, propertyFilter, refresh } from '$lib/app.svelte';
-  import { dayLabel, money, monthLabel, moneyShort, signedMoney, today } from '$lib/format';
+  import { billNames, dayLabel, money, monthLabel, moneyShort, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import PropertyFilter from '$lib/components/PropertyFilter.svelte';
@@ -251,7 +251,10 @@
         <div class="pending-row">
           <span class="num muted">{item.date}</span>
           <strong>{item.description || item.category_name}</strong>
-          <span class="muted">{item.category_name ?? t('kind.transfer')} · {item.account_name ?? '?'}</span>
+          <span class="muted">
+            {item.category_name ?? t('kind.transfer')} · {item.account_name ?? '?'}
+            {#if propertiesOn && item.bills.length > 0}<small class="pays-bill">{t('recurring.pays_bill', { bills: billNames(item.bills) })}</small>{/if}
+          </span>
           <strong class="num" class:income={item.kind === 'income'} class:expense={item.kind === 'expense'}>{money(item.amount, item.currency)}</strong>
           <div class="pending-actions">
             <button class="btn primary" type="button" disabled={busy.includes(pendingKey(item))} onclick={() => handlePending(item, api.confirmRecurring)}>{t('month.confirm')}</button>
@@ -364,6 +367,12 @@
     align-items: center;
     padding-top: 10px;
     border-top: 1px solid var(--line);
+  }
+
+  .pays-bill {
+    display: block;
+    font-size: 12px;
+    color: var(--accent-ink);
   }
 
   .pending-actions {

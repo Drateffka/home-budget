@@ -520,6 +520,9 @@
                     <th scope="row">
                       <span class="line-name">{bill.category_name}</span>
                       <span class="muted small block">{billRule(bill)}</span>
+                      {#if bill.recurring.length > 0}
+                        <span class="small block paid-by">{t('property.bill_paid_by', { names: bill.recurring.map((r) => r.description || bill.category_name).join(', ') })}</span>
+                      {/if}
                     </th>
                     <td class="num num-col">
                       {#if bill.expected_amount === null}
@@ -707,6 +710,10 @@
 
   .block {
     display: block;
+  }
+
+  .paid-by {
+    color: var(--accent-ink);
   }
 
   .section {

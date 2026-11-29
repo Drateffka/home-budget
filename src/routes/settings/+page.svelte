@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, photoAvatar, type Avatar, type BackupFile, type BackupFolder, type Category, type RecurringRule } from '$lib/api';
   import { app, loadAppState, loadProfiles, refresh, toastDeleted, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
-  import { money } from '$lib/format';
+  import { billNames, money } from '$lib/format';
   import { errorText, getLocale, locales, t } from '$lib/i18n/index.svelte';
   import AvatarPicker from '$lib/components/AvatarPicker.svelte';
   import DeleteProfileDialog from '$lib/components/DeleteProfileDialog.svelte';
@@ -339,6 +339,7 @@
             <span class="rule-name">
               <strong>{rule.description || rule.category_name || t(`kind.${rule.kind}`)}</strong>
               <small class="muted">{repeatLabel(rule)} · {rule.account_name ?? '?'} · {rule.next_date ? t('settings.next', { date: rule.next_date }) : t('settings.ended')}</small>
+              {#if app.settings.module_properties === '1' && rule.bills.length > 0}<small class="pays-bill">{t('recurring.pays_bill', { bills: billNames(rule.bills) })}</small>{/if}
             </span>
             <strong class="num" class:income={rule.kind === 'income'} class:expense={rule.kind === 'expense'}>{money(rule.amount, rule.currency)}</strong>
             <label class="inline">
@@ -596,6 +597,10 @@
     flex-direction: column;
     gap: 2px;
     min-width: 0;
+  }
+
+  .pays-bill {
+    color: var(--accent-ink);
   }
 
   .rule .num {
