@@ -298,7 +298,7 @@ async function addLongKpiValues(page: Page) {
   await expect(kpi(page, 'Net worth')).toContainText('132,099,764');
   await expect(kpi(page, 'Income')).toContainText('9,876,543');
   await expect(kpi(page, 'Expenses')).toContainText('1,234,568');
-  await expect(page.locator('header .kpi .name', { hasText: 'Net worth' }).locator('small')).not.toHaveText(/^\D*0\D*$/);
+  await expect(page.locator('header .kpi small.change')).not.toHaveText(/^\D*0\D*$/);
 }
 
 test('KPI-06 at 1280x672 the KPI bar stays one row with a 9-digit net worth (TST-020)', async ({ page }) => {

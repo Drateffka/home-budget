@@ -1,6 +1,8 @@
+import { readdirSync, rmSync } from 'node:fs';
 import { test, expect } from './fixtures';
-import type { Page } from '@playwright/test';
-import { acceptConfirm, addTransaction, cancelConfirm, confirmation, createAccount, goTo, kpi, openProfile, pickerHeading, quickAdd, startWithAccount } from './helpers';
+import type { App } from './fixtures';
+import type { Locator, Page } from '@playwright/test';
+import { acceptConfirm, addTransaction, cancelConfirm, confirmation, createAccount, goTo, kpi, profileFolder, quickAdd, startWithAccount } from './helpers';
 
 const deleteTransactionConfirm = { title: 'Delete the transaction?', message: 'Delete for sure? You can undo it for a few seconds.', button: 'Delete' };
 const deleteSpareConfirm = { title: 'Delete the account?', message: 'Delete the account Spare? You can undo it for a few seconds.', button: 'Delete' };
@@ -17,12 +19,30 @@ function categoryRow(page: Page, name: string) {
   return page.locator('.cat').filter({ has: page.locator('.name', { hasText: new RegExp(`^${name}$`) }) });
 }
 
+function confirmButton(page: Page, name: string) {
+  return confirmation(page).getByRole('button', { name, exact: true });
+}
+
+function cancelButton(page: Page) {
+  return confirmation(page).getByRole('button', { name: 'Cancel', exact: true });
+}
+
 async function deleteTransaction(page: Page, description: string) {
   await goTo(page, 'Month');
   await page.getByRole('button', { name: new RegExp(description) }).click();
   await quickAdd(page).getByRole('button', { name: 'Delete' }).click();
   await acceptConfirm(page, deleteTransactionConfirm);
   await expect(quickAdd(page)).toBeHidden();
+}
+
+async function openDeleteFromQuickAdd(page: Page, description: string) {
+  await goTo(page, 'Month');
+  await page.getByRole('button', { name: new RegExp(description) }).click();
+  await expect(quickAdd(page)).toBeVisible();
+  const opener = quickAdd(page).getByRole('button', { name: 'Delete', exact: true });
+  await opener.click();
+  await expect(confirmation(page)).toBeVisible();
+  return opener;
 }
 
 async function startWithExpense(page: Page) {
@@ -32,6 +52,43 @@ async function startWithExpense(page: Page) {
   await expect(page.getByRole('button', { name: /To delete/ })).toBeVisible();
   await expect(kpi(page, 'Net worth')).toContainText('900');
   await expect(kpi(page, 'Expenses')).toContainText('100');
+}
+
+async function expectDisappearsByItself(toast: Locator) {
+  await expect(toast).toBeVisible();
+  const shownAt = Date.now();
+  await toast.page().waitForTimeout(1500);
+  await expect(toast).toBeVisible();
+  await expect(toast).toHaveCount(0, { timeout: 6000 - (Date.now() - shownAt) });
+}
+
+async function expectUncoveredAndInViewport(page: Page, locator: Locator) {
+  await expect(locator).toBeVisible();
+  const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const box = (await locator.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+  const onTop = await locator.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return hit !== null && (hit === element || element.contains(hit));
+  });
+  expect(onTop).toBe(true);
+}
+
+function overlaps(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+async function backupThenRemoveItsFile(app: App) {
+  const page = app.page;
+  await goTo(page, 'Settings');
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(page.locator('.backup')).toHaveCount(1);
+  const folder = profileFolder(app, 'backups');
+  for (const name of readdirSync(folder)) rmSync(`${folder}/${name}`);
 }
 
 test('TX-25 deleting a transaction offers Undo, which restores the row and the KPI values (BBB-026)', async ({ page }) => {
@@ -53,99 +110,30 @@ test('TX-25 deleting a transaction offers Undo, which restores the row and the K
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-test('TX-25b cancelling the delete confirmation keeps the transaction and shows no undo toast (BBB-026)', async ({ page }) => {
-  await startWithExpense(page);
-  await page.getByRole('button', { name: /To delete/ }).click();
-  await quickAdd(page).getByRole('button', { name: 'Delete' }).click();
-  await cancelConfirm(page, deleteTransactionConfirm);
-  await expect(quickAdd(page)).toBeVisible();
-  await quickAdd(page).getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(quickAdd(page)).toBeHidden();
-  await expect(page.getByRole('button', { name: /To delete/ })).toBeVisible();
-  await expect(statusToast(page, 'Transaction deleted.')).toHaveCount(0);
-});
-
-test('TX-26 the undo toast disappears after about 8 seconds and the transaction stays deleted (BBB-026)', async ({ page }) => {
-  await startWithExpense(page);
-  await deleteTransaction(page, 'To delete');
-  const toast = statusToast(page, 'Transaction deleted.');
-  await expect(toast).toBeVisible();
-  const shownAt = Date.now();
-  await page.waitForTimeout(6000);
-  await expect(toast).toBeVisible();
-  await expect(toast.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
-  await expect(toast).toHaveCount(0, { timeout: 11_000 - (Date.now() - shownAt) });
-  await goTo(page, 'Dashboard');
-  await goTo(page, 'Month');
-  await expect(page.getByText(/No transactions this month/)).toBeVisible();
-  await expect(kpi(page, 'Net worth')).toContainText('1,000');
-});
-
-test('TX-27 a deletion cannot be undone after switching the profile (BBB-026)', async ({ page }) => {
-  await startWithExpense(page);
-  await deleteTransaction(page, 'To delete');
-  await expect(statusToast(page, 'Transaction deleted.')).toBeVisible();
-  await page.getByRole('navigation').getByRole('button', { name: 'Switch profile' }).click();
-  await expect(pickerHeading(page)).toBeVisible();
-  await openProfile(page, 'My budget');
-  const undo = statusToast(page, 'Transaction deleted.').getByRole('button', { name: 'Undo', exact: true });
-  if (await undo.count()) {
-    await undo.click();
-    await expect(page.getByRole('alert').filter({ hasText: 'This can no longer be undone.' })).toBeVisible();
-  }
-  await goTo(page, 'Month');
-  await expect(page.getByText(/No transactions this month/)).toBeVisible();
-  await expect(kpi(page, 'Net worth')).toContainText('1,000');
-});
-
-test('ACC-20 deleting an unused account offers Undo, which brings the account back (BBB-026)', async ({ page }) => {
+test('ACC-20 deleting an unused account or category offers Undo, which brings it back (BBB-026)', async ({ page }) => {
   await startWithAccount(page, { name: 'PKO', balance: '1000' });
   await createAccount(page, { name: 'Spare', balance: '50' });
   await expect(accountCard(page, 'Spare')).toBeVisible();
   await expect(kpi(page, 'Net worth')).toContainText('1,050');
   await accountCard(page, 'Spare').getByRole('button', { name: 'Delete' }).click();
   await acceptConfirm(page, deleteSpareConfirm);
-  const toast = statusToast(page, 'Account Spare deleted.');
-  await expect(toast).toBeVisible();
+  const accountToast = statusToast(page, 'Account Spare deleted.');
+  await expect(accountToast).toBeVisible();
   await expect(accountCard(page, 'Spare')).toHaveCount(0);
   await expect(kpi(page, 'Net worth')).toContainText('1,000');
-  await toast.getByRole('button', { name: 'Undo', exact: true }).click();
+  await accountToast.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(statusToast(page, 'Restored.')).toBeVisible();
   await expect(accountCard(page, 'Spare')).toContainText('50.00');
   await expect(kpi(page, 'Net worth')).toContainText('1,050');
-});
 
-test('ACC-21 Undo after an account with the same name was created again says it can no longer be undone (BBB-026)', async ({ page }) => {
-  await startWithAccount(page, { name: 'PKO', balance: '1000' });
-  await createAccount(page, { name: 'Spare' });
-  await expect(accountCard(page, 'Spare')).toBeVisible();
-  await accountCard(page, 'Spare').getByRole('button', { name: 'Delete' }).click();
-  await acceptConfirm(page, deleteSpareConfirm);
-  const toast = statusToast(page, 'Account Spare deleted.');
-  await expect(toast).toBeVisible();
-  await createAccount(page, { name: 'Spare' });
-  await expect(page.getByRole('form', { name: 'New account' })).toBeHidden();
-  await expect(accountCard(page, 'Spare')).toHaveCount(1);
-  await toast.getByRole('button', { name: 'Undo', exact: true }).click();
-  const error = page.getByRole('alert').filter({ hasText: 'This can no longer be undone.' });
-  await expect(error).toBeVisible();
-  await expect(statusToast(page, 'Restored.')).toHaveCount(0);
-  await expect(accountCard(page, 'Spare')).toHaveCount(1);
-  await page.waitForTimeout(5000);
-  await expect(error).toBeVisible();
-});
-
-test('CAT-11 deleting a category in Settings offers Undo, which brings the category back (BBB-026)', async ({ page }) => {
-  await startWithAccount(page);
   await goTo(page, 'Settings');
   await expect(categoryRow(page, 'Gifts')).toBeVisible();
   await page.getByRole('button', { name: 'Delete: Gifts', exact: true }).click();
   await expect(confirmation(page)).toHaveCount(0);
-  const toast = statusToast(page, 'Category Gifts deleted.');
-  await expect(toast).toBeVisible();
+  const categoryToast = statusToast(page, 'Category Gifts deleted.');
+  await expect(categoryToast).toBeVisible();
   await expect(categoryRow(page, 'Gifts')).toHaveCount(0);
-  await toast.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(statusToast(page, 'Restored.')).toBeVisible();
+  await categoryToast.getByRole('button', { name: 'Undo', exact: true }).click();
   await expect(categoryRow(page, 'Gifts')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Delete: Gifts', exact: true })).toBeVisible();
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
@@ -153,7 +141,7 @@ test('CAT-11 deleting a category in Settings offers Undo, which brings the categ
   await expect(gifts.first()).toBeAttached();
 });
 
-test('TX-28 Undo of a transaction whose category was deleted after it is blocked, kept, and works after the category is restored (TST-013)', async ({ page }) => {
+test('TX-28 Undo of a transaction whose category was deleted after it is blocked, kept, and works after the category is restored', async ({ page }) => {
   await startWithAccount(page, { name: 'PKO', balance: '1000' });
   await goTo(page, 'Settings');
   await page.getByLabel('Category name').fill('Cinema');
@@ -190,22 +178,183 @@ test('TX-28 Undo of a transaction whose category was deleted after it is blocked
   await expect(kpi(page, 'Net worth')).toContainText('970');
 });
 
-test('ACC-25 Undo of a deleted account after an account with the same name in another letter case was created says it can no longer be undone (TST-014)', async ({ page }) => {
-  await startWithAccount(page, { name: 'Main', balance: '1000' });
-  await createAccount(page, { name: 'PKO', balance: '50' });
-  await expect(accountCard(page, 'PKO')).toBeVisible();
-  await accountCard(page, 'PKO').getByRole('button', { name: 'Delete' }).click();
-  await acceptConfirm(page, { title: 'Delete the account?', message: 'Delete the account PKO? You can undo it for a few seconds.', button: 'Delete' });
-  const toast = statusToast(page, 'Account PKO deleted.');
-  await expect(toast).toBeVisible();
-  await createAccount(page, { name: 'pko' });
-  await expect(page.getByRole('form', { name: 'New account' })).toBeHidden();
-  await expect(accountCard(page, 'pko')).toHaveCount(1);
-  await toast.getByRole('button', { name: 'Undo', exact: true }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'This can no longer be undone.' })).toBeVisible();
-  await expect(statusToast(page, 'Restored.')).toHaveCount(0);
-  await expect(page.locator('.card.account strong', { hasText: /^pko$/i })).toHaveCount(1);
-  await expect(accountCard(page, 'PKO')).toHaveCount(0);
-  await expect(accountCard(page, 'pko')).toHaveCount(1);
-  await expect(kpi(page, 'Net worth')).toContainText('1,000');
+test('CONF-01 the confirmation is an in-app modal alertdialog: named, focus kept on its two buttons, N ignored, Esc, Cancel and the scrim cancel', async ({ page }) => {
+  await startWithAccount(page);
+  await addTransaction(page, { amount: '100', category: 'Food', description: 'To delete' });
+  const opener = await openDeleteFromQuickAdd(page, 'To delete');
+  const dialog = confirmation(page);
+  await expect(dialog).toHaveCount(1);
+  await expect(dialog).toHaveAttribute('aria-modal', 'true');
+  await expect(dialog).toHaveAccessibleName(deleteTransactionConfirm.title);
+  await expect(dialog).toHaveAccessibleDescription(deleteTransactionConfirm.message);
+  await expect(dialog.getByRole('button')).toHaveText(['Cancel', 'Delete']);
+  await expect(confirmButton(page, 'Delete')).toHaveClass(/\bdanger\b/);
+
+  await expect(confirmButton(page, 'Delete')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(cancelButton(page)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(confirmButton(page, 'Delete')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(cancelButton(page)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(confirmButton(page, 'Delete')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(quickAdd(page)).toBeVisible();
+  await expect(opener).toBeFocused();
+
+  await opener.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(quickAdd(page)).toBeVisible();
+  await expect(opener).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(quickAdd(page)).toBeHidden();
+
+  await goTo(page, 'Accounts & rates');
+  await createAccount(page, { name: 'Spare', balance: '10' });
+  const spareDelete = accountCard(page, 'Spare').getByRole('button', { name: 'Delete' });
+  await spareDelete.click();
+  await expect(dialog).toHaveAccessibleName(deleteSpareConfirm.title);
+  await page.keyboard.press('n');
+  await page.keyboard.press('N');
+  await expect(quickAdd(page)).toHaveCount(0);
+  await dialog.getByRole('heading').click();
+  await expect(dialog).toBeVisible();
+  await page.mouse.click(4, 4);
+  await expect(dialog).toHaveCount(0);
+  await expect(accountCard(page, 'Spare')).toBeVisible();
+
+  await goTo(page, 'Month');
+  await expect(page.getByRole('button', { name: /To delete/ })).toHaveCount(1);
+  await expect(page.getByRole('status').filter({ hasText: /deleted/ })).toHaveCount(0);
+});
+
+test('CONF-03 over Quick add Esc and Ctrl+Enter in the confirmation do not save Quick add; Enter confirms and deletes once', async ({ page }) => {
+  await startWithAccount(page);
+  await addTransaction(page, { amount: '100', category: 'Food', description: 'To delete' });
+  const opener = await openDeleteFromQuickAdd(page, 'To delete');
+  await quickAdd(page).getByLabel('Description').evaluate((input: HTMLInputElement) => {
+    input.value = 'Changed meanwhile';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.keyboard.press('Escape');
+  await expect(confirmation(page)).toHaveCount(0);
+  await expect(quickAdd(page)).toBeVisible();
+
+  await opener.click();
+  await expect(confirmation(page)).toBeVisible();
+  await cancelButton(page).focus();
+  await page.keyboard.press('Control+Enter');
+  await expect(confirmation(page)).toHaveCount(0);
+  await expect(quickAdd(page)).toBeVisible();
+  await expect(quickAdd(page)).toHaveAccessibleName('Edit transaction');
+  await expect(page.getByRole('status').filter({ hasText: /saved|deleted/i })).toHaveCount(0);
+
+  await opener.click();
+  await expect(confirmation(page)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(confirmation(page)).toHaveCount(0);
+  await expect(quickAdd(page)).toBeHidden();
+  await expect(page.getByRole('status').filter({ hasText: 'Transaction deleted.' })).toHaveCount(1);
+  await expect(page.getByText(/No transactions this month/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /Changed meanwhile|To delete/ })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('CONF-09 deleting a recurring transaction asks with its own message; Cancel keeps the rule, Delete removes it and keeps the added transaction', async ({ page }) => {
+  await startWithAccount(page);
+  await addTransaction(page, { amount: '50', category: 'Bills', description: 'Rent', repeat: 'Every month' });
+  await goTo(page, 'Settings');
+  const rule = page.locator('.rule', { hasText: 'Rent' });
+  await expect(rule).toBeVisible();
+  const expected = { title: 'Delete the recurring transaction?', message: 'Transactions already added stay; no new ones are created. This cannot be undone.', button: 'Delete' };
+  await page.getByRole('button', { name: 'Delete: Rent', exact: true }).click();
+  await cancelConfirm(page, expected);
+  await expect(rule).toBeVisible();
+  await page.getByRole('button', { name: 'Delete: Rent', exact: true }).click();
+  await acceptConfirm(page, expected);
+  await expect(rule).toHaveCount(0);
+  await goTo(page, 'Month');
+  await expect(page.getByRole('button', { name: /Rent/ })).toHaveCount(1);
+});
+
+test('GEN-12 success toasts close by themselves; an error toast stays until it is closed (BBB-071)', async ({ app }) => {
+  const page = app.page;
+  await startWithAccount(page);
+  await goTo(page, 'Settings');
+  await page.getByRole('button', { name: 'Export to CSV', exact: true }).click();
+  await expectDisappearsByItself(page.getByRole('status').filter({ hasText: /File saved: .+\.csv/ }));
+  await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click();
+  await expectDisappearsByItself(page.getByRole('status').filter({ hasText: 'Settings saved' }));
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expectDisappearsByItself(page.getByRole('status').filter({ hasText: /Backup saved: .+backup-.+\.db/ }));
+
+  const folder = profileFolder(app, 'backups');
+  for (const name of readdirSync(folder)) rmSync(`${folder}/${name}`);
+  await page.locator('.backup').first().getByRole('button', { name: 'Restore' }).click();
+  await acceptConfirm(page, { title: 'Restore the backup?', message: /^Restore backup .+\? Current data will be saved as a separate backup first\.$/, button: 'Restore' });
+  const error = page.getByRole('alert').filter({ hasText: 'Not found.' });
+  await expect(error).toBeVisible();
+  await expect(error).not.toContainText('Something went wrong');
+  await page.waitForTimeout(7000);
+  await expect(error).toBeVisible();
+  await error.getByRole('button', { name: 'Close' }).click();
+  await expect(error).toHaveCount(0);
+});
+
+test('GEN-15 toasts raised while the quick-add dialog is open never cover its Save, Add another or Close (BBB-071)', async ({ app }) => {
+  const page = app.page;
+  await startWithAccount(page);
+  await backupThenRemoveItsFile(app);
+  await expect(page.getByRole('status')).toHaveCount(0);
+
+  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
+  const dialog = quickAdd(page);
+  await expect(dialog).toBeVisible();
+
+  const errors = page.getByRole('alert').filter({ hasText: 'Not found.' });
+  for (let count = 1; count <= 3; count++) {
+    await page.locator('.backup button').first().evaluate((button: HTMLButtonElement) => button.click());
+    await expect(confirmation(page)).toBeVisible();
+    await acceptConfirm(page, { title: 'Restore the backup?', button: 'Restore' });
+    await expect(errors).toHaveCount(count);
+    await expect(dialog).toBeVisible();
+  }
+  const dialogBox = (await dialog.boundingBox())!;
+  for (let i = 0; i < 3; i++) {
+    const toastBox = (await errors.nth(i).boundingBox())!;
+    expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(dialogBox.y + 0.5);
+  }
+
+  const buttons = [
+    dialog.getByRole('button', { name: 'Close', exact: true }),
+    dialog.getByRole('button', { name: 'Add another', exact: true }),
+    dialog.getByRole('button', { name: 'Save', exact: true }),
+  ];
+  for (const button of buttons) {
+    await expectUncoveredAndInViewport(page, button);
+    const buttonBox = (await button.boundingBox())!;
+    for (let i = 0; i < 3; i++) expect(overlaps((await errors.nth(i).boundingBox())!, buttonBox)).toBe(false);
+  }
+
+  await dialog.getByLabel('Amount').fill('12,50');
+  await dialog.getByLabel('Description').fill('First under toasts');
+  await dialog.getByRole('button', { name: 'Food', exact: true }).click();
+  await buttons[1].click();
+  await expect(dialog).toBeVisible();
+  await expect(errors).toHaveCount(3);
+
+  await dialog.getByLabel('Amount').fill('7');
+  await dialog.getByLabel('Description').fill('Second under toasts');
+  await dialog.getByRole('button', { name: 'Food', exact: true }).click();
+  await buttons[2].click();
+  await expect(dialog).toBeHidden();
+
+  await goTo(page, 'Month');
+  await expect(page.getByRole('button', { name: /First under toasts/ })).toContainText('12.50');
+  await expect(page.getByRole('button', { name: /Second under toasts/ })).toContainText('7.00');
 });

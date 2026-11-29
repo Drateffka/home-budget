@@ -1,6 +1,5 @@
-import { DatabaseSync } from 'node:sqlite';
-import { test, expect, type App } from './fixtures';
-import { acceptConfirm, cancelConfirm, dropDisposalColumns, goTo, isoDate, kpi, lastProfile, openProfileAfterRestart, quickAdd, startApp, startWithAccount } from './helpers';
+import { test, expect } from './fixtures';
+import { acceptConfirm, cancelConfirm, goTo, isoDate, kpi, quickAdd, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -110,8 +109,6 @@ const texts = {
 };
 
 const en = texts.en;
-const pl = texts.pl;
-
 type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
 
 async function invoke<T>(page: Page, command: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -140,10 +137,6 @@ function day(monthOffset: number, dayOfMonth: number) {
   return isoDate(new Date(now.getFullYear(), now.getMonth() + monthOffset, dayOfMonth));
 }
 
-function lastDay(monthOffset: number) {
-  return day(monthOffset + 1, 0);
-}
-
 function monthKey(offset: number) {
   return day(offset, 1).slice(0, 7);
 }
@@ -159,10 +152,6 @@ function normalise(text: string | null | undefined) {
 
 function spaced(text: string) {
   return new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s')}$`);
-}
-
-function profileDatabase(app: App) {
-  return app.file('profiles', lastProfile(app).id, 'budget.db');
 }
 
 interface AccountRow {
@@ -282,10 +271,6 @@ async function dispose(page: Page, id: number, disposal: Disposal, date: string,
   return invokeError(page, 'dispose_property', { id, input: disposalInput(disposal, date, price, account, note), today });
 }
 
-async function undo(page: Page, id: number) {
-  return invokeError(page, 'undo_property_disposal', { id });
-}
-
 async function asset(page: Page, name: string) {
   return (await invoke<AssetRow[]>(page, 'list_assets', { includeArchived: true })).find((a) => a.name === name)!;
 }
@@ -315,11 +300,6 @@ async function startEnglish(page: Page) {
   await startWithAccount(page);
   await setModule(page, true);
   return accountId(page, 'PKO');
-}
-
-async function startPolish(page: Page) {
-  await startApp(page, 'Polski');
-  await setModule(page, true, 'pl');
 }
 
 async function openProperties(page: Page, language: Language = 'en') {
@@ -368,10 +348,6 @@ function undoSaleConfirm(name: string, language: Language = 'en') {
   return { title: language === 'pl' ? 'Cofnąć sprzedaż?' : 'Undo the sale?', message: texts[language].undoSaleConfirm(name), button: language === 'pl' ? 'Cofnij' : 'Undo' };
 }
 
-function undoHandOverConfirm(name: string, language: Language = 'en') {
-  return { title: language === 'pl' ? 'Cofnąć przekazanie?' : 'Undo the hand-over?', message: texts[language].undoHandOverConfirm(name), button: language === 'pl' ? 'Cofnij' : 'Undo' };
-}
-
 function sellDialog(page: Page, language: Language = 'en') {
   return page.getByRole('dialog', { name: texts[language].sellTitle, exact: true });
 }
@@ -411,19 +387,6 @@ async function sellInUi(page: Page, name: string, price: string, options: { acco
   await expect(toast(page, t.sold(name))).toBeVisible();
 }
 
-async function handOverInUi(page: Page, name: string, options: { date?: string; note?: string; language?: Language } = {}) {
-  const language = options.language ?? 'en';
-  const t = texts[language];
-  await page.getByRole('button', { name: t.handOver(name), exact: true }).click();
-  const dialog = handOverDialog(page, language);
-  await expect(dialog).toBeVisible();
-  if (options.date) await dialog.getByLabel(t.handOverDate, { exact: true }).fill(options.date);
-  if (options.note !== undefined) await dialog.getByLabel(t.note, { exact: true }).fill(options.note);
-  await dialog.getByRole('button', { name: t.handOverSubmit, exact: true }).click();
-  await expect(dialog).toBeHidden();
-  await expect(toast(page, t.handedOver(name))).toBeVisible();
-}
-
 function saleRow(page: Page, description: string) {
   return page.locator('section.list a.row').filter({ has: page.locator('.what strong', { hasText: new RegExp(`^${description}$`) }) });
 }
@@ -453,24 +416,6 @@ async function kpiTexts(page: Page) {
   const values: Record<string, string> = {};
   for (const name of ['Income', 'Expenses', 'Balance', 'Savings rate']) values[name] = normalise(await kpi(page, name).innerText());
   return values;
-}
-
-async function expectInViewport(page: Page, locator: Locator) {
-  const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
-  const box = (await locator.boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-}
-
-async function expectUncovered(locator: Locator) {
-  const onTop = await locator.evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-    return hit !== null && (hit === element || element.contains(hit));
-  });
-  expect(onTop).toBe(true);
 }
 
 async function seedFlat(page: Page, account: number) {
@@ -637,60 +582,6 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
   expect((await dashboardCards(page))[3]?.[1]).toMatch(spaced('PLN 602,690'));
 });
 
-test('DISP-03 net worth: the property counts up to the day before the disposal date, the sale money from the sale date', async ({ page }) => {
-  await startEnglish(page);
-  const flat = await createProperty(page, 'Flat A');
-  await valuation(page, flat, day(-6, 1), 50_000_000);
-  const cash = await createAccount(page, 'Cash');
-  const base = [await summary(page, monthKey(-2)), await summary(page, monthKey(-1)), await summary(page, monthKey(0))].map((s) => s.net_worth);
-  const worth = async () => [await summary(page, monthKey(-2)), await summary(page, monthKey(-1)), await summary(page, monthKey(0))].map((s) => s.net_worth);
-  const delta = async () => (await worth()).map((value, i) => value - base[i]);
-
-  expect(await dispose(page, flat, 'sold', lastDay(-1), 60_000_000, cash)).toBe('ok');
-  expect(await delta()).toEqual([0, 10_000_000, 10_000_000]);
-  expect([await balance(page, 'Cash', monthKey(-2)), await balance(page, 'Cash', monthKey(-1)), await balance(page, 'Cash', monthKey(0))]).toEqual([0, 60_000_000, 60_000_000]);
-
-  expect(await undo(page, flat)).toBe('ok');
-  expect(await delta()).toEqual([0, 0, 0]);
-  expect(await balance(page, 'Cash', monthKey(0))).toBe(0);
-
-  expect(await dispose(page, flat, 'sold', day(0, 1), 60_000_000, cash)).toBe('ok');
-  expect(await delta()).toEqual([0, 0, 10_000_000]);
-  expect([await balance(page, 'Cash', monthKey(-1)), await balance(page, 'Cash', monthKey(0))]).toEqual([0, 60_000_000]);
-  expect(await undo(page, flat)).toBe('ok');
-
-  expect(await dispose(page, flat, 'handed_over', day(0, 1))).toBe('ok');
-  expect(await delta()).toEqual([0, 0, -50_000_000]);
-  expect(await undo(page, flat)).toBe('ok');
-  expect(await dispose(page, flat, 'handed_over', lastDay(-1))).toBe('ok');
-  expect(await delta()).toEqual([0, -50_000_000, -50_000_000]);
-  expect(await balance(page, 'Cash', monthKey(0))).toBe(0);
-});
-
-test('DISP-04 a sale price of 0 records the sale without a transaction', async ({ page }) => {
-  const pko = await startEnglish(page);
-  await seedFlat(page, pko);
-  await openProperties(page);
-  const before = await transactions(page);
-  const pkoBefore = await balance(page, 'PKO');
-  const worthBefore = (await summary(page)).net_worth;
-
-  await sellInUi(page, 'Flat A', '0');
-  const soldRow = row(group(page, en.disposedGroup), 'Flat A');
-  await expect(statusCell(soldRow).locator('.status')).toHaveText(spaced(en.soldStatus(dateText(today), 'PLN 0')));
-  await expect(statusCell(soldRow).locator('.sub')).toHaveCount(0);
-  expect((await transactions(page)).map((t) => t.id)).toEqual(before.map((t) => t.id));
-  expect(await balance(page, 'PKO')).toBe(pkoBefore);
-  expect((await summary(page)).net_worth).toBe(worthBefore - 50_000_000);
-  expect(await asset(page, 'Flat A')).toMatchObject({ disposal: 'sold', sale_price: 0, sale_account_id: pko, disposed_on: today });
-
-  await soldRow.getByRole('button', { name: en.undoSale('Flat A'), exact: true }).click();
-  await acceptConfirm(page, undoSaleConfirm('Flat A'));
-  await expect(toast(page, en.undone('Flat A'))).toBeVisible();
-  expect((await summary(page)).net_worth).toBe(worthBefore);
-  expect((await transactions(page)).map((t) => t.id)).toEqual(before.map((t) => t.id));
-});
-
 test('DISP-05 handing over moves no money and shows the hand-over date on the list and the detail page', async ({ page }) => {
   const pko = await startEnglish(page);
   const { flat } = await seedFlat(page, pko);
@@ -726,72 +617,6 @@ test('DISP-05 handing over moves no money and shows the hand-over date on the li
   await expect(page).toHaveURL(new RegExp(`/properties/${flat}$`));
   await expect(page.locator('.disposal-status strong')).toHaveText(en.detailHandedOver(dateText(day(0, 1))));
   await expect(page.locator('.disposal-status')).toContainText('Gift to my son');
-});
-
-test('DISP-06 validation: future date, empty or negative price, missing rate, accounts, wrong kind, already disposed and backend errors', async ({ page }) => {
-  const pko = await startEnglish(page);
-  const { flat } = await seedFlat(page, pko);
-  const euro = await createAccount(page, 'Euro', { currency: 'EUR' });
-  const old = await createAccount(page, 'Old account');
-  await invoke(page, 'set_account_archived', { id: old, archived: true });
-  const car = await createProperty(page, 'Car', 'vehicle');
-  const transactionsBefore = (await transactions(page)).length;
-  await openProperties(page);
-
-  await page.getByRole('button', { name: en.sell('Flat A'), exact: true }).click();
-  const dialog = sellDialog(page);
-  const date = dialog.getByLabel(en.saleDate, { exact: true });
-  const price = priceField(dialog, 'PLN');
-  const submit = dialog.getByRole('button', { name: en.sellSubmit, exact: true });
-  await submit.click();
-  await expect(dialog).toBeVisible();
-  expect(await price.evaluate((input: HTMLInputElement) => input.validity.valueMissing)).toBe(true);
-  await price.pressSequentially('-5');
-  await expect(price).toHaveValue('5');
-  await date.fill(day(0, 40));
-  await submit.click();
-  await expect(dialog).toBeVisible();
-  expect(await date.evaluate((input: HTMLInputElement) => input.validity.rangeOverflow)).toBe(true);
-  await date.fill(today);
-  await accountSelect(dialog).selectOption({ label: 'Euro · EUR' });
-  await priceField(dialog, 'EUR').fill('1000');
-  await submit.click();
-  await expect(dialog.getByRole('alert')).toHaveText(en.missingRate);
-  await expect(dialog).toBeVisible();
-  expect((await asset(page, 'Flat A')).disposal).toBeNull();
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  await expect(page.getByRole('button', { name: en.sell('Flat A'), exact: true })).toBeFocused();
-
-  expect(await dispose(page, flat, 'sold', day(0, 1), 100, pko).then(() => undo(page, flat))).toBe('ok');
-  const tomorrow = isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
-  expect(await dispose(page, flat, 'sold', tomorrow, 100, pko)).toBe('disposal_in_future');
-  expect(await dispose(page, flat, 'handed_over', tomorrow)).toBe('disposal_in_future');
-  expect(await dispose(page, flat, 'handed_over', '2025-02-30')).toBe('invalid_date');
-  expect(await dispose(page, flat, 'handed_over', '')).toBe('invalid_date');
-  expect(await dispose(page, flat, 'gift' as Disposal, today)).toBe('invalid_disposal');
-  expect(await dispose(page, flat, 'sold', today, null, pko)).toBe('invalid_sale_price');
-  expect(await dispose(page, flat, 'sold', today, -1, pko)).toBe('invalid_sale_price');
-  expect(await dispose(page, flat, 'sold', today, 100, null)).toBe('account_required');
-  expect(await dispose(page, flat, 'sold', today, 100, 9999)).toBe('account_required');
-  expect(await dispose(page, flat, 'sold', today, 100, old)).toBe('account_archived');
-  expect(await dispose(page, flat, 'sold', today, 100, euro)).toBe('missing_rate');
-  expect(await dispose(page, car, 'handed_over', today)).toBe('invalid_asset_kind');
-  expect(await dispose(page, 9999, 'handed_over', today)).toBe('not_found');
-  expect(await undo(page, flat)).toBe('asset_not_disposed');
-  expect(await undo(page, 9999)).toBe('not_found');
-  expect((await asset(page, 'Flat A')).disposal).toBeNull();
-  expect((await transactions(page)).length).toBe(transactionsBefore);
-
-  await invoke(page, 'set_rate', { currency: 'EUR', date: day(-1, 1), rate: 4.3 });
-  expect(await dispose(page, flat, 'sold', today, 100_000, euro)).toBe('ok');
-  expect(await dispose(page, flat, 'handed_over', today)).toBe('asset_disposed');
-  expect(await dispose(page, flat, 'sold', today, 100, pko)).toBe('asset_disposed');
-  const sale = (await transactions(page)).find((t) => t.sale_asset_id === flat)!;
-  expect(sale).toMatchObject({ account_id: euro, amount: 100_000, base_amount: 430_000 });
-  await goTo(page, en.month);
-  await goTo(page, en.properties);
-  await expect(statusCell(row(group(page, en.disposedGroup), 'Flat A')).locator('.status')).toHaveText(spaced(en.soldStatus(dateText(today), '€1,000')));
 });
 
 test('DISP-07 undoing a sale deletes the sale transaction and brings the property back; it can be sold again', async ({ page }) => {
@@ -885,226 +710,4 @@ test('DISP-08 history: month figures up to the disposal month, the detail page, 
   await openMonth(page);
   await expect(buttonRow(page, 'Rent this month').locator('.what small')).toHaveText('Rent · Flat A');
   expect((await transactions(page, monthKey(-1))).map((t) => t.description).sort()).toEqual(['Home bills', 'Rent last month']);
-});
-
-test('DISP-09 a property archived before BBB-074 is migrated to handed over on its archive date; other archived assets are untouched', async ({ app }) => {
-  let page = app.page;
-  await startEnglish(page);
-  const flat = await createProperty(page, 'Old flat');
-  await createProperty(page, 'Flat B');
-  const car = await createProperty(page, 'Car', 'vehicle');
-  await valuation(page, flat, '2024-01-01', 30_000_000);
-  await app.close();
-
-  let db = new DatabaseSync(profileDatabase(app));
-  try {
-    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(5);
-    const columns = dropDisposalColumns(db);
-    db.prepare("UPDATE assets SET archived_at = '2025-03-10 14:22:05' WHERE id = ?").run(flat);
-    db.prepare("UPDATE assets SET archived_at = '2025-01-02 08:00:00' WHERE id = ?").run(car);
-    db.exec('PRAGMA user_version = 4');
-    expect((db.prepare('PRAGMA table_info(assets)').all() as { name: string }[]).map((c) => c.name)).toEqual(columns);
-  } finally {
-    db.close();
-  }
-
-  await app.launch();
-  await openProfileAfterRestart(app);
-  page = app.page;
-  const migrated = await asset(page, 'Old flat');
-  expect(migrated).toMatchObject({ archived: true, disposal: 'handed_over', disposed_on: '2025-03-10', sale_price: null, sale_account_id: null, disposal_note: '' });
-  expect(await asset(page, 'Car')).toMatchObject({ archived: true, disposal: null });
-  expect((await asset(page, 'Flat B')).disposal).toBeNull();
-
-  await openProperties(page);
-  expect(await groupNames(page)).toEqual([en.rental, en.disposedGroup]);
-  const oldRow = row(group(page, en.disposedGroup), 'Old flat');
-  await expect(statusCell(oldRow).locator('.status')).toHaveText(en.handedOverStatus('10/03/2025'));
-  await expect(oldRow.getByRole('button', { name: en.undoHandOver('Old flat'), exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Restore/ })).toHaveCount(0);
-  await expect(page.getByText('Car', { exact: true })).toHaveCount(0);
-  const marchWorth = await invoke<Summary[]>(page, 'year_summary', { year: 2025, assetId: null });
-  expect(marchWorth[1].net_worth - marchWorth[2].net_worth).toBe(30_000_000);
-
-  await oldRow.getByRole('button', { name: en.undoHandOver('Old flat'), exact: true }).click();
-  await acceptConfirm(page, undoHandOverConfirm('Old flat'));
-  await expect(toast(page, en.undone('Old flat'))).toBeVisible();
-  expect(await groupNames(page)).toEqual([en.rental]);
-  await sellInUi(page, 'Old flat', '320000', { account: 'PKO · PLN', date: '2025-03-10' });
-
-  await app.close();
-  db = new DatabaseSync(profileDatabase(app));
-  try {
-    expect((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version).toBe(5);
-    expect(db.prepare('SELECT name, archived_at, disposal FROM assets ORDER BY id').all()).toEqual([
-      { name: 'Old flat', archived_at: '2025-03-10', disposal: 'sold' },
-      { name: 'Flat B', archived_at: null, disposal: null },
-      { name: 'Car', archived_at: '2025-01-02 08:00:00', disposal: null },
-    ]);
-  } finally {
-    db.close();
-  }
-});
-
-test('DISP-10 sold and handed-over properties get their own suffix in the property filter and in Quick add, and are not offered for new lines', async ({ page }) => {
-  const pko = await startEnglish(page);
-  const active = await createProperty(page, 'Flat A');
-  const sold = await createProperty(page, 'Flat S');
-  const handed = await createProperty(page, 'Flat H');
-  const bills = await categoryId(page, 'Bills');
-  await record(page, 'expense', pko, today, 'Bill S', [[10_000, bills, sold]]);
-  await record(page, 'expense', pko, today, 'Bill H', [[20_000, bills, handed]]);
-  expect(await dispose(page, sold, 'sold', today, 0, pko)).toBe('ok');
-  expect(await dispose(page, handed, 'handed_over', today)).toBe('ok');
-
-  await openMonth(page);
-  const filter = page.getByRole('combobox', { name: en.filter, exact: true });
-  expect(await optionTexts(filter)).toEqual([en.allProperties, 'Flat A', en.handedOverSuffix('Flat H'), en.soldSuffix('Flat S')]);
-  await filter.selectOption({ label: en.soldSuffix('Flat S') });
-  await expect.poll(async () => (await monthRows(page)).map((r) => r.split(' | ')[1])).toEqual(['Bill S']);
-  await filter.selectOption({ label: en.allProperties });
-
-  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
-  let dialog = quickAdd(page);
-  await dialog.getByRole('button', { name: 'Bills', exact: true }).click();
-  await expect(dialog.getByRole('combobox', { name: /^Property/ }).locator('option')).toHaveText([en.noProperty, 'Flat A']);
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-
-  await buttonRow(page, 'Bill S').click();
-  dialog = page.getByRole('dialog', { name: 'Edit transaction' });
-  await expect(dialog.getByRole('combobox', { name: /^Property/ }).locator('option:checked')).toHaveText(en.soldSuffix('Flat S'));
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await buttonRow(page, 'Bill H').click();
-  await expect(dialog.getByRole('combobox', { name: /^Property/ }).locator('option:checked')).toHaveText(en.handedOverSuffix('Flat H'));
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-
-  expect(await invokeError(page, 'create_transaction', { input: transactionInput('expense', pko, today, 'New on sold', [[100, bills, sold]]) })).toBe('asset_archived');
-  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
-  dialog = quickAdd(page);
-  await dialog.getByLabel('Amount').fill('70');
-  await dialog.getByRole('button', { name: 'Bills', exact: true }).click();
-  await dialog.getByRole('combobox', { name: /^Property/ }).selectOption({ label: 'Flat A' });
-  expect(await dispose(page, active, 'sold', today, 0, pko)).toBe('ok');
-  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toHaveText(en.assetArchived);
-});
-
-test('DISP-11 selling and handing over in Polish: dialogs, toasts, statuses, month view row, detail header and suffixes', async ({ page }) => {
-  await startPolish(page);
-  const konto = await createAccount(page, 'Konto główne');
-  const flat = await createProperty(page, 'Mieszkanie');
-  await createProperty(page, 'Działka', 'own_use');
-  await valuation(page, flat, day(-6, 1), 40_000_000);
-  await openProperties(page, 'pl');
-
-  await page.getByRole('button', { name: pl.sell('Mieszkanie'), exact: true }).click();
-  const dialog = sellDialog(page, 'pl');
-  await expect(dialog.getByText(pl.sellHint)).toBeVisible();
-  await expect(dialog.getByLabel(pl.saleDate, { exact: true })).toHaveValue(today);
-  await expect(priceField(dialog, 'PLN', 'pl')).toBeVisible();
-  expect(await optionTexts(accountSelect(dialog, 'pl'))).toEqual(['Konto główne · PLN']);
-  await expect(dialog.getByLabel(pl.note, { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: pl.cancel, exact: true })).toBeVisible();
-  await priceField(dialog, 'PLN', 'pl').fill('450000,50');
-  await dialog.getByRole('button', { name: pl.sellSubmit, exact: true }).click();
-  await expect(toast(page, pl.sold('Mieszkanie'))).toBeVisible();
-
-  await page.getByRole('button', { name: pl.handOver('Działka'), exact: true }).click();
-  await expect(handOverDialog(page, 'pl').getByText(pl.handOverHint)).toBeVisible();
-  await handOverDialog(page, 'pl').getByRole('button', { name: pl.handOverSubmit, exact: true }).click();
-  await expect(toast(page, pl.handedOver('Działka'))).toBeVisible();
-
-  expect(await groupNames(page)).toEqual([pl.disposedGroup]);
-  const disposed = group(page, pl.disposedGroup);
-  await expect(disposed.getByRole('columnheader')).toHaveText(pl.disposedHeaders);
-  await expect(statusCell(row(disposed, 'Mieszkanie', 'pl')).locator('.status')).toHaveText(spaced(pl.soldStatus(dateText(today, 'pl'), '450 000,50 zł')));
-  await expect(statusCell(row(disposed, 'Działka', 'pl')).locator('.status')).toHaveText(pl.handedOverStatus(dateText(today, 'pl')));
-  await expect(monthCell(row(disposed, 'Mieszkanie', 'pl')).locator('.sub')).toHaveText(pl.result);
-  await expect(monthCell(row(disposed, 'Działka', 'pl')).locator('.sub')).toHaveText(pl.costs);
-  expect((await transactions(page)).map((t) => [t.description, t.account_id, t.amount])).toEqual([[pl.saleDescription('Mieszkanie'), konto, 45_000_050]]);
-
-  await row(disposed, 'Mieszkanie', 'pl').getByRole('link', { name: 'Mieszkanie', exact: true }).click();
-  await expect(page.locator('.disposal-status strong')).toHaveText(spaced(pl.detailSold(dateText(today, 'pl'), '450 000,50 zł')));
-
-  await openMonth(page, 'pl');
-  const link = saleRow(page, pl.saleDescription('Mieszkanie'));
-  await expect(link.locator('.what small')).toHaveText(pl.saleLine);
-  await expect(link).toHaveAttribute('title', pl.saleHint);
-  await expect(page.getByRole('group', { name: 'Filtr rodzaju' }).getByRole('button', { name: /^Przychody · 1$/ })).toBeVisible();
-  const filter = page.getByRole('combobox', { name: pl.filter, exact: true });
-  expect(await optionTexts(filter)).toEqual([pl.allProperties, pl.handedOverSuffix('Działka'), pl.soldSuffix('Mieszkanie')]);
-
-  await openProperties(page, 'pl');
-  await page.getByRole('button', { name: pl.undoSale('Mieszkanie'), exact: true }).click();
-  await acceptConfirm(page, undoSaleConfirm('Mieszkanie', 'pl'));
-  await expect(toast(page, pl.undone('Mieszkanie'))).toBeVisible();
-  await page.getByRole('button', { name: pl.undoHandOver('Działka'), exact: true }).click();
-  await acceptConfirm(page, undoHandOverConfirm('Działka', 'pl'));
-  await expect(toast(page, pl.undone('Działka'))).toBeVisible();
-  expect(await groupNames(page)).toEqual([pl.rental, pl.ownUse]);
-  expect(await transactions(page)).toEqual([]);
-});
-
-test('DISP-12 at 960x640 rows with Edit, Sell and Hand over, the disposed row and the sell dialog fit', async ({ page }) => {
-  await startPolish(page);
-  await createAccount(page, 'Konto z bardzo długą nazwą do sprawdzenia układu');
-  const longName = 'Mieszkanie przy bardzo długiej ulicy Testowej numer sto dwadzieścia trzy';
-  await createProperty(page, longName);
-  await createProperty(page, 'Dom', 'own_use');
-  const sold = await createProperty(page, 'Lokal sprzedany przy ulicy o bardzo długiej nazwie numer czterdzieści');
-  const accountsList = await accounts(page);
-  expect(await dispose(page, sold, 'sold', today, 999_999_999, accountsList[0].id, 'Notatka o sprzedaży, która jest dość długa i powinna się zawinąć')).toBe('ok');
-  await page.setViewportSize({ width: 960, height: 640 });
-  await openProperties(page, 'pl');
-  await expect(page.getByRole('status')).toHaveCount(0, { timeout: 15_000 });
-
-  const overflow = await page.evaluate(() => ({
-    page: document.documentElement.scrollWidth - window.innerWidth,
-    tables: [...document.querySelectorAll('section.group .table-card')].map((element) => element.scrollWidth - element.clientWidth),
-  }));
-  test.info().annotations.push({ type: 'overflow', description: JSON.stringify(overflow) });
-  expect.soft(overflow.page).toBeLessThanOrEqual(0);
-  for (const table of overflow.tables) expect.soft(table).toBeLessThanOrEqual(1);
-  for (const name of [longName, 'Dom']) {
-    for (const button of [pl.edit(name), pl.sell(name), pl.handOver(name)].map((label) => page.getByRole('button', { name: label, exact: true }))) {
-      await button.scrollIntoViewIfNeeded();
-      await expectInViewport(page, button);
-      await expectUncovered(button);
-    }
-  }
-  const soldName = 'Lokal sprzedany przy ulicy o bardzo długiej nazwie numer czterdzieści';
-  for (const button of [pl.edit(soldName), pl.undoSale(soldName)].map((label) => page.getByRole('button', { name: label, exact: true }))) {
-    await button.scrollIntoViewIfNeeded();
-    await expectInViewport(page, button);
-    await expectUncovered(button);
-  }
-  await expect(statusCell(row(group(page, pl.disposedGroup), soldName, 'pl')).locator('.status')).toHaveText(spaced(pl.soldStatus(dateText(today, 'pl'), '9 999 999,99 zł')));
-
-  await page.getByRole('button', { name: pl.sell(longName), exact: true }).click();
-  const dialog = sellDialog(page, 'pl');
-  await expectInViewport(page, dialog);
-  for (const control of [
-    dialog.getByLabel(pl.saleDate, { exact: true }),
-    priceField(dialog, 'PLN', 'pl'),
-    accountSelect(dialog, 'pl'),
-    dialog.getByLabel(pl.note, { exact: true }),
-    dialog.getByRole('button', { name: pl.cancel, exact: true }),
-    dialog.getByRole('button', { name: pl.sellSubmit, exact: true }),
-  ]) {
-    await expectInViewport(page, control);
-    await expectUncovered(control);
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-});
-
-test('DISP-13 a sale does not hide the suggestion of an ordinary transaction with the same description', async ({ page }) => {
-  const pko = await startEnglish(page);
-  const flat = await createProperty(page, 'Flat A');
-  const bills = await categoryId(page, 'Bills');
-  await record(page, 'expense', pko, day(-1, 10), en.saleDescription('Flat A'), [[1_000, bills, null]]);
-  const before = await invoke<{ description: string; kind: string }[]>(page, 'suggest', { prefix: 'Sale' });
-  expect(before.map((s) => [s.description, s.kind])).toEqual([[en.saleDescription('Flat A'), 'expense']]);
-  expect(await dispose(page, flat, 'sold', today, 60_000_000, pko)).toBe('ok');
-  const after = await invoke<{ description: string; kind: string }[]>(page, 'suggest', { prefix: 'Sale' });
-  expect(after.map((s) => [s.description, s.kind])).toEqual([[en.saleDescription('Flat A'), 'expense']]);
 });

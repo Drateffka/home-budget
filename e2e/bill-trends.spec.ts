@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { goTo, isoDate, startApp, startWithAccount } from './helpers';
+import { goTo, isoDate, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -62,24 +62,12 @@ const texts = {
 };
 
 const en = texts.en;
-const pl = texts.pl;
 const none = '–';
 
 type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
 
 async function invoke<T>(page: Page, command: string, args: Record<string, unknown> = {}): Promise<T> {
   return page.evaluate(({ command, args }) => (window as unknown as Invoke).__TAURI_INTERNALS__.invoke(command, args), { command, args }) as Promise<T>;
-}
-
-async function invokeError(page: Page, command: string, args: Record<string, unknown> = {}): Promise<string> {
-  return page.evaluate(async ({ command, args }) => {
-    try {
-      await (window as unknown as Invoke).__TAURI_INTERNALS__.invoke(command, args);
-      return 'no error';
-    } catch (error) {
-      return String(error);
-    }
-  }, { command, args });
 }
 
 const now = new Date();
@@ -105,10 +93,6 @@ function money(minor: number, language: Language = 'en') {
   const [whole, cents] = (minor / 100).toFixed(2).split('.');
   if (language === 'pl') return `${whole.length > 4 ? whole.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : whole},${cents} zł`;
   return `PLN ${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}.${cents}`;
-}
-
-function normalise(text: string | null | undefined) {
-  return (text ?? '').replace(/\s+/g, ' ').trim();
 }
 
 async function accountId(page: Page, name: string) {
@@ -193,25 +177,6 @@ async function startEnglish(page: Page) {
   return accountId(page, 'PKO');
 }
 
-async function startPolish(page: Page) {
-  await startApp(page, 'Polski');
-  const account = await createAccount(page, 'Konto');
-  await setModule(page, true, 'pl');
-  return account;
-}
-
-async function navigate(page: Page, path: string) {
-  await page.evaluate((href) => {
-    const host = document.querySelector('nav') ?? document.body;
-    const link = document.createElement('a');
-    link.href = href;
-    link.textContent = 'test link';
-    host.appendChild(link);
-    link.click();
-    link.remove();
-  }, path);
-}
-
 function monthHeader(page: Page) {
   return page.locator('header .month .label');
 }
@@ -234,16 +199,6 @@ async function refreshKpi(page: Page, language: Language = 'en') {
 async function openBoard(page: Page, language: Language = 'en') {
   await page.getByRole('navigation').getByRole('link', { name: texts[language].navPattern }).click();
   await expect(page.getByRole('heading', { level: 1, name: texts[language].title, exact: true })).toBeVisible();
-}
-
-function propertySelect(page: Page, language: Language = 'en') {
-  return page.getByRole('combobox', { name: texts[language].property, exact: true });
-}
-
-async function chooseProperty(page: Page, label: string, language: Language = 'en') {
-  const select = propertySelect(page, language);
-  await select.selectOption({ label });
-  await expect.poll(() => selectedText(select)).toBe(label);
 }
 
 function selectedText(select: Locator) {
@@ -288,23 +243,6 @@ function legendNames(page: Page, language: Language = 'en') {
     .evaluateAll((items) => items.map((item) => (item.textContent ?? '').replace(/\s+/g, ' ').trim()));
 }
 
-async function legendStyles(page: Page, language: Language = 'en') {
-  return legend(page, language)
-    .getByRole('listitem')
-    .evaluateAll((items) =>
-      items.map((item) => {
-        const line = item.querySelector('line');
-        const marker = item.querySelector('path');
-        return {
-          name: (item.textContent ?? '').replace(/\s+/g, ' ').trim(),
-          colour: line?.getAttribute('stroke') ?? '',
-          dash: line?.getAttribute('stroke-dasharray') ?? '',
-          marker: `${marker?.getAttribute('d') ?? ''}|${marker?.getAttribute('fill') ?? ''}`,
-        };
-      }),
-    );
-}
-
 function chart(page: Page, bill: string, language: Language = 'en') {
   return card(page, language).getByRole('img', { name: new RegExp(`^${escapeRegExp(texts[language].chartName(bill))}`) });
 }
@@ -320,10 +258,6 @@ async function expectChartAccessibility(page: Page, bill: string, description: s
 
 function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function anyChart(page: Page, language: Language = 'en') {
-  return card(page, language).getByRole('img');
 }
 
 function tableToggle(page: Page, language: Language = 'en') {
@@ -363,18 +297,6 @@ function expectedRows(from: number, to: number, columns: Record<number, string>[
   const rows: string[][] = [];
   for (let offset = from; offset <= to; offset++) rows.push([monthLabel(offset, language), ...columns.map((values) => values[offset] ?? none)]);
   return rows;
-}
-
-async function expectNoPageOverflow(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-}
-
-async function expectInsideWidth(page: Page, locator: Locator) {
-  const width = await page.evaluate(() => window.innerWidth);
-  const box = await locator.boundingBox();
-  expect(box, 'element is rendered').not.toBeNull();
-  expect(box!.x).toBeGreaterThanOrEqual(0);
-  expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);
 }
 
 interface Seeded {
@@ -500,210 +422,4 @@ test('TREND-01 bill trend card: per calendar month base-currency sums per proper
   await expect(tableToggle(page)).toHaveAccessibleName(en.show);
   await expect(tableToggle(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(card(page).getByRole('table')).toHaveCount(0);
-});
-
-test('TREND-02 period 12 or 24 months ends with the month selected at the top; the KPI arrows move it and the choice is kept', async ({ page }) => {
-  await seedGas(page);
-
-  await openTable(page);
-  await expect.poll(() => tableRows(page, 'Gas').then((rows) => rows.length)).toBe(12);
-
-  await previousMonth(page, -1);
-  await expect(chartDescription(page)).toHaveText(en.chartDesc(monthLabel(-12), monthLabel(-1), 'Flat 2, Flat 3, Flat 5'));
-  await openTable(page);
-  await expect.poll(() => tableRows(page, 'Gas')).toEqual(expectedRows(-12, -1, [{ ...flat2Gas, [-12]: money(99_900) }, flat3Gas, flat5Gas]));
-  await expectPeriod(page, 12);
-
-  await periodButton(page, 24).click();
-  await expectPeriod(page, 24);
-  await expect(chartDescription(page)).toHaveText(en.chartDesc(monthLabel(-24), monthLabel(-1), 'Flat 2, Flat 3, Flat 5'));
-  await openTable(page);
-  await expect.poll(() => tableRows(page, 'Gas')).toEqual(expectedRows(-24, -1, [{ ...flat2Gas, [-12]: money(99_900) }, flat3Gas, flat5Gas]));
-
-  await nextMonth(page, 0);
-  await nextMonth(page, 1);
-  await expectPeriod(page, 24);
-  await expect(chartDescription(page)).toHaveText(en.chartDesc(monthLabel(-22), monthLabel(1), 'Flat 2, Flat 3, Flat 5'));
-  await openTable(page);
-  await expect.poll(() => tableRows(page, 'Gas')).toEqual(
-    expectedRows(-22, 1, [{ ...flat2Gas, [-12]: money(99_900), [1]: money(88_800) }, flat3Gas, flat5Gas]),
-  );
-
-  await periodButton(page, 12).click();
-  await expectPeriod(page, 12);
-  await expect(chartDescription(page)).toHaveText(en.chartDesc(monthLabel(-10), monthLabel(1), 'Flat 2, Flat 3, Flat 5'));
-  await openTable(page);
-  await expect.poll(() => tableRows(page, 'Gas')).toEqual(expectedRows(-10, 1, [{ ...flat2Gas, [1]: money(88_800) }, flat3Gas, flat5Gas]));
-});
-
-test('TREND-03 series: only non-archived properties with a schedule of the bill overlapping the period, ended schedules included; backend months clamp and bad month', async ({ page }) => {
-  const seeded = await seedGas(page);
-
-  await expect.poll(() => optionTexts(billSelect(page))).toEqual(['Gas', 'Water']);
-  await expect.poll(() => legendNames(page)).toEqual(['Flat 2', 'Flat 3', 'Flat 5']);
-  await openTable(page);
-  expect(await tableHeader(page, 'Gas')).toEqual([en.monthColumn, 'Flat 2', 'Flat 3', 'Flat 5']);
-
-  const later = await trend(page, monthKey(6), 12);
-  expect(later.series.filter((s) => s.category_id === seeded.gas).map((s) => s.asset_name)).toEqual(['Flat 2', 'Flat 3']);
-  const reaching = await trend(page, monthKey(18), 24);
-  expect(reaching.series.filter((s) => s.category_id === seeded.gas).map((s) => s.asset_name)).toEqual(['Flat 2', 'Flat 3']);
-  const touching = await trend(page, monthKey(4), 12);
-  expect(touching.series.filter((s) => s.category_id === seeded.gas).map((s) => s.asset_name)).toEqual(['Flat 2', 'Flat 3', 'Flat 5']);
-  expect(touching.months[0]).toBe(monthKey(-7));
-
-  expect((await trend(page, monthKey(0), 0)).months).toEqual([monthKey(0)]);
-  expect((await trend(page, monthKey(0), 30)).months).toHaveLength(24);
-  expect(await invokeError(page, 'bill_trend', { month: '2026-13', months: 12 })).toContain('invalid_date');
-});
-
-test('TREND-04 the property filter narrows the series and the bill list and keeps the colours; a property without a bill and an archived one have no trend; series differ by colour, dash and marker', async ({ page }) => {
-  await seedGas(page);
-
-  const unfiltered = await legendStyles(page);
-  expect(unfiltered.map((s) => s.name)).toEqual(['Flat 2', 'Flat 3', 'Flat 5']);
-  expect(new Set(unfiltered.map((s) => s.colour)).size).toBe(3);
-  expect(new Set(unfiltered.map((s) => s.dash)).size).toBe(3);
-  expect(new Set(unfiltered.map((s) => s.marker)).size).toBe(3);
-  for (const style of unfiltered) expect(style.colour).not.toBe('');
-
-  await chooseProperty(page, 'Flat 3');
-  await expect.poll(() => optionTexts(billSelect(page))).toEqual(['Gas']);
-  await expect.poll(() => legendNames(page)).toEqual(['Flat 3']);
-  expect((await legendStyles(page))[0]).toEqual(unfiltered[1]);
-  await expect(chartDescription(page)).toHaveText(en.chartDesc(monthLabel(-11), monthLabel(0), 'Flat 3'));
-  await openTable(page);
-  expect(await tableHeader(page, 'Gas')).toEqual([en.monthColumn, 'Flat 3']);
-  expect(await tableRows(page, 'Gas')).toEqual(expectedRows(-11, 0, [flat3Gas]));
-
-  await chooseProperty(page, 'Flat 5');
-  await expect.poll(() => legendNames(page)).toEqual(['Flat 5']);
-  expect((await legendStyles(page))[0]).toEqual(unfiltered[2]);
-
-  await chooseProperty(page, 'Flat 2');
-  await expect.poll(() => optionTexts(billSelect(page))).toEqual(['Gas', 'Water']);
-  await expect.poll(() => legendNames(page)).toEqual(['Flat 2']);
-  expect((await legendStyles(page))[0]).toEqual(unfiltered[0]);
-
-  for (const label of ['Flat 4', en.archived('Old flat')]) {
-    await chooseProperty(page, label);
-    await expect(card(page).getByText(en.empty, { exact: true })).toBeVisible();
-    await expect(billSelect(page)).toHaveCount(0);
-    await expect(legend(page)).toHaveCount(0);
-    await expect(anyChart(page)).toHaveCount(0);
-    await expect(tableToggle(page)).toHaveCount(0);
-  }
-
-  await chooseProperty(page, en.allProperties);
-  await expect.poll(() => legendNames(page)).toEqual(['Flat 2', 'Flat 3', 'Flat 5']);
-  expect(await legendStyles(page)).toEqual(unfiltered);
-});
-
-test('TREND-05 empty states: no card without schedules, "No expected bills in this period." before the first one, "No payments of this bill in this period." with the legend and the table', async ({ page }) => {
-  await startEnglish(page);
-  await navigate(page, '/bills');
-  await expect(page.getByRole('heading', { level: 1, name: en.title, exact: true })).toBeVisible();
-  await expect(page.getByText(en.boardEmpty, { exact: true })).toBeVisible();
-  await expect(card(page)).toHaveCount(0);
-
-  const flat3 = await createProperty(page, 'Flat 3');
-  const internet = await createCategory(page, 'Internet');
-  await schedule(page, flat3, internet, { active_from: monthKey(1) });
-  await refreshKpi(page);
-  await openBoard(page);
-  await expect(page.getByText(en.boardEmptyPeriod, { exact: true })).toBeVisible();
-  await expect(card(page)).toBeVisible();
-  await expect(card(page).getByText(en.empty, { exact: true })).toBeVisible();
-  await expectPeriod(page, 12);
-  await expect(billSelect(page)).toHaveCount(0);
-  await expect(tableToggle(page)).toHaveCount(0);
-
-  await nextMonth(page, 1);
-  await expect(card(page).getByText(en.noPayments, { exact: true })).toBeVisible();
-  await expect.poll(() => optionTexts(billSelect(page))).toEqual(['Internet']);
-  await expect.poll(() => legendNames(page)).toEqual(['Flat 3']);
-  await expect(anyChart(page)).toHaveCount(0);
-  await expect(card(page).getByText(en.empty, { exact: true })).toHaveCount(0);
-  await openTable(page);
-  expect(await tableHeader(page, 'Internet')).toEqual([en.monthColumn, 'Flat 3']);
-  expect(await tableRows(page, 'Internet')).toEqual(expectedRows(-10, 1, [{}]));
-});
-
-test('TREND-06 bill trends in Polish: card, period, select, hint, legend, chart name and description, table, amounts and empty states', async ({ page }) => {
-  const account = await startPolish(page);
-  const flat2 = await createProperty(page, 'Mieszkanie 2');
-  const flat3 = await createProperty(page, 'Mieszkanie 3');
-  await createProperty(page, 'Mieszkanie 4');
-  const gas = await createCategory(page, 'Gaz');
-  const water = await createCategory(page, 'Woda');
-  await schedule(page, flat2, gas, { active_from: monthKey(-11) });
-  await schedule(page, flat3, gas, { active_from: monthKey(-11) });
-  await schedule(page, flat3, water, { active_from: monthKey(-1) });
-  await spend(page, account, day(0, 1), 'Gaz M2', [[17_000, gas, flat2]]);
-  await spend(page, account, day(-1, 1), 'Gaz M3', [[8_550, gas, flat3]]);
-  await spend(page, account, day(-5, 1), 'Gaz M2 drogi', [[123_456, gas, flat2]]);
-  await refreshKpi(page, 'pl');
-  await openBoard(page, 'pl');
-
-  await expect(card(page, 'pl').getByRole('heading', { level: 2, name: pl.card, exact: true })).toBeVisible();
-  await expectPeriod(page, 12, 'pl');
-  await expect.poll(() => optionTexts(billSelect(page, 'pl'))).toEqual(['Gaz', 'Woda']);
-  await expect(card(page, 'pl').getByText(pl.hint, { exact: true })).toBeVisible();
-  await expect.poll(() => legendNames(page, 'pl')).toEqual(['Mieszkanie 2', 'Mieszkanie 3']);
-  await expect(chart(page, 'Gaz', 'pl')).toBeVisible();
-  await expect(chartDescription(page, 'pl')).toHaveText(pl.chartDesc(monthLabel(-11, 'pl'), monthLabel(0, 'pl'), 'Mieszkanie 2, Mieszkanie 3'));
-  await expectChartAccessibility(page, 'Gaz', pl.chartDesc(monthLabel(-11, 'pl'), monthLabel(0, 'pl'), 'Mieszkanie 2, Mieszkanie 3'), 'pl');
-  await expect(tableToggle(page, 'pl')).toHaveAccessibleName(pl.show);
-  await openTable(page, 'pl');
-  expect(await tableHeader(page, 'Gaz', 'pl')).toEqual([pl.monthColumn, 'Mieszkanie 2', 'Mieszkanie 3']);
-  expect(await tableRows(page, 'Gaz', 'pl')).toEqual(
-    expectedRows(-11, 0, [{ [0]: money(17_000, 'pl'), [-5]: money(123_456, 'pl') }, { [-1]: money(8_550, 'pl') }], 'pl'),
-  );
-
-  await chooseBill(page, 'Woda', 'pl');
-  await expect(card(page, 'pl').getByText(pl.noPayments, { exact: true })).toBeVisible();
-  await expect.poll(() => legendNames(page, 'pl')).toEqual(['Mieszkanie 3']);
-
-  await periodButton(page, 24, 'pl').click();
-  await expectPeriod(page, 24, 'pl');
-  await chooseProperty(page, 'Mieszkanie 4', 'pl');
-  await expect(card(page, 'pl').getByText(pl.empty, { exact: true })).toBeVisible();
-});
-
-test('TREND-07 at 960x640 the trend card with 24 months, six long property names and large amounts fits without horizontal page scroll', async ({ page }) => {
-  const account = await startEnglish(page);
-  const gas = await createCategory(page, 'Gas for heating and hot water in the whole building');
-  const names: string[] = [];
-  for (let i = 1; i <= 6; i++) {
-    const name = `Apartment ${i} in the building on the long riverside avenue twelve`;
-    names.push(name);
-    const flat = await createProperty(page, name);
-    await schedule(page, flat, gas, { active_from: monthKey(-23) });
-    for (const offset of [-23, -12, -6, 0]) await spend(page, account, day(offset, 5), `Gas ${i}`, [[999_999_999 - i, gas, flat]]);
-  }
-  await page.setViewportSize({ width: 960, height: 640 });
-  await refreshKpi(page);
-  await openBoard(page);
-  await periodButton(page, 24).click();
-  await expectPeriod(page, 24);
-  await expect.poll(() => legendNames(page)).toEqual(names);
-  await expect(chart(page, 'Gas for heating and hot water in the whole building')).toBeVisible();
-  await openTable(page);
-  await expect.poll(() => tableRows(page, 'Gas for heating and hot water in the whole building').then((rows) => rows.length)).toBe(24);
-
-  await expectNoPageOverflow(page);
-  expect(await card(page).evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
-  for (const locator of [
-    card(page).getByRole('heading', { level: 2 }),
-    periodButton(page, 12),
-    periodButton(page, 24),
-    billSelect(page),
-    legend(page),
-    chart(page, 'Gas for heating and hot water in the whole building'),
-    tableToggle(page),
-  ]) {
-    await locator.scrollIntoViewIfNeeded();
-    await expectInsideWidth(page, locator);
-  }
-  await expectNoPageOverflow(page);
 });

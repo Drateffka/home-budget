@@ -1,19 +1,94 @@
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { goTo, openProfileAfterRestart, startApp } from './helpers';
+import type { App } from './fixtures';
+import { goTo, lastProfile, openProfileAfterRestart, startApp, startWithAccount } from './helpers';
 
-const version = JSON.parse(readFileSync('package.json', 'utf-8')).version;
+const appVersion: string = JSON.parse(readFileSync('package.json', 'utf-8')).version;
 
-test('GEN-01 first start shows the welcome screen', async ({ page }) => {
-  await expect(page.getByRole('radio', { name: 'Polski' })).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'English' })).toBeVisible();
-});
+function helpButton(page: Page) {
+  return page.getByRole('navigation').getByRole('button', { name: 'Help', exact: true });
+}
 
-test('GEN-02 English start seeds English categories and lands on Accounts without the account form (TST-024)', async ({ page }) => {
+function helpDialog(page: Page) {
+  return page.getByRole('dialog', { name: 'Help', exact: true });
+}
+
+function newsDot(page: Page) {
+  return helpButton(page).locator('.dot');
+}
+
+function newsTab(page: Page) {
+  return page.getByRole('tab', { name: "What's new", exact: true });
+}
+
+async function openHelp(page: Page) {
+  await helpButton(page).click();
+  await expect(helpDialog(page)).toBeVisible();
+}
+
+async function expectNoNews(page: Page) {
+  await expect(helpButton(page)).toBeVisible();
+  await expect(newsDot(page)).toHaveCount(0);
+  await expect(helpButton(page)).toHaveAccessibleDescription('');
+}
+
+interface HistoryEntry {
+  title: string;
+  bullets: string[];
+  otherTitles: string[];
+}
+
+function historyEntry(file: string, version: string): HistoryEntry {
+  const lines = readFileSync(file, 'utf-8').replace(/\r/g, '').split('\n');
+  const isRule = (line: string | undefined) => line !== undefined && /^-{3,}\s*$/.test(line);
+  const versionPattern = new RegExp(`(^|\\s)${version.replace(/\./g, '\\.')}(\\s|$)`);
+  const headers = lines.map((_, i) => (isRule(lines[i + 1]) ? i : -1)).filter((i) => i >= 0);
+  const start = headers.find((i) => versionPattern.test(lines[i]));
+  if (start === undefined) throw new Error(`${file} has no entry for version ${version}`);
+  const end = headers.find((i) => i > start) ?? lines.length;
+  const body = lines.slice(start + 2, end);
+  return {
+    title: lines[start].trim(),
+    bullets: body.filter((line) => /^- /.test(line)).map((line) => line.slice(2).trim()),
+    otherTitles: headers.filter((i) => i !== start).map((i) => lines[i].trim()),
+  };
+}
+
+function profileDatabase(app: App) {
+  return app.file('profiles', lastProfile(app).id, 'budget.db');
+}
+
+function readHelpSeen(app: App) {
+  const db = new DatabaseSync(profileDatabase(app));
+  try {
+    const row = db.prepare("SELECT value FROM settings WHERE key = 'help_seen_version'").get() as { value: string } | undefined;
+    return row?.value;
+  } finally {
+    db.close();
+  }
+}
+
+function removeHelpSeen(app: App) {
+  const db = new DatabaseSync(profileDatabase(app));
+  try {
+    db.prepare("DELETE FROM settings WHERE key = 'help_seen_version'").run();
+  } finally {
+    db.close();
+  }
+}
+
+test('GEN-02 English start seeds English categories, shows the version and the sidebar without modules, and lands on Accounts', async ({ page }) => {
   await startApp(page);
   await expect(page).toHaveURL(/\/accounts\/?$/);
-  await expect(page.getByRole('form', { name: 'New account' })).toHaveCount(0);
   await expect(page.getByText('You have no accounts yet.')).toBeVisible();
+  const nav = page.getByRole('navigation');
+  await expect(nav.getByText(`version ${appVersion}`)).toBeVisible();
+  for (const name of ['Dashboard', 'Month', 'Budget', 'Accounts & rates', 'Import', 'Settings']) {
+    await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+  }
+  await expect(nav.getByRole('link')).toHaveCount(6);
   await goTo(page, 'Settings');
   for (const name of ['Housing', 'Bills', 'Food', 'Other']) await expect(page.locator('.cat .name', { hasText: new RegExp(`^${name}$`) })).toBeVisible();
   await page.getByRole('tab', { name: 'Income' }).click();
@@ -26,23 +101,39 @@ test('GEN-03 Polish start seeds Polish categories', async ({ page }) => {
   await expect(page.locator('.cat .name', { hasText: /^Jedzenie$/ })).toBeVisible();
 });
 
-test('GEN-05 language survives a restart', async ({ app }) => {
-  await startApp(app.page);
-  await app.restart();
+test("HELP-01 What's new shows the current version on demand; after an upgrade the news dot shows until it is opened", async ({ app }) => {
+  let page = app.page;
+  await startWithAccount(page);
+  await expect(helpDialog(page)).toHaveCount(0);
+  await expectNoNews(page);
+  await openHelp(page);
+  await expect(helpDialog(page)).toHaveAttribute('aria-modal', 'true');
+  await expect(newsTab(page)).toHaveAttribute('aria-selected', 'true');
+  await expect(newsTab(page)).toBeFocused();
+  const entry = historyEntry('docs/version-history-en.txt', appVersion);
+  expect(entry.title).toContain(appVersion);
+  const panel = helpDialog(page).getByRole('tabpanel', { name: "What's new" });
+  await expect(panel.getByRole('heading', { name: entry.title, exact: true })).toBeVisible();
+  await expect(panel.locator(':scope > ul > li')).toHaveCount(entry.bullets.length);
+  await expect(panel.locator(':scope > ul > li').first()).toContainText(entry.bullets[0]);
+  for (const other of entry.otherTitles) await expect(panel.getByText(other, { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(helpDialog(page)).toHaveCount(0);
+
+  await app.close();
+  expect(readHelpSeen(app)).toBe(appVersion);
+  removeHelpSeen(app);
+  await app.launch();
   await openProfileAfterRestart(app);
-  await expect(app.page.getByRole('navigation').getByRole('link', { name: 'Settings' })).toBeVisible();
-});
-
-test('GEN-07 version under the logo matches package.json', async ({ page }) => {
-  await startApp(page);
-  await expect(page.getByRole('navigation').getByText(`version ${version}`)).toBeVisible();
-});
-
-test('GEN-08 sidebar without modules', async ({ page }) => {
-  await startApp(page);
-  const nav = page.getByRole('navigation');
-  for (const name of ['Dashboard', 'Month', 'Budget', 'Accounts & rates', 'Import', 'Settings']) {
-    await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
-  }
-  await expect(nav.getByRole('link')).toHaveCount(6);
+  page = app.page;
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(newsDot(page)).toBeVisible();
+  await expect(helpButton(page)).toHaveAccessibleDescription('New in this version');
+  await openHelp(page);
+  await expect(newsTab(page)).toHaveAttribute('aria-selected', 'true');
+  await expect(newsDot(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expectNoNews(page);
+  await app.close();
+  expect(readHelpSeen(app)).toBe(appVersion);
 });
