@@ -60,3 +60,7 @@ ADR-0010 left the scope of liabilities in v1 open.
 - Loans as plain accounts with no direction: cannot tell receivables from payables, and net worth is wrong for money owed. Rejected.
 - A full amortisation schedule for leasing (principal and interest split): more precise but needs splits on every instalment. Users only care about cost and remaining obligation. Rejected for v1.
 - Generic liability accounts for everything (bank credit included): not needed now. Can be added later on top of the same account type.
+
+## Amendments (2026-11-29)
+
+- **Writing off a borrowed loan is income.** "Write off" on a `lent` loan stays an expense in category "Loan write-off". On a `borrowed` loan (the lender forgives part or all of the debt) it is an income in category "Umorzenie pożyczki" / "Loan forgiven": the loan balance moves towards 0 and the result of the month rises.

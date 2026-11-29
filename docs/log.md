@@ -474,6 +474,8 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-074: Nieruchomość można teraz sprzedać albo przekazać (np. darowizna) zamiast archiwizować. Przy sprzedaży podajesz datę, cenę i konto: pieniądze trafiają na konto, ale nie liczą się do przychodów ani wyniku. Od tej daty nieruchomość nie liczy się do majątku netto, a jej historia zostaje w grupie „Sprzedane i przekazane”. Sprzedaż i przekazanie można cofnąć. Dotychczas zarchiwizowane nieruchomości są pokazane jako przekazane.
   - TST-025: Poprawka: cykliczna transakcja z datą startu w przeszłości dodaje od razu wszystkie wystąpienia do dziś (albo pokazuje je do potwierdzenia) i mówi o tym komunikatem.
   - TST-026: Poprawka: wszystkie potwierdzenia (usuwanie, archiwizacja, nadpisanie planu, przywrócenie kopii, scalanie i inne) są teraz oknem aplikacji zamiast systemowego okna przeglądarki.
+  - TST-027: Poprawka: podział transakcji na pozycje można cofnąć (przycisk przy pozycji działa także przy dwóch pozycjach).
+  - TST-029: Poprawka: rachunek zapłacony po terminie, ale w swoim miesiącu, ma stan „Zapłacone po terminie” zamiast „Brak”.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -496,6 +498,8 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-074: A property can now be sold or handed over (e.g. as a gift) instead of archived. A sale asks for the date, the price and the account: the money goes to the account but does not count as income or towards the result. From that date the property no longer counts towards net worth, and its history stays in the "Sold and handed over" group. A sale or hand-over can be undone. Properties archived before are shown as handed over.
   - TST-025: Fix: a recurring transaction with a past start date adds every occurrence up to today at once (or lists them for confirmation) and says so in a message.
   - TST-026: Fix: every confirmation (delete, archive, overwrite the plan, restore a backup, merge and others) is now an in-app dialog instead of the browser's native box.
+  - TST-027: Fix: a split can be removed again (the line remove button also works with two lines).
+  - TST-029: Fix: a bill paid after the due date but within its month shows "Paid late" instead of "Missing".
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -689,3 +693,58 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - TST-025 -> Done, fixed in 0.1.0.
 - Coordinator defaults for TST-026: focus starts on the confirm button for every dialog (Enter confirms, like the native box); destructive actions use the existing red-text danger button; a scrim click cancels; only the topmost dialog shows docked toasts.
 - E2E for TST-026: CONF-01..13 (new e2e/confirm.spec.ts and a fixture guard that fails any test opening a native dialog); every spec one at a time 312/312.
+
+## 2026-11-29 (TST-027)
+
+- **Cause:** in Quick add's split mode the "Usuń pozycję N" / "Remove line N" buttons were disabled while two lines were left, so the visible X could not undo a split; the only way back was the small "Jedna kategoria" / "Single category" link in the category heading.
+- **Fix:** the remove buttons are always enabled. Removing one of the last two lines leaves split mode with the remaining line's category, property and "Increases property value" tick (same rule as the link, which uses line 1); the amount stays the total. Works for new transactions and for edits of saved splits (saved as one line). Focus after removal: the category select of the line now in that place (or the last line); after leaving split mode, the amount field, so Enter / Ctrl+Enter save (changed after E2E SPL-15/16: on the link, Enter re-split and Ctrl+Enter did nothing). The link text is kept so existing tests and habits are unaffected.
+
+## 2026-11-29 (analyst: old Excel file, BBB-061 and BBB-062)
+
+- **Template layout analysed.** The detailed analysis stays local.
+- **Proposals decided by the owner:**
+  - P1 (percentage of income to a goal): rejected.
+  - P2: a credit card account type is added (BBB-088), without a "repay card" action.
+  - P4: rules suggested from the profile's history (part of BBB-061).
+- **Excel import decisions** ([ADR-0021](decisions/ADR-0021-temporary-excel-importer.md)):
+  - one Excel file = one new profile; the import never writes into an existing profile;
+  - the importer is general for the template layout and copies the data as it is; irregular bookings are not converted (the user fixes them by hand);
+  - at the end a plain-text report lists what was not imported, warnings and what to check (no separate module);
+  - rates: NBP rate of the transaction date;
+  - all accounts and categories are imported, none archived or skipped;
+  - no fixture from the real file in the repository;
+  - the feature is temporary and will be retired after the owner's and the client's migration (Ideas in the backlog).
+- **Requirements** for BBB-061 and BBB-062 written in [spec/features.md](spec/features.md) ("Import rules (BBB-061)", "Excel import (BBB-062, temporary)"); BBB-062 resized to L.
+
+## 2026-11-29 (TST-029)
+
+- **Cause:** a period window ran from the day after the previous deadline to this period's deadline (due date + grace days), so a bill due on the 10th with 7 grace days and paid on the 29th of the same month counted for the next month and its own month stayed "Brakuje" / "Missing".
+- **New window rule (coordinator decision):** window end of a period = the later of the last day of its due month and its deadline (clamped due date + grace days); window start = the day after the previous period's window end (the previous period computed virtually before `active_from`, as before). The BBB-040 grace-in-next-month case still holds (due 28th, 7 grace days: October = 6 Oct..4 Nov, November = 5 Nov..5 Dec). For 2-month, quarterly and yearly bills the window covers the cycle months since the previous due month. The 12-month average reference and the recurring payment offer use the new window; the trend (calendar months) is unaffected.
+- **Paid late:** a period whose earliest matching payment is after the deadline but inside the window gets the status `late`, "Zapłacone po terminie" / "Paid late" (short "późno" / "late", check mark with an outline). Order: skipped, unusual, late, paid, missing, pending. Decision: late counts as paid, so it is not in the sidebar badge, the dashboard card or the "missing" filter, and the board summary counts it under "paid"; no "Not applicable" button for it.
+- Board cells: `deadline` is now always due date + grace days (it was the window end), plus new `window_start` and `window_end`.
+- Side effect to note: a payment made early, before the due month starts (e.g. November's bill paid on 25 Oct with due day 10), now counts for the earlier period (October, as paid late) instead of the next one.
+
+## 2026-11-29 (tester: retest of TST-026)
+
+- TST-026 at c5806eb, debug exe of 13:31 (newer than the changed sources, unchanged during the run). `npm run check` 0/0, no Rust change. No `confirm()`, `alert()` or `prompt()` left in `src/`.
+- E2E, one spec per command: confirm 11, transactions 22, undo 9, data 15, toasts 4, recurring 13, recurring-bills 11, properties 29, property-disposal 13, property-month 15, bill-schedules 15, capex-value 13, smoke 6: 176/176. The first background run was stopped for low memory after `npm run check`; rerun in smaller foreground batches.
+- Owner rule (2026-11-29): after a low-memory kill, rerun only the specs that did not finish or failed.
+- TST-026 -> Done, fixed in 0.1.0.
+
+## 2026-11-29 (owner: E2E scope and batches)
+
+- **E2E audit:** a read-only review by the tester proposed cutting the suite from 314 to about 85 tests in about 13 files (full run about 20 min instead of 60): drop per-language and per-feature 960x640 variants, repeated Esc/Cancel/scrim tests, restart checks and UI tests of logic covered by Rust unit tests (bills windows, capex, disposal validation, migrations, backups), merge tests with the same setup, merge bill-schedules/bills-board/bill-trends/recurring-bills into one bills spec, property-month/detail/filter into one, photo into profiles, confirm and toasts into undo, help into smoke. Tester's changes accepted by the owner: keep the whole layout spec, and replace the Polish-string E2E with a key comparison of pl.json and en.json in `npm run check`. Ticket BBB-089, after TST-027.
+- **No permanent E2E per bug (owner):** tests written only for a bug fix (TST) are removed after the fix is accepted, including the ones for the bugs already done; a temporary test while fixing is fine.
+- **Batches (owner):** E2E never runs after a single small bug. Similar bugs and features are grouped into a batch; per ticket only `npm run check` and `cargo test`; the related specs run once after the batch and the tester retests the batch as one. Recorded in `docs/process/agents.md` and the project instructions.
+- **Excel analysis:** the detailed analysis stays local and is not committed.
+
+## 2026-11-29 (BBB-086 ADR draft)
+
+- Design note for property cost categories written as [ADR-0022](decisions/ADR-0022-property-cost-categories.md) (Proposed): `categories.scope` (`general` / `property` / `property_group`) instead of a new table, list switching in Quick add and splits, one "Properties" budget line, bill schedules on property categories only, migration 0006 with a backup, an all-or-nothing remap and a visible report. Open questions for the owner are listed in the ADR; no code yet.
+
+## 2026-11-29 (BBB-086 ADR accepted)
+
+- [ADR-0022](decisions/ADR-0022-property-cost-categories.md) accepted. Owner answers, all as recommended: one plan for the "Properties" budget row; one "Properties" item on the dashboard (categories only with the property filter); Equipment and Repairs capital by default; rent received stays general income; own-use property bills use property categories too, and the general defaults "Mieszkanie" / "Rachunki" stay in new profiles; the category is cleared when the property changes.
+- Migration 0006 simplified (tester: no released version has properties or bills in use): backup before migrating, seed the group row and the 10 defaults; dev-build property lines, templates, rules and bill schedules move to the same-named default or a new property category, else the migration aborts with a visible error naming the backup. No conversion in place, plan summing or report dialog.
+- E2E for batch 1 (TST-027, TST-029), one build: transactions 28/28 (after the focus fix: leaving split mode now focuses the amount field), asset-field 14/14, capex-value 14/14, confirm 11/11, bills-board 16/16, recurring-bills 11/11, bill-schedules 15/15, property-detail 17/17, layout 8/8. The SPL-11..16, PASSET-15, CAPX-15, BOARD-16/17 tests are TST-only and get removed after acceptance (owner rule).
+- Privacy: a family detail in the analyst's ADR-0015 amendment was removed before committing (public repo).

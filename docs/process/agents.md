@@ -1,6 +1,6 @@
 # Agent roles and workflow
 
-- **Last change:** 2026-11-28
+- **Last change:** 2026-11-29
 - **Applies to:** all AI agents working on this repository. Read together with the project `CLAUDE.md` and `docs/backlog.md`.
 
 ## Roles
@@ -21,8 +21,9 @@
    - derives test cases from the documentation first: acceptance criteria, specified behaviour, edge cases named in the spec;
    - reads the code only second, and only to find selectors, wire the test, or understand a failure. The code must not decide what is "correct";
    - follows the conventions and tooling the tester set up in `docs/testing/` (test plan, Playwright setup in `e2e/`);
-   - reports any mismatch between documentation and behaviour as a finding instead of adjusting the test to the code.
-4. **Run and fix.** Scope of the run (owner's standing rule, 2026-11-28): in a fix round or for a single ticket, run only the end-to-end specs or tests related to the change, plus `npm run check` and `cargo test`; run the full end-to-end suite only at the end of a phase. Only one session builds or runs end-to-end tests at a time. The "E2E done" handover to the tester lists the tests that were run. If an end-to-end test fails, the mother process decides whether the cause is a code bug (back to a developer) or a documentation gap (fix the docs, confirm with the owner when the behaviour itself is in question).
+   - reports any mismatch between documentation and behaviour as a finding instead of adjusting the test to the code;
+   - keeps the suite small (owner's rule, 2026-11-29): end-to-end tests cover important user flows and money or data correctness, not every small detail. Logic already covered by a Rust unit test is not repeated through the UI. A bug fix (`TST-NNN`) gets no permanent end-to-end test of its own: a temporary test may help while fixing, but it is removed once the tester accepts the fix (the Rust unit test, if any, stays).
+4. **Run and fix.** Work in batches (owner's rule, 2026-11-29): the mother process groups similar bugs and features (same screen or area) into a batch. During a batch each ticket is checked with `npm run check` and `cargo test` only; the related end-to-end specs run once, after the whole batch, and the tester retests the batch as one. Never run end-to-end tests after a single small bug. Scope of the run (owner's standing rule, 2026-11-28): run only the end-to-end specs related to the batch, plus `npm run check` and `cargo test`; run the full end-to-end suite only at the end of a phase. After a low-memory kill, wait and rerun only the specs that failed or did not finish. Only one session builds or runs end-to-end tests at a time. The "E2E done" handover to the tester lists the tests that were run. If an end-to-end test fails, the mother process decides whether the cause is a code bug (back to a developer) or a documentation gap (fix the docs, confirm with the owner when the behaviour itself is in question).
 5. **Commit.** The mother process commits per ticket, staging explicit paths (never `git add -A`). Commit messages follow `feat(BBB-NNN): ...` or `fix(TST-NNN): ...`. It sets the ticket to "In test" and regenerates the board with `python -I scripts/backlog_board.py`.
 6. **Accept.** After the owner's manual test, the ticket becomes "Done". Bugs found get new `TST` keys.
 

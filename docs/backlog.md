@@ -119,6 +119,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-084 | Purchase price as the first valuation | S | Owner manual test 2026-11-29. When a property has a purchase price (and date), its value is filled from it automatically as the first valuation on the purchase date, without "Add valuation"; later valuations work as now. Editing the purchase price or date updates that first valuation | To do |
 | BBB-085 | Property types | M | Owner manual test 2026-11-29. "Kind" with the single option "Property" is replaced by a property type: apartment, house, semi-detached house, plot by default ("mieszkanie / dom / bliźniak / działka"), editable (add, rename, remove unused) in Settings (finance part) and in the Properties module. Existing properties get a sensible default | To do |
 | BBB-086 | Property cost categories | L | Owner manual test 2026-11-29 and decision of the same day. Property costs use their own category list, editable in the Properties module and in Settings: by default rent/service charge ("czynsz"), heating, electricity, gas, water, internet, equipment, repairs, insurance, tax; the list can mark a category as capital expense (BBB-037). Bill schedules use only this list. In Quick add and split lines, choosing a property switches the category list to the property categories. These costs still count as expenses (expenses, result, savings rate, KPI); the budget shows them as one "Nieruchomości" / "Properties" line. The rule "a category used by a bill cannot be deleted" moves to this list. Design note (ADR) with the data model and the migration of existing property transactions and bill schedules before coding | To do |
+| BBB-089 | Slim down the E2E suite | M | Owner decision 2026-11-29. The suite (314 tests, about 60 min) is cut to the important flows and money/data correctness, following the tester's audit (about 85 tests in about 13 files, recorded in docs/log.md): drop per-language and per-feature 960x640 variants, repeated dialog mechanics, restart checks and UI tests of logic covered by Rust unit tests; merge tests with the same setup. Exceptions: keep the whole layout spec (960x640). Remove every test written only for an accepted bug fix (TST); its Rust unit test stays. Add a fast script that compares the keys of pl.json and en.json (no E2E) and run it in npm run check. test-plan.md updated to match; full run green | To do |
 
 ## Phase 5: Bills control, v0.2.0
 
@@ -145,7 +146,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
 | BBB-048 | Loans view | M | Open loans in both directions with counterparty, remaining amount, last repayment, due date; settled loans archive themselves | To do |
-| BBB-049 | Loan actions | S | "Repayment" shortcut (transfer pre-filled), interest as income/expense, "Write off" turns the rest into an expense | To do |
+| BBB-049 | Loan actions | S | "Repayment" shortcut (transfer pre-filled), interest as income/expense, "Write off" turns the rest into an expense on a lent loan and into income ("Umorzenie pożyczki") on a borrowed loan (ADR-0015 amendment 2026-11-29) | To do |
 | BBB-050 | Leasing contracts | M | Contract on a vehicle (instalment, count, start, buyout); instalments as a recurring expense; remaining obligation on the vehicle page and in net worth | To do |
 | BBB-051 | Net worth panel | M | Accounts + assets - liabilities, structure by type, history at month ends | To do |
 | BBB-052 | Net worth change breakdown | M | Monthly change split into result, capex and valuation changes (assets, FX, investments) | To do |
@@ -168,8 +169,9 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 |---|---|---|---|---|
 | BBB-059 | Bank CSV formats analysis | S | The owner's sample files analysed; one import profile per bank documented | To do |
 | BBB-060 | CSV import wizard | L | File, column mapping (saved profile), preview, duplicates detection, import as a batch that can be undone | To do |
-| BBB-061 | Import rules | M | Auto-category (and property/vehicle) by description; offered after a manual choice; managed in Settings | To do |
-| BBB-062 | Import of the old Excel file | M | The owner's real anonymised Excel imports accounts, categories, transactions and plans | To do |
+| BBB-088 | Credit card account type | S | Owner decision 2026-11-29: account type "Karta kredytowa" / "Credit card" (`credit_card`) in the account form, onboarding and Accounts (own group); works like a current account, no "repay card" action (spec: Accounts) | To do |
+| BBB-061 | Import rules | M | "Description contains X" (optional account) -> category, asset, tags; case- and diacritic-insensitive; applied in the CSV preview, offered after a manual change there; managed in Settings (finance part); "Suggest rules from history" proposes rules from the profile's transactions (spec: Import rules (BBB-061)) | To do |
+| BBB-062 | Import of the old Excel file (temporary) | L | Template-layout `.xlsx` imports into a new profile: all accounts (incl. BO), categories, transactions, transfers, plans; NBP rates by date; nothing converted or archived; plain-text report of skipped rows, warnings and a balance check; isolated code, retired after the owner's and the client's migration (ADR-0021, spec: Excel import (BBB-062, temporary)) | To do |
 
 ## Phase 10: Release, v1.0.0
 
@@ -210,10 +212,10 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-023 | A valuation can be dated in the future | 0.0.3 | 0.1.0 | Done |
 | TST-024 | Skipping the accounts step still opens the new account form | 0.0.3 | 0.1.0 | Done |
 | TST-025 | Recurring transaction with a past start date adds only the first occurrence | 0.0.3 | 0.1.0 | Done |
-| TST-026 | Confirmations use the browser's native dialog instead of an in-app one | 0.0.3 | | In test |
-| TST-027 | A split cannot be removed: its close button is disabled | 0.0.3 | | To do |
+| TST-026 | Confirmations use the browser's native dialog instead of an in-app one | 0.0.3 | 0.1.0 | Done |
+| TST-027 | A split cannot be removed: its close button is disabled | 0.0.3 | | In test |
 | TST-028 | Ctrl+Enter does nothing after a failed save until a mouse click | 0.0.3 | | To do |
-| TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | | To do |
+| TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | | In test |
 | TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | | To do |
 | TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | | To do |
 
@@ -397,6 +399,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** Quick add, an expense, "Split into lines".
 - **Expected:** the split can be removed again (back to a single category), keeping the amount.
 - **Actual:** the "X" that should remove the split is disabled; the split cannot be undone.
+- **Resolution:** the line remove buttons were disabled at two lines, and the only way back was the small "Jedna kategoria" / "Single category" link, which was easy to miss. The remove button is now always enabled; removing one of the last two lines returns to a single category with the remaining line's category, property and "Increases property value" tick, keeping the total amount, also when editing a saved split. After removal focus goes to the next line's category, or to "Podziel na pozycje" / "Split into lines" when back to one category (also after the "Single category" link, so Enter still saves). features.md and log updated.
 
 ### TST-028 (P2, BBB-012)
 
@@ -411,6 +414,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** a bill schedule with due day 10; add the matching payment dated the 29th of the same month.
 - **Expected:** the period shows as paid ("Ok"), possibly marked as paid late.
 - **Actual:** the period stays "Brak" (missing).
+- **Resolution:** the period window ended on the deadline (due date + grace days), so a payment after it moved to the next period. A window now ends on the last day of the due month or on the deadline when that is later, and starts the day after the previous window (also for 2-month, quarterly and yearly bills over their cycle months); due 28th with 7 grace days still counts a payment on the 3rd of the next month for its own period. A payment after the deadline but inside the window shows the new status "Zapłacone po terminie" / "Paid late" (short "późno" / "late", legend, tooltip and cell name), not counted in the badge or the dashboard card; an unusual amount still wins. The recurring payment offer follows the new window. Board cells add `window_start` / `window_end`; `deadline` is now the real deadline. Unit tests for the ticket case, BBB-040 grace, boundary days, month-end clamping, 2-month and quarterly bills, unusual over late and the recurring offer. Specs and log updated.
 
 ### TST-030 (P3, BBB-009, TST-020)
 
@@ -432,4 +436,5 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - Shared household budget across several people.
 - Attachments (receipt photos, invoices) on transactions.
 - Meter readings for utilities (open question 1).
+- Retire the old Excel importer (BBB-062, ADR-0021) once the owner and the client have migrated their files: remove its module, dialog, i18n keys, dependency and the stored report setting.
 - From the bills mockup, kept as tasks for later (owner, 2026-11-29: "na razie nie"): a bill warning on the properties list rows; a "not applicable" button in each row of the bills board; a side schedule editor on the board ("Oczekuj nowego rachunku").
