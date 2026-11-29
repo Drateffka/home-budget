@@ -257,7 +257,7 @@
   "tx.increases_value": "Zwiększa wartość nieruchomości",
   "tx.increases_value_hint": "Kwota doliczy się do wyceny od dnia transakcji.",
   "tx.line_increases_value": "Pozycja {n} zwiększa wartość nieruchomości",
-  "error.value_increase_not_allowed": "Wartość nieruchomości może zwiększyć tylko nakład inwestycyjny przypisany do nieruchomości na wynajem.",
+  "error.value_increase_not_allowed": "Wartość nieruchomości może zwiększyć tylko nakład inwestycyjny przypisany do nieruchomości.",
   "error.unknown_asset": "Nie znaleziono tej nieruchomości.",
   "error.asset_archived": "Ta nieruchomość została sprzedana lub przekazana. Wybierz inną albo cofnij sprzedaż lub przekazanie w Nieruchomościach.",
   "tx.remaining": "Do przypisania: {amount}",

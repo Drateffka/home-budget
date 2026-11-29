@@ -520,7 +520,7 @@
             <h2 id="property-capex-title">{t('property.capex_title')}</h2>
           </div>
           <p class="muted small hint">{t('property.capex_hint')}</p>
-          {#if rental}<p class="muted small hint">{t('property.capex_hint_increases')}</p>{/if}
+          <p class="muted small hint">{t('property.capex_hint_increases')}</p>
           {#if current.capex_lines.length === 0}
             <p class="muted empty-note">{t('property.capex_empty')}</p>
           {:else}

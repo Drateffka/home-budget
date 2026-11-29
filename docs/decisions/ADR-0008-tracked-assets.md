@@ -43,7 +43,7 @@ Earlier attempts used categories such as "Gas - flat X" or two-level categories.
 
 - **Asset tracking is optional.** A Settings toggle, off by default. With it off, no asset field appears anywhere. The asset field appears in quick add only after the first asset is created ([ADR-0014](ADR-0014-simple-by-default.md)).
 - **Assets have a role** (`assets.role`):
-  - `own_use`: a home you live in. Its bills are ordinary operating costs, shown as monthly cost of living per place, for comparison only; no yield, no capex.
+  - `own_use`: a home you live in. Its bills are ordinary operating costs, shown as monthly cost of living per place, for comparison only; no yield. Capital outlays are shown apart from the cost of living and, since TST-040 (owner, 2026-11-29), can be marked as increasing the value of the home, as for a rental.
   - `rental`: income, operating costs, capital outlays and yield.
   - `vehicle`: running costs per car.
   - Other kinds (precious metals, securities, other) default to `own_use` and are used mainly for net worth.

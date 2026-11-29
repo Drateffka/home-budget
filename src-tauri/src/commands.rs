@@ -1051,7 +1051,7 @@ pub(crate) fn ensure_value_increases_allowed(conn: &Connection, input: &Transact
         let asset_currency: Option<String> = conn
             .query_row(
                 "SELECT a.currency FROM assets a, categories c
-                 WHERE a.id = ?1 AND a.role = 'rental' AND c.id = ?2 AND c.kind = 'expense' AND c.expense_class = 'capital'",
+                 WHERE a.id = ?1 AND a.kind IN ('real_estate', 'other') AND a.role IN ('rental', 'own_use') AND c.id = ?2 AND c.kind = 'expense' AND c.expense_class = 'capital'",
                 params![line.asset_id, line.category_id],
                 |r| r.get(0),
             )
@@ -2412,7 +2412,7 @@ mod tests {
         let save = |conn: &mut Connection, lines| save_transaction(conn, None, &lines_expense("expense", "2026-02-10", lines));
         assert!(save(&mut conn, vec![(1000, repairs, Some(1), true)]).is_ok());
         assert_eq!(save(&mut conn, vec![(1000, power, Some(1), true)]).unwrap_err(), "value_increase_not_allowed");
-        assert_eq!(save(&mut conn, vec![(1000, repairs, Some(2), true)]).unwrap_err(), "value_increase_not_allowed");
+        assert!(save(&mut conn, vec![(1000, repairs, Some(2), true)]).is_ok());
         assert_eq!(save(&mut conn, vec![(1000, irregular, Some(1), true)]).unwrap_err(), "property_category_required");
     }
 

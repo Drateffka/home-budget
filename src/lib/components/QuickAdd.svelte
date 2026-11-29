@@ -106,7 +106,7 @@
     return (
       kind === 'expense' &&
       categories.some((c) => c.id === lineCategoryId && c.expense_class === 'capital') &&
-      assets.some((a) => a.id === lineAssetId && a.role === 'rental')
+      assets.some((a) => a.id === lineAssetId && ['real_estate', 'other'].includes(a.kind) && ['rental', 'own_use'].includes(a.role))
     );
   }
 

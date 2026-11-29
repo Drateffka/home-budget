@@ -257,7 +257,7 @@
   "tx.increases_value": "Increases property value",
   "tx.increases_value_hint": "The amount is added to the valuation from the transaction date.",
   "tx.line_increases_value": "Line {n} increases property value",
-  "error.value_increase_not_allowed": "Only a capital outlay assigned to a rental property can increase its value.",
+  "error.value_increase_not_allowed": "Only a capital outlay assigned to a property can increase its value.",
   "error.unknown_asset": "This property was not found.",
   "error.asset_archived": "This property was sold or handed over. Choose another one, or undo the sale or hand-over in Properties.",
   "tx.remaining": "Left to assign: {amount}",
