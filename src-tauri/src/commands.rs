@@ -821,7 +821,7 @@ fn read_transactions(conn: &Connection, month: Option<&str>, asset_id: Option<i6
     Ok(list)
 }
 
-fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Res<(String, Option<i64>)> {
+pub(crate) fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Res<(String, Option<i64>)> {
     if input.amount <= 0 {
         return Err("amount_positive".into());
     }
@@ -952,7 +952,7 @@ fn ensure_assets_assignable(conn: &Connection, id: Option<i64>, input: &Transact
     Ok(())
 }
 
-fn ensure_value_increases_allowed(conn: &Connection, input: &TransactionInput) -> Res<()> {
+pub(crate) fn ensure_value_increases_allowed(conn: &Connection, input: &TransactionInput) -> Res<()> {
     if input.kind == "transfer" {
         return Ok(());
     }

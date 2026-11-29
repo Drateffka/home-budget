@@ -133,6 +133,7 @@ pub fn run() {
             recurring::skip_recurring,
             recurring::create_recurring,
             recurring::update_recurring,
+            recurring::update_recurring_rule,
             recurring::catch_up_recurring,
             recurring::delete_recurring,
             maintenance::backup_now,

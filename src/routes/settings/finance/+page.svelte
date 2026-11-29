@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { api, type Category, type RecurringRule } from '$lib/api';
-  import { app, refresh, toastDeleted } from '$lib/app.svelte';
+  import { app, openRuleEdit, refresh, toastDeleted } from '$lib/app.svelte';
   import { billNames, money, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -52,12 +52,31 @@
     }
   }
 
-  function updateRule(rule: RecurringRule, autoConfirm: boolean, endDate: string | null) {
+  function setAutoConfirm(rule: RecurringRule, autoConfirm: boolean) {
     run(async () => {
-      const caught = await api.updateRecurring(rule.id, autoConfirm, endDate, today());
+      const caught = await api.updateRecurring(rule.id, autoConfirm, rule.end_date, today());
       if (caught.created > 0) toast.success(t('recurring.earlier_added', { count: caught.created }));
     });
   }
+
+  let ruleOpener: HTMLElement | null = null;
+  let recurringHeading: HTMLHeadingElement | undefined = $state();
+
+  function ruleName(rule: RecurringRule) {
+    return rule.description || rule.category_name || t(`kind.${rule.kind}`);
+  }
+
+  function editRule(rule: RecurringRule, opener: HTMLElement) {
+    ruleOpener = opener;
+    openRuleEdit(rule);
+  }
+
+  $effect(() => {
+    if (app.quickAdd.open || !ruleOpener) return;
+    const opener = ruleOpener;
+    ruleOpener = null;
+    tick().then(() => (opener.isConnected ? opener : recurringHeading)?.focus());
+  });
 
   function addCategory() {
     const name = newName.trim();
@@ -197,7 +216,7 @@
 </section>
 
 <section class="card block">
-  <h2>{t('settings.recurring')}</h2>
+  <h2 tabindex="-1" bind:this={recurringHeading}>{t('settings.recurring')}</h2>
   {#if recurringError}
     <p class="error" role="alert">{recurringError}</p>
   {:else if recurring.length === 0}
@@ -207,16 +226,15 @@
       {#each recurring as rule (rule.id)}
         <div class="rule">
           <span class="rule-name">
-            <strong>{rule.description || rule.category_name || t(`kind.${rule.kind}`)}</strong>
-            <small class="muted">{repeatLabel(rule)} · {rule.account_name ?? '?'} · {rule.next_date ? t('settings.next', { date: rule.next_date }) : t('settings.ended')}</small>
+            <button class="rule-open" type="button" aria-label="{t('common.edit')}: {ruleName(rule)}" title={t('recurring.edit_title')} onclick={(e) => editRule(rule, e.currentTarget)}>{ruleName(rule)}</button>
+            <small class="muted">{repeatLabel(rule)} · {rule.account_name ?? '?'} · {rule.next_date ? t('settings.next', { date: rule.next_date }) : t('settings.ended')}{rule.end_date && rule.next_date ? ` · ${t('settings.until', { date: rule.end_date })}` : ''}</small>
             {#if app.settings.module_properties === '1' && rule.bills.length > 0}<small class="pays-bill">{t('recurring.pays_bill', { bills: billNames(rule.bills) })}</small>{/if}
           </span>
           <strong class="num" class:income={rule.kind === 'income'} class:expense={rule.kind === 'expense'}>{money(rule.amount, rule.currency)}</strong>
           <label class="inline">
-            <input type="checkbox" checked={rule.auto_confirm} onchange={(e) => updateRule(rule, e.currentTarget.checked, rule.end_date)} />
+            <input type="checkbox" checked={rule.auto_confirm} onchange={(e) => setAutoConfirm(rule, e.currentTarget.checked)} />
             {t('settings.auto')}
           </label>
-          <input class="input end" type="date" aria-label={t('settings.end_date')} title={t('settings.end_date')} value={rule.end_date ?? ''} onchange={(e) => updateRule(rule, rule.auto_confirm, e.currentTarget.value || null)} />
           <button class="btn icon ghost" type="button" aria-label="{t('common.delete')}: {rule.description}" data-tooltip={t('common.delete')} onclick={() => deleteRule(rule)}><Icon name="trash" size={16} /></button>
         </div>
       {/each}
@@ -317,7 +335,7 @@
 
   .rule {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 130px auto 150px 40px;
+    grid-template-columns: minmax(0, 1fr) 130px auto 40px;
     gap: 12px;
     align-items: center;
     padding: 8px 0;
@@ -329,6 +347,33 @@
     flex-direction: column;
     gap: 2px;
     min-width: 0;
+  }
+
+  .rule-open {
+    align-self: flex-start;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: var(--line);
+    text-underline-offset: 3px;
+  }
+
+  .rule-open:hover {
+    color: var(--accent-ink);
+    text-decoration-color: currentColor;
+  }
+
+  .rule-open:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
   }
 
   .pays-bill {

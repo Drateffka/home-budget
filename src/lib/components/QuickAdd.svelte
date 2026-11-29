@@ -11,22 +11,24 @@
   import Toasts from './Toasts.svelte';
 
   const editing = app.quickAdd.editing;
+  const rule = app.quickAdd.rule;
+  const source = editing ?? rule?.template ?? null;
 
   let accounts = $state<Account[]>([]);
   let categories = $state<Category[]>([]);
   let assets = $state<Asset[]>([]);
   let schedules = $state<BillSchedule[]>([]);
-  let kind = $state<Kind>(editing?.kind ?? 'expense');
-  let amountText = $state(editing ? amountInput(editing.amount) : '');
-  let amountToText = $state(editing?.amount_to ? amountInput(editing.amount_to) : '');
-  let categoryId = $state<number | null>(editing?.lines[0]?.category_id ?? null);
-  let assetId = $state<number | null>(editing?.lines[0]?.asset_id ?? null);
-  let increasesValue = $state(editing?.lines.length === 1 && !!editing.lines[0].increases_asset_value);
-  let assetTouched = $state(editing?.lines.some((l) => l.asset_id !== null) ?? false);
-  let accountId = $state<number | null>(editing?.account_id ?? null);
-  let toAccountId = $state<number | null>(editing?.to_account_id ?? null);
-  let date = $state(editing?.date ?? (app.month === currentMonth() ? today() : `${app.month}-01`));
-  let description = $state(editing?.description ?? '');
+  let kind = $state<Kind>(source?.kind ?? 'expense');
+  let amountText = $state(source ? amountInput(source.amount) : '');
+  let amountToText = $state(source?.amount_to ? amountInput(source.amount_to) : '');
+  let categoryId = $state<number | null>(source?.lines[0]?.category_id ?? null);
+  let assetId = $state<number | null>(source?.lines[0]?.asset_id ?? null);
+  let increasesValue = $state(source?.lines.length === 1 && !!source.lines[0].increases_asset_value);
+  let assetTouched = $state(source?.lines.some((l) => l.asset_id !== null) ?? false);
+  let accountId = $state<number | null>(source?.account_id ?? null);
+  let toAccountId = $state<number | null>(source?.to_account_id ?? null);
+  let date = $state(source?.date ?? (app.month === currentMonth() ? today() : `${app.month}-01`));
+  let description = $state(source?.description ?? '');
   let suggestions = $state<Suggestion[]>([]);
   let error = $state('');
   let saving = $state(false);
@@ -36,14 +38,18 @@
   let dialog: HTMLDivElement | undefined = $state();
   let suggestionsStyle = $state('');
   let splitLines = $state<{ categoryId: number | null; assetId: number | null; increasesValue: boolean; amountText: string }[]>(
-    editing && editing.lines.length > 1
-      ? editing.lines.map((l) => ({ categoryId: l.category_id, assetId: l.asset_id, increasesValue: !!l.increases_asset_value, amountText: amountInput(l.amount) }))
+    source && source.lines.length > 1
+      ? source.lines.map((l) => ({ categoryId: l.category_id, assetId: l.asset_id, increasesValue: !!l.increases_asset_value, amountText: amountInput(l.amount) }))
       : [],
   );
-  let repeat = $state('none');
-  let repeatAuto = $state(false);
+  let repeat = $state(rule ? `${rule.frequency}.${rule.interval}` : 'none');
+  let repeatAuto = $state(rule?.auto_confirm ?? false);
+  let repeatUntil = $state(rule?.end_date ?? '');
 
-  const repeatOptions = ['none', 'weekly.1', 'weekly.2', 'monthly.1', 'monthly.2', 'monthly.3', 'monthly.6', 'yearly.1'];
+  const repeatOptions = ['none', 'weekly.1', 'weekly.2', 'monthly.1', 'monthly.2', 'monthly.3', 'monthly.6', 'yearly.1'].filter(
+    (option) => !rule || option !== 'none',
+  );
+  const title = $derived(rule ? t('recurring.edit_title') : editing ? t('tx.edit') : t('tx.new'));
   const splitting = $derived(splitLines.length > 0);
   const remaining = $derived((parseAmount(amountText) ?? 0) - splitLines.reduce((sum, l) => sum + (parseAmount(l.amountText) ?? 0), 0));
 
@@ -72,9 +78,9 @@
     categorySelects?.[Math.min(index, splitLines.length - 1)]?.focus();
   }
 
-  const usable = $derived(accounts.filter((a) => !a.archived));
+  const usable = $derived(accounts.filter((a) => !a.archived || a.id === rule?.template.account_id));
   const propertiesOn = $derived(app.settings.module_properties === '1');
-  const keptAssetIds = new Set((editing?.lines ?? []).map((l) => l.asset_id).filter((id) => id !== null));
+  const keptAssetIds = new Set((source?.lines ?? []).map((l) => l.asset_id).filter((id) => id !== null));
   const assetOptions = $derived(
     assets
       .filter((a) => (!a.archived && ['real_estate', 'other'].includes(a.kind) && a.role !== 'vehicle') || keptAssetIds.has(a.id))
@@ -192,6 +198,7 @@
     splitLines = [];
     repeat = 'none';
     repeatAuto = false;
+    repeatUntil = '';
     error = '';
     suggestions = [];
     amountField?.focus();
@@ -233,20 +240,35 @@
       error = t('error.lines_sum_mismatch');
       return;
     }
+    const repeating = repeat !== 'none' && !editing?.recurring_id;
+    const until = repeating && repeatUntil ? repeatUntil : null;
+    if (until && until < date) {
+      error = t('error.end_before_start');
+      return;
+    }
+    const [frequency, interval] = repeat.split('.');
     const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     saving = true;
     try {
-      const id = editing ? await api.updateTransaction(editing.id, input) : await api.createTransaction(input);
-      if (repeat !== 'none' && !editing?.recurring_id) {
-        const [frequency, interval] = repeat.split('.');
-        const ruleId = await api.createRecurring(id, frequency as Frequency, Number(interval), repeatAuto);
-        const caught = await api.catchUpRecurring(ruleId, today());
+      if (rule) {
+        const caught = await api.updateRecurringRule(
+          rule.id,
+          { template: input, frequency: frequency as Frequency, interval: Number(interval), end_date: until, auto_confirm: repeatAuto },
+          today(),
+        );
         if (caught.created > 0) toast.success(t('recurring.earlier_added', { count: caught.created }));
-        if (caught.pending > 0) toast.info(t('recurring.earlier_pending', { count: caught.pending }));
+      } else {
+        const id = editing ? await api.updateTransaction(editing.id, input) : await api.createTransaction(input);
+        if (repeating) {
+          const ruleId = await api.createRecurring(id, frequency as Frequency, Number(interval), repeatAuto, until);
+          const caught = await api.catchUpRecurring(ruleId, today());
+          if (caught.created > 0) toast.success(t('recurring.earlier_added', { count: caught.created }));
+          if (caught.pending > 0) toast.info(t('recurring.earlier_pending', { count: caught.pending }));
+        }
       }
       localStorage.setItem('last_account', String(accountId));
       refresh();
-      if (addAnother && !editing) reset();
+      if (addAnother && !editing && !rule) reset();
       else closeQuickAdd();
     } catch (e) {
       error = errorText(e);
@@ -262,6 +284,19 @@
     if (!dialog || dialog.contains(document.activeElement)) return;
     if (preferred?.isConnected && dialog.contains(preferred)) preferred.focus();
     else amountField?.focus();
+  }
+
+  async function removeRule() {
+    if (!rule) return;
+    const confirmed = await ask({ title: t('confirm.delete_recurring_title'), message: t('confirm.delete_recurring_message'), confirmLabel: t('common.delete'), danger: true });
+    if (!confirmed) return;
+    try {
+      await api.deleteRecurring(rule.id);
+      refresh();
+      closeQuickAdd();
+    } catch (e) {
+      error = errorText(e);
+    }
   }
 
   async function removeTransaction() {
@@ -303,9 +338,9 @@
 
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeQuickAdd()}>
   <Toasts docked />
-  <div class="dialog" bind:this={dialog} role="dialog" aria-modal="true" aria-label={editing ? t('tx.edit') : t('tx.new')} tabindex="-1">
+  <div class="dialog" bind:this={dialog} role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
     <div class="head">
-      <h2>{editing ? t('tx.edit') : t('tx.new')}</h2>
+      <h2>{title}</h2>
       <button class="btn icon ghost" type="button" aria-label={t('common.close')} title="Esc" onclick={closeQuickAdd}><Icon name="close" size={18} stroke={2} /></button>
     </div>
 
@@ -423,7 +458,7 @@
           </label>
         {/if}
         <label class="field">
-          {t('tx.date')}
+          {rule ? t('recurring.start_date') : t('tx.date')}
           <input class="input" type="date" bind:value={date} />
         </label>
         {#if kind !== 'transfer' && !editing?.recurring_id}
@@ -459,10 +494,16 @@
       {#if editing?.recurring_id}
         <p class="hint">{t('tx.recurring_note')}</p>
       {:else if repeat !== 'none'}
-        <label class="check" title={t('tx.repeat_auto_hint')}>
-          <input type="checkbox" bind:checked={repeatAuto} />
-          <span>{t('tx.repeat_auto')} <small class="hint">{t('tx.repeat_auto_hint')}</small></span>
-        </label>
+        <div class="repeat-row">
+          <label class="check" title={t('tx.repeat_auto_hint')}>
+            <input type="checkbox" bind:checked={repeatAuto} />
+            <span>{t('tx.repeat_auto')} <small class="hint">{t('tx.repeat_auto_hint')}</small></span>
+          </label>
+          <label class="field until">
+            {t('tx.repeat_until')}
+            <input class="input" type="date" min={date} bind:value={repeatUntil} />
+          </label>
+        </div>
         {#if paidBills.length > 0}
           <p class="hint pays-bill" role="status">{t('tx.repeat_pays_bill', { bills: billNames(paidBills) })}</p>
         {/if}
@@ -480,12 +521,16 @@
         </div>
       {/if}
 
+      {#if rule}<p class="hint">{t('recurring.edit_note')}</p>{/if}
+
       {#if error}<p class="error" role="alert">{error}</p>{/if}
     </div>
 
     <div class="foot">
       <div class="actions">
-        {#if editing}
+        {#if rule}
+          <button class="btn danger" type="button" onclick={removeRule}><Icon name="trash" size={16} />{t('common.delete')}</button>
+        {:else if editing}
           <button class="btn danger" type="button" onclick={removeTransaction}><Icon name="trash" size={16} />{t('common.delete')}</button>
         {:else}
           <button class="btn" type="button" aria-keyshortcuts="Control+Enter" onclick={() => save(true)}>{t('tx.save_next')} <span class="key" aria-hidden="true">(Ctrl+Enter)</span></button>
@@ -738,5 +783,16 @@
 
   .pays-bill {
     color: var(--accent-ink);
+  }
+
+  .repeat-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 190px;
+    gap: 12px;
+    align-items: end;
+  }
+
+  .until {
+    min-width: 0;
   }
 </style>

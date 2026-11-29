@@ -1,7 +1,7 @@
-use crate::commands::{Db, LineInput, Res, TransactionInput, err, with_conn, with_db, write_transaction};
+use crate::commands::{Db, LineInput, Res, TransactionInput, ensure_value_increases_allowed, err, validate_transaction, with_conn, with_db, write_transaction};
 use crate::dates;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tauri::State;
 
@@ -183,8 +183,10 @@ pub struct RecurringRow {
     frequency: String,
     interval: i64,
     auto_confirm: bool,
+    start_date: String,
     end_date: Option<String>,
     next_date: Option<String>,
+    template: TransactionInput,
     kind: String,
     description: String,
     amount: i64,
@@ -238,8 +240,10 @@ fn recurring_rows(conn: &Connection) -> rusqlite::Result<Vec<RecurringRow>> {
                 frequency: rule.frequency.clone(),
                 interval: rule.interval,
                 auto_confirm: rule.auto_confirm,
+                start_date: rule.start_date.clone(),
                 end_date: rule.end_date.clone(),
                 next_date,
+                template: rule.template.clone(),
                 kind: rule.template.kind.clone(),
                 description: rule.template.description.clone(),
                 amount: rule.template.amount,
@@ -387,25 +391,55 @@ fn template_of(conn: &Connection, transaction_id: i64) -> rusqlite::Result<Trans
 }
 
 #[tauri::command]
-pub fn create_recurring(state: State<Db>, transaction_id: i64, frequency: String, interval: i64, auto_confirm: bool) -> Res<i64> {
-    with_conn(&state, |conn| create(conn, transaction_id, &frequency, interval, auto_confirm))
+pub fn create_recurring(
+    state: State<Db>,
+    transaction_id: i64,
+    frequency: String,
+    interval: i64,
+    auto_confirm: bool,
+    end_date: Option<String>,
+) -> Res<i64> {
+    with_conn(&state, |conn| create(conn, transaction_id, &frequency, interval, auto_confirm, end_date))
 }
 
-fn create(conn: &Connection, transaction_id: i64, frequency: &str, interval: i64, auto_confirm: bool) -> Res<i64> {
+fn check_schedule(frequency: &str, interval: i64, start_date: &str, end_date: Option<&str>) -> Res<()> {
     if !["weekly", "monthly", "yearly"].contains(&frequency) || interval < 1 {
         return Err("invalid_frequency".into());
     }
-    insert_rule(conn, transaction_id, frequency, interval, auto_confirm).map_err(err)
+    if start_date.len() != 10 {
+        return Err("date_required".into());
+    }
+    if end_date.is_some_and(|end| end < start_date) {
+        return Err("end_before_start".into());
+    }
+    Ok(())
 }
 
-fn insert_rule(conn: &Connection, transaction_id: i64, frequency: &str, interval: i64, auto_confirm: bool) -> rusqlite::Result<i64> {
-    let template = template_of(conn, transaction_id)?;
+fn create(conn: &Connection, transaction_id: i64, frequency: &str, interval: i64, auto_confirm: bool, end_date: Option<String>) -> Res<i64> {
+    let template = template_of(conn, transaction_id).map_err(err)?;
+    let end_date = end_date.filter(|d| !d.is_empty());
+    check_schedule(frequency, interval, &template.date, end_date.as_deref())?;
+    insert_rule(conn, transaction_id, &template, frequency, interval, auto_confirm, end_date).map_err(err)
+}
+
+fn to_json(template: &TransactionInput) -> rusqlite::Result<String> {
+    serde_json::to_string(template).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+}
+
+fn insert_rule(
+    conn: &Connection,
+    transaction_id: i64,
+    template: &TransactionInput,
+    frequency: &str,
+    interval: i64,
+    auto_confirm: bool,
+    end_date: Option<String>,
+) -> rusqlite::Result<i64> {
     let (_, _, day) = dates::parse(&template.date);
-    let json = serde_json::to_string(&template).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
     conn.execute(
-        "INSERT INTO recurring_rules (template, frequency, interval, day, start_date, auto_confirm, last_generated)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5)",
-        params![json, frequency, interval, day, template.date, auto_confirm],
+        "INSERT INTO recurring_rules (template, frequency, interval, day, start_date, end_date, auto_confirm, last_generated)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?5)",
+        params![to_json(template)?, frequency, interval, day, template.date, end_date, auto_confirm],
     )?;
     let id = conn.last_insert_rowid();
     conn.execute("UPDATE transactions SET recurring_id = ?1 WHERE id = ?2", params![id, transaction_id])?;
@@ -424,6 +458,53 @@ fn update(conn: &mut Connection, id: i64, auto_confirm: bool, end_date: Option<S
     )
     .map_err(err)?;
     catch_up(conn, id, today)
+}
+
+#[derive(Deserialize)]
+pub struct RuleInput {
+    template: TransactionInput,
+    frequency: String,
+    interval: i64,
+    end_date: Option<String>,
+    auto_confirm: bool,
+}
+
+#[tauri::command]
+pub fn update_recurring_rule(state: State<Db>, id: i64, input: RuleInput, today: Option<String>) -> Res<CatchUp> {
+    with_conn(&state, |conn| update_rule(conn, id, input, today.as_deref()))
+}
+
+fn update_rule(conn: &mut Connection, id: i64, input: RuleInput, today: Option<&str>) -> Res<CatchUp> {
+    let old = find_rule(conn, id)?;
+    let mut template = input.template;
+    if template.kind == "transfer" {
+        template.lines.clear();
+    }
+    let end_date = input.end_date.filter(|d| !d.is_empty());
+    check_schedule(&input.frequency, input.interval, &template.date, end_date.as_deref())?;
+    validate_transaction(conn, &template)?;
+    ensure_kept_assets(conn, &old.template, &template)?;
+    ensure_value_increases_allowed(conn, &template)?;
+    let (_, _, day) = dates::parse(&template.date);
+    conn.execute(
+        "UPDATE recurring_rules SET template = ?2, frequency = ?3, interval = ?4, day = ?5, start_date = ?6, end_date = ?7, auto_confirm = ?8
+         WHERE id = ?1",
+        params![id, to_json(&template).map_err(err)?, input.frequency, input.interval, day, template.date, end_date, input.auto_confirm],
+    )
+    .map_err(err)?;
+    catch_up(conn, id, today)
+}
+
+fn ensure_kept_assets(conn: &Connection, old: &TransactionInput, new: &TransactionInput) -> Res<()> {
+    for asset_id in new.lines.iter().filter_map(|l| l.asset_id) {
+        let archived: bool = conn
+            .query_row("SELECT archived_at IS NOT NULL FROM assets WHERE id = ?1", params![asset_id], |r| r.get(0))
+            .map_err(|_| "unknown_asset".to_string())?;
+        if archived && !old.lines.iter().any(|l| l.asset_id == Some(asset_id)) {
+            return Err("asset_archived".into());
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -663,7 +744,7 @@ mod tests {
     fn past_rule(frequency: &str, interval: i64, start: &str, auto_confirm: bool, today: &str) -> (Connection, i64) {
         let mut conn = setup(false);
         insert_template(&conn, start);
-        let id = create(&conn, 60, frequency, interval, auto_confirm).unwrap();
+        let id = create(&conn, 60, frequency, interval, auto_confirm, None).unwrap();
         let expected_pending = if auto_confirm { 0 } else { due_dates(&rule_of(&conn, id), today).len() as i64 };
         let result = catch_up(&mut conn, id, Some(today)).unwrap();
         assert_eq!(result.pending, expected_pending);
@@ -715,10 +796,10 @@ mod tests {
     fn catch_up_reports_created_and_pending_counts() {
         let mut conn = setup(false);
         insert_template(&conn, "2026-10-10");
-        let auto = create(&conn, 60, "weekly", 1, true).unwrap();
+        let auto = create(&conn, 60, "weekly", 1, true, None).unwrap();
         assert_eq!(catch_up(&mut conn, auto, Some("2026-11-01")).unwrap(), CatchUp { created: 3, pending: 0 });
         assert_eq!(catch_up(&mut conn, auto, Some("2026-11-01")).unwrap(), CatchUp { created: 0, pending: 0 });
-        let manual = create(&conn, 60, "weekly", 1, false).unwrap();
+        let manual = create(&conn, 60, "weekly", 1, false, None).unwrap();
         assert_eq!(catch_up(&mut conn, manual, Some("2026-11-01")).unwrap(), CatchUp { created: 0, pending: 3 });
         skip(&conn, manual, "2026-10-24").unwrap();
         assert_eq!(update(&mut conn, manual, true, None, Some("2026-11-01")).unwrap(), CatchUp { created: 2, pending: 0 });
@@ -728,7 +809,7 @@ mod tests {
     fn creating_without_today_leaves_catch_up_to_app_start() {
         let mut conn = setup(false);
         insert_template(&conn, "2026-10-10");
-        let id = create(&conn, 60, "weekly", 1, true).unwrap();
+        let id = create(&conn, 60, "weekly", 1, true, None).unwrap();
         assert_eq!(catch_up(&mut conn, id, None).unwrap(), CatchUp::default());
         assert_eq!(dates_of(&conn, id).len(), 1);
         assert_eq!(run_auto(&mut conn, "2026-11-01").unwrap(), 3);
@@ -787,5 +868,144 @@ mod tests {
         assert_eq!(run_auto(&mut conn, "2026-11-29").unwrap(), 4);
         assert_eq!(dates_of(&conn, id).last().map(String::as_str), Some("2026-11-28"));
         assert_eq!(next_date(&rule_of(&conn, id)).as_deref(), Some("2026-12-05"));
+    }
+
+    fn edit(conn: &Connection, id: i64, change: impl FnOnce(&mut RuleInput)) -> RuleInput {
+        let rule = rule_of(conn, id);
+        let mut input = RuleInput {
+            template: rule.template,
+            frequency: rule.frequency,
+            interval: rule.interval,
+            end_date: rule.end_date,
+            auto_confirm: rule.auto_confirm,
+        };
+        change(&mut input);
+        input
+    }
+
+    fn set_amount(input: &mut RuleInput, amount: i64) {
+        input.template.amount = amount;
+        input.template.lines[0].amount = amount;
+    }
+
+    fn amounts_of(conn: &Connection, rule_id: i64) -> Vec<i64> {
+        conn.prepare("SELECT amount FROM transactions WHERE recurring_id = ?1 ORDER BY date")
+            .unwrap()
+            .query_map(params![rule_id], |r| r.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn editing_a_rule_changes_only_later_occurrences() {
+        let (mut conn, id) = past_rule("weekly", 1, "2026-10-10", true, "2026-11-01");
+        let input = edit(&conn, id, |i| {
+            set_amount(i, 250);
+            i.template.description = "Gym plus".into();
+        });
+        assert_eq!(update_rule(&mut conn, id, input, Some("2026-11-15")).unwrap(), CatchUp { created: 2, pending: 0 });
+        assert_eq!(amounts_of(&conn, id), vec![100, 100, 100, 100, 250, 250]);
+        let description: String =
+            conn.query_row("SELECT description FROM transactions WHERE recurring_id = ?1 ORDER BY date DESC", params![id], |r| r.get(0)).unwrap();
+        assert_eq!(description, "Gym plus");
+        assert_eq!(recurring_rows(&conn).unwrap().iter().find(|r| r.id == id).unwrap().amount, 250);
+    }
+
+    #[test]
+    fn waiting_occurrences_use_the_edited_template_when_confirmed() {
+        let (mut conn, id) = past_rule("weekly", 1, "2026-10-10", false, "2026-11-01");
+        let input = edit(&conn, id, |i| set_amount(i, 300));
+        assert_eq!(update_rule(&mut conn, id, input, Some("2026-11-01")).unwrap(), CatchUp { created: 0, pending: 3 });
+        confirm(&mut conn, id, "2026-10-17").unwrap();
+        assert_eq!(amounts_of(&conn, id), vec![100, 300]);
+    }
+
+    #[test]
+    fn a_new_frequency_applies_after_the_last_handled_date() {
+        let (mut conn, id) = past_rule("weekly", 1, "2026-10-10", false, "2026-11-01");
+        let input = edit(&conn, id, |i| i.frequency = "monthly".into());
+        assert_eq!(update_rule(&mut conn, id, input, Some("2026-11-01")).unwrap(), CatchUp { created: 0, pending: 0 });
+        let rule = rule_of(&conn, id);
+        assert!(due_dates(&rule, "2026-11-01").is_empty());
+        assert_eq!(next_date(&rule).as_deref(), Some("2026-11-10"));
+        assert_eq!(dates_of(&conn, id), vec!["2026-10-10"]);
+    }
+
+    #[test]
+    fn a_later_start_date_skips_the_dates_before_it() {
+        let (mut conn, id) = past_rule("weekly", 1, "2026-10-10", true, "2026-11-01");
+        let input = edit(&conn, id, |i| i.template.date = "2026-11-20".into());
+        assert_eq!(update_rule(&mut conn, id, input, Some("2026-11-25")).unwrap(), CatchUp { created: 1, pending: 0 });
+        assert_eq!(dates_of(&conn, id), vec!["2026-10-10", "2026-10-17", "2026-10-24", "2026-10-31", "2026-11-20"]);
+        assert_eq!(next_date(&rule_of(&conn, id)).as_deref(), Some("2026-11-27"));
+    }
+
+    #[test]
+    fn an_earlier_start_date_adds_nothing_in_the_past() {
+        let (mut conn, id) = past_rule("monthly", 1, "2026-10-10", true, "2026-11-01");
+        let input = edit(&conn, id, |i| i.template.date = "2026-01-10".into());
+        assert_eq!(update_rule(&mut conn, id, input, Some("2026-11-01")).unwrap(), CatchUp { created: 0, pending: 0 });
+        assert_eq!(next_date(&rule_of(&conn, id)).as_deref(), Some("2026-11-10"));
+    }
+
+    #[test]
+    fn end_date_in_the_edit_stops_the_rule() {
+        let (mut conn, id) = past_rule("weekly", 1, "2026-10-10", true, "2026-11-01");
+        let input = edit(&conn, id, |i| i.end_date = Some("2026-11-10".into()));
+        assert_eq!(update_rule(&mut conn, id, input, Some("2026-11-29")).unwrap(), CatchUp { created: 1, pending: 0 });
+        assert_eq!(next_date(&rule_of(&conn, id)), None);
+        let input = edit(&conn, id, |i| i.end_date = Some(String::new()));
+        assert_eq!(update_rule(&mut conn, id, input, Some("2026-11-29")).unwrap(), CatchUp { created: 3, pending: 0 });
+        assert_eq!(rule_of(&conn, id).end_date, None);
+    }
+
+    #[test]
+    fn invalid_edits_change_nothing() {
+        let (mut conn, id) = past_rule("weekly", 1, "2026-10-10", false, "2026-11-01");
+        let cases: Vec<(RuleInput, &str)> = vec![
+            (edit(&conn, id, |i| i.end_date = Some("2026-10-09".into())), "end_before_start"),
+            (edit(&conn, id, |i| set_amount(i, 0)), "amount_positive"),
+            (edit(&conn, id, |i| i.template.lines[0].amount = 50), "lines_sum_mismatch"),
+            (edit(&conn, id, |i| i.frequency = "daily".into()), "invalid_frequency"),
+            (edit(&conn, id, |i| i.interval = 0), "invalid_frequency"),
+            (edit(&conn, id, |i| i.template.account_id = 99), "account_required"),
+            (edit(&conn, id, |i| i.template.date = String::new()), "date_required"),
+        ];
+        for (input, code) in cases {
+            assert_eq!(update_rule(&mut conn, id, input, Some("2026-11-01")).unwrap_err(), code);
+        }
+        let input = edit(&conn, id, |_| {});
+        assert_eq!(update_rule(&mut conn, 99, input, None).unwrap_err(), "not_found");
+        let rule = rule_of(&conn, id);
+        assert_eq!((rule.template.amount, rule.frequency.as_str(), rule.end_date), (100, "weekly", None));
+    }
+
+    #[test]
+    fn an_archived_property_stays_only_when_the_rule_already_had_it() {
+        let (mut conn, id) = past_rule("monthly", 1, "2026-10-10", false, "2026-11-01");
+        conn.execute_batch(
+            "INSERT INTO assets (id, kind, role, name, currency, archived_at) VALUES (7, 'real_estate', 'rental', 'Flat', 'PLN', '2026-10-01');",
+        )
+        .unwrap();
+        let input = edit(&conn, id, |i| i.template.lines[0].asset_id = Some(7));
+        assert_eq!(update_rule(&mut conn, id, input, None).unwrap_err(), "asset_archived");
+        let mut template = rule_of(&conn, id).template;
+        template.lines[0].asset_id = Some(7);
+        conn.execute("UPDATE recurring_rules SET template = ?2 WHERE id = ?1", params![id, serde_json::to_string(&template).unwrap()]).unwrap();
+        let input = edit(&conn, id, |i| set_amount(i, 120));
+        assert!(update_rule(&mut conn, id, input, None).is_ok());
+    }
+
+    #[test]
+    fn creating_with_an_end_date() {
+        let mut conn = setup(false);
+        insert_template(&conn, "2026-10-10");
+        assert_eq!(create(&conn, 60, "weekly", 1, true, Some("2026-10-01".into())).unwrap_err(), "end_before_start");
+        let id = create(&conn, 60, "weekly", 1, true, Some("2026-10-24".into())).unwrap();
+        assert_eq!(catch_up(&mut conn, id, Some("2026-11-29")).unwrap(), CatchUp { created: 2, pending: 0 });
+        assert_eq!(next_date(&rule_of(&conn, id)), None);
+        let row = recurring_rows(&conn).unwrap().into_iter().find(|r| r.id == id).unwrap();
+        assert_eq!((row.start_date.as_str(), row.end_date.as_deref()), ("2026-10-10", Some("2026-10-24")));
     }
 }

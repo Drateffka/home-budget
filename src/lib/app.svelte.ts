@@ -1,4 +1,4 @@
-import { api, photoAvatar, type AccountInput, type DailyBackup, type Profile, type Transaction } from './api';
+import { api, photoAvatar, type AccountInput, type DailyBackup, type Profile, type RecurringRule, type Transaction } from './api';
 import { currentMonth, today } from './format';
 import { photoBytes } from './photo';
 import { errorText, setLocale, t, type Locale } from './i18n/index.svelte';
@@ -20,7 +20,7 @@ export const app = $state({
   month: currentMonth(),
   assetFilter: null as number | null,
   version: 0,
-  quickAdd: { open: false, editing: null as Transaction | null },
+  quickAdd: { open: false, editing: null as Transaction | null, rule: null as RecurringRule | null },
   helpOpen: false,
   startupError: '',
 });
@@ -229,9 +229,13 @@ export async function finishOnboarding(accounts: AccountInput[]) {
 }
 
 export function openQuickAdd(editing: Transaction | null = null) {
-  app.quickAdd = { open: true, editing };
+  app.quickAdd = { open: true, editing, rule: null };
+}
+
+export function openRuleEdit(rule: RecurringRule) {
+  app.quickAdd = { open: true, editing: null, rule };
 }
 
 export function closeQuickAdd() {
-  app.quickAdd = { open: false, editing: null };
+  app.quickAdd = { open: false, editing: null, rule: null };
 }

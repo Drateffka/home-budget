@@ -100,7 +100,7 @@
     </div>
   </div>
   {#if app.quickAdd.open}
-    {#key app.quickAdd.editing}
+    {#key app.quickAdd.editing ?? app.quickAdd.rule}
       <QuickAdd />
     {/key}
   {/if}

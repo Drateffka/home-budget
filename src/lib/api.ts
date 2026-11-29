@@ -385,8 +385,10 @@ export interface RecurringRule {
   frequency: Frequency;
   interval: number;
   auto_confirm: boolean;
+  start_date: string;
   end_date: string | null;
   next_date: string | null;
+  template: TransactionInput;
   kind: Kind;
   description: string;
   amount: number;
@@ -394,6 +396,14 @@ export interface RecurringRule {
   account_name: string | null;
   category_name: string | null;
   bills: BillLink[];
+}
+
+export interface RuleInput {
+  template: TransactionInput;
+  frequency: Frequency;
+  interval: number;
+  end_date: string | null;
+  auto_confirm: boolean;
 }
 
 export interface PendingOccurrence {
@@ -490,11 +500,12 @@ export const api = {
   runAutoRecurring: (today: string) => invoke<number>('run_auto_recurring', { today }),
   confirmRecurring: (ruleId: number, date: string) => invoke<number>('confirm_recurring', { ruleId, date }),
   skipRecurring: (ruleId: number, date: string) => invoke<void>('skip_recurring', { ruleId, date }),
-  createRecurring: (transactionId: number, frequency: Frequency, interval: number, autoConfirm: boolean) =>
-    invoke<number>('create_recurring', { transactionId, frequency, interval, autoConfirm }),
+  createRecurring: (transactionId: number, frequency: Frequency, interval: number, autoConfirm: boolean, endDate: string | null) =>
+    invoke<number>('create_recurring', { transactionId, frequency, interval, autoConfirm, endDate }),
   catchUpRecurring: (id: number, today: string) => invoke<CatchUp>('catch_up_recurring', { id, today }),
   updateRecurring: (id: number, autoConfirm: boolean, endDate: string | null, today: string) =>
     invoke<CatchUp>('update_recurring', { id, autoConfirm, endDate, today }),
+  updateRecurringRule: (id: number, input: RuleInput, today: string) => invoke<CatchUp>('update_recurring_rule', { id, input, today }),
   deleteRecurring: (id: number) => invoke<void>('delete_recurring', { id }),
   backupNow: () => invoke<string>('backup_now'),
   listBackups: () => invoke<BackupFile[]>('list_backups'),
