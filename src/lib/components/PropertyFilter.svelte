@@ -30,7 +30,10 @@
     };
   });
 
+  const anyProperty = $derived(enabled && app.assetFilter === 'any');
   const selected = $derived(enabled ? (properties.find((p) => p.id === app.assetFilter) ?? null) : null);
+  const active = $derived(anyProperty || !!selected);
+  const noteName = $derived(anyProperty ? t('filter.all_properties_name') : (selected?.name ?? ''));
 
   function label(property: Asset) {
     return property.archived ? t(property.disposal === 'sold' ? 'tx.asset_sold' : 'tx.asset_handed_over', { name: property.name }) : property.name;
@@ -47,20 +50,21 @@
 {#if enabled && properties.length > 0}
   <div class="property-filter">
     <div class="controls">
-      <label class="picker" class:active={!!selected}>
+      <label class="picker" class:active>
         <span>{t('filter.property')}</span>
         <select bind:this={select} bind:value={() => app.assetFilter, (value) => (app.assetFilter = value)}>
-          <option value={null}>{t('filter.all_properties')}</option>
+          <option value={null}>{t('filter.any')}</option>
+          <option value="any">{t('filter.all_properties')}</option>
           {#each properties as property (property.id)}
             <option value={property.id}>{label(property)}</option>
           {/each}
         </select>
       </label>
-      {#if selected}
+      {#if active}
         <button class="clear" type="button" aria-label={t('filter.clear')} title={t('filter.clear')} onclick={clear}><Icon name="close" size={16} stroke={2} /></button>
       {/if}
     </div>
-    <p class="note muted" aria-live="polite">{selected ? t(note, { name: selected.name }) : ''}</p>
+    <p class="note muted" aria-live="polite">{active ? t(note, { name: noteName }) : ''}</p>
   </div>
 {/if}
 

@@ -2,6 +2,13 @@ import { invoke } from '@tauri-apps/api/core';
 
 export type Kind = 'income' | 'expense' | 'transfer';
 export type AccountType = 'current' | 'savings' | 'cash' | 'investment' | 'loan';
+export type PropertyScope = number | 'any' | null;
+
+const anyPropertyId = 0;
+
+function scopeParam(scope: PropertyScope): number | null {
+  return scope === 'any' ? anyPropertyId : scope;
+}
 
 export interface AppState {
   initialized: boolean;
@@ -500,18 +507,18 @@ export const api = {
   setCategoryArchived: (id: number, archived: boolean) => invoke<void>('set_category_archived', { id, archived }),
   deleteCategory: (id: number) => invoke<number>('delete_category', { id }),
   mergeCategory: (fromId: number, intoId: number) => invoke<void>('merge_category', { fromId, intoId }),
-  listTransactions: (month: string, assetId: number | null = null) => invoke<Transaction[]>('list_transactions', { month, assetId }),
-  searchTransactions: (query: string, limit: number, assetId: number | null = null) =>
-    invoke<Transaction[]>('search_transactions', { query, limit, assetId }),
+  listTransactions: (month: string, scope: PropertyScope = null) => invoke<Transaction[]>('list_transactions', { month, assetId: scopeParam(scope) }),
+  searchTransactions: (query: string, limit: number, scope: PropertyScope = null) =>
+    invoke<Transaction[]>('search_transactions', { query, limit, assetId: scopeParam(scope) }),
   createTransaction: (input: TransactionInput) => invoke<number>('create_transaction', { input }),
   updateTransaction: (id: number, input: TransactionInput) => invoke<number>('update_transaction', { id, input }),
   deleteTransaction: (id: number) => invoke<number>('delete_transaction', { id }),
   undoDelete: (token: number) => invoke<string>('undo_delete', { token }),
   suggest: (prefix: string) => invoke<Suggestion[]>('suggest', { prefix }),
   monthSummary: (month: string) => invoke<MonthSummary>('month_summary', { month }),
-  yearSummary: (year: number, assetId: number | null = null) => invoke<MonthSummary[]>('year_summary', { year, assetId }),
-  categoryMonths: (fromMonth: string, toMonth: string, assetId: number | null = null) =>
-    invoke<CategoryMonth[]>('category_months', { fromMonth, toMonth, assetId }),
+  yearSummary: (year: number, scope: PropertyScope = null) => invoke<MonthSummary[]>('year_summary', { year, assetId: scopeParam(scope) }),
+  categoryMonths: (fromMonth: string, toMonth: string, scope: PropertyScope = null) =>
+    invoke<CategoryMonth[]>('category_months', { fromMonth, toMonth, assetId: scopeParam(scope) }),
   budget: (month: string) => invoke<BudgetRow[]>('budget', { month }),
   setBudget: (month: string, categoryId: number, planned: number | null) =>
     invoke<void>('set_budget', { month, categoryId, planned }),

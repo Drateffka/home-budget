@@ -863,7 +863,7 @@ fn read_transactions(conn: &Connection, month: Option<&str>, asset_id: Option<i6
          JOIN accounts a ON a.id = t.account_id
          LEFT JOIN accounts b ON b.id = t.to_account_id
          WHERE (?1 IS NULL OR substr(t.date, 1, 7) = ?1)
-           AND (?2 IS NULL OR EXISTS (SELECT 1 FROM line_values v WHERE v.transaction_id = t.id AND v.asset_id = ?2))
+           AND (?2 IS NULL OR EXISTS (SELECT 1 FROM line_values v WHERE v.transaction_id = t.id AND (v.asset_id = ?2 OR (?2 = 0 AND v.asset_id IS NOT NULL))))
          ORDER BY t.date DESC, t.id DESC",
     )?;
     let rows = stmt.query_map(params![month, asset_id], |r| {
@@ -1262,7 +1262,7 @@ fn summary(conn: &Connection, month: &str, asset_id: Option<i64>) -> rusqlite::R
             COALESCE(SUM(CASE WHEN category_kind = 'income' THEN base_amount END), 0),
             COALESCE(SUM(CASE WHEN category_kind = 'expense' AND expense_class = 'operating' THEN base_amount END), 0),
             COALESCE(SUM(CASE WHEN category_kind = 'expense' AND expense_class = 'capital' THEN base_amount END), 0)
-         FROM line_values WHERE month = ?1 AND (?2 IS NULL OR asset_id = ?2)",
+         FROM line_values WHERE month = ?1 AND (?2 IS NULL OR asset_id = ?2 OR (?2 = 0 AND asset_id IS NOT NULL))",
         params![month, asset_id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
@@ -1323,7 +1323,7 @@ fn query_category_months(conn: &Connection, from_month: &str, to_month: &str, as
          JOIN categories c ON c.id = CASE WHEN ?3 IS NULL AND v.category_scope = 'property'
                                           THEN COALESCE((SELECT g.id FROM categories g WHERE g.scope = 'property_group' ORDER BY g.id LIMIT 1), v.category_id)
                                           ELSE v.category_id END
-         WHERE v.month BETWEEN ?1 AND ?2 AND (?3 IS NULL OR v.asset_id = ?3)
+         WHERE v.month BETWEEN ?1 AND ?2 AND (?3 IS NULL OR v.asset_id = ?3 OR (?3 = 0 AND v.asset_id IS NOT NULL))
          GROUP BY c.id, v.month ORDER BY c.kind, c.sort_order, v.month",
     )?;
     let rows = stmt.query_map(params![from_month, to_month, asset_id], |r| {
@@ -2137,6 +2137,8 @@ mod tests {
         assert_eq!(wine[0].asset_id, None);
     }
 
+    const ANY_PROPERTY: i64 = 0;
+
     fn filter_setup() -> (Connection, i64, i64, Vec<i64>) {
         let mut conn = setup();
         setup_assets(&conn);
@@ -2229,6 +2231,47 @@ mod tests {
         let garage_shop: Vec<i64> = find_transactions(&conn, "shop", 200, Some(3)).unwrap().iter().map(|r| r.id).collect();
         assert_eq!(garage_shop, vec![split]);
         assert!(find_transactions(&conn, "lunch", 200, Some(1)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn any_property_lists_transactions_with_a_line_on_some_property() {
+        let (conn, _, _, ids) = filter_setup();
+        let [rent, split, plain, income, capex, euro, march] = ids[..] else { panic!() };
+        let mut any: Vec<i64> = read_transactions(&conn, Some("2026-02"), Some(ANY_PROPERTY)).unwrap().iter().map(|r| r.id).collect();
+        any.sort();
+        assert_eq!(any, vec![rent, split, income, capex, euro]);
+        assert!(!any.contains(&plain));
+        assert!(read_transactions(&conn, Some("2026-02"), Some(ANY_PROPERTY)).unwrap().iter().all(|r| r.kind != "transfer"));
+        let shops: Vec<i64> = find_transactions(&conn, "shop", 200, Some(ANY_PROPERTY)).unwrap().iter().map(|r| r.id).collect();
+        assert_eq!(shops, vec![split]);
+        let repairs: Vec<i64> = find_transactions(&conn, "repair", 200, Some(ANY_PROPERTY)).unwrap().iter().map(|r| r.id).collect();
+        assert_eq!(repairs, vec![march, rent]);
+        assert!(find_transactions(&conn, "lunch", 200, Some(ANY_PROPERTY)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn any_property_sums_only_lines_on_some_property() {
+        let (conn, food, salary, _) = filter_setup();
+        let whole = summary(&conn, "2026-02", None).unwrap();
+        let any = summary(&conn, "2026-02", Some(ANY_PROPERTY)).unwrap();
+        assert_eq!(any.income, 200000);
+        assert_eq!(any.operating_expenses, 1000 + 600 + 300 + 4000);
+        assert_eq!(any.capital_expenses, 50000);
+        assert_eq!(any.result, 200000 - 5900);
+        assert_eq!(any.cash_flow, 200000 - 5900 - 50000);
+        assert_eq!(any.savings_rate, Some((200000 - 5900 - 50000) as f64 / 200000.0));
+        assert_eq!(any.net_worth, whole.net_worth);
+        let flat = summary(&conn, "2026-02", Some(1)).unwrap();
+        let garage = summary(&conn, "2026-02", Some(3)).unwrap();
+        assert_eq!(any.operating_expenses, flat.operating_expenses + garage.operating_expenses);
+        assert_eq!(whole.operating_expenses - any.operating_expenses, 400 + 2500 + 2000);
+        let months = query_category_months(&conn, "2026-01", "2026-12", Some(ANY_PROPERTY)).unwrap();
+        let cell = |cat: i64, month: &str| months.iter().find(|m| m.category_id == cat && m.month == month).map(|m| m.total);
+        assert_eq!(cell(food + PROPERTY_TWIN, "2026-02"), Some(1000 + 600 + 300 + 4000));
+        assert_eq!(cell(food + PROPERTY_TWIN, "2026-03"), Some(700));
+        assert_eq!(cell(salary, "2026-02"), Some(200000));
+        assert_eq!(cell(food, "2026-02"), None);
+        assert_eq!(cell(category(&conn, "Nieruchomości"), "2026-02"), None);
     }
 
     #[test]

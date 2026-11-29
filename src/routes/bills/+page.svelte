@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { api, type BillCell, type BillPayment, type BillsBoard, type BillsBoardRow, type BillStatus as Status } from '$lib/api';
-  import { app, propertyFilter, refresh } from '$lib/app.svelte';
+  import { app, matchesProperty, propertyFilter, refresh } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import BillTrend from '$lib/components/BillTrend.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -36,7 +36,7 @@
     };
   });
 
-  const rows = $derived((board?.rows ?? []).filter((row) => assetId === null || row.asset_id === assetId));
+  const rows = $derived((board?.rows ?? []).filter((row) => matchesProperty(assetId, row.asset_id)));
   const months = $derived(board?.months ?? []);
   const has = (row: BillsBoardRow, status: Status) => row.cells.some((cell) => cell.status === status);
   const counts = $derived({ all: rows.length, missing: rows.filter((r) => has(r, 'missing')).length, unusual: rows.filter((r) => has(r, 'unusual')).length });

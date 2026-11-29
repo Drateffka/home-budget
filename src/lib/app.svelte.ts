@@ -1,5 +1,5 @@
 import { goto } from '$app/navigation';
-import { api, photoAvatar, type AccountInput, type DailyBackup, type Profile, type RecurringRule, type Transaction } from './api';
+import { api, photoAvatar, type AccountInput, type DailyBackup, type Profile, type PropertyScope, type RecurringRule, type Transaction } from './api';
 import { currentMonth, today } from './format';
 import { photoBytes } from './photo';
 import { errorText, setLocale, t, type Locale } from './i18n/index.svelte';
@@ -19,7 +19,7 @@ export const app = $state({
   baseCurrency: 'PLN',
   onboarding: false,
   month: currentMonth(),
-  assetFilter: null as number | null,
+  assetFilter: null as PropertyScope,
   version: 0,
   quickAdd: { open: false, editing: null as Transaction | null, rule: null as RecurringRule | null },
   helpOpen: false,
@@ -27,8 +27,14 @@ export const app = $state({
   pickerError: '',
 });
 
-export function propertyFilter(): number | null {
+export function propertyFilter(): PropertyScope {
   return app.settings.module_properties === '1' ? app.assetFilter : null;
+}
+
+export function matchesProperty(scope: PropertyScope, assetId: number | null): boolean {
+  if (scope === null) return true;
+  if (scope === 'any') return assetId !== null;
+  return assetId === scope;
 }
 
 export function showPropertyTransactions(assetId: number, month: string) {

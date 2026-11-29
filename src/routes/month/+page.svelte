@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type Account, type BudgetRow, type Kind, type PendingOccurrence, type Transaction } from '$lib/api';
-  import { app, openQuickAdd, propertyFilter, refresh } from '$lib/app.svelte';
+  import { app, matchesProperty, openQuickAdd, propertyFilter, refresh } from '$lib/app.svelte';
   import { billNames, dayLabel, money, monthLabel, moneyShort, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -144,7 +144,7 @@
   }
 
   function propertyLines(tx: Transaction) {
-    return assetId === null ? tx.lines : tx.lines.filter((l) => l.asset_id === assetId);
+    return tx.lines.filter((l) => matchesProperty(assetId, l.asset_id));
   }
 
   function isPart(tx: Transaction): boolean {
@@ -296,7 +296,7 @@
       {:else if searchPending}
         <div class="empty"></div>
       {:else if scope === 'month' && transactions.length === 0}
-        <div class="empty">{t(assetId === null ? 'month.empty' : 'month.empty_property')}</div>
+        <div class="empty">{t(assetId === null ? 'month.empty' : assetId === 'any' ? 'month.empty_properties' : 'month.empty_property')}</div>
       {:else if visible.length === 0}
         <div class="empty">{t('month.no_results')}</div>
       {:else}

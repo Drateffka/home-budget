@@ -500,6 +500,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-092: Przy wyborze kategorii w szybkim dodawaniu, regule cyklicznej i oknie rachunku jest link „Edytuj kategorie”; gdy coś już wpisano, aplikacja najpierw pyta.
   - TST-033: Poprawka: nakład zwiększający wartość z tą samą datą co wycena (albo zakup) dolicza się do wartości tego dnia.
   - TST-040: Poprawka: „Zwiększa wartość nieruchomości” można zaznaczyć także przy nieruchomości do własnego użytku.
+  - BBB-094: Filtr nieruchomości jest domyślnie pusty i pokazuje wszystko; „Wszystkie nieruchomości” pokazuje tylko koszty i przychody przypisane do nieruchomości, także na panelu.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -548,6 +549,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-092: Quick add, the recurring rule and the bill dialog have an "Edit categories" link next to the category; if something was already entered, the app asks first.
   - TST-033: Fix: a value-increasing outlay dated on the day of a valuation (or the purchase) is added to that day's value.
   - TST-040: Fix: "Increases property value" can be ticked for own-use properties too.
+  - BBB-094: The property filter is empty by default and shows everything; "All properties" shows only costs and income assigned to properties, on the dashboard too.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 

@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { api, type BillTrend } from '$lib/api';
-  import { app } from '$lib/app.svelte';
+  import { api, type BillTrend, type PropertyScope } from '$lib/api';
+  import { app, matchesProperty } from '$lib/app.svelte';
   import { money, moneyShort, monthLabel, monthShort } from '$lib/format';
   import { t } from '$lib/i18n/index.svelte';
 
-  let { assetId }: { assetId: number | null } = $props();
+  let { assetId }: { assetId: PropertyScope } = $props();
 
   const periodOptions = [12, 24];
   const dashes = ['', '7 4', '2 3', '9 3 2 3', '', '7 4'];
@@ -32,7 +32,7 @@
     };
   });
 
-  const visible = $derived((trend?.series ?? []).filter((s) => assetId === null || s.asset_id === assetId));
+  const visible = $derived((trend?.series ?? []).filter((s) => matchesProperty(assetId, s.asset_id)));
   const categories = $derived((trend?.categories ?? []).filter((c) => visible.some((s) => s.category_id === c.category_id)));
   const categoryId = $derived(categories.some((c) => c.category_id === chosen) ? chosen : (categories[0]?.category_id ?? null));
   const categoryName = $derived(categories.find((c) => c.category_id === categoryId)?.category_name ?? '');
@@ -41,7 +41,7 @@
     const all = (trend?.series ?? []).filter((s) => s.category_id === categoryId);
     return all
       .map((s, index) => ({ ...s, color: `var(--series-${(index % 6) + 1})`, dash: dashes[index % 6], shape: shapes[index % 6] }))
-      .filter((s) => assetId === null || s.asset_id === assetId);
+      .filter((s) => matchesProperty(assetId, s.asset_id));
   });
   const hasPayments = $derived(lines.some((s) => s.values.some((v) => v !== null)));
 

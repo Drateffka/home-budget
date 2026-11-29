@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type BillsBoard, type CategoryMonth, type MonthSummary } from '$lib/api';
-  import { app, propertyFilter } from '$lib/app.svelte';
+  import { app, matchesProperty, propertyFilter } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import PropertyFilter from '$lib/components/PropertyFilter.svelte';
   import { dateLabel, moneyShort, monthLabel, monthShort, percent, signedMoney, today } from '$lib/format';
@@ -47,7 +47,7 @@
 
   const billAlerts = $derived(
     (bills?.rows ?? [])
-      .filter((row) => assetId === null || row.asset_id === assetId)
+      .filter((row) => matchesProperty(assetId, row.asset_id))
       .flatMap((row) => row.cells.filter((cell) => cell.status === 'missing' || cell.status === 'unusual').map((cell) => ({ row, cell })))
       .sort((a, b) => Number(b.cell.status === 'missing') - Number(a.cell.status === 'missing')),
   );
@@ -166,7 +166,7 @@
   {/if}
 
   {#if active.length === 0}
-    <div class="card empty">{filtered ? t('dashboard.empty_property', { year }) : t('dashboard.empty')}</div>
+    <div class="card empty">{filtered ? t(assetId === 'any' ? 'dashboard.empty_properties' : 'dashboard.empty_property', { year }) : t('dashboard.empty')}</div>
   {:else}
     <div class="row-3">
       <section class="card" class:span-2={!filtered} class:span-3={filtered}>
