@@ -378,8 +378,6 @@ async function switchToNewProfile(page: Page, name: string) {
   await dialog.getByRole('button', { name: 'Create profile' }).click();
   await expect(dialog).toBeHidden();
   await skipOnboarding(page);
-  await page.getByRole('form', { name: 'New account' }).getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.getByRole('form', { name: 'New account' })).toBeHidden();
 }
 
 async function switchTo(page: Page, name: string) {

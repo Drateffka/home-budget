@@ -130,7 +130,7 @@
     try {
       if (step === 3) {
         await finishOnboarding([]);
-        goto('/accounts?new=1');
+        goto('/accounts');
       } else {
         await finish('/accounts');
       }

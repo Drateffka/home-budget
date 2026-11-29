@@ -177,8 +177,6 @@ async function startEnglish(page: Page) {
 
 async function startPolish(page: Page) {
   await startApp(page, 'Polski');
-  await page.getByRole('form', { name: 'Nowe konto' }).getByRole('button', { name: 'Anuluj' }).click();
-  await expect(page.getByRole('form', { name: 'Nowe konto' })).toBeHidden();
   await createAccount(page, 'Konto');
   await setModule(page, true, 'pl');
   return ids(page, 'Konto');
@@ -741,7 +739,7 @@ test('PMON-15 at 960x640 long names and large amounts fit without horizontal scr
   const own = await invoke<number>(page, 'create_asset', {
     input: { kind: 'real_estate', role: 'own_use', name: longOwn, purchase_date: '2010-06-01', purchase_price: 98_765_432, currency: 'PLN', notes: longNotes },
   });
-  await invoke(page, 'save_asset_valuation', { assetId: rental, originalDate: null, date: '2025-06-30', value: 999_999_999 });
+  await invoke(page, 'save_asset_valuation', { assetId: rental, originalDate: null, date: '2025-06-30', value: 999_999_999, today: isoDate(new Date()) });
   await record(page, 'income', account, today, 'Czynsz', [{ amount: 999_999_999, category: rent, asset: rental }]);
   await record(page, 'expense', account, today, 'Rachunek', [{ amount: 888_888_888, category: category('Rachunki'), asset: rental }]);
   await record(page, 'expense', account, today, 'Remont', [{ amount: 777_777_777, category: renovation, asset: rental }]);

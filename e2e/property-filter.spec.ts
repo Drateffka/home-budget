@@ -641,8 +641,6 @@ test('PFLT-09 the detail page links open the month view filtered to the property
 
 test('PFLT-10 Polish texts of the property filter on the month view, the dashboard and the detail page (BBB-038)', async ({ page }) => {
   await startApp(page, 'Polski');
-  await page.getByRole('form', { name: 'Nowe konto' }).getByRole('button', { name: 'Anuluj' }).click();
-  await expect(page.getByRole('form', { name: 'Nowe konto' })).toBeHidden();
   const account = await createAccount(page, 'Konto');
   await setModule(page, true, 'pl');
   const flat = await createProperty(page, 'Mieszkanie');

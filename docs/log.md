@@ -468,6 +468,9 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-040: Kontrola rachunków: nowy ekran „Rachunki” pokazuje dla każdej nieruchomości i rachunku stan z ostatnich 6 miesięcy (zapłacone, brakuje, nietypowa kwota, przed terminem, nie dotyczy), z filtrami i szczegółami; okres można oznaczyć jako „nie dotyczy”. Plakietka w menu liczy rachunki do sprawdzenia, a panel pokazuje brakujące rachunki w tym miesiącu.
   - BBB-041: Cykliczne płatności rachunków: cykliczny wydatek z tą samą nieruchomością i kategorią co oczekiwany rachunek opłaca go; potwierdzenie (także z panelu szczegółów na tablicy rachunków) oznacza okres jako zapłacony, a pominięcie nie. Powiązanie widać na stronie nieruchomości, w widoku Miesiąc, w Ustawieniach i w szybkim dodawaniu.
   - BBB-042: Trend rachunków: na stronie Rachunki nowy wykres pokazuje, jak zmieniała się kwota wybranego rachunku (np. gazu) w ostatnich 12 lub 24 miesiącach, osobno dla każdej nieruchomości; te same dane można zobaczyć w tabeli.
+  - TST-023: Poprawka: wyceny nieruchomości nie można już ustawić z datą z przyszłości.
+  - TST-024: Poprawka: „Pomiń na razie” w kreatorze profilu nie otwiera już formularza nowego konta.
+  - BBB-075: README opisuje, jak odblokować instalator w Windows (Edge „Zachowaj mimo to”, Właściwości > Odblokuj).
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -484,6 +487,9 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-040: Bills control: a new "Bills" screen shows, per property and bill, the status of the last 6 months (paid, missing, unusual amount, not yet due, not applicable), with filters and details; a period can be marked as not applicable. A badge in the menu counts bills that need attention, and the dashboard lists this month's missing bills.
   - BBB-041: Bills from recurring transactions: a recurring expense with the same property and category as an expected bill pays it; confirming it (also from the bills board details) marks the period as paid, skipping does not. The link is shown on the property page, in the Month view, in Settings and in Quick add.
   - BBB-042: Bill trends: a new chart on the Bills page shows how the amount of a chosen bill (e.g. gas) changed over the last 12 or 24 months, separately for each property; the same data is available as a table.
+  - TST-023: Fix: a property valuation can no longer be dated in the future.
+  - TST-024: Fix: "Skip for now" in the profile wizard no longer opens the new account form.
+  - BBB-075: The README explains how to unblock the Windows installer (Edge "Keep anyway", Properties > Unblock).
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -585,3 +591,21 @@ Bill price trends (developer; the owner was away, so the simplest defaults were 
 - After phase 5 the owner tests every feature by hand from a Polish checklist (untracked working file `docs/testing/manual-test-pl.md`); fixes follow, then one release.
 - Coordinator defaults for BBB-042: no expected-amount reference line, no trend on the property page, values per calendar month of the transaction date, properties without a schedule of that bill get no line. Fixed after E2E: the chart is named by its title only and described by the range text (aria-describedby).
 - E2E for BBB-042: TREND-01..07 in `e2e/bill-trends.spec.ts` 7/7 after the fix; RBILL-07 now asserts an ended rule has no "Pays the bill" line in Settings (recurring-bills 11/11); bills-board 14/14, property-filter 11/11, layout 8/8.
+
+## 2026-11-29 (TST-024)
+
+- "Skip for now" / "Pomiń na razie" on onboarding step 3 still finishes the wizard with no accounts and lands on Accounts, but no longer opens the "New account" form: the user chose not to add an account. The empty state text and the "New account" button offer adding the first one. Skip on step 4 and Finish are unchanged.
+- The `/accounts?new=1` query parameter was used only by this path and is removed.
+- E2E impact: helpers and tests that cancel the "New account" form after skipping onboarding must stop doing so (ONB-08b and the skip helper in `e2e/helpers.ts`).
+
+## 2026-11-29 (TST-023)
+
+- **Owner decision:** a manual property valuation cannot be dated after today (open question from the BBB-033 retest). The valuation date field gets `max` = today, and `save_asset_valuation` takes `today` from the front end (local date, same pattern as bills and recurring) and refuses a later `date` with `valuation_in_future` ("Wycena nie może mieć daty z przyszłości." / "A valuation cannot be dated in the future."). Checked after the date format, also when editing.
+- **Existing future rows:** manual valuations already stored with a future date are kept (no migration), still listed and counted from their date on; they can be deleted, and saving one again (value or date) needs a date no later than today.
+- **Capitalised increments unchanged:** a flagged capital outlay (BBB-037) still counts from its transaction date, which can be in the future; the list can show a future "as of" date only for such increments or old manual rows.
+- Unit test `refuses_manual_valuations_dated_after_today`; other asset tests pass a fixed test date. E2E that save future valuations or call `save_asset_valuation` without `today` need updating by the test writer.
+
+## 2026-11-29 - Retest of BBB-042 (tester)
+
+BBB-042 (bill price trends, e414418) retested: `npm run check` 0 errors, `cargo test` 129/129, E2E `bill-trends.spec.ts` 7/7, `recurring-bills.spec.ts` 11/11 (RBILL-07 now asserts that an ended rule shows no "Pays the bill"), `bills-board.spec.ts` 14/14. Status Done. Every phase 5 ticket is now Done; the phase moves to In test. The full suite runs after TST-024, TST-023, BBB-075 and BBB-074, followed by the owner's manual test (TREND-08 included).
+- E2E for TST-023 and TST-024 (one test writer, one build): every spec in e2e/ run one at a time, 22 files, 281/281. Coordinator defaults: after "Skip for now" on step 3 the app stays on Accounts (no dialog); the unused /accounts?new=1 hook was removed; old future-dated manual valuations are kept and count from their date.

@@ -190,7 +190,7 @@ async function createAccount(page: Page, name: string, currency = 'PLN', opening
 }
 
 async function saveValuation(page: Page, assetId: number, date: string, value: number) {
-  await invoke(page, 'save_asset_valuation', { assetId, originalDate: null, date, value });
+  await invoke(page, 'save_asset_valuation', { assetId, originalDate: null, date, value, today: isoDate(new Date()) });
 }
 
 interface Line {
@@ -230,8 +230,6 @@ async function startEnglish(page: Page) {
 
 async function startPolish(page: Page) {
   await startApp(page, 'Polski');
-  await page.getByRole('form', { name: 'Nowe konto' }).getByRole('button', { name: 'Anuluj' }).click();
-  await expect(page.getByRole('form', { name: 'Nowe konto' })).toBeHidden();
   await createAccount(page, 'Konto');
   await setModule(page, true, 'pl');
   return ids(page, 'Konto');
@@ -742,18 +740,25 @@ test('PDET-08 capital outlays are listed separately, newest first, and are not i
   expect(comparison.rows.find((r) => r[0].startsWith('Flat B'))!.slice(1)).toEqual(['PLN 0', 'PLN 0']);
 });
 
-test('PDET-09 yield = 12-month result / value on the last day of the period; a valuation after the period end is not used', async ({ page }) => {
+test('PDET-09 yield = 12-month result / value on the last day of the period; a valuation after the period end is not used', async ({ app }) => {
+  let page = app.page;
   const { account, category } = await startEnglish(page);
   const rent = await createCategory(page, 'income', 'Rent');
   const renovation = await createCategory(page, 'expense', 'Renovation', 'capital');
   const flat = await createProperty(page, 'Flat A');
   await saveValuation(page, flat, '2024-01-01', 30_000_000);
   await saveValuation(page, flat, day(-11, 15), 40_000_000);
-  await saveValuation(page, flat, day(1, 1), 100_000_000);
   await record(page, 'income', account, day(-10, 5), 'Rent 1', [{ amount: 1_500_000, category: rent, asset: flat }]);
   await record(page, 'income', account, day(0, 5), 'Rent 2', [{ amount: 1_500_000, category: rent, asset: flat }]);
   await record(page, 'expense', account, day(-5, 5), 'Bills', [{ amount: 680_000, category: category('Bills'), asset: flat }]);
   await record(page, 'expense', account, day(-1, 5), 'Kitchen', [{ amount: 5_000_000, category: renovation, asset: flat }]);
+  await app.close();
+  seed(app, (db) => {
+    db.prepare("INSERT INTO asset_valuations (asset_id, date, value, source) VALUES (?, ?, 100000000, 'manual')").run(flat, day(1, 1));
+  });
+  await app.launch();
+  await openProfileAfterRestart(app);
+  page = app.page;
 
   await openDetail(page, 'Flat A');
   await expect.poll(() => cards(page)).toEqual({ [texts.en.income]: 'PLN 30,000', [texts.en.costs]: 'PLN 6,800', [texts.en.result]: '+PLN 23,200', [texts.en.yield]: '5.8%' });

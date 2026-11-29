@@ -64,7 +64,6 @@ test('PRF-01 first start creates the first profile with name, avatar and languag
   expect(registry.last_profile).toBe(registry.profiles[0].id);
   expect(existsSync(app.file('profiles', registry.profiles[0].id, 'budget.db'))).toBe(true);
   expect(existsSync(app.file('budget.db'))).toBe(false);
-  await page.getByRole('form', { name: 'New account' }).getByRole('button', { name: 'Cancel' }).click();
   await goTo(page, 'Settings');
   await expect(page.locator('.cat .name', { hasText: /^Food$/ })).toBeVisible();
 });
@@ -120,7 +119,6 @@ test('PRF-03 add a second profile from the picker; Esc cancels; empty name is re
   expect(kuba.avatar).toBe('odi-blue');
   expect(registry.last_profile).toBe(kuba.id);
   expect(existsSync(app.file('profiles', kuba.id, 'budget.db'))).toBe(true);
-  await page.getByRole('form', { name: 'Nowe konto' }).getByRole('button', { name: 'Anuluj' }).click();
   await goTo(page, 'Ustawienia');
   await expect(page.locator('.cat .name', { hasText: /^Jedzenie$/ })).toBeVisible();
   await app.restart();
@@ -254,6 +252,7 @@ async function legacyDatabaseMigrates(app: App, language: 'English' | 'Polski', 
   await page.getByRole('button', { name: language === 'English' ? "Let's go" : 'Zaczynamy' }).click();
   await skipOnboarding(page, language);
   const accountForm = page.getByRole('form', { name: language === 'English' ? 'New account' : 'Nowe konto' });
+  await page.getByRole('button', { name: language === 'English' ? 'New account' : 'Nowe konto' }).click();
   await expect(accountForm).toBeVisible();
   await accountForm.getByLabel(language === 'English' ? 'Name' : 'Nazwa', { exact: true }).fill('Legacy bank');
   await accountForm.getByLabel(language === 'English' ? 'Opening balance' : 'Saldo otwarcia').fill('321');
@@ -304,7 +303,6 @@ test('PRF-09 a profile keeps its own language and theme', async ({ app }) => {
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await switchProfile(page);
   await addProfile(page, { name: 'Ola', avatar: 'Odi, terracotta', language: 'Polski' });
-  await page.getByRole('form', { name: 'Nowe konto' }).getByRole('button', { name: 'Anuluj' }).click();
   await expect(sidebar(page).getByRole('link', { name: 'Ustawienia' })).toBeVisible();
   await goTo(page, 'Ustawienia');
   await page.getByRole('radiogroup', { name: 'Motyw' }).getByRole('radio', { name: 'Jasny' }).click();

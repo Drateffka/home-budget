@@ -656,6 +656,7 @@ test('PASSET-11 keyboard: the property comes after the category and before the a
 
 test('PASSET-12 Polish labels, split selects, Month row, archived suffix and error', async ({ page }) => {
   await startApp(page, 'Polski');
+  await page.getByRole('button', { name: 'Nowe konto' }).click();
   const form = page.getByRole('form', { name: 'Nowe konto' });
   await form.getByLabel('Nazwa', { exact: true }).fill('PKO');
   await form.getByLabel('Saldo otwarcia').fill('1000');

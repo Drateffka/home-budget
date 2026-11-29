@@ -161,7 +161,7 @@ async function createAccount(page: Page, name: string, currency = 'PLN') {
 }
 
 async function saveValuation(page: Page, assetId: number, date: string, value: number) {
-  await invoke(page, 'save_asset_valuation', { assetId, originalDate: null, date, value });
+  await invoke(page, 'save_asset_valuation', { assetId, originalDate: null, date, value, today: isoDate(new Date()) });
 }
 
 interface Line {
@@ -251,8 +251,6 @@ async function startEnglish(page: Page, flatName = 'Flat A'): Promise<Setup> {
 
 async function startPolish(page: Page) {
   await startApp(page, 'Polski');
-  await page.getByRole('form', { name: 'Nowe konto' }).getByRole('button', { name: 'Anuluj' }).click();
-  await expect(page.getByRole('form', { name: 'Nowe konto' })).toBeHidden();
   const account = await createAccount(page, 'Konto');
   await setModule(page, true, 'pl');
   const renovation = await createCategory(page, 'expense', 'Remont', 'capital');

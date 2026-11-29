@@ -162,6 +162,7 @@ const quickAddTexts = {
 
 async function startPolishWithAccount(page: Page) {
   await startApp(page, 'Polski');
+  await page.getByRole('button', { name: 'Nowe konto' }).click();
   const form = page.getByRole('form', { name: 'Nowe konto' });
   await form.getByLabel('Nazwa').fill('PKO');
   await form.getByRole('button', { name: 'Zapisz' }).click();

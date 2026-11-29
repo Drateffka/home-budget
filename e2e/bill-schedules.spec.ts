@@ -239,8 +239,6 @@ async function startEnglish(page: Page) {
 
 async function startPolish(page: Page) {
   await startApp(page, 'Polski');
-  await page.getByRole('form', { name: 'Nowe konto' }).getByRole('button', { name: 'Anuluj' }).click();
-  await expect(page.getByRole('form', { name: 'Nowe konto' })).toBeHidden();
   const account = await createAccount(page, 'Konto');
   await setModule(page, true, 'pl');
   return account;

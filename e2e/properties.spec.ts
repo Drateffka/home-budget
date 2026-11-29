@@ -96,8 +96,6 @@ const house: PropertyData = { name: 'Dom nad jeziorem', kind: 'realEstate', role
 
 async function startPolish(page: Page) {
   await startApp(page, 'Polski');
-  await page.getByRole('form', { name: 'Nowe konto' }).getByRole('button', { name: 'Anuluj' }).click();
-  await expect(page.getByRole('form', { name: 'Nowe konto' })).toBeHidden();
 }
 
 function navLink(page: Page, language: Language = 'pl') {
@@ -633,7 +631,6 @@ test('PROP-10 an archived property leaves net worth and comes back when restored
 
 test('PROP-11 the Properties page in English', async ({ page }) => {
   await startApp(page);
-  await page.getByRole('form', { name: 'New account' }).getByRole('button', { name: 'Cancel' }).click();
   await expect(navLink(page, 'en')).toHaveCount(0);
   await setModule(page, true, 'en');
   await openProperties(page, 'en');
@@ -756,6 +753,7 @@ const valuationTexts = {
     restored: 'Przywrócono.',
     undoExpired: 'Tego nie można już cofnąć.',
     dateTaken: 'Wycena z tą datą już istnieje. Zmień ją na liście poniżej.',
+    inFuture: 'Wycena nie może mieć daty z przyszłości.',
     netWorth: 'Majątek netto',
     columnValue: 'Wartość',
   },
@@ -783,6 +781,7 @@ const valuationTexts = {
     restored: 'Restored.',
     undoExpired: 'This can no longer be undone.',
     dateTaken: 'A valuation with this date already exists. Change it in the list below.',
+    inFuture: 'A valuation cannot be dated in the future.',
     netWorth: 'Net worth',
     columnValue: 'Value',
   },
@@ -798,6 +797,11 @@ function spaced(text: string) {
 
 function normalise(text: string) {
   return text.replace(/\s+/g, ' ').trim();
+}
+
+function localDay(offset = 0) {
+  const now = new Date();
+  return isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
 }
 
 function shownDate(iso: string, language: Language = 'pl') {
@@ -1043,7 +1047,7 @@ test('VAL-04 a taken date, an empty value and backend errors are refused; zero i
   await expect.poll(() => historyRows(dialog)).toEqual([before[0], '01.01.2020 | Wycena | 0 zł', before[1]]);
 
   const id = await assetId(page, flat.name);
-  const save = (args: Record<string, unknown>) => invoke(page, 'save_asset_valuation', { assetId: id, originalDate: null, date: '2023-01-01', value: 100, ...args });
+  const save = (args: Record<string, unknown>) => invoke(page, 'save_asset_valuation', { assetId: id, originalDate: null, date: '2023-01-01', value: 100, today: localDay(), ...args });
   expect(await save({ value: -100 })).toContain('invalid_valuation_value');
   expect(await save({ date: '2023-02-30' })).toContain('invalid_date');
   expect(await save({ date: '2023-1-5' })).toContain('invalid_date');
@@ -1052,6 +1056,12 @@ test('VAL-04 a taken date, an empty value and backend errors are refused; zero i
   expect(await save({ originalDate: '2000-01-01', date: '2000-01-02' })).toContain('not_found');
   expect(await save({ assetId: 99_999 })).toContain('not_found');
   expect(await invoke(page, 'delete_asset_valuation', { assetId: id, date: '2000-01-01' })).toContain('not_found');
+  expect(await save({ date: localDay(1) })).toContain('valuation_in_future');
+  expect(await save({ date: firstOfMonth(-2) })).toContain('valuation_in_future');
+  expect(await save({ originalDate: '2021-01-10', date: localDay(1) })).toContain('valuation_in_future');
+  expect(await save({ date: '2023-01-01', today: '2022-12-31' })).toContain('valuation_in_future');
+  expect(await save({ date: '2099-02-30' })).toContain('invalid_date');
+  expect(await invoke(page, 'save_asset_valuation', { assetId: id, originalDate: null, date: '2023-01-01', value: 100 })).not.toBe('ok');
   expect((await storedValuations(page, flat.name)).map((v) => `${v.date}=${v.value}`)).toEqual(['2021-01-10=50000000', '2020-01-01=0', '2019-03-15=45000000']);
 });
 
@@ -1098,17 +1108,74 @@ test('VAL-05 deleting a valuation needs no confirmation and can be undone; Undo 
   await expect(valueButton(page, flat.name)).toContainText(t.addValuation);
 });
 
-test('VAL-06 a future-dated valuation is listed but counts towards net worth only from its date', async ({ page }) => {
-  await startWithFlat(page);
+test('VAL-06 a valuation cannot be dated after today; an old future row stays listed, counts from its date and can be deleted or moved to today (TST-023)', async ({ app }) => {
+  await startWithFlat(app.page);
+  const t = valuationTexts.pl;
+  const today = localDay();
+  const tomorrow = localDay(1);
+  let dialog = await openValuations(app.page, flat.name);
+  await addValuation(app.page, dialog, '2024-01-01', '500000');
+  const form = valuationForm(dialog);
+  await expect(valuationDate(form)).toHaveAttribute('max', today);
+  await valuationDate(form).fill(tomorrow);
+  await valuationValue(form).fill('700000');
+  await form.getByRole('button', { name: t.add, exact: true }).click();
+  expect(await valuationDate(form).evaluate((input: HTMLInputElement) => input.validity.rangeOverflow)).toBe(true);
+  await expect(toast(app.page, t.saved)).toHaveCount(0);
+  expect(await historyRows(dialog)).toEqual(['01.01.2024 | Wycena | 500 000 zł']);
+
+  await valuationDate(form).evaluate((input: HTMLInputElement) => input.removeAttribute('max'));
+  await valuationDate(form).fill(tomorrow);
+  await form.getByRole('button', { name: t.add, exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(t.inFuture);
+  expect(await historyRows(dialog)).toEqual(['01.01.2024 | Wycena | 500 000 zł']);
+  expect(await storedValuations(app.page, flat.name)).toEqual([{ date: '2024-01-01', value: 50_000_000, source: 'manual' }]);
+  await app.page.keyboard.press('Escape');
+
   const future = firstOfMonth(-2);
-  const dialog = await openValuations(page, flat.name);
-  await addValuation(page, dialog, '2024-01-01', '500000');
-  await addValuation(page, dialog, future, '700000');
-  expect(await historyRows(dialog)).toEqual([`${shownDate(future)} | Wycena | 700 000 zł`, '01.01.2024 | Wycena | 500 000 zł']);
+  const later = firstOfMonth(-3);
+  await app.close();
+  seed(app, (db) => {
+    const insert = db.prepare("INSERT INTO asset_valuations (asset_id, date, value, source) VALUES (?, ?, ?, 'manual')");
+    insert.run(seededAssetId(db, flat.name), future, 70_000_000);
+    insert.run(seededAssetId(db, flat.name), later, 80_000_000);
+  });
+  await app.launch();
+  await openProfileAfterRestart(app);
+  const page = app.page;
   await expect(netWorth(page)).toHaveText(spaced('500 000 zł'));
+  await openProperties(page);
+  expect(await shownValue(page, flat.name)).toEqual({ value: '800 000 zł', asOf: `z ${shownDate(later)}` });
+
+  dialog = await openValuations(page, flat.name);
+  expect(await historyRows(dialog)).toEqual([
+    `${shownDate(later)} | Wycena | 800 000 zł`,
+    `${shownDate(future)} | Wycena | 700 000 zł`,
+    '01.01.2024 | Wycena | 500 000 zł',
+  ]);
+  await dialog.getByRole('button', { name: t.remove(shownDate(later)), exact: true }).click();
+  await expect(toast(page, t.deleted(shownDate(later)))).toBeVisible();
+  await expect.poll(() => historyRows(dialog)).toEqual([`${shownDate(future)} | Wycena | 700 000 zł`, '01.01.2024 | Wycena | 500 000 zł']);
+  await expect(netWorth(page)).toHaveText(spaced('500 000 zł'));
+
+  await dialog.getByRole('button', { name: t.edit(shownDate(future)), exact: true }).click();
+  const editForm = valuationForm(dialog, 'pl', true);
+  await expect(valuationDate(editForm)).toHaveValue(future);
+  await expect(valuationDate(editForm)).toHaveAttribute('max', today);
+  await valuationValue(editForm).fill('710000');
+  await editForm.getByRole('button', { name: t.save, exact: true }).click();
+  expect(await valuationDate(editForm).evaluate((input: HTMLInputElement) => input.validity.rangeOverflow)).toBe(true);
+  expect(await storedValuations(page, flat.name)).toEqual([
+    { date: future, value: 70_000_000, source: 'manual' },
+    { date: '2024-01-01', value: 50_000_000, source: 'manual' },
+  ]);
+  await valuationDate(editForm).fill(today);
+  await editForm.getByRole('button', { name: t.save, exact: true }).click();
+  await expect(toast(page, t.saved)).toBeVisible();
+  await expect.poll(() => historyRows(dialog)).toEqual([`${shownDate(today)} | Wycena | 710 000 zł`, '01.01.2024 | Wycena | 500 000 zł']);
+  await expect(netWorth(page)).toHaveText(spaced('710 000 zł'));
   await page.keyboard.press('Escape');
-  expect(await shownValue(page, flat.name)).toEqual({ value: '700 000 zł', asOf: `z ${shownDate(future)}` });
-  await expect(netWorth(page)).toHaveText(spaced('500 000 zł'));
+  expect(await shownValue(page, flat.name)).toEqual({ value: '710 000 zł', asOf: `z ${shownDate(today)}` });
 });
 
 test('VAL-07 capitalised amounts are listed read-only with a badge and added to the latest valuation', async ({ app }) => {
@@ -1282,7 +1349,6 @@ test('VAL-11 valuations survive a restart', async ({ app }) => {
 
 test('VAL-12 valuations in English', async ({ page }) => {
   await startApp(page);
-  await page.getByRole('form', { name: 'New account' }).getByRole('button', { name: 'Cancel' }).click();
   await setModule(page, true, 'en');
   await openProperties(page, 'en');
   const t = valuationTexts.en;
@@ -1306,6 +1372,13 @@ test('VAL-12 valuations in English', async ({ page }) => {
   await valuationValue(form, 'en').fill('1');
   await form.getByRole('button', { name: t.add, exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText(t.dateTaken);
+  await expect(valuationDate(form, 'en')).toHaveAttribute('max', localDay());
+  await valuationDate(form, 'en').evaluate((input: HTMLInputElement) => input.removeAttribute('max'));
+  await valuationDate(form, 'en').fill(localDay(1));
+  await valuationValue(form, 'en').fill('1');
+  await form.getByRole('button', { name: t.add, exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(t.inFuture);
+  expect(await historyRows(dialog, 'en')).toEqual(['15/03/2019 | Valuation | PLN 450,000']);
 
   await dialog.getByRole('button', { name: t.edit('15/03/2019'), exact: true }).click();
   const editForm = valuationForm(dialog, 'en', true);

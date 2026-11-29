@@ -27,7 +27,8 @@ export async function skipOnboarding(page: Page, language: 'English' | 'Polski' 
   await wizard(page).getByRole('button', { name: english ? 'Next' : 'Dalej' }).click();
   await expect(wizard(page).getByText(english ? 'Step 3 of 4' : 'Krok 3 z 4')).toBeVisible();
   await wizard(page).getByRole('button', { name: english ? 'Skip for now' : 'Pomiń na razie' }).click();
-  await expect(page.getByRole('form', { name: english ? 'New account' : 'Nowe konto' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: english ? 'Accounts & rates' : 'Konta i kursy' })).toBeVisible();
+  await expect(page.getByRole('form', { name: english ? 'New account' : 'Nowe konto' })).toHaveCount(0);
 }
 
 export async function goTo(page: Page, name: string) {

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { page } from '$app/state';
   import { api, type Account, type AccountInput, type AccountType, type Currency } from '$lib/api';
   import { app, refresh, toastDeleted } from '$lib/app.svelte';
   import { amountInput, money, moneyShort, parseAmount, signedMoney, today } from '$lib/format';
@@ -30,10 +29,6 @@
         c.filter((x) => !x.is_base).map((x) => [x.code, { rate: x.rate ? String(x.rate).replace('.', ',') : '', date: today() }]),
       );
     });
-  });
-
-  $effect(() => {
-    if (page.url.searchParams.get('new') === '1') openEditor(null);
   });
 
   const visible = $derived(accounts.filter((a) => showArchived || !a.archived));

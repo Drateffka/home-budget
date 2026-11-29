@@ -9,10 +9,11 @@ test('GEN-01 first start shows the welcome screen', async ({ page }) => {
   await expect(page.getByRole('radio', { name: 'English' })).toBeVisible();
 });
 
-test('GEN-02 English start seeds English categories and opens the account form', async ({ page }) => {
+test('GEN-02 English start seeds English categories and lands on Accounts without the account form (TST-024)', async ({ page }) => {
   await startApp(page);
-  await expect(page.getByRole('form', { name: 'New account' })).toBeVisible();
-  await page.getByRole('form', { name: 'New account' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(page).toHaveURL(/\/accounts\/?$/);
+  await expect(page.getByRole('form', { name: 'New account' })).toHaveCount(0);
+  await expect(page.getByText('You have no accounts yet.')).toBeVisible();
   await goTo(page, 'Settings');
   for (const name of ['Housing', 'Bills', 'Food', 'Other']) await expect(page.locator('.cat .name', { hasText: new RegExp(`^${name}$`) })).toBeVisible();
   await page.getByRole('tab', { name: 'Income' }).click();
@@ -21,7 +22,6 @@ test('GEN-02 English start seeds English categories and opens the account form',
 
 test('GEN-03 Polish start seeds Polish categories', async ({ page }) => {
   await startApp(page, 'Polski');
-  await page.getByRole('form').getByRole('button', { name: 'Anuluj' }).click();
   await goTo(page, 'Ustawienia');
   await expect(page.locator('.cat .name', { hasText: /^Jedzenie$/ })).toBeVisible();
 });

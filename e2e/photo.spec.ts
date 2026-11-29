@@ -407,11 +407,6 @@ test('PHOTO-03 Add profile with a photo; Esc closes only the crop dialog', async
   await form.getByRole('button', { name: 'Create profile' }).click();
   await expect(form).toBeHidden();
   await skipOnboarding(page);
-  const accountForm = page.getByRole('form', { name: 'New account' });
-  if (await accountForm.isVisible()) {
-    await accountForm.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(accountForm).toBeHidden();
-  }
   await expect(sidebar(page).getByText('Ola', { exact: true })).toBeVisible();
   await expectPhoto(sidebarAvatar(page));
   const ola = readRegistry(app).profiles.find((p) => p.name === 'Ola')!;
@@ -598,7 +593,6 @@ test('PHOTO-09 at 960x640 the welcome screen, Add profile with the photo row and
   await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: "Let's go" }).click();
   await skipOnboarding(page);
-  await page.getByRole('form', { name: 'New account' }).getByRole('button', { name: 'Cancel' }).click();
   await switchProfile(page);
 
   await page.getByRole('button', { name: 'Add profile', exact: true }).click();

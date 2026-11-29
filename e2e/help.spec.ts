@@ -151,11 +151,6 @@ async function addProfile(page: Page, name: string) {
   await form.getByRole('button', { name: 'Create profile' }).click();
   await expect(form).toBeHidden();
   await skipOnboarding(page);
-  const accountForm = page.getByRole('form', { name: 'New account' });
-  if (await accountForm.isVisible()) {
-    await accountForm.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await expect(accountForm).toBeHidden();
-  }
 }
 
 async function switchProfile(page: Page) {

@@ -255,13 +255,47 @@ test('ONB-08 Skip for now on step 4 keeps the step-3 accounts and lands on Accou
   await expect(page.getByRole('form', { name: 'New account' })).toHaveCount(0);
 });
 
-test('ONB-08b Skip for now on step 3 saves no accounts and opens the New account form', async ({ page }) => {
+test('ONB-08b Skip for now on step 3 saves no accounts and lands on Accounts with no dialog; New account opens the form (TST-024)', async ({ page }) => {
   await createFirstProfile(page);
   await toAccountsStep(page);
   await fillAccount(page, 1, { name: 'Not saved', balance: '10' });
   await button(page, 'Skip for now').click();
-  await expect(page.getByRole('form', { name: 'New account' })).toBeVisible();
+  await expect(wizard(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/\/accounts\/?$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Accounts & rates' })).toBeVisible();
+  await expect(sidebar(page).getByRole('link', { name: 'Accounts & rates' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByText('You have no accounts yet. Add the first one, e.g. your current account or cash.')).toBeVisible();
+  await expect(page.getByRole('form', { name: 'New account' })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.card.account')).toHaveCount(0);
+  await page.getByRole('button', { name: 'New account' }).click();
+  const form = page.getByRole('form', { name: 'New account' });
+  await expect(form).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.locator('.card.account')).toHaveCount(0);
+});
+
+test('ONB-08c Polish: Pomiń na razie on step 3 lands on Konta i kursy with no dialog, also after leaving and coming back (TST-024)', async ({ page }) => {
+  await createFirstProfile(page, 'Polski');
+  await wizard(page).getByRole('button', { name: 'Dalej', exact: true }).click();
+  await expectStep(page, 3, 'Polski');
+  await wizard(page).getByRole('button', { name: 'Pomiń na razie', exact: true }).click();
+  await expect(wizard(page)).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Konta i kursy' })).toBeVisible();
+  await expect(page.getByText('Nie masz jeszcze żadnego konta. Dodaj pierwsze, np. konto osobiste albo gotówkę.')).toBeVisible();
+  await expect(page.getByRole('form', { name: 'Nowe konto' })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await goTo(page, 'Ustawienia');
+  await goTo(page, 'Konta i kursy');
+  await expect(page.getByRole('heading', { level: 1, name: 'Konta i kursy' })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'Nowe konto' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Nowe konto' }).click();
+  const form = page.getByRole('form', { name: 'Nowe konto' });
+  await form.getByLabel('Nazwa', { exact: true }).fill('PKO');
+  await form.getByRole('button', { name: 'Zapisz' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.locator('.card.account', { hasText: 'PKO' })).toBeVisible();
 });
 
 test('ONB-09 closing the app mid-wizard resumes at step 2 with the saved base currency', async ({ app }) => {
