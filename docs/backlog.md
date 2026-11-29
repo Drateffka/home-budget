@@ -28,7 +28,7 @@
 | 2 | 0.0.2 | Everyday use | Done |
 | 3 | 0.0.3 | Stabilisation and distribution | Done |
 | 4 | 0.1.0 | Assets and properties | In test |
-| 5 | 0.2.0 | Bills control | To do |
+| 5 | 0.2.0 | Bills control | In progress |
 | 6 | 0.3.0 | Vehicles | To do |
 | 7 | 0.4.0 | Loans, leasing and net worth | To do |
 | 8 | 0.5.0 | Goals and reporting | To do |
@@ -111,8 +111,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
-| BBB-039 | Bill schedules | M | From a property page: "expect this bill" with category, frequency (monthly, every 2 months, quarterly, yearly), due day, expected amount or 12-month average | In test |
-| BBB-040 | Bills board | M | Per property and period: paid / missing / unusual amount (over 20% from average); widget on the dashboard with what is missing this month | To do |
+| BBB-039 | Bill schedules | M | From a property page: "expect this bill" with category, frequency (monthly, every 2 months, quarterly, yearly), due day, expected amount or 12-month average | Done |
+| BBB-040 | Bills board | M | Per property and period: paid / missing / unusual amount (over 20% from average); widget on the dashboard with what is missing this month | In progress |
 | BBB-041 | Bills from recurring transactions | S | A recurring transaction can be linked to a bill schedule so confirming it marks the bill as paid | To do |
 | BBB-042 | Bill price trends | S | Chart of a bill over time per property (e.g. gas in flat 2 vs flat 3) | To do |
 
