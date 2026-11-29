@@ -797,3 +797,15 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Rust: the CSV text is built by `transactions_csv(conn, year)`, separate from writing the file, so it is unit-tested: amounts (`1234.56`, `0.05`, `-0.05`, `-1234.00`, `0.00`), quoting (comma, quotes, LF, CRLF, semicolon not quoted, Polish letters untouched) and a whole export in Polish and English (header, comma separator, no `;`, year filter). `cargo test` 154 passed, `npm run check` 0 errors; no E2E (batch rule).
 - README does not describe the format; the version history entry of the release that added the export is history and stays.
 - E2E that read the CSV (for the test writer): `e2e/data.spec.ts` EXP-01/EXP-04/EXP-06 (English export; header, quoting of `Shop; "big"`, `-60.00` / `1000.00`), unchanged expectations apart from the Polish rule. Specs that only click "Export to CSV" and count files: `profiles.spec.ts` (around lines 337-361), `undo.spec.ts` (around line 289), `layout.spec.ts` MOD-04 (card only).
+
+## 2026-11-29 (owner: TST-029 reopened, TST-030 layout)
+
+- **TST-029 reopened:** a bill paid before its due month must not count for the previous period. Owner decision: a payment goes automatically to the oldest unpaid period of the schedule, and the bill cell details let the user move a payment to another period by hand (stored override). Back to To do, in batch 3 (bills).
+- **TST-030:** owner chose option (a): the net-worth change moves to its own small line under the value, so the KPI bar stays one row at full size down to about 1200 px (bar about 13 px taller). No compact amounts.
+
+## 2026-11-29 (TST-030, part 2)
+
+- Owner chose option (a): the net-worth change moved from the label line ("Majątek netto +15 000 000 zł") to its own small line under the net-worth value; no compact amounts. The gap-first fit from the first part stays as the fallback.
+- New structure of the net-worth item: `.kpi > .name` (label only), `.kpi > .value.num`, `.kpi > small.change.num` (class `income` when >= 0, `expense` when < 0), then the optional `.warn`. The old selector `.kpi .name small` no longer exists; use `header .kpi small.change` (for the test writer: KPI-06 / `addLongKpiValues`).
+- Measured on the static copy in Edge (owner case, Polish, month "Listopad 2026"; bar height 91 px at full size instead of 78 px): 1536 px full size; 1366 px full size; 1280 px 95 %; 1200 px 80 %; all one row. 1100 px and 960 px wrap at 70 % (bar about 128 and 134 px tall, before 115 px), no header or page overflow. With "Październik 2026" (the longest month label) 1280 px is 90 % and 1200 px 75 %. Full size at 1200 px is not reachable with these values: the six values alone need about 750 px at full size with 12 px gaps, the room is about 650 px.
+- Checks: `npm run check` 0 errors, no Rust change; no E2E (batch rule).

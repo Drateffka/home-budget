@@ -81,13 +81,11 @@
   {#if summary}
     <div class="values" bind:this={values}>
       <div class="kpi">
-        <span class="name">
-          {t('kpi.net_worth')}
-          <small class="num" class:income={summary.net_worth_change >= 0} class:expense={summary.net_worth_change < 0}>
-            {signedMoney(summary.net_worth_change, app.baseCurrency)}
-          </small>
-        </span>
+        <span class="name">{t('kpi.net_worth')}</span>
         <span class="value num">{moneyShort(summary.net_worth, app.baseCurrency)}</span>
+        <small class="change num" class:income={summary.net_worth_change >= 0} class:expense={summary.net_worth_change < 0}>
+          {signedMoney(summary.net_worth_change, app.baseCurrency)}
+        </small>
         {#if summary.missing_rate}
           <span class="warn">{t('kpi.missing_rate')}</span>
         {/if}

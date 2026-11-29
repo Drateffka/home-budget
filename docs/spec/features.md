@@ -28,14 +28,14 @@ Advanced features are grouped into modules, switched on in Settings. All are off
 
 Shown on every screen, for the selected month. Values:
 
-- net worth (+ month-over-month change),
+- net worth, with the month-over-month change on its own small line under the value (TST-030),
 - income,
 - expenses,
 - monthly result (income - operating expenses, ADR-0009),
 - left in budget (planned expenses - expenses, with the planned amount),
 - savings rate (cash flow / income), shown automatically, no goals needed.
 
-Layout (TST-020, TST-030): the month switcher on the left, the values on one row filling the rest of the width, right-aligned. When long values do not fit, the bar first narrows the gaps between the values (26 px down to 12 px), then shrinks the value text (down to 70 %); only when that is still not enough do the values wrap into a second row. It refits when the window width, the values, the language or the base currency change, and once the app font has loaded.
+Layout (TST-020, TST-030): each value is a column with its name on top; the net-worth change is a third, small line under the net-worth value (green when >= 0, red when < 0), so it no longer widens the net-worth column. The month switcher on the left, the values on one row filling the rest of the width, right-aligned. When long values do not fit, the bar first narrows the gaps between the values (26 px down to 12 px), then shrinks the value text (down to 70 %); only when that is still not enough do the values wrap into a second row. It refits when the window width, the values, the language or the base currency change, and once the app font has loaded.
 
 A capital outlay flagged "increases property value" (BBB-037) is still a cash expense: it stays in expenses, cash flow and the savings rate. Net worth goes down by the payment and up by the same value increase, so the month-over-month net-worth change shows it as neutral (apart from currency differences).
 
