@@ -707,7 +707,7 @@
   "dashboard.bills_hint": "{month}: missing and with an unusual amount",
   "dashboard.bills_due": "due {date}",
   "dashboard.bills_all": "All bills",
-  "property.bills_status": "Status, {month}",
+  "property.bills_status": "Status",
   "error.bill_not_due": "This bill is not due in this month.",
   "error.bill_payment_invalid": "This payment does not pay this bill (other property or category).",
   "tx.asset_sold": "{name} (sold)",

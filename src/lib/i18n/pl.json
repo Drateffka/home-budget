@@ -707,7 +707,7 @@
   "dashboard.bills_hint": "{month}: brakujące i z nietypową kwotą",
   "dashboard.bills_due": "termin {date}",
   "dashboard.bills_all": "Wszystkie rachunki",
-  "property.bills_status": "Stan, {month}",
+  "property.bills_status": "Stan",
   "error.bill_not_due": "W tym miesiącu ten rachunek nie ma terminu.",
   "error.bill_payment_invalid": "Ta płatność nie opłaca tego rachunku (inna nieruchomość lub kategoria).",
   "tx.asset_sold": "{name} (sprzedana)",

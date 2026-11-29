@@ -593,7 +593,7 @@
                 <tr>
                   <th scope="col">{t('property.bills_bill')}</th>
                   <th scope="col" class="num-col">{t('property.bills_expected')}</th>
-                  <th scope="col" class="status-col">{t('property.bills_status', { month: monthLabel(app.month) })}</th>
+                  <th scope="col" class="status-col">{t('property.bills_status')}</th>
                   <th scope="col" class="actions-col"><span class="visually-hidden">{t('property.bills_actions')}</span></th>
                 </tr>
               </thead>

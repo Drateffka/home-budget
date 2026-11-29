@@ -491,6 +491,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-085: Typy nieruchomości (mieszkanie, dom, bliźniak, działka) do edycji w Ustawieniach i w Nieruchomościach.
   - BBB-086: Kategorie kosztów nieruchomości: osobna lista kategorii przy wydatkach na nieruchomość i jeden wiersz „Nieruchomości” w budżecie i na panelu.
   - BBB-087: Na tablicy rachunków zamiast legendy są podpowiedzi przy komórkach.
+  - TST-037: Poprawka: kolumna stanu rachunków na stronie nieruchomości nazywa się po prostu „Stan”.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -530,6 +531,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-085: Property types (apartment, house, semi-detached house, plot), editable in Settings and in Properties.
   - BBB-086: Property cost categories: a separate category list for property expenses and one "Properties" line in the budget and on the dashboard.
   - BBB-087: The bills board shows tooltips on cells instead of a legend.
+  - TST-037: Fix: the bills status column on a property page is now just "Status".
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
