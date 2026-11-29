@@ -106,7 +106,7 @@
   }
 
   function valuationAmount(valuation: Valuation, currency: string) {
-    if (valuation.source === 'manual') return amount(valuation.value, currency);
+    if (valuation.source !== 'capitalised') return amount(valuation.value, currency);
     return signedMoney(valuation.value, currency, valuation.value % 100 === 0 ? 0 : 2);
   }
 
@@ -518,6 +518,9 @@
                         {#if valuation.description || valuation.category}
                           <span class="muted capitalised-from">{valuation.description || valuation.category}</span>
                         {/if}
+                      {:else if valuation.source === 'purchase'}
+                        <span class="muted">{t('properties.valuations.source.purchase')}</span>
+                        <span class="muted capitalised-from">{t('properties.valuations.purchase_note')}</span>
                       {:else}
                         <span class="muted">{t('properties.valuations.source.manual')}</span>
                       {/if}

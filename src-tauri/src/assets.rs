@@ -83,8 +83,20 @@ fn query_assets(conn: &Connection, include_archived: bool) -> rusqlite::Result<V
 
 const LAST_DATE: &str = "9999-12-31";
 
+fn purchase_valuation(conn: &Connection, asset_id: i64) -> rusqlite::Result<Option<(String, i64)>> {
+    conn.query_row(
+        "SELECT a.purchase_date, a.purchase_price FROM assets a
+         WHERE a.id = ?1 AND a.kind IN ('real_estate', 'other') AND a.role IN ('rental', 'own_use')
+           AND a.purchase_date IS NOT NULL AND a.purchase_price IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM asset_valuations v WHERE v.asset_id = a.id AND v.date = a.purchase_date AND v.source = 'manual')",
+        params![asset_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+}
+
 pub fn asset_value(conn: &Connection, asset_id: i64, date: &str) -> rusqlite::Result<Option<(i64, String)>> {
-    let manual: Option<(String, i64)> = conn
+    let entered: Option<(String, i64)> = conn
         .query_row(
             "SELECT date, value FROM asset_valuations WHERE asset_id = ?1 AND source = 'manual' AND date <= ?2
              ORDER BY date DESC LIMIT 1",
@@ -92,6 +104,11 @@ pub fn asset_value(conn: &Connection, asset_id: i64, date: &str) -> rusqlite::Re
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
+    let purchase = purchase_valuation(conn, asset_id)?.filter(|(purchase_date, _)| purchase_date.as_str() <= date);
+    let manual = match (entered, purchase) {
+        (Some(entered), Some(purchase)) => Some(if purchase.0 > entered.0 { purchase } else { entered }),
+        (entered, purchase) => entered.or(purchase),
+    };
     let after = manual.as_ref().map_or("", |(manual_date, _)| manual_date.as_str());
     let increments: Vec<Valuation> = capitalised(conn, asset_id, date)?.into_iter().filter(|v| v.date.as_str() > after).collect();
     let added: i64 = increments.iter().map(|v| v.value).sum();
@@ -170,6 +187,9 @@ fn query_valuations(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<Va
     let mut rows: Vec<Valuation> = stmt
         .query_map(params![asset_id], |r| Ok(stored(r.get(0)?, r.get(1)?, "manual".into())))?
         .collect::<rusqlite::Result<_>>()?;
+    if let Some((date, value)) = purchase_valuation(conn, asset_id)? {
+        rows.push(stored(date, value, "purchase".into()));
+    }
     rows.extend(capitalised(conn, asset_id, LAST_DATE)?);
     rows.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| b.source.cmp(&a.source)).then_with(|| b.line_id.cmp(&a.line_id)));
     Ok(rows)
@@ -739,7 +759,7 @@ mod tests {
             role: "rental".into(),
             name: name.into(),
             purchase_date: Some("2021-06-15".into()),
-            purchase_price: Some(62500000),
+            purchase_price: None,
             currency: "PLN".into(),
             notes: "54 m2".into(),
         }
@@ -748,7 +768,7 @@ mod tests {
     #[test]
     fn creates_updates_and_lists_assets() {
         let conn = setup();
-        let id = write_asset(&conn, None, &AssetInput { name: "  Flat by the park ".into(), ..flat("") }).unwrap();
+        let id = write_asset(&conn, None, &AssetInput { name: "  Flat by the park ".into(), purchase_price: Some(62500000), ..flat("") }).unwrap();
         let listed = query_assets(&conn, false).unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].name, "Flat by the park");
@@ -1487,5 +1507,75 @@ mod tests {
         let listed = query_assets(&conn, true).unwrap();
         let old = listed.iter().find(|a| a.id == 1).unwrap();
         assert_eq!((old.disposed_on.as_deref(), old.sale_price, old.disposal_note.as_str()), (Some("2026-03-04"), None, ""));
+    }
+
+    fn bought(name: &str, date: Option<&str>, price: Option<i64>) -> AssetInput {
+        AssetInput { purchase_date: date.map(String::from), purchase_price: price, ..flat(name) }
+    }
+
+    #[test]
+    fn the_purchase_price_is_the_first_valuation_from_the_purchase_date() {
+        let mut conn = setup();
+        let id = write_asset(&conn, None, &bought("Flat", Some("2021-06-15"), Some(62500000))).unwrap();
+        assert_eq!(values(&conn, id), vec![("2021-06-15".into(), 62500000, "purchase".into())]);
+        assert_eq!(asset_value(&conn, id, "2021-06-14").unwrap(), None);
+        assert_eq!(asset_value(&conn, id, "2021-06-15").unwrap(), Some((62500000, "2021-06-15".into())));
+        let listed = &query_assets(&conn, false).unwrap()[0];
+        assert_eq!((listed.value, listed.value_date.as_deref()), (Some(62500000), Some("2021-06-15")));
+
+        write_valuation(&mut conn, id, None, "2024-06-30", 70000000, TODAY).unwrap();
+        assert_eq!(asset_value(&conn, id, "2024-06-29").unwrap(), Some((62500000, "2021-06-15".into())));
+        assert_eq!(asset_value(&conn, id, "2026-12-31").unwrap(), Some((70000000, "2024-06-30".into())));
+        assert_eq!(values(&conn, id).iter().map(|v| v.2.as_str()).collect::<Vec<_>>(), vec!["manual", "purchase"]);
+
+        write_asset(&conn, Some(id), &bought("Flat", Some("2020-01-10"), Some(55000000))).unwrap();
+        assert_eq!(values(&conn, id)[1], ("2020-01-10".into(), 55000000, "purchase".into()));
+        assert_eq!(asset_value(&conn, id, "2021-01-01").unwrap(), Some((55000000, "2020-01-10".into())));
+
+        write_asset(&conn, Some(id), &bought("Flat", Some("2020-01-10"), None)).unwrap();
+        assert_eq!(asset_value(&conn, id, "2021-01-01").unwrap(), None);
+        write_asset(&conn, Some(id), &bought("Flat", None, Some(55000000))).unwrap();
+        assert_eq!(asset_value(&conn, id, "2021-01-01").unwrap(), None);
+        assert_eq!(values(&conn, id).len(), 1);
+    }
+
+    #[test]
+    fn a_manual_valuation_on_the_purchase_date_replaces_the_purchase_price() {
+        let mut conn = setup();
+        let id = write_asset(&conn, None, &bought("Flat", Some("2021-06-15"), Some(62500000))).unwrap();
+        write_valuation(&mut conn, id, None, "2021-06-15", 64000000, TODAY).unwrap();
+        assert_eq!(values(&conn, id), vec![("2021-06-15".into(), 64000000, "manual".into())]);
+        assert_eq!(asset_value(&conn, id, "2022-01-01").unwrap(), Some((64000000, "2021-06-15".into())));
+        remove_valuation(&mut conn, id, "2021-06-15").unwrap();
+        assert_eq!(asset_value(&conn, id, "2022-01-01").unwrap(), Some((62500000, "2021-06-15".into())));
+        write_valuation(&mut conn, id, None, "2020-01-01", 50000000, TODAY).unwrap();
+        assert_eq!(asset_value(&conn, id, "2022-01-01").unwrap(), Some((62500000, "2021-06-15".into())));
+    }
+
+    #[test]
+    fn capital_increases_add_to_the_purchase_price_and_a_future_purchase_counts_from_its_date() {
+        let conn = setup();
+        let id = write_asset(&conn, None, &bought("Flat", Some("2021-06-15"), Some(62500000))).unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO asset_valuations (asset_id, date, value, source) VALUES ({id}, '2021-06-15', 100000, 'capitalised'), ({id}, '2023-01-10', 500000, 'capitalised');"
+        ))
+        .unwrap();
+        assert_eq!(asset_value(&conn, id, "2023-12-31").unwrap(), Some((63000000, "2023-01-10".into())));
+        let later = write_asset(&conn, None, &bought("New", Some("2027-02-01"), Some(40000000))).unwrap();
+        assert_eq!(asset_value(&conn, later, TODAY).unwrap(), None);
+        assert_eq!(asset_value(&conn, later, "2027-02-01").unwrap(), Some((40000000, "2027-02-01".into())));
+    }
+
+    #[test]
+    fn only_properties_get_a_purchase_valuation_and_it_counts_into_net_worth() {
+        let conn = setup();
+        let car = write_asset(&conn, None, &AssetInput { kind: "vehicle".into(), role: "vehicle".into(), ..bought("Car", Some("2022-01-01"), Some(9000000)) }).unwrap();
+        assert_eq!(asset_value(&conn, car, "2026-01-01").unwrap(), None);
+        let flat_id = write_asset(&conn, None, &bought("Flat", Some("2022-01-01"), Some(50000000))).unwrap();
+        let other = write_asset(&conn, None, &AssetInput { kind: "other".into(), role: "own_use".into(), ..bought("Garage", Some("2022-01-01"), Some(3000000)) }).unwrap();
+        assert_eq!(asset_value(&conn, flat_id, "2026-01-01").unwrap(), Some((50000000, "2022-01-01".into())));
+        assert_eq!(asset_value(&conn, other, "2026-01-01").unwrap(), Some((3000000, "2022-01-01".into())));
+        assert_eq!(crate::commands::net_worth(&conn, "2021-12-31").unwrap(), (0, false));
+        assert_eq!(crate::commands::net_worth(&conn, "2022-01-01").unwrap(), (53000000, false));
     }
 }

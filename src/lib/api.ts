@@ -107,7 +107,7 @@ export interface DisposalInput {
 export interface Valuation {
   date: string;
   value: number;
-  source: 'manual' | 'capitalised';
+  source: 'manual' | 'purchase' | 'capitalised';
   line_id: number | null;
   transaction_id: number | null;
   description: string | null;
