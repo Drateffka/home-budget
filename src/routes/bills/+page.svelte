@@ -13,7 +13,6 @@
   type Filter = 'all' | 'missing' | 'unusual';
 
   const periods = 6;
-  const legend: Status[] = ['paid', 'late', 'missing', 'unusual', 'skipped', 'pending', 'none'];
 
   let board = $state<BillsBoard | null>(null);
   let filter = $state<Filter>('all');
@@ -218,10 +217,10 @@
                     {#each row.cells as cell (cell.month)}
                       <td class="month-col">
                         {#if cell.status === 'none'}
-                          <span title={t('bills.status.none')}><BillStatus status="none" compact /><span class="visually-hidden">{cellLabel(row, cell)}</span></span>
+                          <span title={t('bills.tooltip.none')}><BillStatus status="none" compact /><span class="visually-hidden">{cellLabel(row, cell)}</span></span>
                         {:else}
                           {@const open = selected?.scheduleId === row.schedule_id && selected.month === cell.month}
-                          <button class="cell" class:open type="button" title={t(`bills.legend.${cell.status}`)} aria-label={cellLabel(row, cell)} aria-expanded={open} aria-controls="bills-details" onclick={() => choose(row, cell)}>
+                          <button class="cell" class:open type="button" title={t(`bills.tooltip.${cell.status}`)} aria-label={cellLabel(row, cell)} aria-expanded={open} aria-controls="bills-details" onclick={() => choose(row, cell)}>
                             <BillStatus status={cell.status} compact />
                           </button>
                         {/if}
@@ -233,12 +232,6 @@
             </table>
           </div>
         {/if}
-
-        <div class="legend" role="list" aria-label={t('bills.legend')}>
-          {#each legend as status (status)}
-            <span class="legend-item" role="listitem"><BillStatus {status} compact />{t(`bills.legend.${status}`)}</span>
-          {/each}
-        </div>
       </section>
 
       <section id="bills-details" class="card details" aria-live="polite" aria-label={t('bills.details')} hidden={!details}>
@@ -482,22 +475,6 @@
   .cell:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
-  }
-
-  .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 18px;
-    padding-top: 12px;
-    border-top: 1px solid var(--line);
-    font-size: 12px;
-    color: var(--muted);
-  }
-
-  .legend-item {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
   }
 
   .details[hidden] {
