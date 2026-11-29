@@ -281,16 +281,21 @@
   }
 
   function onWindowKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    closeQuickAdd();
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeQuickAdd();
+    } else if (event.key === 'Enter' && !event.isComposing) {
+      const addAnother = event.ctrlKey || event.metaKey;
+      if (!addAnother && !enterSavesFrom(event.target)) return;
+      event.preventDefault();
+      save(addAnother);
+    }
   }
 
-  function onKeydown(event: KeyboardEvent) {
-    if (event.key === 'Enter' && !(event.target instanceof HTMLSelectElement) && !(event.target instanceof HTMLButtonElement)) {
-      event.preventDefault();
-      save(event.ctrlKey || event.metaKey);
-    }
+  function enterSavesFrom(target: EventTarget | null) {
+    if (target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) return false;
+    if (target instanceof HTMLButtonElement) return target.matches('.chip[aria-pressed="true"]');
+    return true;
   }
 </script>
 
@@ -298,7 +303,7 @@
 
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeQuickAdd()}>
   <Toasts docked />
-  <div class="dialog" bind:this={dialog} role="dialog" aria-modal="true" aria-label={editing ? t('tx.edit') : t('tx.new')} tabindex="-1" onkeydown={onKeydown}>
+  <div class="dialog" bind:this={dialog} role="dialog" aria-modal="true" aria-label={editing ? t('tx.edit') : t('tx.new')} tabindex="-1">
     <div class="head">
       <h2>{editing ? t('tx.edit') : t('tx.new')}</h2>
       <button class="btn icon ghost" type="button" aria-label={t('common.close')} title="Esc" onclick={closeQuickAdd}><Icon name="close" size={18} stroke={2} /></button>

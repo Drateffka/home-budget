@@ -214,7 +214,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-025 | Recurring transaction with a past start date adds only the first occurrence | 0.0.3 | 0.1.0 | Done |
 | TST-026 | Confirmations use the browser's native dialog instead of an in-app one | 0.0.3 | 0.1.0 | Done |
 | TST-027 | A split cannot be removed: its close button is disabled | 0.0.3 | | In test |
-| TST-028 | Ctrl+Enter does nothing after a failed save until a mouse click | 0.0.3 | | To do |
+| TST-028 | Ctrl+Enter does nothing after a failed save until a mouse click | 0.0.3 | | In progress |
 | TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | | In test |
 | TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | | To do |
 | TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | | To do |
@@ -407,6 +407,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** Quick add, enter an amount without a category, press Ctrl+Enter (the message asks for a category); choose a category; press Ctrl+Enter again.
 - **Expected:** the second Ctrl+Enter (and Enter) saves.
 - **Actual:** nothing happens until the user clicks somewhere in the dialog with the mouse.
+- **Resolution:** clicking a category chip focuses that button, and the dialog's Enter handler ignored every key press on a button (and on the "More categories" select), so Ctrl+Enter did nothing until a click moved focus elsewhere. Enter and Ctrl+Enter are now handled on the window, next to Esc, while Quick add is open: Ctrl+Enter always saves and adds another; plain Enter saves except on buttons, selects and multi-line fields, and on the already chosen category chip it saves too. A confirmation dialog still takes the keys first. Spec and log updated.
 
 ### TST-029 (P2, BBB-040)
 

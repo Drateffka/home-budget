@@ -748,3 +748,9 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Migration 0006 simplified (tester: no released version has properties or bills in use): backup before migrating, seed the group row and the 10 defaults; dev-build property lines, templates, rules and bill schedules move to the same-named default or a new property category, else the migration aborts with a visible error naming the backup. No conversion in place, plan summing or report dialog.
 - E2E for batch 1 (TST-027, TST-029), one build: transactions 28/28 (after the focus fix: leaving split mode now focuses the amount field), asset-field 14/14, capex-value 14/14, confirm 11/11, bills-board 16/16, recurring-bills 11/11, bill-schedules 15/15, property-detail 17/17, layout 8/8. The SPL-11..16, PASSET-15, CAPX-15, BOARD-16/17 tests are TST-only and get removed after acceptance (owner rule).
 - Privacy: a family detail in the analyst's ADR-0015 amendment was removed before committing (public repo).
+
+## 2026-11-29 (TST-028)
+
+- **Cause:** in the WebView a mouse click on a category chip focuses that button. The Enter / Ctrl+Enter handler sat on the dialog and skipped every key press whose target was a button or a select, so after choosing a chip (or a category from "More categories") Ctrl+Enter and Enter did nothing until a click elsewhere moved focus.
+- **Fix:** Enter and Ctrl+Enter moved to the window-level handler of Quick add (with Esc, TST-022), so they work wherever focus is while Quick add is open. Ctrl+Enter always saves and adds another (Save when editing). Plain Enter keeps today's guards (ignored on buttons, selects and multi-line fields, and while composing text), with one exception: Enter on the already chosen category chip saves, Enter on an unchosen chip still chooses it. The confirmation dialog's capturing handler still stops the keys first.
+- Checks: `npm run check` 0 errors, `cargo test` 155 passed; no E2E (batch rule).
