@@ -1,5 +1,7 @@
 <script lang="ts">
-  let { step }: { step: string } = $props();
+  let { step, properties = false }: { step: string; properties?: boolean } = $props();
+
+  const propertyItem = ['properties', 'property_detail', 'valuations', 'bill_schedules'];
 </script>
 
 <svg viewBox="0 0 320 180" aria-hidden="true" class="tour-image">
@@ -10,13 +12,118 @@
   {#each ['dashboard', 'month', 'budget', 'accounts'] as item, i (item)}
     <rect class={step === item ? 'surface' : 'line-fill'} x="9" y={50 + i * 14} width="33" height="8" rx="3" />
   {/each}
+  {#if properties}
+    <rect class={propertyItem.includes(step) ? 'surface' : 'line-fill'} x="9" y="106" width="33" height="8" rx="3" />
+    <rect class={step === 'bills_board' ? 'surface' : 'line-fill'} x="9" y="120" width="33" height="8" rx="3" />
+    <circle class="bad" cx="40" cy="121" r="3.5" />
+  {/if}
   <rect class={step === 'settings' ? 'surface' : 'line-fill'} x="9" y="160" width="33" height="8" rx="3" />
   <rect class="surface" x="58" y="8" width="254" height="20" rx="5" />
   {#each [0, 1, 2, 3] as i (i)}
     <rect class="line-fill" x={66 + i * 62} y="15" width="40" height="6" rx="3" />
   {/each}
 
-  {#if step === 'quick_add'}
+  {#if step === 'properties'}
+    {#each [0, 1, 2, 3] as i (i)}
+      <rect class="surface stroke" x={58 + i * 64} y="36" width="58" height="30" rx="6" />
+      <rect class="line-fill" x={65 + i * 64} y="43" width="30" height="4" rx="2" />
+      <rect class={i === 1 || i === 3 ? 'expense' : 'accent'} x={65 + i * 64} y="53" width="36" height="6" rx="3" />
+    {/each}
+    <rect class="surface stroke" x="58" y="74" width="254" height="98" rx="8" />
+    <rect class="muted" x="68" y="84" width="40" height="5" rx="2" />
+    {#each [0, 1, 2] as i (i)}
+      <rect class="line-fill" x="58" y={98 + i * 24} width="254" height="1" />
+      <rect class="accent" x="68" y={106 + i * 24} width="52" height="6" rx="3" />
+      <rect class="muted" x="68" y={115 + i * 24} width="34" height="4" rx="2" />
+      <rect class="line-fill" x="150" y={108 + i * 24} width="40" height="6" rx="3" />
+      <rect class="line-fill" x="206" y={108 + i * 24} width="26" height="6" rx="3" />
+      <rect class={i === 1 ? 'expense' : 'accent'} x="246" y={108 + i * 24} width="26" height="6" rx="3" />
+      <rect class="stroke surface" x="286" y={105 + i * 24} width="14" height="12" rx="3" />
+    {/each}
+  {:else if step === 'property_detail'}
+    <rect class="line-fill" x="58" y="36" width="90" height="9" rx="4" />
+    <rect class="muted" x="58" y="50" width="130" height="5" rx="2" />
+    {#each [0, 1, 2] as i (i)}
+      <rect class="surface stroke" x={58 + i * 86} y="62" width="82" height="30" rx="6" />
+      <rect class="line-fill" x={65 + i * 86} y="69" width="36" height="4" rx="2" />
+      <rect class={i === 1 ? 'expense' : 'accent'} x={65 + i * 86} y="78" width="44" height="7" rx="3" />
+    {/each}
+    <rect class="surface stroke" x="58" y="98" width="254" height="48" rx="7" />
+    {#each [0, 1, 2] as row (row)}
+      <rect class="line-fill" x="66" y={106 + row * 13} width="34" height="5" rx="2" />
+      {#each [0, 1, 2, 3, 4, 5, 6, 7] as col (col)}
+        <rect class={row === 0 ? 'soft' : (row + col) % 3 === 0 ? 'expense' : 'track'} x={110 + col * 24} y={106 + row * 13} width="18" height="5" rx="2" />
+      {/each}
+    {/each}
+    <rect class="line-fill" x="58" y="152" width="254" height="1" />
+    <rect class="bad" x="58" y="158" width="62" height="14" rx="4" />
+    <rect class="ink" x="126" y="158" width="62" height="14" rx="4" />
+  {:else if step === 'valuations'}
+    <rect class="surface" x="58" y="36" width="254" height="136" rx="8" />
+    {#each [0, 1, 2, 3] as i (i)}
+      <rect class="line-fill" x="70" y={50 + i * 28} width="200" height="8" rx="4" />
+    {/each}
+    <rect class="scrim" x="0.5" y="0.5" width="319" height="179" rx="10" />
+    <rect class="surface stroke" x="95" y="22" width="180" height="148" rx="9" />
+    <rect class="line-fill" x="107" y="32" width="80" height="7" rx="3" />
+    <rect class="muted" x="107" y="44" width="150" height="4" rx="2" />
+    <rect class="stroke surface" x="107" y="56" width="70" height="14" rx="4" />
+    <rect class="stroke surface" x="183" y="56" width="50" height="14" rx="4" />
+    <rect class="accent" x="239" y="56" width="24" height="14" rx="4" />
+    {#each [0, 1, 2] as i (i)}
+      <rect class="line-fill" x="107" y={84 + i * 24} width="156" height="1" />
+      <rect class="muted" x="107" y={92 + i * 24} width="30" height="5" rx="2" />
+      <rect class={i === 1 ? 'soft' : 'line-fill'} x="145" y={91 + i * 24} width="48" height="7" rx="3" />
+      <rect class={i === 2 ? 'ink' : 'line-fill'} x="211" y={92 + i * 24} width="52" height="5" rx="2" />
+    {/each}
+  {:else if step === 'property_quick_add'}
+    <rect class="surface" x="58" y="36" width="254" height="136" rx="8" />
+    {#each [0, 1, 2, 3, 4] as i (i)}
+      <rect class="line-fill" x="70" y={50 + i * 22} width="200" height="8" rx="4" />
+    {/each}
+    <rect class="scrim" x="0.5" y="0.5" width="319" height="179" rx="10" />
+    <rect class="surface stroke" x="105" y="22" width="160" height="148" rx="9" />
+    <rect class="line-fill" x="117" y="32" width="64" height="7" rx="3" />
+    <rect class="soft" x="117" y="46" width="136" height="16" rx="5" />
+    <rect class="surface" x="119" y="48" width="44" height="12" rx="4" />
+    <rect class="expense" x="160" y="70" width="56" height="12" rx="3" />
+    {#each [0, 1, 2] as i (i)}
+      <rect class="stroke surface" x={117 + i * 46} y="92" width="40" height="12" rx="6" />
+    {/each}
+    <rect class="soft" x="117" y="112" width="136" height="16" rx="5" />
+    <path class="accent" d="M125 124v-6l5-4 5 4v6z" />
+    <rect class="accent" x="140" y="117" width="54" height="6" rx="3" />
+    <rect class="accent" x="183" y="142" width="70" height="16" rx="5" />
+  {:else if step === 'bill_schedules'}
+    <rect class="line-fill" x="58" y="36" width="90" height="9" rx="4" />
+    <rect class="surface stroke" x="58" y="52" width="254" height="120" rx="8" />
+    <rect class="line-fill" x="70" y="62" width="70" height="6" rx="3" />
+    {#each [0, 1, 2] as i (i)}
+      <rect class="line-fill" x="58" y={78 + i * 22} width="254" height="1" />
+      <rect class="accent" x="70" y={86 + i * 22} width="44" height="6" rx="3" />
+      <rect class="muted" x="124" y={86 + i * 22} width="54" height="5" rx="2" />
+      <rect class="line-fill" x="190" y={86 + i * 22} width="30" height="6" rx="3" />
+      <rect class={['ok', 'bad', 'na'][i]} x="232" y={83 + i * 22} width="34" height="11" rx="5.5" />
+      <rect class="stroke surface" x="276" y={83 + i * 22} width="12" height="11" rx="3" />
+      <rect class="stroke surface" x="291" y={83 + i * 22} width="12" height="11" rx="3" />
+    {/each}
+    <rect class="stroke surface" x="70" y="148" width="74" height="16" rx="5" />
+    <rect class="accent" x="78" y="154" width="58" height="4" rx="2" />
+  {:else if step === 'bills_board'}
+    <rect class="surface stroke" x="58" y="36" width="254" height="92" rx="8" />
+    {#each [0, 1, 2, 3] as row (row)}
+      <rect class="line-fill" x="66" y={50 + row * 19} width="50" height="6" rx="3" />
+      {#each [0, 1, 2, 3, 4, 5] as col (col)}
+        <rect class={row === 1 && col === 5 ? 'bad' : row === 2 && col === 3 ? 'warn' : row === 3 && col % 2 === 1 ? 'na' : 'ok'} x={124 + col * 31} y={47 + row * 19} width="26" height="12" rx="6" />
+      {/each}
+    {/each}
+    <rect class="selected" x="276.5" y="64.5" width="30" height="15" rx="7.5" />
+    <rect class="surface stroke" x="58" y="134" width="254" height="38" rx="8" />
+    <rect class="line-fill" x="68" y="143" width="90" height="6" rx="3" />
+    <rect class="bad" x="68" y="155" width="40" height="9" rx="4.5" />
+    <rect class="muted" x="116" y="157" width="60" height="5" rx="2" />
+    <rect class="accent" x="238" y="150" width="64" height="15" rx="5" />
+  {:else if step === 'quick_add'}
     <rect class="surface" x="58" y="36" width="254" height="136" rx="8" />
     {#each [0, 1, 2, 3, 4] as i (i)}
       <rect class="line-fill" x="70" y={50 + i * 22} width="200" height="8" rx="4" />
@@ -153,5 +260,34 @@
 
   .scrim {
     fill: var(--scrim);
+  }
+
+  .ink {
+    fill: var(--ink);
+  }
+
+  .ok {
+    fill: var(--ok-bg);
+    stroke: var(--ok-fg);
+  }
+
+  .bad {
+    fill: var(--bad-bg);
+  }
+
+  .warn {
+    fill: var(--warn-bg);
+    stroke: var(--warn-fg);
+  }
+
+  .na {
+    fill: var(--na-bg);
+    stroke: var(--line);
+  }
+
+  .selected {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.5;
   }
 </style>

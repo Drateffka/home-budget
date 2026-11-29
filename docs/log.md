@@ -861,3 +861,12 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Only `layout.spec.ts` still has tests named after bugs (kept whole by owner decision).
 - Code read for BBB-079: separator `,`, amounts with `.` and two decimals, RFC 4180 quoting, UTF-8 BOM, CRLF, with Rust tests.
 - TST-028, TST-030 -> Done (fixed in 0.1.0); BBB-076, BBB-078, BBB-079, BBB-089 -> Done. TST-030 note: full size down to 1366 px, 95% at 1280, 80% at 1200, wraps below.
+
+## 2026-11-29 (BBB-080)
+
+- Help > "Przewodnik" / "Tour": with the Properties module on, six steps follow "Accounts & rates" and come before "Settings and backups": Properties (list), Property page (12 months, outlays, yield, sell and hand over at the bottom), Valuations (dialog, purchase price as the first valuation, BBB-084), Property expenses (property field in Quick add), Expected bills (schedules on the property page), Bills control (board, badge, details). The counter follows the step list: "1 / 6" without the module, "1 / 12" with it. Texts are short, PL and EN.
+- Drawings: new cases in `TourImage.svelte`, the same schematic style (inline SVG, theme tokens only, no images or network). New fill classes for the drawings use existing tokens (`--ink`, `--ok-*`, `--bad-*`, `--warn-*`, `--na-*`), so dark mode follows. With the module on, the drawn sidebar shows the Properties and Bills items (Bills with a badge dot) in every step, highlighted on their steps.
+- Keyboard navigation unchanged (tabs with arrows, Back/Next, Esc). Checked on the dev server with mocked data in Edge at 960x640, light and dark: all 12 steps fit, no page overflow.
+- Checks: `npm run check` 0 errors (718 i18n keys), no Rust change; no E2E (batch rule).
+- E2E affected (for the test writer): none found in the slimmed suite (HELP-01 in `smoke.spec.ts` checks What's new and the news dot only; no spec asserts the tour counter "1 / 6" any more). A tour check with the module on would expect "1 / 12".
+
