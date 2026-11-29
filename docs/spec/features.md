@@ -79,7 +79,7 @@ Items:
 - with the matching module on: Properties ("Nieruchomości" / "Properties", between Accounts and Import, BBB-032), Bills ("Rachunki" / "Bills", right after Properties, BBB-040; only while at least one bill schedule exists), Vehicles, Loans, Goals.
 - Bills badge (BBB-040): a round badge with the number of bills that are missing or have an unusual amount in the month selected at the top (all properties, the property filter does not apply). Screen readers get it in the link name: "Rachunki (do sprawdzenia: 3)" / "Bills (3 need attention)", for 1 "Bills (1 needs attention)". No badge at 0. It follows the selected month and every data change.
 
-Bottom area: Settings with a help button ("?" icon, accessible name "Pomoc" / "Help") to its right.
+Bottom area: Settings (both settings parts, BBB-081) with a help button ("?" icon, accessible name "Pomoc" / "Help") to its right.
 
 ### In-app help (BBB-065)
 
@@ -466,6 +466,10 @@ Acceptance criteria:
 
 ### Settings
 
+- **Two parts (BBB-081):** one sidebar item "Ustawienia" / "Settings" opens the app part; a switch next to the "Ustawienia" / "Settings" heading (a group of two links, accessible name "Części ustawień" / "Settings sections", the current one marked `aria-current="page"`) moves between the parts. Both parts keep the heading "Ustawienia" / "Settings", and the sidebar item stays highlighted in both.
+  - "Aplikacja" / "App", route `/settings`: General (language, theme, show profile picker on start, current profile), Modules with Exchange rates (NBP toggle), Backups, Export to CSV (and the Excel import placeholder).
+  - "Finanse" / "Finances", route `/settings/finance`: Categories, Recurring transactions; later property categories (BBB-086) and property types (BBB-085), and import rules.
+  - Links and hints: "Przejdź do Ustawień" / "Go to Settings" (module off on Properties, property page, Bills) opens the app part, where Modules are. Hints that send the user to categories or recurring transactions name the finance part: "w Ustawieniach, w części Finanse" / "in Settings, under Finances" (recurring note in Quick add, onboarding categories hint, no operating expense category on a property's bill form). The Help tour's settings step names both parts.
 - **Categories:** separate lists for income and expense categories (ADR-0011): add, rename, reorder, subcategories, expense class (operating by default; set once per category), archive, merge (BBB-076: a used category row shows a merge icon button, tooltip "Scal z" / "Merge into", accessible name "Scal z…: <name>" / "Merge into…: <name>", next to Archive; clicking it, or Enter / Space on it, replaces the icon with the list "Scal z…" / "Merge into…" of the other active categories of the same kind, focused and opened; Esc or leaving the list closes it without merging, and Esc returns focus to the icon. Picking a category asks first in a confirmation dialog "Scalić kategorie?" / "Merge the categories?", message "Move all transactions from "<from>" to "<into>" and archive "<from>"?", button "Scal" / "Merge"; Cancel (or a refused merge) leaves nothing selected and puts focus back on the merge icon; after a merge focus moves to the merge icon of the next used row, or to the "Kategorie" / "Categories" heading when there is none).
 - **Accounts and assets:** rename, reorder, archive.
 - **Currencies and rates:** base currency, currency list, NBP download toggle.
