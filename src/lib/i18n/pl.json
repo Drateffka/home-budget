@@ -206,6 +206,7 @@
   "settings.class_capital": "Nakład inwestycyjny",
   "settings.categories_hint": "Nazwę możesz zmienić w każdej chwili, a historia zaktualizuje się sama. Kategorii z transakcjami nie usuwasz, tylko archiwizujesz albo scalasz z inną.",
   "settings.merge": "Scal z…",
+  "settings.merge_tooltip": "Scal z",
   "settings.merge_confirm": "Przenieść wszystkie transakcje z „{from}” do „{into}” i zarchiwizować „{from}”?",
   "settings.usage": "{count} poz.",
   "settings.usage_plan": "plan",

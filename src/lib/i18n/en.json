@@ -206,6 +206,7 @@
   "settings.class_capital": "Capital outlay",
   "settings.categories_hint": "You can rename a category at any time and history updates itself. Categories with transactions are not deleted, only archived or merged into another one.",
   "settings.merge": "Merge into…",
+  "settings.merge_tooltip": "Merge into",
   "settings.merge_confirm": "Move all transactions from \"{from}\" to \"{into}\" and archive \"{from}\"?",
   "settings.usage": "{count} lines",
   "settings.usage_plan": "plan",

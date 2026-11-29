@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { api, photoAvatar, type Avatar, type BackupFile, type BackupFolder, type Category, type RecurringRule } from '$lib/api';
   import { app, loadAppState, loadProfiles, refresh, toastDeleted, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
   import { billNames, money, today } from '$lib/format';
@@ -13,6 +14,8 @@
   let kind = $state<'expense' | 'income'>('expense');
   let newName = $state('');
   let renaming = $state<{ id: number; name: string } | null>(null);
+  let mergingId = $state<number | null>(null);
+  const mergeButtons: Record<number, HTMLButtonElement> = {};
 
   let recurring = $state<RecurringRule[]>([]);
   let recurringError = $state('');
@@ -189,12 +192,29 @@
     run(() => api.updateCategory(id, name, target?.expense_class ?? null), t('settings.saved'));
   }
 
-  async function merge(from: Category, select: HTMLSelectElement) {
-    const into = categories.find((c) => c.id === Number(select.value));
+  async function merge(from: Category, intoId: number) {
+    const into = categories.find((c) => c.id === intoId);
+    mergingId = null;
     if (!into) return;
     const confirmed = await ask({ title: t('confirm.merge_title'), message: t('settings.merge_confirm', { from: from.name, into: into.name }), confirmLabel: t('confirm.merge'), danger: true });
-    if (confirmed) run(() => api.mergeCategory(from.id, into.id));
-    else select.value = '';
+    if (confirmed) await run(() => api.mergeCategory(from.id, into.id));
+    await tick();
+    mergeButtons[from.id]?.focus();
+  }
+
+  async function closeMerge(id: number) {
+    mergingId = null;
+    await tick();
+    mergeButtons[id]?.focus();
+  }
+
+  function openPicker(select: HTMLSelectElement) {
+    select.focus();
+    try {
+      select.showPicker();
+    } catch {
+      return;
+    }
   }
 
   async function deleteRule(rule: RecurringRule) {
@@ -313,10 +333,22 @@
             <span class="muted num usage">{usageLabel(category)}</span>
             <button class="btn icon ghost" type="button" aria-label="{t('common.rename')}: {category.name}" data-tooltip={t('common.rename')} onclick={() => (renaming = { id: category.id, name: category.name })}><Icon name="edit" size={16} /></button>
             {#if category.usage > 0 || category.plans > 0 || category.rules > 0 || category.bills > 0}
-              <select class="input merge" aria-label="{t('settings.merge')} {category.name}" value="" onchange={(e) => merge(category, e.currentTarget)}>
-                <option value="">{t('settings.merge')}</option>
-                {#each activeList.filter((c) => c.id !== category.id) as other (other.id)}<option value={other.id}>{other.name}</option>{/each}
-              </select>
+              {#if mergingId === category.id}
+                <select
+                  class="input merge"
+                  aria-label="{t('settings.merge')}: {category.name}"
+                  value=""
+                  use:openPicker
+                  onchange={(e) => merge(category, Number(e.currentTarget.value))}
+                  onkeydown={(e) => e.key === 'Escape' && (e.preventDefault(), closeMerge(category.id))}
+                  onblur={() => mergingId === category.id && (mergingId = null)}
+                >
+                  <option value="">{t('settings.merge')}</option>
+                  {#each activeList.filter((c) => c.id !== category.id) as other (other.id)}<option value={other.id}>{other.name}</option>{/each}
+                </select>
+              {:else}
+                <button class="btn icon ghost" type="button" bind:this={mergeButtons[category.id]} aria-label="{t('settings.merge')}: {category.name}" aria-haspopup="listbox" data-tooltip={t('settings.merge_tooltip')} onclick={() => (mergingId = category.id)}><Icon name="merge" size={16} /></button>
+              {/if}
               <button class="btn icon ghost" type="button" aria-label="{t('common.archive')}: {category.name}" data-tooltip={t('common.archive')} onclick={() => run(() => api.setCategoryArchived(category.id, true))}><Icon name="archive" size={16} /></button>
             {:else}
               <button class="btn icon ghost" type="button" aria-label="{t('common.delete')}: {category.name}" data-tooltip={t('common.delete')} onclick={() => run(async () => toastDeleted(t('settings.category_deleted', { name: category.name }), await api.deleteCategory(category.id)))}><Icon name="trash" size={16} /></button>

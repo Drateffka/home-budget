@@ -769,3 +769,10 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - TST-027: the split can be left again; the remaining line keeps its category, property and capital tick, and focus goes to the amount, so Enter and Ctrl+Enter save.
 - TST-029: a payment within the due month after the deadline is now "Paid late" and counts as paid. Open for the owner: a payment made before the due month starts counts for the previous period.
 - TST-027 and TST-029 -> Done, fixed in 0.1.0. Their temporary E2E tests are removed in BBB-089.
+
+## 2026-11-29 (BBB-076)
+
+- Settings > Categories: the always-visible "Scal z…" / "Merge into…" list on each used category row is replaced by an icon button (new `merge` icon) with the tooltip "Scal z" / "Merge into" (new key `settings.merge_tooltip`) and the accessible name "Scal z…: <name>" / "Merge into…: <name>". The click shows the same native list in its place, focused and opened (`showPicker`, ignored when the WebView refuses it). The list offers the other active categories of the same kind, as before. Esc closes it and focuses the icon; leaving the list closes it.
+- Picking a target closes the list and asks in the app's confirmation dialog (TST-026). Cancel, or a refused merge (e.g. `merge_bill_conflict`), leaves nothing selected and focus goes back to the icon. A merge that succeeds archives the category, so its row moves to the archived list.
+- Decision: a native select revealed on demand instead of a custom popover or listbox, because it is keyboard-usable and accessible with no new component.
+- Checks: `npm run check` 0 errors, no Rust change; no E2E (batch rule).

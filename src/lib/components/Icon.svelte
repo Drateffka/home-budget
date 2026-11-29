@@ -65,6 +65,8 @@
     <path d="M6 12h12" />
   {:else if name === 'pending'}
     <circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" />
+  {:else if name === 'merge'}
+    <path d="M8 6l4-4 4 4M12 2v10.3a4 4 0 0 1-1.17 2.83L4 22M20 22l-5-5" />
   {:else if name === 'more'}
     <circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" />
   {/if}
