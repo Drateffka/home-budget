@@ -447,3 +447,30 @@ BBB-037 (capital outlays that increase a property's value, 46ff9b4) retested: `n
 - Commands `list_transactions`, `search_transactions`, `year_summary` and `category_months` take an optional `asset_id`; existing callers are unchanged. No schema change.
 - Coordinator defaults (owner away): while the dashboard is filtered the rate line reads "marża" / "margin"; the filter chosen before turning the module off comes back when the module is turned on again in the same session (spec clarified). Noted, not fixed: right after clearing the filter the dashboard shows the net-worth card a moment before the year figures finish reloading.
 - E2E for BBB-038: PFLT-01..11 in `e2e/property-filter.spec.ts` 11/11; search 7/7, asset-field 13/13, property-detail 17/17, layout 8/8. There is no separate dashboard spec; PFLT-07, 08 and 10 cover the dashboard.
+
+## Unreleased - draft version-history entry (next release)
+
+Draft lines collected per ticket while there is no version bump (owner's rule, 2026-11-28). At release they go into `docs/version-history.txt` (PL) and `docs/version-history-en.txt` (EN); not added there yet.
+
+- PL:
+  - BBB-065: Pomoc w aplikacji: przycisk „?” obok Ustawień otwiera „Co nowego” i krótki przewodnik po aplikacji; kropka przy przycisku po aktualizacji.
+  - BBB-073: Własne zdjęcie profilu: oprócz awatarów Odiego i inicjałów można wybrać zdjęcie i przyciąć je do koła.
+  - TST-016: Poprawka: po nieudanym wczytaniu miesiąca nagłówek i pasek KPI zostają na pokazanym miesiącu.
+  - BBB-032: Nieruchomości: nowy moduł (włączany w Ustawieniach) z listą nieruchomości na wynajem i do własnego użytku; dodawanie, edycja, archiwizacja i przywracanie.
+  - BBB-033: Wyceny nieruchomości: historia wycen każdej nieruchomości (dodawanie, edycja, usuwanie z możliwością cofnięcia), a ostatnia wycena widoczna na liście i wliczana do majątku netto.
+  - BBB-034: Nieruchomość przy transakcji: przy wydatku i przychodzie (także przy każdej pozycji podziału) można wybrać nieruchomość; podpowiedź opisu uzupełnia ją z ostatniej takiej transakcji, a widok miesiąca pokazuje ją obok kategorii.
+  - BBB-035: Nieruchomości: lista pokazuje wyniki wybranego miesiąca (przy wynajmowanych przychody, koszty i wynik, przy własnych koszt utrzymania) oraz karty podsumowania; nakłady inwestycyjne są pokazane osobno i nie wchodzą do kosztów.
+  - BBB-036: Strona nieruchomości: po kliknięciu nazwy widać 12 miesięcy do wybranego miesiąca: przychody i koszty w podziale na kategorie i miesiące, wynik i rentowność (najem) albo koszt utrzymania i średnią (własne), osobną listę nakładów inwestycyjnych i porównanie kosztów z innymi nieruchomościami.
+  - BBB-037: Nakład inwestycyjny na nieruchomość na wynajem można oznaczyć jako „Zwiększa wartość nieruchomości”: kwota dolicza się do wyceny od dnia transakcji (lista, historia wycen, majątek netto, rentowność).
+  - BBB-038: Filtr nieruchomości w widoku miesiąca i na panelu: pokazuje tylko transakcje wybranej nieruchomości (przy podziale liczą się tylko jej pozycje), wyszukiwanie znajduje też nazwy nieruchomości, a strona nieruchomości ma przycisk „Pokaż transakcje”.
+- EN:
+  - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
+  - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
+  - TST-016: Fix: after a failed month load the heading and the KPI bar stay on the shown month.
+  - BBB-032: Properties: a new module (turned on in Settings) listing rental and own-use properties; add, edit, archive and restore.
+  - BBB-033: Property valuations: a valuation history for each property (add, edit, delete with undo); the latest value shows in the list and counts towards net worth.
+  - BBB-034: Property on transactions: expenses and income (and every split line) can be linked to a property; picking a description suggestion fills it from the last such transaction, and the month view shows it next to the category.
+  - BBB-035: Properties: the list shows the selected month's figures (income, costs and result for rentals, cost of living for own-use homes) plus summary cards; capital outlays are shown separately and do not count as costs.
+  - BBB-036: Property page: clicking a name shows the 12 months up to the selected month: income and costs by category and month, result and yield (rental) or cost of living and average (own use), a separate list of capital outlays and a cost comparison with other properties.
+  - BBB-037: A capital outlay on a rental property can be marked “Increases property value”: the amount is added to its valuation from the transaction date (list, valuation history, net worth, yield).
+  - BBB-038: Property filter on the month view and the dashboard: shows only the chosen property's transactions (for splits only its lines count), search also finds property names, and the property page has a "Show transactions" button.
