@@ -21,13 +21,11 @@ const texts = {
     filterGroup: 'Bill filter',
     filters: (all: number, missing: number, unusual: number) => [`All (${all})`, `Missing only (${missing})`, `Unusual only (${unusual})`],
     table: 'Bills over the last 6 months',
-    hint: 'The last 6 months up to the month selected at the top, amounts in PLN. Choose a cell to see the details or to mark the period as not applicable.',
+    hint: 'The last 6 months up to the month selected at the top, amounts in PLN. Point at a cell to see what its status means; choose it to see the details or to mark the period as not applicable.',
     columns: ['Property · bill', 'Expected'],
     status: { paid: 'Paid', late: 'Paid late', missing: 'Missing', unusual: 'Unusual amount', pending: 'Not yet due', skipped: 'Not applicable', none: 'Not due this month' } as Record<Status, string>,
     frequencies: { monthly: 'monthly', bimonthly: 'every 2 months', quarterly: 'quarterly', yearly: 'yearly' } as Record<Frequency, string>,
     rule: (frequency: Frequency, dueDay: number) => `${texts.en.frequencies[frequency]}, due day ${dueDay}`,
-    legend: 'Legend',
-    legendLate: "Paid after the due day and grace days, but within the bill's period",
     shortLate: 'late',
     details: 'Details',
     detailsTitle: (bill: string, property: string, month: string) => `${bill} · ${property}, ${month}`,
@@ -78,13 +76,11 @@ const texts = {
     filterGroup: 'Filtr rachunków',
     filters: (all: number, missing: number, unusual: number) => [`Wszystkie (${all})`, `Tylko brakujące (${missing})`, `Tylko nietypowe (${unusual})`],
     table: 'Rachunki z ostatnich 6 miesięcy',
-    hint: 'Ostatnie 6 miesięcy do miesiąca wybranego na górze, kwoty w PLN. Wybierz komórkę, aby zobaczyć szczegóły albo oznaczyć okres jako „nie dotyczy”.',
+    hint: 'Ostatnie 6 miesięcy do miesiąca wybranego na górze, kwoty w PLN. Najedź na komórkę, aby zobaczyć opis stanu; wybierz ją, aby zobaczyć szczegóły albo oznaczyć okres jako „nie dotyczy”.',
     columns: ['Nieruchomość · rachunek', 'Oczekiwana'],
     status: { paid: 'Zapłacone', late: 'Zapłacone po terminie', missing: 'Brakuje', unusual: 'Nietypowa kwota', pending: 'Przed terminem', skipped: 'Nie dotyczy', none: 'Brak terminu w tym miesiącu' } as Record<Status, string>,
     frequencies: { monthly: 'co miesiąc', bimonthly: 'co 2 miesiące', quarterly: 'co kwartał', yearly: 'co rok' } as Record<Frequency, string>,
     rule: (frequency: Frequency, dueDay: number) => `${texts.pl.frequencies[frequency]}, do ${dueDay}.`,
-    legend: 'Legenda',
-    legendLate: 'Zapłacone po terminie i dniach tolerancji, ale w okresie rachunku',
     shortLate: 'późno',
     details: 'Szczegóły',
     detailsTitle: (bill: string, property: string, month: string) => `${bill} · ${property}, ${month}`,
@@ -619,4 +615,66 @@ test('BOARD-14 at 960x640 the board, the details and the dashboard card fit with
   ]) {
     await expectInsideWidth(page, locator);
   }
+});
+
+test('BOARD-18 (temporary, TST-029) a payment made while its own period is already paid pays the next period; a late payment can be assigned to the earlier period by hand and back to automatic', async ({ page }) => {
+  test.slow();
+  const account = await startEnglish(page);
+  const flatA = await createProperty(page, 'Flat A');
+  const water = await createCategory(page, 'Water');
+  const scheduleId = await schedule(page, flatA, water, { expected_amount: 10_000, active_from: monthKey(-2) });
+  const late = await spend(page, account, day(-1, 5), 'Water late', [[10_000, water, flatA]]);
+  await spend(page, account, day(-1, 25), 'Water ahead', [[10_000, water, flatA]]);
+  const cells = async () => (await board(page)).rows[0].cells.slice(3).map((c) => [c.status, c.paid]);
+  const automatic = [['missing', null], ['paid', 10_000], ['paid', 10_000]];
+  const moved = [['late', 10_000], ['paid', 10_000], ['pending', null]];
+  expect(await cells()).toEqual(automatic);
+
+  await refreshKpi(page);
+  await expectBadge(page, 0);
+  await openBoard(page);
+  await cell(page, 'Water', 'Flat A', 0, 'paid').click();
+  const panel = details(page);
+  const payments = panel.getByRole('listitem');
+  await expect(panel.getByRole('heading', { name: en.detailsTitle('Water', 'Flat A', monthLabel(0)), exact: true })).toBeVisible();
+  await expect(payments).toHaveCount(1);
+  await expect(payments).toContainText(dateText(day(-1, 25)));
+  await expect(payments).toContainText('Water ahead');
+  await expect(payments).not.toContainText('assigned by hand');
+  await expect(panel.getByRole('button', { name: /^Back to automatic/ })).toHaveCount(0);
+  const moveAhead = panel.getByRole('combobox', { name: new RegExp(`^Assign the payment of ${dateText(day(-1, 25))} \\(.+\\) to another period$`) });
+  await expect(moveAhead.locator('option')).toHaveText(['Assign to period…', monthLabel(-2), monthLabel(-1), monthLabel(1), monthLabel(2)]);
+
+  await cell(page, 'Water', 'Flat A', -1, 'paid').click();
+  await expect(panel.getByRole('heading', { name: en.detailsTitle('Water', 'Flat A', monthLabel(-1)), exact: true })).toBeVisible();
+  await expect(payments).toHaveCount(1);
+  await expect(payments).toContainText('Water late');
+  await panel.getByRole('combobox', { name: new RegExp(`^Assign the payment of ${dateText(day(-1, 5))} `) }).selectOption({ label: monthLabel(-2) });
+  await expect(statusToast(page, `Payment of ${dateText(day(-1, 5))} assigned to ${monthLabel(-2)}.`)).toBeVisible();
+  await expect(panel.getByRole('heading', { level: 2 })).toBeFocused();
+  await expect(cell(page, 'Water', 'Flat A', -2, 'late')).toBeVisible();
+  await expect(cell(page, 'Water', 'Flat A', -1, 'paid')).toBeVisible();
+  await expect(cell(page, 'Water', 'Flat A', 0, 'pending')).toBeVisible();
+  expect(await cells()).toEqual(moved);
+  await expect(payments).toHaveCount(1);
+  await expect(payments).toContainText('Water ahead');
+  await previousMonth(page, 'en', -1);
+  await previousMonth(page, 'en', -2);
+  await expectBadge(page, 0);
+  await nextMonth(page, 'en', -1);
+  await nextMonth(page, 'en', 0);
+
+  await cell(page, 'Water', 'Flat A', -2, 'late').click();
+  const byHand = payments.filter({ hasText: 'Water late' });
+  await expect(byHand).toContainText('assigned by hand');
+  await byHand.getByRole('button', { name: new RegExp(`^Back to automatic for the payment of ${dateText(day(-1, 5))} \\(.+\\)$`) }).click();
+  await expect(statusToast(page, `Payment of ${dateText(day(-1, 5))} is assigned automatically again.`)).toBeVisible();
+  await expect(cell(page, 'Water', 'Flat A', -2, 'missing')).toBeVisible();
+  await expect(cell(page, 'Water', 'Flat A', 0, 'paid')).toBeVisible();
+  expect(await cells()).toEqual(automatic);
+
+  expect(await invokeError(page, 'set_bill_payment_period', { scheduleId, transactionId: late, period: monthKey(-2) })).toBe('no error');
+  expect(await cells()).toEqual(moved);
+  await invoke(page, 'delete_transaction', { id: late });
+  expect(await cells()).toEqual([['missing', null], ['paid', 10_000], ['pending', null]]);
 });

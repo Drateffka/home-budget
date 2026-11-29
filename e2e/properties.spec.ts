@@ -31,8 +31,6 @@ const texts = {
     save: 'Zapisz',
     cancel: 'Anuluj',
     edit: (name: string) => `Edytuj: ${name}`,
-    sell: (name: string) => `Sprzedaj: ${name}`,
-    handOver: (name: string) => `Przekaż: ${name}`,
     undoSale: (name: string) => `Cofnij sprzedaż: ${name}`,
     undoHandOver: (name: string) => `Cofnij przekazanie: ${name}`,
     handOverTitle: 'Przekaż nieruchomość',
@@ -72,8 +70,6 @@ const texts = {
     save: 'Save',
     cancel: 'Cancel',
     edit: (name: string) => `Edit: ${name}`,
-    sell: (name: string) => `Sell: ${name}`,
-    handOver: (name: string) => `Hand over: ${name}`,
     undoSale: (name: string) => `Undo sale: ${name}`,
     undoHandOver: (name: string) => `Undo hand-over: ${name}`,
     handOverTitle: 'Hand over property',
@@ -349,6 +345,15 @@ async function assetId(page: Page, name: string) {
   return (await listAssets(page)).find((asset) => asset.name === name)!.id;
 }
 
+async function netWorthIn(page: Page, month: string) {
+  const summary = (await page.evaluate(
+    async (month) =>
+      (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke('month_summary', { month }),
+    month,
+  )) as { net_worth: number };
+  return summary.net_worth;
+}
+
 async function storedValuations(page: Page, name: string) {
   const id = await assetId(page, name);
   const rows = (await page.evaluate(
@@ -435,9 +440,12 @@ test('PROP-01 the Properties module shows its page without a restart; the empty 
   await expect(flatRow.getByRole('rowheader')).toContainText(flat.name);
   await expect(flatRow.getByRole('rowheader')).toContainText('Nieruchomość · 52 m2, 3 pokoje');
   await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
-  await expect(valueButton(cells(flatRow).value, flat.name)).toContainText(valuationTexts.pl.addValuation);
-  await expect(flatRow.getByRole('button', { name: 'Sprzedaj: Mieszkanie Wrocław', exact: true })).toBeVisible();
-  await expect(flatRow.getByRole('button', { name: 'Przekaż: Mieszkanie Wrocław', exact: true })).toBeVisible();
+  expect(await shownValue(page, flat.name)).toEqual({ value: '450 000 zł', asOf: 'z 15.03.2019' });
+  const editButton = flatRow.getByRole('button', { name: 'Edytuj: Mieszkanie Wrocław', exact: true });
+  await expect(editButton).toHaveAttribute('title', 'Edytuj');
+  await expect(editButton).toHaveText('');
+  await expect(flatRow.getByRole('button')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: /^(Sprzedaj|Przekaż)/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Archiwizuj/ })).toHaveCount(0);
 
   const garageRow = row(rental, garage.name);
@@ -491,69 +499,72 @@ test('PROP-04 editing a property shows its values and moves it when the use chan
   await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
 });
 
-test('VAL-01 the first valuation is prefilled from the purchase and saved only on Add; valuations are listed newest first and the latest one is the value in the list and in net worth', async ({ page }) => {
+test('VAL-01 the purchase price with its date is the first valuation: a read-only row, the value in the list and net worth from the purchase date; a price without a date only prefills the form; valuations are listed newest first and the latest one is the value', async ({ page }) => {
   await startWithFlat(page);
-  await addProperty(page, garage);
+  const plot: PropertyData = { name: 'Działka', kind: 'other', role: 'ownUse', price: '80000' };
+  await addProperty(page, plot);
   const t = valuationTexts.pl;
-  const flatRow = row(group(page, 'Na wynajem'), flat.name);
-  await expect(valueButton(cells(flatRow).value, flat.name)).toContainText(t.addValuation);
-  await expect(netWorth(page)).toHaveText(spaced('0 zł'));
+  const purchaseRow = '15.03.2019 | Cena zakupu zmień w „Edytuj” | 450 000 zł';
+  expect(await shownValue(page, flat.name)).toEqual({ value: '450 000 zł', asOf: 'z 15.03.2019' });
+  await expect(valueButton(page, plot.name)).toContainText(t.addValuation);
+  await expect(netWorth(page)).toHaveText(spaced('450 000 zł'));
+  expect(await netWorthIn(page, '2019-02')).toBe(0);
+  expect(await netWorthIn(page, '2019-03')).toBe(45_000_000);
 
   const opener = valueButton(page, flat.name);
   let dialog = await openValuations(page, flat.name);
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
+  await expect(dialog.getByText(t.hint)).toBeVisible();
+  expect(await historyRows(dialog)).toEqual([purchaseRow]);
+  await expect(historyBody(dialog).getByRole('button')).toHaveCount(0);
+  await expect(dialog.getByText(t.empty, { exact: true })).toHaveCount(0);
   const form = valuationForm(dialog);
-  await expect(form).toBeVisible();
   await expect(valuationDate(form)).toBeFocused();
-  await expect(valuationDate(form)).toHaveValue('2019-03-15');
-  await expect(valuationValue(form)).toHaveValue(/^450\s?000([,.]00)?$/);
-  await expect(dialog.getByLabel('Wartość (PLN)', { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('heading', { name: t.history, exact: true })).toBeVisible();
-  await expect(dialog.getByText(t.empty, { exact: true })).toBeVisible();
+  await expect(valuationDate(form)).toHaveValue(isoDate(new Date()));
+  await expect(valuationValue(form)).toHaveValue('');
   await expect(dialog.getByRole('button', { name: t.cancelEdit })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
-  expect(await storedValuations(page, flat.name)).toEqual([]);
-  await expect(opener).toContainText(t.addValuation);
+  expect(await storedValuations(page, flat.name)).toEqual([{ date: '2019-03-15', value: 45_000_000, source: 'purchase' }]);
 
-  dialog = await openValuations(page, flat.name);
-  await valuationForm(dialog).getByRole('button', { name: t.add, exact: true }).click();
-  await expect(toast(page, t.saved)).toBeVisible();
-  await expect.poll(() => historyRows(dialog)).toEqual(['15.03.2019 | Wycena | 450 000 zł']);
-  await expect(dialog.getByText(t.empty, { exact: true })).toHaveCount(0);
-  await expect(valuationForm(dialog)).toBeVisible();
+  dialog = await openValuations(page, plot.name);
   await expect(valuationDate(dialog)).toHaveValue(isoDate(new Date()));
-  await expect(valuationValue(dialog)).toHaveValue('');
-  expect(await storedValuations(page, flat.name)).toEqual([{ date: '2019-03-15', value: 45_000_000, source: 'manual' }]);
-  await expect(netWorth(page)).toHaveText(spaced('450 000 zł'));
-  await dialog.getByRole('button', { name: t.close, exact: true }).click();
-  await expect(dialog).toBeHidden();
-  expect(await shownValue(page, flat.name)).toEqual({ value: '450 000 zł', asOf: 'z 15.03.2019' });
-
-  dialog = await openValuations(page, garage.name);
-  await expect(valuationDate(dialog)).toHaveValue(isoDate(new Date()));
-  await expect(valuationValue(dialog)).toHaveValue('');
+  await expect(valuationValue(dialog)).toHaveValue(/^80\s?000([,.]00)?$/);
   await expect(dialog.getByText(t.empty, { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  expect(await storedValuations(page, plot.name)).toEqual([]);
+  await expect(netWorth(page)).toHaveText(spaced('450 000 zł'));
 
   dialog = await openValuations(page, flat.name);
   await addValuation(page, dialog, '2021-01-10', '500000');
   await addValuation(page, dialog, '2024-06-30', '620000');
   await addValuation(page, dialog, '2022-05-01', '540000,50');
-  expect(await historyRows(dialog)).toEqual(['30.06.2024 | Wycena | 620 000 zł', '01.05.2022 | Wycena | 540 000,50 zł', '10.01.2021 | Wycena | 500 000 zł', '15.03.2019 | Wycena | 450 000 zł']);
-  for (const date of ['30.06.2024', '01.05.2022', '10.01.2021', '15.03.2019']) {
+  expect(await historyRows(dialog)).toEqual(['30.06.2024 | Wycena | 620 000 zł', '01.05.2022 | Wycena | 540 000,50 zł', '10.01.2021 | Wycena | 500 000 zł', purchaseRow]);
+  for (const date of ['30.06.2024', '01.05.2022', '10.01.2021']) {
     await expect(dialog.getByRole('button', { name: t.edit(date), exact: true })).toBeVisible();
     await expect(dialog.getByRole('button', { name: t.remove(date), exact: true })).toBeVisible();
   }
+  await expect(dialog.getByRole('button', { name: t.edit('15.03.2019'), exact: true })).toHaveCount(0);
   await expect(netWorth(page)).toHaveText(spaced('620 000 zł'));
+  expect(await netWorthIn(page, '2021-01')).toBe(50_000_000);
   await page.keyboard.press('Escape');
   expect(await shownValue(page, flat.name)).toEqual({ value: '620 000 zł', asOf: 'z 30.06.2024' });
   await expect(cells(row(page, flat.name)).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
+
+  await page.getByRole('button', { name: texts.pl.edit(flat.name), exact: true }).click();
+  await fillProperty(page, { name: flat.name, date: '2018-01-20', price: '400000' });
+  await propertyDialog(page).getByRole('button', { name: texts.pl.save, exact: true }).click();
+  await expect(toast(page, texts.pl.saved)).toBeVisible();
+  expect(await netWorthIn(page, '2018-01')).toBe(40_000_000);
+  expect(await netWorthIn(page, '2017-12')).toBe(0);
+  expect((await storedValuations(page, flat.name)).filter((v) => v.source === 'purchase')).toEqual([{ date: '2018-01-20', value: 40_000_000, source: 'purchase' }]);
 });
 
 test('VAL-03 editing a valuation changes its value and can move its date; deleting needs no confirmation and can be undone until the date is taken again', async ({ page }) => {
-  await startWithFlat(page);
+  await startWithModule(page);
+  await addProperty(page, { ...flat, date: undefined, price: undefined });
   const t = valuationTexts.pl;
   const dialog = await openValuations(page, flat.name);
   await addValuation(page, dialog, '2021-01-10', '500000');

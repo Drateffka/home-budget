@@ -870,3 +870,10 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Checks: `npm run check` 0 errors (718 i18n keys), no Rust change; no E2E (batch rule).
 - E2E affected (for the test writer): none found in the slimmed suite (HELP-01 in `smoke.spec.ts` checks What's new and the news dot only; no spec asserts the tour counter "1 / 6" any more). A tour check with the module on would expect "1 / 12".
 
+## 2026-11-29 (TST-029)
+
+- **Regression from ea8004d (batch 3 E2E, BOARD-06):** a month marked "Nie dotyczy w tym okresie" counted as settled, so its own (unusual) payment was paid ahead into the next month, which turned "Nietypowa kwota" instead of "Przed terminem". Fix (coordinator rule): a payment whose home period is marked not applicable stays there, and a marked period never receives a payment paid ahead; "settled" now counts only payments assigned automatically. This also answers the open question: a payment in a not applicable month does not pay the next one.
+- **Manual moves (coordinator rule):** manual assignments used to go first, so moving a second payment by hand into a paid period pushed that period's own payment ahead and the move looked like it had no effect. Now the automatic allocation runs first on the payments without a manual assignment (manual ones do not count towards settled), then each manually assigned payment is added to its chosen period; the user's choice never shifts other payments.
+- Rust tests added: a not applicable month keeps its payment and the next stays pending; a payment moved into a paid month leaves the original in place and the month becomes unusual. `cargo test` 167 passed, `npm run check` 0 errors; no E2E.
+
+- E2E for batch 3 (TST-029 reopened, TST-031, BBB-083, BBB-084, BBB-087, BBB-080), one build after the BOARD-06 fix: properties 4/4, property-disposal 5/5, property-detail 4/4, property-month 3/3, property-filter 2/2, capex-value 3/3, asset-field 7/7, bills-board 5/5 (BOARD-18 temporary for TST-029), bill-schedules + recurring-bills 5/5, bill-trends 1/1, smoke 3/3, layout 8/8.
