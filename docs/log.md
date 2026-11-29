@@ -633,3 +633,24 @@ TST-024 (9c9461c..4ffb39b, Skip on the accounts step opens Accounts with no form
 - E2E impact (for the test writer): every helper that calls `set_asset_archived` must call `dispose_property` instead (`{ disposal: 'handed_over', date, price: null, account_id: null, note: '' }` plus `today`); the archive/restore UI, the "(zarchiwizowana)" / "(archived)" suffixes and the old `asset_archived` text are gone; PMON-09 expected the old "archived properties disappear from every month" rule.
 - Coordinator defaults for BBB-074 (owner away from the keyboard): a disposal date before the purchase date is not refused; open bill schedules are not ended automatically (the board leaves the property out); migrated archived properties show as handed over with no price (a past sale needs undo, then sell); the sale is counted under the "Przychody" / "Income" chip with its own category line.
 - E2E for BBB-074: DISP-01..13 in `e2e/property-disposal.spec.ts` 13/13 after the suggestion fix (DISP-13); all other specs one at a time 281/281 before the fix, transactions 22/22 after it.
+
+## 2026-11-29 (tester: retest of BBB-074, phase 4 and 5 full run)
+
+- BBB-074 retested at f55f8e1, debug exe newer than every changed source file. `npm run check` 0/0, `cargo test` 137/137.
+- Upgrade check on a read-only copy of the owner's two real profiles: v2 -> v5 (0003, 0004, 0005), integrity ok, no foreign key errors, row counts unchanged; neither profile had archived assets, so the "archived -> handed_over" update is covered only by unit tests and BOARD-12. The copy was deleted.
+- Code read: a sale books an `income` transaction without lines, so it moves the balance and net worth but no income, result, savings rate, budget or property figures; the sale cannot be edited or deleted (`sale_transaction_locked`); undo removes it. Every new error code has PL and EN text.
+- Full E2E run, one spec per command: 294/294. In the first pass ACC-15 and ACC-17 failed with no internet and PASSET-08 failed when the browser closed during a 38-minute stall; both specs passed on rerun (transactions 22/22, asset-field 13/13). Not filed.
+- Minor note, no ticket: the account check for a sale (active, not a loan) refuses archived accounts in Rust, but the "not a loan" rule is only in the dialog's account list.
+- BBB-074 -> Done. Phases 4 and 5 -> In test, waiting for the owner's manual test (`docs/testing/manual-test-pl.md`, local, not committed).
+
+## 2026-11-29 (owner manual test of phases 4 and 5, first round)
+
+The owner tested the app by hand on a separate test data folder (debug build, empty profile). Decisions and findings:
+
+- **Bugs filed:** TST-025 (P1, recurring with a past start date adds only the first occurrence), TST-026 (P2, native `confirm()` dialogs, 10 places), TST-027 (P2, split cannot be removed), TST-028 (P2, Ctrl+Enter after a failed save), TST-029 (P2, bill paid after the due date in its month stays missing), TST-030 (P3, KPI bar shrinks and wraps with free space), TST-031 (P3, properties explanation text cut off).
+- **Changes requested:** BBB-076 (merge behind an icon), BBB-077 (recurring rules edited in a dialog, end date when adding), BBB-078 (remove the backup folder choice), BBB-079 (CSV with `,` and `.`), BBB-080 (help tour for Properties and Bills), BBB-081 (Settings split into an app part and a finance part), BBB-082 (currencies outside the NBP list), BBB-083 (property actions as icons; sell and hand over on the detail page), BBB-084 (purchase price as the first valuation), BBB-085 (editable property types), BBB-086 (property cost categories), BBB-087 (bills board tooltips instead of a legend).
+- **Property cost categories (BBB-086):** property costs get their own editable category list (rent, heating, electricity, water, internet, equipment...), used by bill schedules and by Quick add when a property is chosen. Owner answer: these costs still count as expenses (expenses, result, savings rate, KPI); the budget shows them as one "Properties" line. The current rule "a category used by a bill cannot be deleted" is superseded.
+- **CSV (BBB-079):** owner answer: comma separator and dot decimals, accepting that a double click in Polish Excel may not split columns.
+- **Backward compatibility:** the owner says the app has no production installs yet, so changes do not need to keep old settings (e.g. the custom backup folder). Data must still carry over or fail with a visible message, never silently.
+- **Not a bug:** description suggestions work; the owner did not know how to trigger them (type the start of a description used before, then pick it from the list).
+- Phases 4 and 5 are back In progress. The properties and bills sections of the manual test wait for BBB-083..087 and TST-029..031; the owner tests them after these changes.

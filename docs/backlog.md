@@ -1,6 +1,6 @@
 # Backlog and development plan
 
-- **Last change:** 2026-11-28
+- **Last change:** 2026-11-29
 - **Keys:** `BBB-NNN` = feature or task (Bad Boy Budget), `TST-NNN` = bug found in testing. Numbers are never reused.
 - **Sizes:** S = up to half a day, M = 1-2 days, L = 3+ days (rough, for ordering only).
 - **Statuses:** To do, In progress, In test (built, waiting for the owner's manual test), Done.
@@ -28,7 +28,7 @@
 | 2 | 0.0.2 | Everyday use | Done |
 | 3 | 0.0.3 | Stabilisation and distribution | Done |
 | 4 | 0.1.0 | Assets and properties | In progress |
-| 5 | 0.2.0 | Bills control | In test |
+| 5 | 0.2.0 | Bills control | In progress |
 | 6 | 0.3.0 | Vehicles | To do |
 | 7 | 0.4.0 | Loans, leasing and net worth | To do |
 | 8 | 0.5.0 | Goals and reporting | To do |
@@ -106,8 +106,19 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-036 | Asset detail page | L | Per property: category x month matrix, monthly P&L (rental), capex shown separately, yield (rental), cost comparison between properties | Done |
 | BBB-037 | Capitalised capex | S | A capital expense on a rental property can be marked "increases value" and is added to its valuation | Done |
 | BBB-038 | Filter by asset | S | Month view and dashboard can be filtered to one property | Done |
-| BBB-074 | Sell or hand over a property instead of archiving | M | Owner decision 2026-11-29: "Archive" on a property is replaced by two actions. "Sell" asks for the date, the price and the account; the money goes to that account and the property leaves net worth from the sale date. "Hand over" (e.g. a gift) asks only for the date; no money moves and the property leaves net worth from that date. Sold and handed-over properties keep their history (detail page, past months, transactions) and are listed in their own group with the date. Existing archived properties are migrated or shown as handed over | In test |
+| BBB-074 | Sell or hand over a property instead of archiving | M | Owner decision 2026-11-29: "Archive" on a property is replaced by two actions. "Sell" asks for the date, the price and the account; the money goes to that account and the property leaves net worth from the sale date. "Hand over" (e.g. a gift) asks only for the date; no money moves and the property leaves net worth from that date. Sold and handed-over properties keep their history (detail page, past months, transactions) and are listed in their own group with the date. Existing archived properties are migrated or shown as handed over | Done |
 | BBB-075 | README: unblocking the Windows installer | S | The Windows part of the README (PL and EN) describes what worked on the client's laptop: in Edge the hidden "Keep anyway" option (under the "..." menu of the download), then file Properties > "Unblock" before running the setup, which then starts without a SmartScreen warning | Done |
+| BBB-076 | Category merge behind an icon | S | Owner manual test 2026-11-29. In Settings > Categories each row shows a merge icon instead of the always-visible "Merge into" dropdown; the icon has the tooltip "Scal z" / "Merge into" and opens the target picker; the merge still asks for confirmation | To do |
+| BBB-077 | Edit recurring rules in a dialog; end date when adding | M | Owner manual test 2026-11-29. The recurring list in Settings no longer has an inline end-date field (it read as the next date). Clicking a rule opens a dialog like Quick add, used to edit the rule: amount, description, category, account, property, frequency, automatic / confirm, and an end date with a clear label. Quick add's "Repeat" section also gets an optional end date | To do |
+| BBB-078 | Remove the backup folder choice | S | Owner manual test 2026-11-29: the custom folder (BBB-029) is not wanted. "Change folder...", "Use the default folder", the copy of existing backups and the fallback warning are removed; backups always go to Documents > Bad Boy Budget > backups > profile. A profile that had a custom folder keeps working: the setting is ignored or dropped, and the user is told once where backups now go (no silent failure). Backward compatibility of the setting is not needed (owner: no production installs yet) | To do |
+| BBB-079 | CSV export: comma separator and dot decimals | S | Owner decision 2026-11-29: the export uses `,` as the field separator and `.` as the decimal separator (`1234.56`), UTF-8; fields with commas or quotes are quoted. The owner accepts that a double click in Polish Excel may not split columns. Help/README text updated | To do |
+| BBB-080 | Help tour covers Properties and Bills | S | Owner manual test 2026-11-29. The "Guide" tab of Help has steps for the Properties module (list, detail page, valuations, property field) and Bills (schedules, board), shown when the module is on; the step counter follows the number of steps | To do |
+| BBB-081 | Settings split into two pages | M | Owner manual test 2026-11-29. Settings are split into an app part (working name "Aplikacja" / "App": language, theme, profile, modules, exchange-rate switch, backups, export and import) and a finance part (working name "Finanse" / "Finances": categories, recurring transactions, later property categories and types). Both reachable from the sidebar or as two tabs; final names proposed by the developer | To do |
+| BBB-082 | Currencies outside the NBP list | M | Owner manual test 2026-11-29. The user can add any currency (code and name) that is not in the NBP table; such a currency is marked "no NBP rate, enter it yourself" and its rates are entered manually. Onboarding offers the same currency list as Accounts (today it is shorter) | To do |
+| BBB-083 | Property actions: icons on the list, sell and hand over on the detail page | S | Owner manual test 2026-11-29. On the properties list the row actions are icon-only with tooltips (no text). Sell and Hand over are not on the list; they are two buttons at the bottom of the property detail page, in clearly different, stronger colours than other actions | To do |
+| BBB-084 | Purchase price as the first valuation | S | Owner manual test 2026-11-29. When a property has a purchase price (and date), its value is filled from it automatically as the first valuation on the purchase date, without "Add valuation"; later valuations work as now. Editing the purchase price or date updates that first valuation | To do |
+| BBB-085 | Property types | M | Owner manual test 2026-11-29. "Kind" with the single option "Property" is replaced by a property type: apartment, house, semi-detached house, plot by default ("mieszkanie / dom / bliźniak / działka"), editable (add, rename, remove unused) in Settings (finance part) and in the Properties module. Existing properties get a sensible default | To do |
+| BBB-086 | Property cost categories | L | Owner manual test 2026-11-29 and decision of the same day. Property costs use their own category list, editable in the Properties module and in Settings: by default rent/service charge ("czynsz"), heating, electricity, gas, water, internet, equipment, repairs, insurance, tax; the list can mark a category as capital expense (BBB-037). Bill schedules use only this list. In Quick add and split lines, choosing a property switches the category list to the property categories. These costs still count as expenses (expenses, result, savings rate, KPI); the budget shows them as one "Nieruchomości" / "Properties" line. The rule "a category used by a bill cannot be deleted" moves to this list. Design note (ADR) with the data model and the migration of existing property transactions and bill schedules before coding | To do |
 
 ## Phase 5: Bills control, v0.2.0
 
@@ -117,6 +128,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-040 | Bills board | M | Per property and period: paid / missing / unusual amount (over 20% from average); widget on the dashboard with what is missing this month | Done |
 | BBB-041 | Bills from recurring transactions | S | A recurring transaction can be linked to a bill schedule so confirming it marks the bill as paid | Done |
 | BBB-042 | Bill price trends | S | Chart of a bill over time per property (e.g. gas in flat 2 vs flat 3) | Done |
+| BBB-087 | Bills board: tooltips instead of a legend | S | Owner manual test 2026-11-29. The legend under the bills board is removed; each status icon has its text as a tooltip and as an accessible name, so the status is still not shown by colour alone | To do |
 
 ## Phase 6: Vehicles, v0.3.0
 
@@ -197,6 +209,13 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-022 | Esc does not close Quick add after focus leaves the dialog | 0.0.3 | 0.1.0 | Done |
 | TST-023 | A valuation can be dated in the future | 0.0.3 | 0.1.0 | Done |
 | TST-024 | Skipping the accounts step still opens the new account form | 0.0.3 | 0.1.0 | Done |
+| TST-025 | Recurring transaction with a past start date adds only the first occurrence | 0.0.3 | | To do |
+| TST-026 | Confirmations use the browser's native dialog instead of an in-app one | 0.0.3 | | To do |
+| TST-027 | A split cannot be removed: its close button is disabled | 0.0.3 | | To do |
+| TST-028 | Ctrl+Enter does nothing after a failed save until a mouse click | 0.0.3 | | To do |
+| TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | | To do |
+| TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | | To do |
+| TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | | To do |
 
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
@@ -355,6 +374,55 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Actual:** Accounts opens with the new account form already open.
 - **Note:** features.md (Profiles, Finish / Skip for now) describes the old behaviour and must be updated with the fix.
 - **Resolution:** "Pomiń na razie" on step 3 now navigates to `/accounts` without `?new=1`, so Accounts opens with no dialog; the empty state and the "Nowe konto" button still offer adding an account. The unused `?new=1` handler on the Accounts page is removed. features.md updated.
+
+### TST-025 (P1, BBB-016)
+
+- **Found by:** the owner, manual test 2026-11-29.
+- **Steps:** today is 1 November. Quick add, an expense dated 10 October, Repeat weekly, automatic; Add.
+- **Expected:** every occurrence from the start date up to today is added (10, 17, 24 and 31 October); the next due date in Settings is 7 November. If a confirmed (not automatic) rule starts in the past, the past occurrences wait for confirmation.
+- **Actual:** only the 10 October transaction is added; Settings shows the next occurrence on 7 November, and 17, 24 and 31 October are lost without a warning.
+
+### TST-026 (P2, BBB-012, BBB-026, BBB-028)
+
+- **Found by:** the owner, manual test 2026-11-29 (screenshot: "Komunikat z witryny tauri.localhost").
+- **Steps:** delete a transaction in Quick add; "Set from averages" in Budget with a plan; archive an account with a balance; delete an unused account.
+- **Expected:** every confirmation is an in-app dialog in the app's style (PL/EN, keyboard: Enter confirms, Esc cancels, focus kept), like the other dialogs.
+- **Actual:** the browser's native `confirm()` box with the title "Komunikat z witryny tauri.localhost" opens. All uses: Quick add delete, account archive and delete, budget copy and averages, property disposal undo, bill end, backup restore, category merge, recurring delete.
+
+### TST-027 (P2, BBB-017)
+
+- **Found by:** the owner, manual test 2026-11-29.
+- **Steps:** Quick add, an expense, "Split into lines".
+- **Expected:** the split can be removed again (back to a single category), keeping the amount.
+- **Actual:** the "X" that should remove the split is disabled; the split cannot be undone.
+
+### TST-028 (P2, BBB-012)
+
+- **Found by:** the owner, manual test 2026-11-29.
+- **Steps:** Quick add, enter an amount without a category, press Ctrl+Enter (the message asks for a category); choose a category; press Ctrl+Enter again.
+- **Expected:** the second Ctrl+Enter (and Enter) saves.
+- **Actual:** nothing happens until the user clicks somewhere in the dialog with the mouse.
+
+### TST-029 (P2, BBB-040)
+
+- **Found by:** the owner, manual test 2026-11-29.
+- **Steps:** a bill schedule with due day 10; add the matching payment dated the 29th of the same month.
+- **Expected:** the period shows as paid ("Ok"), possibly marked as paid late.
+- **Actual:** the period stays "Brak" (missing).
+
+### TST-030 (P3, BBB-009, TST-020)
+
+- **Found by:** the owner, manual test 2026-11-29 (screenshot).
+- **Steps:** net worth of 15 000 000 zł (e.g. a large income); look at the KPI bar at a normal window width.
+- **Expected:** the values keep their size on one row while there is space (the month switcher leaves a lot of free space on the left).
+- **Actual:** the text gets smaller and "Zostało w budżecie" / "Stopa oszczędności" wrap into a second row although the left side is empty.
+
+### TST-031 (P3, BBB-035)
+
+- **Found by:** the owner, manual test 2026-11-29.
+- **Steps:** Properties list, the explanation under the table ("Kwoty za wybrany miesiąc w walucie bazowej...").
+- **Expected:** the text is aligned with the content of the page and fully visible.
+- **Actual:** the text is cut off on the left as if inside an invisible frame.
 
 ## Ideas (not planned yet)
 
