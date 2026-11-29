@@ -5,6 +5,7 @@ mod dates;
 mod db;
 mod maintenance;
 mod profiles;
+mod property_types;
 mod recurring;
 
 use commands::Db;
@@ -80,6 +81,10 @@ pub fn run() {
             commands::app_state,
             commands::set_setting,
             commands::list_currencies,
+            property_types::list_property_types,
+            property_types::create_property_type,
+            property_types::rename_property_type,
+            property_types::delete_property_type,
             commands::add_currency,
             commands::delete_currency,
             commands::set_rate,

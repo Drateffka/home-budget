@@ -28,6 +28,8 @@ pub struct Asset {
     sale_account_name: Option<String>,
     sale_currency: Option<String>,
     disposal_note: String,
+    property_type_id: Option<i64>,
+    property_type_name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -39,14 +41,16 @@ pub struct AssetInput {
     purchase_price: Option<i64>,
     currency: String,
     notes: String,
+    #[serde(default)]
+    property_type_id: Option<i64>,
 }
 
 fn query_assets(conn: &Connection, include_archived: bool) -> rusqlite::Result<Vec<Asset>> {
     let mut stmt = conn.prepare(
         "SELECT a.id, a.kind, a.role, a.name, a.purchase_date, a.purchase_price, a.currency, a.notes, a.archived_at IS NOT NULL,
                 a.disposal, CASE WHEN a.disposal IS NOT NULL THEN substr(a.archived_at, 1, 10) END, a.sale_price, a.sale_account_id,
-                acc.name, acc.currency, a.disposal_note
-         FROM assets a LEFT JOIN accounts acc ON acc.id = a.sale_account_id
+                acc.name, acc.currency, a.disposal_note, a.property_type_id, pt.name
+         FROM assets a LEFT JOIN accounts acc ON acc.id = a.sale_account_id LEFT JOIN property_types pt ON pt.id = a.property_type_id
          WHERE ?1 OR a.archived_at IS NULL ORDER BY a.archived_at IS NOT NULL, a.name, a.id",
     )?;
     let rows = stmt.query_map(params![include_archived], |r| {
@@ -69,6 +73,8 @@ fn query_assets(conn: &Connection, include_archived: bool) -> rusqlite::Result<V
             sale_account_name: r.get(13)?,
             sale_currency: r.get(14)?,
             disposal_note: r.get(15)?,
+            property_type_id: r.get(16)?,
+            property_type_name: r.get(17)?,
         })
     })?;
     let mut assets: Vec<Asset> = rows.collect::<rusqlite::Result<_>>()?;
@@ -314,8 +320,20 @@ fn blank_to_none(value: &Option<String>) -> Option<&str> {
     value.as_deref().map(str::trim).filter(|v| !v.is_empty())
 }
 
+fn property_type_for(conn: &Connection, input: &AssetInput) -> Res<Option<i64>> {
+    let property = ["real_estate", "other"].contains(&input.kind.as_str()) && ["rental", "own_use"].contains(&input.role.as_str());
+    if !property {
+        return Ok(None);
+    }
+    match input.property_type_id {
+        Some(id) if crate::property_types::type_exists(conn, id).map_err(err)? => Ok(Some(id)),
+        Some(_) => Err("unknown_property_type".into()),
+        None => Ok(Some(crate::property_types::default_type(conn).map_err(err)?.ok_or("property_type_required")?)),
+    }
+}
+
 fn write_asset(conn: &Connection, id: Option<i64>, input: &AssetInput) -> Res<i64> {
-    let input = AssetInput {
+    let mut input = AssetInput {
         kind: input.kind.clone(),
         role: input.role.clone(),
         name: input.name.trim().to_string(),
@@ -323,16 +341,29 @@ fn write_asset(conn: &Connection, id: Option<i64>, input: &AssetInput) -> Res<i6
         purchase_price: input.purchase_price,
         currency: input.currency.clone(),
         notes: input.notes.trim().to_string(),
+        property_type_id: input.property_type_id,
     };
     validate_asset(conn, id, &input)?;
+    input.property_type_id = property_type_for(conn, &input)?;
     let asset = &input;
     match id {
         Some(id) => {
             let changed = conn
                 .execute(
-                    "UPDATE assets SET kind = ?2, role = ?3, name = ?4, purchase_date = ?5, purchase_price = ?6, currency = ?7, notes = ?8
+                    "UPDATE assets SET kind = ?2, role = ?3, name = ?4, purchase_date = ?5, purchase_price = ?6, currency = ?7, notes = ?8,
+                            property_type_id = ?9
                      WHERE id = ?1",
-                    params![id, asset.kind, asset.role, asset.name, asset.purchase_date, asset.purchase_price, asset.currency, asset.notes],
+                    params![
+                        id,
+                        asset.kind,
+                        asset.role,
+                        asset.name,
+                        asset.purchase_date,
+                        asset.purchase_price,
+                        asset.currency,
+                        asset.notes,
+                        asset.property_type_id
+                    ],
                 )
                 .map_err(err)?;
             if changed == 0 {
@@ -342,8 +373,9 @@ fn write_asset(conn: &Connection, id: Option<i64>, input: &AssetInput) -> Res<i6
         }
         None => {
             conn.execute(
-                "INSERT INTO assets (kind, role, name, purchase_date, purchase_price, currency, notes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![asset.kind, asset.role, asset.name, asset.purchase_date, asset.purchase_price, asset.currency, asset.notes],
+                "INSERT INTO assets (kind, role, name, purchase_date, purchase_price, currency, notes, property_type_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![asset.kind, asset.role, asset.name, asset.purchase_date, asset.purchase_price, asset.currency, asset.notes, asset.property_type_id],
             )
             .map_err(err)?;
             Ok(conn.last_insert_rowid())
@@ -762,7 +794,34 @@ mod tests {
             purchase_price: None,
             currency: "PLN".into(),
             notes: "54 m2".into(),
+            property_type_id: None,
         }
+    }
+
+    #[test]
+    fn a_property_gets_a_type_and_a_vehicle_none() {
+        let conn = setup();
+        let flat_id = write_asset(&conn, None, &flat("Flat")).unwrap();
+        let house = write_asset(&conn, None, &AssetInput { property_type_id: Some(2), ..flat("House") }).unwrap();
+        let car = write_asset(
+            &conn,
+            None,
+            &AssetInput { kind: "vehicle".into(), role: "vehicle".into(), property_type_id: Some(2), ..flat("Car") },
+        )
+        .unwrap();
+        let listed = query_assets(&conn, false).unwrap();
+        let type_of = |id: i64| {
+            let asset = listed.iter().find(|a| a.id == id).unwrap();
+            (asset.property_type_id, asset.property_type_name.clone())
+        };
+        assert_eq!(type_of(flat_id), (Some(1), Some("Mieszkanie".into())));
+        assert_eq!(type_of(house), (Some(2), Some("Dom".into())));
+        assert_eq!(type_of(car), (None, None));
+        assert_eq!(write_asset(&conn, None, &AssetInput { property_type_id: Some(99), ..flat("Ghost") }).unwrap_err(), "unknown_property_type");
+        write_asset(&conn, Some(house), &AssetInput { property_type_id: Some(4), ..flat("House") }).unwrap();
+        assert_eq!(query_assets(&conn, false).unwrap().iter().find(|a| a.id == house).unwrap().property_type_id, Some(4));
+        conn.execute_batch("UPDATE assets SET property_type_id = NULL; DELETE FROM property_types;").unwrap();
+        assert_eq!(write_asset(&conn, None, &flat("Empty")).unwrap_err(), "property_type_required");
     }
 
     #[test]

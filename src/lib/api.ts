@@ -92,11 +92,20 @@ export interface Asset {
   sale_account_name: string | null;
   sale_currency: string | null;
   disposal_note: string;
+  property_type_id: number | null;
+  property_type_name: string | null;
+}
+
+export interface PropertyType {
+  id: number;
+  name: string;
+  sort_order: number;
+  usage: number;
 }
 
 export type Disposal = 'sold' | 'handed_over';
 
-export type AssetInput = Pick<Asset, 'kind' | 'role' | 'name' | 'purchase_date' | 'purchase_price' | 'currency' | 'notes'>;
+export type AssetInput = Pick<Asset, 'kind' | 'role' | 'name' | 'purchase_date' | 'purchase_price' | 'currency' | 'notes' | 'property_type_id'>;
 
 export interface DisposalInput {
   disposal: Disposal;
@@ -453,6 +462,10 @@ export const api = {
   deleteAccount: (id: number) => invoke<number>('delete_account', { id }),
   listAssets: (includeArchived: boolean) => invoke<Asset[]>('list_assets', { includeArchived }),
   createAsset: (input: AssetInput) => invoke<number>('create_asset', { input }),
+  listPropertyTypes: () => invoke<PropertyType[]>('list_property_types'),
+  createPropertyType: (name: string) => invoke<number>('create_property_type', { name }),
+  renamePropertyType: (id: number, name: string) => invoke<void>('rename_property_type', { id, name }),
+  deletePropertyType: (id: number) => invoke<number>('delete_property_type', { id }),
   updateAsset: (id: number, input: AssetInput) => invoke<void>('update_asset', { id, input }),
   disposeProperty: (id: number, input: DisposalInput, today: string) => invoke<void>('dispose_property', { id, input, today }),
   undoPropertyDisposal: (id: number) => invoke<void>('undo_property_disposal', { id }),

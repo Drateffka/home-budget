@@ -5,6 +5,7 @@
   import { billNames, money, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import PropertyTypes from '$lib/components/PropertyTypes.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
 
@@ -241,6 +242,12 @@
     </div>
   {/if}
 </section>
+
+{#if app.settings.module_properties === '1'}
+  <section class="card block">
+    <PropertyTypes />
+  </section>
+{/if}
 
 <style>
   .block {

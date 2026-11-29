@@ -82,6 +82,17 @@ Seeded on every open (`INSERT OR IGNORE`, `db::CURRENCIES`): PLN (base) and ever
 | sale_account_id | INTEGER NULL FK -> accounts | sold only |
 | sale_transaction_id | INTEGER NULL FK -> transactions | sold with a price > 0: the transaction that books the price (ADR-0020) |
 | disposal_note | TEXT | default `''` |
+| property_type_id | INTEGER NULL FK -> property_types | BBB-085, migration 0007: set for properties (kind `real_estate`/`other`, role `rental`/`own_use`), NULL for other assets |
+
+### property_types (BBB-085, migration 0007)
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK | |
+| name | TEXT | trimmed, unique case-insensitively (checked in Rust) |
+| sort_order | INTEGER | list order; new types go last |
+
+Migration 0007 creates the table with the four defaults (ids 1-4: Mieszkanie / Apartment, Dom / House, Bliźniak / Semi-detached house, Działka / Plot) in the language of the profile's `locale` setting (Polish when there is none), adds `assets.property_type_id` and gives every existing property type 1. A new profile is created in an empty database (Polish defaults from the migration), so `seed_categories(locale)` rewrites the defaults in the profile language while no asset uses a type (it runs only for a database without categories). Commands (`src-tauri/src/property_types.rs`): `list_property_types` (with `usage`, the number of assets of that type, sold and handed-over ones included), `create_property_type(name)`, `rename_property_type(id, name)`, `delete_property_type(id)` (undo token, BBB-026; `property_type_in_use` while an asset has it). Errors: `name_required`, `property_type_name_taken`, `not_found`. `create_asset` / `update_asset` take an optional `property_type_id`: for a property it must exist (`unknown_property_type`); when it is missing the first type by `sort_order` is used, and with no types at all the write is refused (`property_type_required`); for other assets it is stored as NULL. `list_assets` returns `property_type_id` and `property_type_name`. The internal `kind` stays as before, so every rule that checks `kind IN ('real_estate', 'other')` (filters, valuations, disposal) is unchanged.
 
 Rules enforced in `src-tauri/src/assets.rs` (BBB-032): name trimmed, required and unique case-insensitively among all assets including archived ones (`asset_name_taken`); `kind` and `role` from the lists above, and `role = vehicle` exactly when `kind = vehicle` (`invalid_asset_kind`, `invalid_asset_role`); `purchase_date` empty or a real `YYYY-MM-DD` date (`invalid_date`); `purchase_price` empty or >= 0 in minor units (`invalid_purchase_price`); `currency` must exist in `currencies` (`unknown_currency`). Commands: `list_assets(include_archived)`, `create_asset`, `update_asset`. BBB-074 replaced `set_asset_archived` with `dispose_property` / `undo_property_disposal` (below); `list_assets` also returns `disposal`, `disposed_on` (`substr(archived_at, 1, 10)` when `disposal` is set), `sale_price`, `sale_account_id`, `sale_account_name`, `sale_currency` (the sale account's currency) and `disposal_note`.
 

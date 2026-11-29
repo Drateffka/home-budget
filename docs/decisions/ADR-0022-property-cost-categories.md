@@ -14,10 +14,10 @@ Today `categories` is one list (`kind`, `expense_class`, unused `parent_id`). Ev
 
 ### 1. Data model: a scope column, not a new table
 
-- Migration 0007 adds `categories.scope TEXT NOT NULL DEFAULT 'general' CHECK (scope IN ('general', 'property', 'property_group'))`.
+- Migration 0008 adds `categories.scope TEXT NOT NULL DEFAULT 'general' CHECK (scope IN ('general', 'property', 'property_group'))`.
   - `property`: a property cost category; always `kind = 'expense'`, with its own `expense_class`.
   - `property_group`: exactly one row per profile, the budget line "Nieruchomości" / "Properties" (holds its plan, see 4). It is never offered on a line (Rust refuses it with `invalid_category`).
-- `line_values` is recreated (DROP/CREATE VIEW in 0007) with one extra column `category_scope`. Income, expense, result, savings rate and the KPI bar sum by kind and class as before, so property costs keep counting as expenses with no query change.
+- `line_values` is recreated (DROP/CREATE VIEW in 0008) with one extra column `category_scope`. Income, expense, result, savings rate and the KPI bar sum by kind and class as before, so property costs keep counting as expenses with no query change.
 - Because property categories are ordinary `categories` rows, ids, line references, plans, recurring templates, import rules, bill schedules, undo (rows are copied whole), backups and `.bbb` export/import keep working. `parent_id` stays unused.
 - Alternatives: a separate `property_categories` table (needs a second foreign key on `transaction_lines`, `bill_schedules`, `budgets`, `import_rules` and templates, and a change to every report; rejected); a parent "Properties" category with children via `parent_id` (works, but makes "is this a property category" a join and mixes it with future subcategories; rejected for the explicit column).
 
@@ -41,13 +41,13 @@ The class stays on the category (`expense_class`, ADR-0007/0014), editable in th
 
 Bill schedules accept only active `property` categories of class `operating` (`bill_category_invalid` otherwise); the dialog lists only them. The rule "a category used by a bill schedule counts as used" (cannot be deleted, only archived or merged) applies unchanged, now only to property categories. Merge is allowed only within the same scope (`merge_scope_mismatch`); the existing `merge_bill_conflict` check stays.
 
-### 6. Migration 0007
+### 6. Migration 0008
 
-Numbered 0007 because migration 0006 went to the bill payment overrides of TST-029 (2026-11-29).
+Numbered 0008 because migration 0006 went to the bill payment overrides of TST-029 and 0007 to the property types of BBB-085 (both 2026-11-29).
 
 No released version has properties or bill schedules in use and there are no production installs (tester, 2026-11-29), so the migration is kept minimal:
 
-1. A pre-migration copy `backup-<timestamp>-before-0007.db` is written to the profile's backup folder when the database has transactions.
+1. A pre-migration copy `backup-<timestamp>-before-0008.db` is written to the profile's backup folder when the database has transactions.
 2. Add `scope`, recreate `line_values`, insert the group row and the default list in the profile's `locale`: Czynsz / Rent and service charge, Ogrzewanie / Heating, Prąd / Electricity, Gaz / Gas, Woda / Water, Internet / Internet, Wyposażenie / Equipment (`capital`), Remonty / Repairs (`capital`), Ubezpieczenie / Insurance, Podatek od nieruchomości / Property tax. Existing general categories (including "Mieszkanie" / "Rachunki") are not touched.
 3. Dev-build data only: an expense line, recurring template line or import rule with a property asset, and every bill schedule, moves to the default property category with the same name (case- and diacritics-insensitive), else to a new property category with the old name and class. Only `category_id` changes, so expense totals stay identical. Income and vehicle lines are not touched. There is no conversion in place, no plan summing and no report dialog.
 4. Anything this cannot place aborts the migration (all or nothing, same database transaction): the profile does not open and an error stays on screen naming the problem and the backup; nothing is changed. Never silent. Old `.bbb` files go through the same path on import.

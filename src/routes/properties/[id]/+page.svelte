@@ -372,7 +372,7 @@
       <div class="title">
         <h1 tabindex="-1" bind:this={heading}>{asset.name}</h1>
         <span class="muted meta">
-          {t(`properties.role.${asset.role}`)} · {t(`properties.kind.${asset.kind}`)}{asset.notes ? ` · ${asset.notes}` : ''}{purchase(asset) ? ` · ${purchase(asset)}` : ''}
+          {t(`properties.role.${asset.role}`)}{asset.property_type_name ? ` · ${asset.property_type_name}` : ''}{asset.notes ? ` · ${asset.notes}` : ''}{purchase(asset) ? ` · ${purchase(asset)}` : ''}
         </span>
         {#if asset.archived}
           <p class="disposal-status">

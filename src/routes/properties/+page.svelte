@@ -1,11 +1,12 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type PropertyMonth, type PropertyMonthRow, type Valuation } from '$lib/api';
+  import { api, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type PropertyMonth, type PropertyMonthRow, type PropertyType, type Valuation } from '$lib/api';
   import { app, refresh, toastDeleted } from '$lib/app.svelte';
   import { amountInput, dateLabel, money, moneyShort, monthLabel, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from '$lib/components/Icon.svelte';
+  import PropertyTypes from '$lib/components/PropertyTypes.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
@@ -15,6 +16,10 @@
 
   let assets = $state<Asset[]>([]);
   let currencies = $state<Currency[]>([]);
+  let propertyTypes = $state<PropertyType[]>([]);
+  let typesOpen = $state(false);
+  let typesOpener: HTMLElement | null = null;
+  let typesDialog: HTMLDivElement | undefined = $state();
   let loaded = $state(false);
   let figures = $state<PropertyMonth | null>(null);
   let editor = $state<{ id: number | null; form: AssetInput; priceText: string; dateText: string } | null>(null);
@@ -31,9 +36,10 @@
   $effect(() => {
     void app.version;
     if (!enabled) return;
-    Promise.all([api.listAssets(true), api.listCurrencies()]).then(([a, c]) => {
+    Promise.all([api.listAssets(true), api.listCurrencies(), api.listPropertyTypes()]).then(([a, c, p]) => {
       assets = a;
       currencies = c;
+      propertyTypes = p;
       loaded = true;
     });
   });
@@ -200,13 +206,23 @@
             purchase_price: asset.purchase_price,
             currency: asset.currency,
             notes: asset.notes,
+            property_type_id: asset.property_type_id ?? propertyTypes[0]?.id ?? null,
           },
           priceText: amountInput(asset.purchase_price),
           dateText: asset.purchase_date ?? '',
         }
       : {
           id: null,
-          form: { kind: 'real_estate', role: 'rental', name: '', purchase_date: null, purchase_price: null, currency: app.baseCurrency, notes: '' },
+          form: {
+            kind: 'real_estate',
+            role: 'rental',
+            name: '',
+            purchase_date: null,
+            purchase_price: null,
+            currency: app.baseCurrency,
+            notes: '',
+            property_type_id: propertyTypes[0]?.id ?? null,
+          },
           priceText: '',
           dateText: '',
         };
@@ -266,9 +282,29 @@
     }
   }
 
+  async function openTypes() {
+    typesOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    typesOpen = true;
+    await tick();
+    typesDialog?.focus();
+  }
+
+  function closeTypes() {
+    typesOpen = false;
+    typesOpener?.focus();
+    typesOpener = null;
+  }
+
+  function typeLine(asset: Asset, disposed: boolean) {
+    return [asset.property_type_name, disposed ? t(`properties.role.${asset.role}`) : null, asset.notes || null].filter(Boolean).join(' · ');
+  }
+
   function onKeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || app.quickAdd.open) return;
-    if (editor) {
+    if (typesOpen) {
+      event.preventDefault();
+      closeTypes();
+    } else if (editor) {
       event.preventDefault();
       closeEditor();
     } else if (history) {
@@ -288,6 +324,7 @@
     </div>
     {#if enabled}
       <div class="tools">
+        <button class="btn" type="button" onclick={openTypes}>{t('property_types.title')}</button>
         <button class="btn primary" type="button" onclick={() => openEditor(null)}><Icon name="plus" size={18} stroke={2} />{t('properties.new')}</button>
       </div>
     {/if}
@@ -366,7 +403,7 @@
                     <div class="name-stack">
                       <a class="name" href="/properties/{asset.id}">{asset.name}</a>
                       <span class="sub muted" title={asset.notes || undefined}>
-                        {t(`properties.kind.${asset.kind}`)}{group.key === 'disposed' ? ` · ${t(`properties.role.${asset.role}`)}` : ''}{asset.notes ? ` · ${asset.notes}` : ''}
+                        {typeLine(asset, group.key === 'disposed')}
                       </span>
                       {#if purchase(asset)}<span class="sub muted purchase">{purchase(asset)}</span>{/if}
                     </div>
@@ -432,6 +469,18 @@
   {/if}
 </div>
 
+{#if typesOpen}
+  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeTypes()}>
+    <Toasts docked />
+    <div class="dialog" role="dialog" aria-modal="true" aria-label={t('property_types.title')} tabindex="-1" bind:this={typesDialog}>
+      <PropertyTypes />
+      <div class="types-actions">
+        <button class="btn" type="button" onclick={closeTypes}>{t('common.close')}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if editor}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeEditor()}>
     <Toasts docked />
@@ -440,9 +489,9 @@
         <h2 id="property-dialog-title">{editor.id === null ? t('properties.new') : t('properties.edit')}</h2>
         <label class="field">{t('properties.name')}<input class="input" bind:this={nameInput} bind:value={editor.form.name} required maxlength="80" /></label>
         <div class="two">
-          <label class="field">{t('properties.kind')}
-            <select class="input" bind:value={editor.form.kind}>
-              {#each kinds as kind (kind)}<option value={kind}>{t(`properties.kind.${kind}`)}</option>{/each}
+          <label class="field">{t('properties.type')}
+            <select class="input" bind:value={editor.form.property_type_id}>
+              {#each propertyTypes as type (type.id)}<option value={type.id}>{type.name}</option>{/each}
             </select>
           </label>
           <label class="field">{t('properties.role')}
@@ -813,6 +862,12 @@
     gap: 12px;
     z-index: 50;
     padding: 24px;
+  }
+
+  .types-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 16px;
   }
 
   .dialog {

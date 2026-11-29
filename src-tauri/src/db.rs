@@ -8,6 +8,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_bill_skips.sql"),
     include_str!("../migrations/0005_asset_disposal.sql"),
     include_str!("../migrations/0006_bill_payment_overrides.sql"),
+    include_str!("../migrations/0007_property_types.sql"),
 ];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[
@@ -111,6 +112,7 @@ pub fn seed_categories(conn: &Connection, locale: &str) -> rusqlite::Result<()> 
     if count > 0 {
         return Ok(());
     }
+    crate::property_types::localize_defaults(conn, locale)?;
     let (expenses, incomes) = if locale == "en" {
         (EXPENSE_CATEGORIES_EN, INCOME_CATEGORIES_EN)
     } else {
