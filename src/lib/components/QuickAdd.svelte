@@ -55,11 +55,21 @@
     ];
   }
 
-  function stopSplit() {
+  async function stopSplit() {
     categoryId = splitLines[0]?.categoryId ?? null;
     assetId = splitLines[0]?.assetId ?? null;
     increasesValue = splitLines[0]?.increasesValue ?? false;
     splitLines = [];
+    await tick();
+    amountField?.focus();
+  }
+
+  async function removeLine(index: number) {
+    splitLines.splice(index, 1);
+    if (splitLines.length === 1) return stopSplit();
+    await tick();
+    const categorySelects = dialog?.querySelectorAll<HTMLSelectElement>('.split-row select:first-child');
+    categorySelects?.[Math.min(index, splitLines.length - 1)]?.focus();
   }
 
   const usable = $derived(accounts.filter((a) => !a.archived));
@@ -330,7 +340,7 @@
                 </select>
               {/if}
               <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask inputmode="decimal" autocomplete="off" />
-              <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} disabled={splitLines.length <= 2} onclick={() => splitLines.splice(i, 1)}><Icon name="close" size={16} /></button>
+              <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} onclick={() => removeLine(i)}><Icon name="close" size={16} /></button>
               {#if showAssets && canIncreaseValue(line.categoryId, line.assetId)}
                 <label class="check line-check">
                   <input type="checkbox" aria-label={t('tx.line_increases_value', { n: i + 1 })} bind:checked={line.increasesValue} />

@@ -370,3 +370,173 @@ test('TX-32 Esc closes the new and the edit dialog when focus has fallen back to
   await expect(page.getByRole('button', { name: /Lunch/ })).toContainText('40.00');
   await expect(kpi(page, 'Net worth')).toContainText('960');
 });
+
+function rowMeta(page: Page, description: string) {
+  return page.locator('button.row').filter({ has: page.locator('.what strong', { hasText: new RegExp(`^${description}$`) }) }).locator('.what small');
+}
+
+async function chosenCategory(dialog: ReturnType<typeof quickAdd>) {
+  return dialog.evaluate((element) => {
+    const chip = element.querySelector('.chips .chip[aria-pressed="true"]');
+    if (chip) return (chip.textContent ?? '').trim();
+    const select = element.querySelector<HTMLSelectElement>('.chips select');
+    return select && select.value ? (select.selectedOptions[0]?.textContent ?? '').trim() : null;
+  });
+}
+
+async function startSplit(page: Page, description: string) {
+  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
+  const dialog = quickAdd(page);
+  await fillTransaction(page, { amount: '100', category: 'Food', description });
+  await dialog.getByRole('button', { name: 'Split into lines' }).click();
+  await dialog.getByLabel('Line 1 amount').fill('60');
+  await dialog.getByLabel('Line 2 category').selectOption({ label: 'Bills' });
+  await dialog.getByLabel('Line 2 amount').fill('40');
+  return dialog;
+}
+
+test('SPL-11 removing line 2 of 2 leaves split mode with line 1, keeps the total, focuses the amount and Enter saves (TST-027)', async ({ page }) => {
+  await startWithAccount(page);
+  const dialog = await startSplit(page, 'Shop');
+  await expect(dialog.getByRole('button', { name: 'Remove line 1' })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Remove line 2' })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Remove line 2' }).click();
+  await expect(dialog.getByLabel('Line 1 category')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: /^Remove line/ })).toHaveCount(0);
+  await expect.poll(() => chosenCategory(dialog)).toBe('Food');
+  await expect(dialog.getByLabel('Amount')).toHaveValue(/^100([.,]00)?$/);
+  await expect(dialog.getByLabel('Amount')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await goTo(page, 'Month');
+  await expect(rowMeta(page, 'Shop')).toHaveText('Food');
+  await expect(kpi(page, 'Expenses')).toContainText('100');
+});
+
+test('SPL-12 removing line 1 of 2 keeps line 2 as the single category and the total even when the lines did not add up (TST-027)', async ({ page }) => {
+  await startWithAccount(page);
+  const dialog = await startSplit(page, 'Shop');
+  await dialog.getByLabel('Line 2 amount').fill('30');
+  await dialog.getByRole('button', { name: 'Remove line 1' }).click();
+  await expect(dialog.getByLabel('Line 1 category')).toHaveCount(0);
+  await expect.poll(() => chosenCategory(dialog)).toBe('Bills');
+  await expect(dialog.getByLabel('Amount')).toHaveValue(/^100([.,]00)?$/);
+  await expect(dialog.getByLabel('Amount')).toBeFocused();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await goTo(page, 'Month');
+  await expect(rowMeta(page, 'Shop')).toHaveText('Bills');
+  await expect(kpi(page, 'Expenses')).toContainText('100');
+});
+
+test('SPL-13 with three or more lines a removed line goes away and focus moves to the category of the line now in its place, or of the last line (TST-027)', async ({ page }) => {
+  await startWithAccount(page);
+  const dialog = await startSplit(page, 'Shop');
+  await dialog.getByLabel('Line 1 amount').fill('50');
+  await dialog.getByLabel('Line 2 amount').fill('30');
+  await dialog.getByRole('button', { name: /Add line/ }).click();
+  await expect(dialog.getByLabel('Line 3 amount')).toHaveValue('20.00');
+  await dialog.getByLabel('Line 3 category').selectOption({ label: 'Transport' });
+  await dialog.getByRole('button', { name: /Add line/ }).click();
+  await dialog.getByLabel('Line 4 category').selectOption({ label: 'Health' });
+
+  await dialog.getByRole('button', { name: 'Remove line 2' }).click();
+  await expect(dialog.getByLabel('Line 4 category')).toHaveCount(0);
+  await expect(dialog.getByLabel('Line 2 category')).toBeFocused();
+  await expect(dialog.getByLabel('Line 2 category').locator('option:checked')).toHaveText('Transport');
+  await expect(dialog.getByLabel('Line 2 amount')).toHaveValue('20.00');
+  await expect(dialog.getByLabel('Line 3 category').locator('option:checked')).toHaveText('Health');
+
+  await dialog.getByRole('button', { name: 'Remove line 3' }).click();
+  await expect(dialog.getByLabel('Line 3 category')).toHaveCount(0);
+  await expect(dialog.getByLabel('Line 2 category')).toBeFocused();
+  await expect(dialog.getByLabel('Line 1 category').locator('option:checked')).toHaveText('Food');
+  await expect(dialog.getByRole('button', { name: 'Remove line 1' })).toBeEnabled();
+
+  await dialog.getByRole('button', { name: 'Remove line 1' }).click();
+  await expect(dialog.getByLabel('Line 1 category')).toHaveCount(0);
+  await expect.poll(() => chosenCategory(dialog)).toBe('Transport');
+  await expect(dialog.getByLabel('Amount')).toHaveValue(/^100([.,]00)?$/);
+  await expect(dialog.getByLabel('Amount')).toBeFocused();
+});
+
+test('SPL-14 editing a saved two-line split: removing a line saves one category with the total (TST-027)', async ({ page }) => {
+  await startWithAccount(page);
+  const dialog = await startSplit(page, 'Shop');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await goTo(page, 'Month');
+  await expect(rowMeta(page, 'Shop')).toHaveText('2 lines');
+
+  await page.getByRole('button', { name: /Shop/ }).click();
+  await expect(dialog.getByLabel('Line 2 amount')).toHaveValue('40.00');
+  await dialog.getByRole('button', { name: 'Remove line 2' }).click();
+  await expect(dialog.getByLabel('Line 1 category')).toHaveCount(0);
+  await expect.poll(() => chosenCategory(dialog)).toBe('Food');
+  await expect(dialog.getByLabel('Amount')).toHaveValue(/^100([.,]00)?$/);
+  await expect(dialog.getByLabel('Amount')).toBeFocused();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(rowMeta(page, 'Shop')).toHaveText('Food');
+  await expect(kpi(page, 'Expenses')).toContainText('100');
+
+  await page.getByRole('button', { name: /Shop/ }).click();
+  await expect(dialog.getByLabel('Line 1 category')).toHaveCount(0);
+  await expect.poll(() => chosenCategory(dialog)).toBe('Food');
+  await expect(dialog.getByLabel('Amount')).toHaveValue(/^100([.,]00)?$/);
+});
+
+test('SPL-15 "Single category" leaves split mode with line 1 and focuses the amount; Ctrl+Enter then saves and adds another (TST-027)', async ({ page }) => {
+  await startWithAccount(page);
+  const dialog = await startSplit(page, 'Shop');
+  await dialog.getByLabel('Line 1 category').selectOption({ label: 'Transport' });
+  await dialog.getByRole('button', { name: 'Single category' }).click();
+  await expect(dialog.getByLabel('Line 1 category')).toHaveCount(0);
+  await expect.poll(() => chosenCategory(dialog)).toBe('Transport');
+  await expect(dialog.getByLabel('Amount')).toHaveValue(/^100([.,]00)?$/);
+  await expect(dialog.getByLabel('Amount')).toBeFocused();
+  await page.keyboard.press('Control+Enter');
+  await expect(dialog.getByLabel('Line 1 category')).toHaveCount(0);
+  await expect(dialog.getByLabel('Amount')).toHaveValue('');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await goTo(page, 'Month');
+  await expect(rowMeta(page, 'Shop')).toHaveText('Transport');
+});
+
+test('SPL-16 Polish: remove buttons, line category focus and leaving split mode (TST-027)', async ({ page }) => {
+  await startApp(page, 'Polski');
+  await page.getByRole('button', { name: 'Nowe konto' }).click();
+  const form = page.getByRole('form', { name: 'Nowe konto' });
+  await form.getByLabel('Nazwa', { exact: true }).fill('PKO');
+  await form.getByLabel('Saldo otwarcia').fill('1000');
+  await form.getByRole('button', { name: 'Zapisz' }).click();
+  await expect(form).toBeHidden();
+
+  await page.getByRole('navigation').getByRole('button', { name: /Dodaj/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nowa transakcja' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Kwota').fill('100');
+  await dialog.getByRole('button', { name: 'Rachunki', exact: true }).click();
+  await dialog.getByLabel('Opis').fill('Zakupy');
+  await dialog.getByRole('button', { name: 'Podziel na pozycje' }).click();
+  await expect(dialog.getByRole('button', { name: 'Jedna kategoria' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Usuń pozycję 1' })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Usuń pozycję 2' })).toBeEnabled();
+  await dialog.getByLabel('Kwota pozycji 1').fill('60');
+  await dialog.getByLabel('Kategoria pozycji 2').selectOption({ label: 'Jedzenie' });
+  await dialog.getByLabel('Kwota pozycji 2').fill('30');
+  await dialog.getByRole('button', { name: /Dodaj pozycję/ }).click();
+  await dialog.getByRole('button', { name: 'Usuń pozycję 3' }).click();
+  await expect(dialog.getByLabel('Kategoria pozycji 2')).toBeFocused();
+  await dialog.getByRole('button', { name: 'Usuń pozycję 1' }).click();
+  await expect(dialog.getByLabel('Kategoria pozycji 1')).toHaveCount(0);
+  await expect.poll(() => chosenCategory(dialog)).toBe('Jedzenie');
+  await expect(dialog.getByLabel('Kwota')).toHaveValue(/^100([.,]00)?$/);
+  await expect(dialog.getByLabel('Kwota')).toBeFocused();
+  await dialog.getByRole('button', { name: 'Zapisz', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await goTo(page, 'Miesiąc');
+  await expect(rowMeta(page, 'Zakupy')).toHaveText('Jedzenie');
+});

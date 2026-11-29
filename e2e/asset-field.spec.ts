@@ -752,3 +752,45 @@ test('PASSET-13 at 960x640 the quick add with the property field and four split 
   await expectUncovered(lineSelect(dialog, 4));
   await expectHeaderAndSaveVisible(page);
 });
+
+test('PASSET-15 removing one of the last two split lines keeps the remaining line\'s category and property, also when editing a saved split (TST-027)', async ({ page }) => {
+  await startWithModule(page);
+  await createProperty(page, 'Flat');
+  await createProperty(page, 'House');
+
+  let dialog = await openQuickAdd(page);
+  await fillTransaction(page, { amount: '100', category: 'Food', description: 'Mixed' });
+  await propertySelect(dialog).selectOption({ label: 'Flat' });
+  await dialog.getByRole('button', { name: 'Split into lines' }).click();
+  await dialog.getByLabel('Line 1 amount').fill('60');
+  await dialog.getByLabel('Line 2 category').selectOption({ label: 'Bills' });
+  await lineSelect(dialog, 2).selectOption({ label: 'House' });
+  await dialog.getByLabel('Line 2 amount').fill('40');
+  await dialog.getByRole('button', { name: 'Remove line 1' }).click();
+  await expect(lineSelect(dialog, 1)).toHaveCount(0);
+  await expect(selected(propertySelect(dialog))).toHaveText('House');
+  await expect(dialog.getByRole('button', { name: 'Bills', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await saveAndClose(dialog);
+
+  dialog = await openQuickAdd(page);
+  await fillTransaction(page, { amount: '100', category: 'Food', description: 'Split rent' });
+  await propertySelect(dialog).selectOption({ label: 'Flat' });
+  await dialog.getByRole('button', { name: 'Split into lines' }).click();
+  await dialog.getByLabel('Line 1 amount').fill('60');
+  await dialog.getByLabel('Line 2 category').selectOption({ label: 'Bills' });
+  await lineSelect(dialog, 2).selectOption({ label: 'House' });
+  await dialog.getByLabel('Line 2 amount').fill('40');
+  await saveAndClose(dialog);
+
+  await openMonth(page);
+  await expectMeta(page, 'Mixed', 'Bills · House');
+  await expectMeta(page, 'Split rent', '2 lines · Flat, House');
+
+  dialog = await openEdit(page, 'Split rent');
+  await dialog.getByRole('button', { name: 'Remove line 2' }).click();
+  await expect(lineSelect(dialog, 1)).toHaveCount(0);
+  await expect(selected(propertySelect(dialog))).toHaveText('Flat');
+  await expect(dialog.getByRole('button', { name: 'Food', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await saveAndClose(dialog);
+  await expectMeta(page, 'Split rent', 'Food · Flat');
+});

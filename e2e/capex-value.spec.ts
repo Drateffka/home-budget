@@ -1001,3 +1001,39 @@ test('CAPX-13 at 960x640 Quick add with the checkbox and four flagged split line
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(dialog).toBeHidden();
 });
+
+test('CAPX-15 removing one of the last two split lines keeps the remaining line\'s "Increases property value" tick, also when editing a saved split (TST-027)', async ({ page }) => {
+  const { account, bills, renovation, flat, home } = await startEnglish(page);
+
+  let dialog = await openQuickAdd(page);
+  await fillTransaction(page, { amount: '300', category: 'Bills', description: 'Kitchen' });
+  await propertySelect(dialog).selectOption({ label: 'Home' });
+  await dialog.getByRole('button', { name: texts.en.split }).click();
+  await dialog.getByLabel(texts.en.lineAmount(1)).fill('100');
+  await dialog.getByLabel(texts.en.lineCategory(2)).selectOption({ label: 'Renovation' });
+  await lineProperty(dialog, 2).selectOption({ label: 'Flat A' });
+  await dialog.getByLabel(texts.en.lineAmount(2)).fill('200');
+  await lineCheckbox(dialog, 2).check();
+  await dialog.getByRole('button', { name: 'Remove line 1' }).click();
+  await expect(lineCheckbox(dialog, 1)).toHaveCount(0);
+  await expect(propertySelect(dialog).locator('option:checked')).toHaveText('Flat A');
+  await expect(valueCheckbox(dialog)).toBeChecked();
+  await saveAndClose(dialog);
+  expect(await storedFlags(page, today.slice(0, 7), 'Kitchen')).toEqual([[[30_000, true]]]);
+
+  await record(page, 'expense', account, today, 'Roof', [
+    { amount: 50_000, category: renovation, asset: flat, flag: true },
+    { amount: 10_000, category: bills, asset: home },
+  ]);
+  dialog = await openEdit(page, 'Roof');
+  await expect(lineCheckbox(dialog, 1)).toBeChecked();
+  await dialog.getByRole('button', { name: 'Remove line 2' }).click();
+  await expect(lineCheckbox(dialog, 1)).toHaveCount(0);
+  await expect(propertySelect(dialog).locator('option:checked')).toHaveText('Flat A');
+  await expect(valueCheckbox(dialog)).toBeChecked();
+  await saveAndClose(dialog);
+  expect(await storedFlags(page, today.slice(0, 7), 'Roof')).toEqual([[[60_000, true]]]);
+  const values = await capitalised(page, flat);
+  expect(values).toHaveLength(2);
+  expect(values).toEqual(expect.arrayContaining([[today, 30_000], [today, 60_000]]));
+});
