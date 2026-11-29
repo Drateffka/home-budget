@@ -98,6 +98,7 @@
   "dashboard.result_year": "Balance of the year",
   "dashboard.avg": "{amount} / month on average",
   "dashboard.savings_rate": "savings rate {rate}",
+  "dashboard.margin": "margin {rate}",
   "dashboard.since_start": "{amount} since the start of the year",
   "dashboard.monthly": "Income and expenses by month",
   "dashboard.net_worth_trend": "Net worth at month end",
@@ -515,5 +516,16 @@
   "property.compare_total": "Total, 12 months",
   "property.this_one": "(this property)",
   "error.invalid_valuation_value": "Enter a value of zero or more.",
-  "error.valuation_date_taken": "A valuation with this date already exists. Change it in the list below."
+  "error.valuation_date_taken": "A valuation with this date already exists. Change it in the list below.",
+  "filter.property": "Property",
+  "filter.all_properties": "All properties",
+  "filter.clear": "Clear property filter",
+  "filter.month_note": "Only {name}. The top bar and the side panel show the whole budget.",
+  "filter.dashboard_note": "Only {name}. The top bar shows the whole budget; net worth is hidden because it cannot be split by property.",
+  "month.part_of": "part of {amount}",
+  "month.empty_property": "No transactions for this property this month.",
+  "month.search_hint_properties": "Type a description, category, account, property or amount to search all months.",
+  "dashboard.empty_property": "No transactions for this property in {year}.",
+  "property.show_transactions": "Show transactions",
+  "property.show_month": "Show transactions: {month}"
 }

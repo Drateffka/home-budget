@@ -98,6 +98,7 @@
   "dashboard.result_year": "Bilans roku",
   "dashboard.avg": "średnio {amount} / mies.",
   "dashboard.savings_rate": "stopa oszczędności {rate}",
+  "dashboard.margin": "marża {rate}",
   "dashboard.since_start": "{amount} od początku roku",
   "dashboard.monthly": "Przychody i wydatki w miesiącach",
   "dashboard.net_worth_trend": "Majątek netto na koniec miesiąca",
@@ -515,5 +516,16 @@
   "property.compare_total": "Razem, 12 mies.",
   "property.this_one": "(ta nieruchomość)",
   "error.invalid_valuation_value": "Wpisz wartość równą zero lub większą.",
-  "error.valuation_date_taken": "Wycena z tą datą już istnieje. Zmień ją na liście poniżej."
+  "error.valuation_date_taken": "Wycena z tą datą już istnieje. Zmień ją na liście poniżej.",
+  "filter.property": "Nieruchomość",
+  "filter.all_properties": "Wszystkie nieruchomości",
+  "filter.clear": "Wyczyść filtr nieruchomości",
+  "filter.month_note": "Tylko: {name}. Pasek u góry i panel boczny pokazują cały budżet.",
+  "filter.dashboard_note": "Tylko: {name}. Pasek u góry pokazuje cały budżet; majątek netto jest ukryty, bo nie dzieli się na nieruchomości.",
+  "month.part_of": "część z {amount}",
+  "month.empty_property": "Brak transakcji tej nieruchomości w tym miesiącu.",
+  "month.search_hint_properties": "Wpisz opis, kategorię, konto, nieruchomość lub kwotę, aby przeszukać wszystkie miesiące.",
+  "dashboard.empty_property": "Brak transakcji tej nieruchomości w {year}.",
+  "property.show_transactions": "Pokaż transakcje",
+  "property.show_month": "Pokaż transakcje: {month}"
 }

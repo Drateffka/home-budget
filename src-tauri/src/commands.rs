@@ -672,6 +672,8 @@ pub struct LineRow {
     asset_id: Option<i64>,
     asset_name: Option<String>,
     increases_asset_value: bool,
+    #[serde(default)]
+    base_amount: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -696,35 +698,43 @@ pub struct TransactionInput {
 }
 
 #[tauri::command]
-pub fn list_transactions(state: State<Db>, month: String) -> Res<Vec<TransactionRow>> {
-    with_db(&state, |conn| read_transactions(conn, Some(&month)))
+pub fn list_transactions(state: State<Db>, month: String, asset_id: Option<i64>) -> Res<Vec<TransactionRow>> {
+    with_db(&state, |conn| read_transactions(conn, Some(&month), asset_id))
 }
 
 #[tauri::command]
-pub fn search_transactions(state: State<Db>, query: String, limit: usize) -> Res<Vec<TransactionRow>> {
-    with_db(&state, |conn| find_transactions(conn, &query, limit))
+pub fn search_transactions(state: State<Db>, query: String, limit: usize, asset_id: Option<i64>) -> Res<Vec<TransactionRow>> {
+    with_db(&state, |conn| find_transactions(conn, &query, limit, asset_id))
 }
 
-fn find_transactions(conn: &Connection, query: &str, limit: usize) -> rusqlite::Result<Vec<TransactionRow>> {
+fn properties_on(conn: &Connection) -> rusqlite::Result<bool> {
+    Ok(read_settings(conn)?.get("module_properties").is_some_and(|v| v == "1"))
+}
+
+fn find_transactions(conn: &Connection, query: &str, limit: usize, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
     let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return Ok(Vec::new());
     }
     let compact: String = needle.chars().filter(|c| !c.is_whitespace()).collect();
     let number = compact.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| (v * 100.0).round() as i64);
-    let mut found = read_transactions(conn, None)?;
-    found.retain(|row| transaction_matches(row, &needle, &compact, number));
+    let with_assets = properties_on(conn)?;
+    let mut found = read_transactions(conn, None, asset_id)?;
+    found.retain(|row| transaction_matches(row, &needle, &compact, number, with_assets));
     found.truncate(limit);
     Ok(found)
 }
 
-fn transaction_matches(row: &TransactionRow, needle: &str, compact: &str, number: Option<i64>) -> bool {
+fn transaction_matches(row: &TransactionRow, needle: &str, compact: &str, number: Option<i64>, with_assets: bool) -> bool {
     let amounts: Vec<i64> = std::iter::once(row.amount).chain(row.amount_to).collect();
     if number.is_some_and(|n| amounts.contains(&n)) {
         return true;
     }
     let mut haystack = vec![row.description.clone(), row.account_name.clone(), row.to_account_name.clone().unwrap_or_default()];
     haystack.extend(row.lines.iter().filter_map(|l| l.category_name.clone()));
+    if with_assets {
+        haystack.extend(row.lines.iter().filter_map(|l| l.asset_name.clone()));
+    }
     for amount in amounts {
         let text = format!("{}.{:02}", amount / 100, amount % 100);
         haystack.push(text.replace('.', ","));
@@ -735,17 +745,18 @@ fn transaction_matches(row: &TransactionRow, needle: &str, compact: &str, number
     haystack.contains(needle) || (number.is_some() && haystack.contains(compact))
 }
 
-fn read_transactions(conn: &Connection, month: Option<&str>) -> rusqlite::Result<Vec<TransactionRow>> {
+fn read_transactions(conn: &Connection, month: Option<&str>, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
     let mut stmt = conn.prepare(
         "SELECT t.id, t.kind, t.date, t.description, t.account_id, a.name, a.currency, t.to_account_id, b.name, b.currency,
                 t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER), t.recurring_id
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id
          LEFT JOIN accounts b ON b.id = t.to_account_id
-         WHERE ?1 IS NULL OR substr(t.date, 1, 7) = ?1
+         WHERE (?1 IS NULL OR substr(t.date, 1, 7) = ?1)
+           AND (?2 IS NULL OR EXISTS (SELECT 1 FROM line_values v WHERE v.transaction_id = t.id AND v.asset_id = ?2))
          ORDER BY t.date DESC, t.id DESC",
     )?;
-    let rows = stmt.query_map(params![month], |r| {
+    let rows = stmt.query_map(params![month, asset_id], |r| {
         Ok(TransactionRow {
             id: r.get(0)?,
             kind: r.get(1)?,
@@ -766,7 +777,9 @@ fn read_transactions(conn: &Connection, month: Option<&str>) -> rusqlite::Result
     })?;
     let mut list: Vec<TransactionRow> = rows.collect::<rusqlite::Result<_>>()?;
     let mut line_stmt = conn.prepare(
-        "SELECT l.amount, l.category_id, c.name, l.asset_id, s.name, l.increases_asset_value FROM transaction_lines l
+        "SELECT l.amount, l.category_id, c.name, l.asset_id, s.name, l.increases_asset_value, CAST(ROUND(l.amount * t.rate_to_base) AS INTEGER)
+         FROM transaction_lines l
+         JOIN transactions t ON t.id = l.transaction_id
          LEFT JOIN categories c ON c.id = l.category_id
          LEFT JOIN assets s ON s.id = l.asset_id WHERE l.transaction_id = ?1 ORDER BY l.id",
     )?;
@@ -780,6 +793,7 @@ fn read_transactions(conn: &Connection, month: Option<&str>) -> rusqlite::Result
                     asset_id: r.get(3)?,
                     asset_name: r.get(4)?,
                     increases_asset_value: r.get(5)?,
+                    base_amount: r.get(6)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -1089,14 +1103,14 @@ pub struct MonthSummary {
     left_in_budget: i64,
 }
 
-fn summary(conn: &Connection, month: &str) -> rusqlite::Result<MonthSummary> {
+fn summary(conn: &Connection, month: &str, asset_id: Option<i64>) -> rusqlite::Result<MonthSummary> {
     let (income, operating, capital): (i64, i64, i64) = conn.query_row(
         "SELECT
             COALESCE(SUM(CASE WHEN category_kind = 'income' THEN base_amount END), 0),
             COALESCE(SUM(CASE WHEN category_kind = 'expense' AND expense_class = 'operating' THEN base_amount END), 0),
             COALESCE(SUM(CASE WHEN category_kind = 'expense' AND expense_class = 'capital' THEN base_amount END), 0)
-         FROM line_values WHERE month = ?1",
-        params![month],
+         FROM line_values WHERE month = ?1 AND (?2 IS NULL OR asset_id = ?2)",
+        params![month, asset_id],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let planned: i64 = conn.query_row(
@@ -1127,12 +1141,12 @@ fn summary(conn: &Connection, month: &str) -> rusqlite::Result<MonthSummary> {
 
 #[tauri::command]
 pub fn month_summary(state: State<Db>, month: String) -> Res<MonthSummary> {
-    with_db(&state, |conn| summary(conn, &month))
+    with_db(&state, |conn| summary(conn, &month, None))
 }
 
 #[tauri::command]
-pub fn year_summary(state: State<Db>, year: i32) -> Res<Vec<MonthSummary>> {
-    with_db(&state, |conn| (1..=12).map(|m| summary(conn, &format!("{year:04}-{m:02}"))).collect())
+pub fn year_summary(state: State<Db>, year: i32, asset_id: Option<i64>) -> Res<Vec<MonthSummary>> {
+    with_db(&state, |conn| (1..=12).map(|m| summary(conn, &format!("{year:04}-{m:02}"), asset_id)).collect())
 }
 
 #[derive(Serialize)]
@@ -1145,19 +1159,21 @@ pub struct CategoryMonth {
 }
 
 #[tauri::command]
-pub fn category_months(state: State<Db>, from_month: String, to_month: String) -> Res<Vec<CategoryMonth>> {
-    with_db(&state, |conn| {
-        let mut stmt = conn.prepare(
-            "SELECT v.category_id, c.name, c.kind, v.month, SUM(v.base_amount)
-             FROM line_values v JOIN categories c ON c.id = v.category_id
-             WHERE v.month BETWEEN ?1 AND ?2
-             GROUP BY v.category_id, v.month ORDER BY c.kind, c.sort_order, v.month",
-        )?;
-        let rows = stmt.query_map(params![from_month, to_month], |r| {
-            Ok(CategoryMonth { category_id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, month: r.get(3)?, total: r.get(4)? })
-        })?;
-        rows.collect()
-    })
+pub fn category_months(state: State<Db>, from_month: String, to_month: String, asset_id: Option<i64>) -> Res<Vec<CategoryMonth>> {
+    with_db(&state, |conn| query_category_months(conn, &from_month, &to_month, asset_id))
+}
+
+fn query_category_months(conn: &Connection, from_month: &str, to_month: &str, asset_id: Option<i64>) -> rusqlite::Result<Vec<CategoryMonth>> {
+    let mut stmt = conn.prepare(
+        "SELECT v.category_id, c.name, c.kind, v.month, SUM(v.base_amount)
+         FROM line_values v JOIN categories c ON c.id = v.category_id
+         WHERE v.month BETWEEN ?1 AND ?2 AND (?3 IS NULL OR v.asset_id = ?3)
+         GROUP BY v.category_id, v.month ORDER BY c.kind, c.sort_order, v.month",
+    )?;
+    let rows = stmt.query_map(params![from_month, to_month, asset_id], |r| {
+        Ok(CategoryMonth { category_id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, month: r.get(3)?, total: r.get(4)? })
+    })?;
+    rows.collect()
 }
 
 #[derive(Serialize)]
@@ -1291,7 +1307,7 @@ mod tests {
         add(&mut conn, "expense", "2026-02-20", 1, None, 150000, None, Some(irregular)).unwrap();
 
         assert_eq!(account_balance(&conn, 1, "2026-02-28").unwrap(), 100000 + 920000 - 18640 - 150000);
-        let s = summary(&conn, "2026-02").unwrap();
+        let s = summary(&conn, "2026-02", None).unwrap();
         assert_eq!(s.income, 920000);
         assert_eq!(s.operating_expenses, 18640);
         assert_eq!(s.capital_expenses, 150000);
@@ -1307,17 +1323,17 @@ mod tests {
         add(&mut conn, "transfer", "2026-02-05", 1, Some(2), 43000, Some(10000), None).unwrap();
         add(&mut conn, "expense", "2026-02-06", 2, None, 2400, None, Some(food)).unwrap();
         assert_eq!(account_balance(&conn, 2, "2026-02-28").unwrap(), 7600);
-        let s = summary(&conn, "2026-02").unwrap();
+        let s = summary(&conn, "2026-02", None).unwrap();
         assert_eq!(s.operating_expenses, 9600);
         conn.execute("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-02-01', 5.0)", []).unwrap();
-        assert_eq!(summary(&conn, "2026-02").unwrap().operating_expenses, 9600);
+        assert_eq!(summary(&conn, "2026-02", None).unwrap().operating_expenses, 9600);
     }
 
     #[test]
     fn transfers_are_neutral_and_validated() {
         let mut conn = setup();
         add(&mut conn, "transfer", "2026-02-05", 1, Some(3), 50000, None, None).unwrap();
-        let s = summary(&conn, "2026-02").unwrap();
+        let s = summary(&conn, "2026-02", None).unwrap();
         assert_eq!(s.income + s.operating_expenses + s.capital_expenses, 0);
         assert_eq!(s.net_worth_change, 0);
         assert_eq!(account_balance(&conn, 3, "2026-02-28").unwrap(), 50000);
@@ -1463,7 +1479,7 @@ mod tests {
         input.lines[0].amount = 2000;
         write_transaction(&mut conn, Some(id), &input).unwrap();
         assert_eq!(stored_rate(&conn, id), 4.0);
-        assert_eq!(summary(&conn, "2026-02").unwrap().operating_expenses, 8000);
+        assert_eq!(summary(&conn, "2026-02", None).unwrap().operating_expenses, 8000);
 
         input.date = "2026-03-05".into();
         write_transaction(&mut conn, Some(id), &input).unwrap();
@@ -1619,7 +1635,7 @@ mod tests {
     }
 
     fn found_ids(conn: &Connection, query: &str, limit: usize) -> Vec<i64> {
-        find_transactions(conn, query, limit).unwrap().iter().map(|r| r.id).collect()
+        find_transactions(conn, query, limit, None).unwrap().iter().map(|r| r.id).collect()
     }
 
     #[test]
@@ -1645,7 +1661,7 @@ mod tests {
         assert_eq!(found_ids(&conn, "jedzenie", 2), vec![later_shop, cash]);
         assert!(found_ids(&conn, "   ", 200).is_empty());
         assert!(found_ids(&conn, "brak", 200).is_empty());
-        let row = &find_transactions(&conn, "apteka", 200).unwrap()[0];
+        let row = &find_transactions(&conn, "apteka", 200, None).unwrap()[0];
         assert_eq!((row.date.as_str(), row.account_name.as_str(), row.lines[0].category_name.as_deref()), ("2026-03-05", "PKO", Some("Zdrowie")));
     }
 
@@ -1712,7 +1728,7 @@ mod tests {
         let after: Vec<_> = tables.iter().map(|sql| dump(&conn, sql)).collect();
         assert_eq!(after, before);
         assert_eq!(account_balance(&conn, 1, "2026-02-28").unwrap(), balance);
-        assert_eq!(summary(&conn, "2026-02").unwrap().operating_expenses, 3500);
+        assert_eq!(summary(&conn, "2026-02", None).unwrap().operating_expenses, 3500);
         assert_eq!(undo(&mut conn, &mut log, "anna", token).unwrap_err(), "undo_expired");
     }
 
@@ -1866,7 +1882,7 @@ mod tests {
         let food = category(&conn, "Jedzenie");
         let id = save_transaction(&mut conn, None, &asset_expense(food, "Rent", vec![(1000, Some(1)), (500, None)])).unwrap();
         assert_eq!(line_assets(&conn, id), vec![Some(1), None]);
-        let rows = read_transactions(&conn, Some("2026-02")).unwrap();
+        let rows = read_transactions(&conn, Some("2026-02"), None).unwrap();
         let lines = &rows.iter().find(|r| r.id == id).unwrap().lines;
         assert_eq!(lines.iter().map(|l| l.asset_name.clone()).collect::<Vec<_>>(), vec![Some("Flat".to_string()), None]);
     }
@@ -1936,5 +1952,93 @@ mod tests {
         assert_eq!((found[0].description.as_str(), found[0].asset_id, found[0].amount), ("Water", Some(1), 1000));
         let wine = suggestions(&conn, "Wi").unwrap();
         assert_eq!(wine[0].asset_id, None);
+    }
+
+    fn filter_setup() -> (Connection, i64, i64, Vec<i64>) {
+        let mut conn = setup();
+        setup_assets(&conn);
+        conn.execute("INSERT INTO assets (id, kind, role, name, currency) VALUES (3, 'real_estate', 'rental', 'Garage', 'PLN')", []).unwrap();
+        let food = category(&conn, "Jedzenie");
+        let salary = category(&conn, "Wynagrodzenie");
+        let irregular = category(&conn, "Nieregularne");
+        let rent = save_transaction(&mut conn, None, &asset_expense(food, "Repair", vec![(1000, Some(1))])).unwrap();
+        let split = save_transaction(&mut conn, None, &asset_expense(food, "Shop", vec![(600, Some(1)), (400, None), (300, Some(3))])).unwrap();
+        let plain = save_transaction(&mut conn, None, &asset_expense(food, "Lunch", vec![(2500, None)])).unwrap();
+        let income = save_transaction(
+            &mut conn,
+            None,
+            &TransactionInput {
+                kind: "income".into(),
+                description: "Tenant".into(),
+                lines: vec![LineInput { amount: 200000, category_id: Some(salary), asset_id: Some(1), increases_asset_value: false }],
+                amount: 200000,
+                ..asset_expense(food, "", vec![(200000, None)])
+            },
+        )
+        .unwrap();
+        let capex = save_transaction(&mut conn, None, &asset_expense(irregular, "Boiler", vec![(50000, Some(1))])).unwrap();
+        let euro = save_transaction(&mut conn, None, &TransactionInput { account_id: 2, ..asset_expense(food, "Abroad", vec![(1000, Some(1)), (500, None)]) }).unwrap();
+        let march = save_transaction(&mut conn, None, &TransactionInput { date: "2026-03-02".into(), ..asset_expense(food, "Repair", vec![(700, Some(1))]) }).unwrap();
+        add(&mut conn, "transfer", "2026-02-11", 1, Some(3), 500, None, None).unwrap();
+        (conn, food, salary, vec![rent, split, plain, income, capex, euro, march])
+    }
+
+    #[test]
+    fn month_list_filters_to_transactions_with_a_line_on_the_property() {
+        let (conn, _, _, ids) = filter_setup();
+        let [rent, split, plain, income, capex, euro, _march] = ids[..] else { panic!() };
+        let all = read_transactions(&conn, Some("2026-02"), None).unwrap();
+        assert_eq!(all.len(), 7);
+        let mut flat: Vec<i64> = read_transactions(&conn, Some("2026-02"), Some(1)).unwrap().iter().map(|r| r.id).collect();
+        flat.sort();
+        assert_eq!(flat, vec![rent, split, income, capex, euro]);
+        assert!(!flat.contains(&plain));
+        let garage: Vec<i64> = read_transactions(&conn, Some("2026-02"), Some(3)).unwrap().iter().map(|r| r.id).collect();
+        assert_eq!(garage, vec![split]);
+        assert!(read_transactions(&conn, Some("2026-02"), Some(2)).unwrap().is_empty());
+        let rows = read_transactions(&conn, Some("2026-02"), Some(1)).unwrap();
+        let shown = rows.iter().find(|r| r.id == split).unwrap();
+        assert_eq!(shown.lines.len(), 3);
+        assert_eq!(shown.lines.iter().map(|l| l.base_amount).collect::<Vec<_>>(), vec![600, 400, 300]);
+        let abroad = rows.iter().find(|r| r.id == euro).unwrap();
+        assert_eq!(abroad.lines.iter().map(|l| l.base_amount).collect::<Vec<_>>(), vec![4000, 2000]);
+        assert_eq!(abroad.base_amount, 6000);
+    }
+
+    #[test]
+    fn dashboard_sums_follow_the_property_filter_line_by_line() {
+        let (conn, food, salary, _) = filter_setup();
+        let whole = summary(&conn, "2026-02", None).unwrap();
+        assert_eq!(whole.operating_expenses, 1000 + 1300 + 2500 + 6000);
+        let flat = summary(&conn, "2026-02", Some(1)).unwrap();
+        assert_eq!(flat.income, 200000);
+        assert_eq!(flat.operating_expenses, 1000 + 600 + 4000);
+        assert_eq!(flat.capital_expenses, 50000);
+        assert_eq!(flat.result, 200000 - 5600);
+        assert_eq!(flat.net_worth, whole.net_worth);
+        let garage = summary(&conn, "2026-02", Some(3)).unwrap();
+        assert_eq!((garage.income, garage.operating_expenses, garage.capital_expenses), (0, 300, 0));
+        let months = query_category_months(&conn, "2026-01", "2026-12", Some(1)).unwrap();
+        let cell = |cat: i64, month: &str| months.iter().find(|m| m.category_id == cat && m.month == month).map(|m| m.total);
+        assert_eq!(cell(food, "2026-02"), Some(5600));
+        assert_eq!(cell(food, "2026-03"), Some(700));
+        assert_eq!(cell(salary, "2026-02"), Some(200000));
+        let all = query_category_months(&conn, "2026-01", "2026-12", None).unwrap();
+        assert_eq!(all.iter().find(|m| m.category_id == food && m.month == "2026-02").map(|m| m.total), Some(10800));
+    }
+
+    #[test]
+    fn search_finds_property_names_when_the_module_is_on_and_respects_the_filter() {
+        let (conn, _, _, ids) = filter_setup();
+        let [rent, split, _, _, _, _, march] = ids[..] else { panic!() };
+        assert!(found_ids(&conn, "garage", 200).is_empty());
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('module_properties', '1')", []).unwrap();
+        assert_eq!(found_ids(&conn, "garage", 200), vec![split]);
+        let repairs: Vec<i64> = find_transactions(&conn, "repair", 200, Some(1)).unwrap().iter().map(|r| r.id).collect();
+        assert_eq!(repairs, vec![march, rent]);
+        assert!(find_transactions(&conn, "repair", 200, Some(3)).unwrap().is_empty());
+        let garage_shop: Vec<i64> = find_transactions(&conn, "shop", 200, Some(3)).unwrap().iter().map(|r| r.id).collect();
+        assert_eq!(garage_shop, vec![split]);
+        assert!(find_transactions(&conn, "lunch", 200, Some(1)).unwrap().is_empty());
     }
 }

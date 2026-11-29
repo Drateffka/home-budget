@@ -1,9 +1,10 @@
 <script lang="ts">
   import { api, type Account, type BudgetRow, type Kind, type PendingOccurrence, type Transaction } from '$lib/api';
-  import { app, openQuickAdd, refresh } from '$lib/app.svelte';
+  import { app, openQuickAdd, propertyFilter, refresh } from '$lib/app.svelte';
   import { dayLabel, money, monthLabel, moneyShort, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import PropertyFilter from '$lib/components/PropertyFilter.svelte';
   import { toast } from '$lib/toast.svelte';
 
   let transactions = $state<Transaction[]>([]);
@@ -18,6 +19,8 @@
   let pending = $state<PendingOccurrence[]>([]);
   let pendingError = $state('');
   let pendingLoadError = $state('');
+  const assetId = $derived(propertyFilter());
+  const propertiesOn = $derived(app.settings.module_properties === '1');
 
   $effect(() => {
     void app.version;
@@ -59,6 +62,7 @@
 
   $effect(() => {
     const month = app.month;
+    const asset = assetId;
     void app.version;
     if (returning && month === loadedMonth) {
       returning = false;
@@ -66,7 +70,7 @@
     }
     returning = false;
     let current = true;
-    Promise.all([api.listTransactions(month), api.budget(month), api.listAccounts(month)])
+    Promise.all([api.listTransactions(month, asset), api.budget(month), api.listAccounts(month)])
       .then(([tx, b, a]) => {
         if (!current) return;
         loadedMonth = month;
@@ -92,6 +96,7 @@
   $effect(() => {
     if (scope !== 'all') return;
     const text = query;
+    const asset = assetId;
     void app.version;
     if (!text) {
       results = [];
@@ -100,7 +105,7 @@
     }
     let cancelled = false;
     const timer = setTimeout(() => {
-      api.searchTransactions(text, searchLimit).then(
+      api.searchTransactions(text, searchLimit, asset).then(
         (found) => {
           if (cancelled) return;
           results = found;
@@ -137,8 +142,24 @@
     return tx.kind === 'transfer' ? `${tx.account_name} → ${tx.to_account_name}` : tx.account_name;
   }
 
+  function propertyLines(tx: Transaction) {
+    return assetId === null ? tx.lines : tx.lines.filter((l) => l.asset_id === assetId);
+  }
+
+  function isPart(tx: Transaction): boolean {
+    return assetId !== null && tx.kind !== 'transfer' && propertyLines(tx).length < tx.lines.length;
+  }
+
+  function shownAmount(tx: Transaction): number {
+    return isPart(tx) ? propertyLines(tx).reduce((sum, l) => sum + l.amount, 0) : tx.amount;
+  }
+
+  function shownBase(tx: Transaction): number {
+    return isPart(tx) ? propertyLines(tx).reduce((sum, l) => sum + (l.base_amount ?? 0), 0) : tx.base_amount;
+  }
+
   function amountLabel(tx: Transaction): string {
-    const value = money(tx.amount, tx.currency);
+    const value = money(shownAmount(tx), tx.currency);
     if (tx.kind === 'expense') return `−${value}`;
     if (tx.kind === 'income') return `+${value}`;
     return value;
@@ -148,7 +169,7 @@
     if (tx.kind === 'transfer' && tx.amount_to !== null && tx.to_currency && tx.to_currency !== tx.currency) {
       return `→ ${money(tx.amount_to, tx.to_currency)}`;
     }
-    if (tx.currency !== app.baseCurrency) return `≈ ${money(tx.base_amount, app.baseCurrency)}`;
+    if (tx.currency !== app.baseCurrency) return `≈ ${money(shownBase(tx), app.baseCurrency)}`;
     return '';
   }
 
@@ -164,7 +185,7 @@
     return source.filter((tx) => {
       if (filter !== 'all' && tx.kind !== filter) return false;
       if (scope === 'all' || !needle) return true;
-      const haystack = [tx.description, categoryLabel(tx), accountLabel(tx), (tx.amount / 100).toFixed(2), (tx.amount / 100).toFixed(2).replace('.', ',')].join(' ').toLowerCase();
+      const haystack = [tx.description, categoryLabel(tx), assetLabel(tx), accountLabel(tx), (tx.amount / 100).toFixed(2), (tx.amount / 100).toFixed(2).replace('.', ',')].join(' ').toLowerCase();
       return haystack.includes(needle);
     });
   });
@@ -184,8 +205,8 @@
         monthGroup.days.push(group);
       }
       group.rows.push(tx);
-      if (tx.kind === 'income') group.sum += tx.base_amount;
-      if (tx.kind === 'expense') group.sum -= tx.base_amount;
+      if (tx.kind === 'income') group.sum += shownBase(tx);
+      if (tx.kind === 'expense') group.sum -= shownBase(tx);
     }
     return groups;
   });
@@ -241,20 +262,23 @@
     </section>
   {/if}
 
-  <div class="filters" role="group" aria-label={t('month.filter')}>
-    {#each filters as f (f.value)}
-      <button class="chip" type="button" aria-pressed={filter === f.value} onclick={() => (filter = f.value)}>{t(f.key)} · {counts[f.value]}</button>
-    {/each}
+  <div class="filter-bar">
+    <div class="filters" role="group" aria-label={t('month.filter')}>
+      {#each filters as f (f.value)}
+        <button class="chip" type="button" aria-pressed={filter === f.value} onclick={() => (filter = f.value)}>{t(f.key)} · {counts[f.value]}</button>
+      {/each}
+    </div>
+    <PropertyFilter note="filter.month_note" />
   </div>
 
   <div class="layout">
     <section class="card list" aria-label={t('nav.month')}>
       {#if scope === 'all' && !query}
-        <div class="empty">{t('month.search_hint')}</div>
+        <div class="empty">{t(propertiesOn ? 'month.search_hint_properties' : 'month.search_hint')}</div>
       {:else if searchPending}
         <div class="empty"></div>
       {:else if scope === 'month' && transactions.length === 0}
-        <div class="empty">{t('month.empty')}</div>
+        <div class="empty">{t(assetId === null ? 'month.empty' : 'month.empty_property')}</div>
       {:else if visible.length === 0}
         <div class="empty">{t('month.no_results')}</div>
       {:else}
@@ -279,6 +303,7 @@
                 <span class="amt">
                   <strong class="num" class:income={tx.kind === 'income'} class:expense={tx.kind === 'expense'}>{amountLabel(tx)}</strong>
                   {#if subLabel(tx)}<small class="muted num">{subLabel(tx)}</small>{/if}
+                  {#if isPart(tx)}<small class="muted num part">{t('month.part_of', { amount: money(tx.amount, tx.currency) })}</small>{/if}
                 </span>
               </button>
             {/each}
@@ -408,10 +433,21 @@
     font-size: 12px;
   }
 
+  .filter-bar {
+    display: flex;
+    gap: 8px 16px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
   .filters {
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
+  }
+
+  .part {
+    white-space: nowrap;
   }
 
   .layout {

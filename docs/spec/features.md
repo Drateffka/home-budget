@@ -1,6 +1,6 @@
 # Functional specification v1
 
-- **Last change:** 2026-11-29 (BBB-035)
+- **Last change:** 2026-11-29 (BBB-038)
 - **Status:** Draft
 
 v1 covers all features agreed on 2026-11-27 except password and encryption (ADR-0004) and spender tracking (ADR-0005). ADR-0006 to ADR-0018 are accepted. The product name is "Bad Boy Budget" (ADR-0017). Liabilities in v1 are borrowed loans and leasing (ADR-0015).
@@ -115,7 +115,8 @@ Acceptance criteria:
 ### Month (transactions)
 
 - Month transactions grouped by day: kind, description, category, asset (only when the Properties or Vehicles module is on), account, amount, base amount. BBB-034: with the Properties module on, the line under the description reads "<category> · <property>" (for a split, "N pozycje" / "N lines" followed by the distinct property names of its lines, comma separated); nothing is added for lines without a property or with the module off.
-- Filters: kind, category, asset, account, tag. Full-text search on description.
+- Filters: kind, category, asset, account, tag. Full-text search on description. Built so far: kind chips and the property filter (BBB-038, see Property filter below).
+- BBB-038: with the Properties module on, both search scopes also match the property names of the lines, and the All months hint reads "Wpisz opis, kategorię, konto, nieruchomość lub kwotę, aby przeszukać wszystkie miesiące." / "Type a description, category, account, property or amount to search all months."
 - Search scope switch next to the search field: "This month" (default, filters the month's list) or "All months" (BBB-025). All months searches every transaction by description, category name of any line, account names (from and to) and amount (the typed text also as a number: "186,40", "186.4" and "186" all find 186.40), case-insensitive including Polish letters, newest first, at most 200 results (a note "Showing the newest 200 results" when the limit is reached). Results are grouped by month (heading with the month name) and day; kind filters apply; clicking a row opens the edit dialog. An empty query in All months shows a hint instead of results.
 - Side panel:
   - category budget (plan / real / left),
@@ -126,6 +127,21 @@ Acceptance criteria:
 
 - [ ] In-place or dialog editing; delete with confirmation and undo.
 - [x] Search also works globally (all months) (BBB-025).
+
+### Property filter (BBB-038)
+
+With the Properties module on and at least one property (kind real estate or other, archived ones included), the month view and the dashboard show a select "Nieruchomość" / "Property": "Wszystkie nieruchomości" / "All properties" (default), then the active properties by name, then the archived ones as "<name> (zarchiwizowana)" / "<name> (archived)". With the module off, or with no property, the select is hidden and nothing is filtered.
+
+- **One filter for both screens:** the choice is shared between the month view and the dashboard (one app-level value), kept in memory only: it survives moving between screens and months, and is cleared by switching or reopening a profile and by restarting the app. Turning the module off ignores it; turning the module on again in the same session brings the chosen property back.
+- **While filtered:** the select gets an accent border, a round button "Wyczyść filtr nieruchomości" / "Clear property filter" (an x icon) appears next to it, and a note under it says what is not filtered (read out by screen readers when it changes):
+  - month view: "Tylko: <name>. Pasek u góry i panel boczny pokazują cały budżet." / "Only <name>. The top bar and the side panel show the whole budget.";
+  - dashboard: "Tylko: <name>. Pasek u góry pokazuje cały budżet; majątek netto jest ukryty, bo nie dzieli się na nieruchomości." / "Only <name>. The top bar shows the whole budget; net worth is hidden because it cannot be split by property."
+  Clearing moves the focus back to the select.
+- **Which transactions:** those with at least one income or expense line on the property. Transfers never have a property, so they never appear (the "Transfery" / "Transfers" chip shows 0).
+- **Split transactions:** only the lines on the property count. The row amount is the sum of those lines, with "część z <total>" / "part of <total>" under it when the transaction has other lines; the category line still lists "N pozycje · <properties>"; the day total sums the property's lines only (base currency, stored rate). A transaction whose lines are all on the property looks as usual.
+- **Month view:** the list, the kind chips and their counts, the day totals and both search scopes (This month / All months) follow the filter; kind filters and search combine with it. The KPI bar and the side panel (budget, account balances) stay unfiltered. An empty month says "Brak transakcji tej nieruchomości w tym miesiącu." / "No transactions for this property this month."
+- **Dashboard:** income, expenses (with capital outlays), the year's balance and, under it, the margin "marża <rate>" / "margin <rate>" (result / income of the property; it replaces "stopa oszczędności <rate>" / "savings rate <rate>" while filtered), the monthly bars, expenses by category and the heat map use only the property's lines. The net-worth card and the net-worth chart are hidden while filtered (net worth cannot be split by property; the KPI bar still shows it); the monthly chart then takes the full width. With no lines in the year: "Brak transakcji tej nieruchomości w <year>." / "No transactions for this property in <year>."
+- **From the property detail page:** the button "Pokaż transakcje" / "Show transactions" in the header opens the month view for the month selected at the top, filtered to the property; every month heading of the matrix is a link "Pokaż transakcje: <month>" / "Show transactions: <month>" that does the same for that month.
 
 ### Quick-add dialog
 
@@ -234,7 +250,8 @@ Implemented for properties (BBB-036, route `/properties/<id>`): opened from the 
 - **Matrix** "Wynik miesiąc po miesiącu" / "Result month by month" (rental) or "Koszty utrzymania miesiąc po miesiącu" / "Cost of living month by month" (own use), hint "kategorie × miesiące, kwoty w <base currency>": columns "Kategoria" / "Category", the 12 months (short name, the year under the first month and under January; the full month name for screen readers) and "Razem" / "Total"; whole units without the currency, "–" for zero. Rows: rental - income categories, "Przychody razem" / "Total income", operating cost categories, "Koszty razem" / "Total costs", "Wynik" / "Result" (signed; the "Total income" row is left out when the period has no income lines; "Total costs" is always shown); own use - operating cost categories and "Koszt utrzymania" / "Cost of living" (income lines of an own-use home are not shown). Categories sorted by name. Capital outlays are never in the matrix. On a narrow window the matrix scrolls sideways inside its card with the category column fixed; the page itself does not scroll sideways. With no income or cost lines in the period: "Brak przychodów i kosztów przypisanych do tej nieruchomości w tym okresie." / "No income or costs assigned to this property in this period."
 - **Capital outlays** "Nakłady inwestycyjne" / "Capital outlays", hint "Pokazywane osobno, nie wchodzą do kosztów ani wyniku." / "Shown separately, not part of costs or the result.": table "Data" / "Date", "Opis" / "Description" (the transaction description, the category below it; the category alone when there is no description), "Kwota" / "Amount" (base currency), newest first, footer "Razem" / "Total". Empty: "Brak nakładów inwestycyjnych w tym okresie." / "No capital outlays in this period." BBB-037: for a rental property a second hint "Wydatek oznaczony „zwiększa wartość” dolicza się do wyceny." / "An outlay marked “increases value” is added to the valuation." follows, and a line flagged "increases value" shows the badge "zwiększa wartość" / "increases value" (with an up arrow) under its description; it stays in this list and in the totals, never in costs or the result.
 - **Cost comparison** "Porównanie kosztów" / "Cost comparison", hint "koszty operacyjne w tym samym okresie, aktywne nieruchomości" / "operating costs in the same period, active properties": all active properties of both roles (as in the accepted mockup) plus this one when it is archived; columns "Nieruchomość" / "Property" (name, role, a bar relative to the highest average), "Średnio / mies." / "Average / month" (12-month operating costs / 12) and "Razem, 12 mies." / "Total, 12 months"; sorted by total, highest first, equal totals by name. This property is highlighted and marked "(ta nieruchomość)" / "(this property)" for screen readers; the other names link to their detail pages. The totals equal the sum of the list's monthly costs over the same 12 months.
-- Not yet: bills (BBB-039), the valuation chart (BBB-070), links from numbers to transactions.
+- **Show transactions (BBB-038):** "Pokaż transakcje" / "Show transactions" in the header and the month headings of the matrix ("Pokaż transakcje: <month>" / "Show transactions: <month>") open the month view filtered to this property (see Property filter).
+- Not yet: bills (BBB-039), the valuation chart (BBB-070), links from single matrix cells to transactions.
 
 General description (all roles):
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, type CategoryMonth, type MonthSummary } from '$lib/api';
-  import { app } from '$lib/app.svelte';
+  import { app, propertyFilter } from '$lib/app.svelte';
+  import PropertyFilter from '$lib/components/PropertyFilter.svelte';
   import { moneyShort, monthShort, percent, signedMoney } from '$lib/format';
   import { intlLocale, t } from '$lib/i18n/index.svelte';
 
@@ -8,14 +9,22 @@
   let categoryMonths = $state<CategoryMonth[]>([]);
 
   const year = $derived(Number(app.month.slice(0, 4)));
+  const assetId = $derived(propertyFilter());
+  const filtered = $derived(assetId !== null);
 
   $effect(() => {
     const y = year;
+    const asset = assetId;
     void app.version;
-    Promise.all([api.yearSummary(y), api.categoryMonths(`${y}-01`, `${y}-12`)]).then(([s, c]) => {
+    let current = true;
+    Promise.all([api.yearSummary(y, asset), api.categoryMonths(`${y}-01`, `${y}-12`, asset)]).then(([s, c]) => {
+      if (!current) return;
       summaries = s;
       categoryMonths = c;
     });
+    return () => {
+      current = false;
+    };
   });
 
   const lastIndex = $derived.by(() => {
@@ -78,10 +87,13 @@
 <div class="page">
   <div class="page-head">
     <h1>{t('dashboard.title')}</h1>
-    <span class="muted">{t('dashboard.year', { year })}</span>
+    <div class="head-tools">
+      <PropertyFilter note="filter.dashboard_note" />
+      <span class="muted">{t('dashboard.year', { year })}</span>
+    </div>
   </div>
 
-  <div class="kpis">
+  <div class="kpis" class:filtered>
     <div class="card kpi">
       <span class="muted">{t('dashboard.income_year', { year })}</span>
       <span class="big num income">{moneyShort(totals.income, app.baseCurrency)}</span>
@@ -98,20 +110,22 @@
     <div class="card kpi">
       <span class="muted">{t('dashboard.result_year')}</span>
       <span class="big num">{signedMoney(totals.result, app.baseCurrency)}</span>
-      <span class="small muted">{t('dashboard.savings_rate', { rate: percent(savingsRate) })}</span>
+      <span class="small muted">{t(filtered ? 'dashboard.margin' : 'dashboard.savings_rate', { rate: percent(savingsRate) })}</span>
     </div>
-    <div class="card kpi accent">
-      <span>{t('kpi.net_worth')}</span>
-      <span class="big num">{moneyShort(netWorth, app.baseCurrency)}</span>
-      <span class="small">{t('dashboard.since_start', { amount: signedMoney(netWorth - yearStartWorth, app.baseCurrency) })}</span>
-    </div>
+    {#if !filtered}
+      <div class="card kpi accent">
+        <span>{t('kpi.net_worth')}</span>
+        <span class="big num">{moneyShort(netWorth, app.baseCurrency)}</span>
+        <span class="small">{t('dashboard.since_start', { amount: signedMoney(netWorth - yearStartWorth, app.baseCurrency) })}</span>
+      </div>
+    {/if}
   </div>
 
   {#if active.length === 0}
-    <div class="card empty">{t('dashboard.empty')}</div>
+    <div class="card empty">{filtered ? t('dashboard.empty_property', { year }) : t('dashboard.empty')}</div>
   {:else}
     <div class="row-3">
-      <section class="card span-2">
+      <section class="card" class:span-2={!filtered} class:span-3={filtered}>
         <div class="section-head">
           <h2>{t('dashboard.monthly')}</h2>
           <span class="legend">
@@ -132,14 +146,16 @@
         </div>
       </section>
 
-      <section class="card">
-        <h2>{t('dashboard.net_worth_trend')}</h2>
-        <span class="big num">{moneyShort(netWorth, app.baseCurrency)}</span>
-        <svg viewBox="0 0 300 170" preserveAspectRatio="none" class="worth" role="img" aria-label={t('dashboard.net_worth_trend')}>
-          <path d={worthPath.area} fill="var(--accent-soft)" />
-          <path d={worthPath.line} fill="none" stroke="var(--accent)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
-        </svg>
-      </section>
+      {#if !filtered}
+        <section class="card">
+          <h2>{t('dashboard.net_worth_trend')}</h2>
+          <span class="big num">{moneyShort(netWorth, app.baseCurrency)}</span>
+          <svg viewBox="0 0 300 170" preserveAspectRatio="none" class="worth" role="img" aria-label={t('dashboard.net_worth_trend')}>
+            <path d={worthPath.area} fill="var(--accent-soft)" />
+            <path d={worthPath.line} fill="none" stroke="var(--accent)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
+          </svg>
+        </section>
+      {/if}
     </div>
 
     <div class="row-2">
@@ -205,6 +221,21 @@
     gap: 16px;
   }
 
+  .kpis.filtered {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .head-tools {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+
+  .head-tools > .muted {
+    line-height: 34px;
+  }
+
   .kpi {
     display: flex;
     flex-direction: column;
@@ -245,6 +276,10 @@
 
   .span-2 {
     grid-column: span 2;
+  }
+
+  .span-3 {
+    grid-column: span 3;
   }
 
   section {

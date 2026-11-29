@@ -1,6 +1,6 @@
 # Data model
 
-- **Last change:** 2026-11-29 (BBB-035)
+- **Last change:** 2026-11-29 (BBB-038)
 - **Status:** Draft
 - **Based on:**
   - accepted: [ADR-0002](../decisions/ADR-0002-single-transactions-table.md), [ADR-0003](../decisions/ADR-0003-exchange-rate-history.md), [ADR-0006](../decisions/ADR-0006-transaction-kinds-and-expense-classes.md) to [ADR-0014](../decisions/ADR-0014-simple-by-default.md);
@@ -349,6 +349,7 @@ Notation: `base(x)` = value in base currency (`amount x rate_to_base`). `rate(c,
   - `capex_lines`: capital-class expense lines in the period (transaction id, date, description, category name, base amount, `increases_value` = the line is flagged and the asset is `rental`), newest first; never part of `rows`, `costs` or `result`, flagged or not;
   - `value`, `value_date`: asset value on the last day of the period in the asset currency; `value_base` = value x `rate(asset currency, that day)` (empty without a rate); `yield_rate = totals.result / value_base` when `value_base > 0`;
   - `comparison`: every non-archived asset of kind `real_estate`/`other` with role `rental`/`own_use`, plus the asset itself: operating costs in the period and `average = round(costs / 12)`, sorted by costs descending. Each `costs` equals the sum of `property_month(m).costs` over the 12 months.
+- **Property filter** (BBB-038): `list_transactions(month, asset_id?)` and `search_transactions(query, limit, asset_id?)` return only transactions with at least one row in `line_values` with that `asset_id` (so transfers are never returned); all lines of such a transaction are still returned, each with its own `base_amount = ROUND(amount x rate_to_base)` (same rounding as `line_values`), so the UI can show and sum the property's part of a split. `year_summary(year, asset_id?)` and `category_months(from, to, asset_id?)` sum only `line_values` rows with that `asset_id` (income, operating and capital expenses, result, cash flow, savings rate); net worth and the budget plan in `year_summary` are not filtered. `month_summary` (KPI bar) never takes a filter. Without `asset_id` every command behaves as before. `search_transactions` also matches the asset names of the lines when the setting `module_properties` is `1`. No schema change.
 - **Bill status for (schedule, period)**:
   - `paid` when a matching line (asset, category) is dated in the period;
   - `missing` when there is none by the due day + `grace_days`;

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { page } from '$app/state';
   import { api, type Asset, type PropertyDetail } from '$lib/api';
-  import { app } from '$lib/app.svelte';
+  import { app, showPropertyTransactions } from '$lib/app.svelte';
   import { dateLabel, money, moneyShort, monthLabel, monthShort, signedMoney } from '$lib/format';
   import { intlLocale, t } from '$lib/i18n/index.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -82,6 +82,10 @@
     return index === 0 || months[index].endsWith('-01');
   }
 
+  function showMonth(month: string) {
+    if (asset) showPropertyTransactions(asset.id, month);
+  }
+
   function purchase(a: Asset) {
     const parts = [a.purchase_date ? dateLabel(a.purchase_date) : null, a.purchase_price === null ? null : amount(a.purchase_price, a.currency)];
     const details = parts.filter((part) => part !== null).join(' · ');
@@ -113,6 +117,7 @@
           </p>
         {/if}
       </div>
+      <a class="btn" href="/month" onclick={() => showMonth(app.month)}><Icon name="month" size={18} stroke={2} />{t('property.show_transactions')}</a>
     </div>
 
     {#if current}
@@ -177,8 +182,10 @@
                   <th scope="col" class="sticky">{t('property.category')}</th>
                   {#each current.months as month, i (month)}
                     <th scope="col" class="num-col">
-                      <span aria-hidden="true">{monthShort(month)}{#if showYear(current.months, i)}<small>{month.slice(0, 4)}</small>{/if}</span>
-                      <span class="visually-hidden">{monthLabel(month)}</span>
+                      <a class="month-link" href="/month" title={t('property.show_month', { month: monthLabel(month) })} aria-label={t('property.show_month', { month: monthLabel(month) })} onclick={() => showMonth(month)}>
+                        <span aria-hidden="true">{monthShort(month)}{#if showYear(current.months, i)}<small>{month.slice(0, 4)}</small>{/if}</span>
+                        <span class="visually-hidden">{monthLabel(month)}</span>
+                      </a>
                     </th>
                   {/each}
                   <th scope="col" class="num-col total-col">{t('property.total')}</th>
@@ -320,6 +327,20 @@
   }
 
   .back:hover {
+    text-decoration: underline;
+  }
+
+  .page-head > .btn {
+    text-decoration: none;
+  }
+
+  .month-link {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .month-link:hover {
+    color: var(--accent-ink);
     text-decoration: underline;
   }
 

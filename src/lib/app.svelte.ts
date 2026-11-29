@@ -18,11 +18,21 @@ export const app = $state({
   baseCurrency: 'PLN',
   onboarding: false,
   month: currentMonth(),
+  assetFilter: null as number | null,
   version: 0,
   quickAdd: { open: false, editing: null as Transaction | null },
   helpOpen: false,
   startupError: '',
 });
+
+export function propertyFilter(): number | null {
+  return app.settings.module_properties === '1' ? app.assetFilter : null;
+}
+
+export function showPropertyTransactions(assetId: number, month: string) {
+  app.assetFilter = assetId;
+  app.month = month;
+}
 
 export function refresh() {
   app.version += 1;
@@ -89,6 +99,7 @@ export async function openProfile(id: string) {
   clearToasts();
   app.startupError = '';
   app.month = currentMonth();
+  app.assetFilter = null;
   app.profile = app.profiles.find((p) => p.id === id) ?? null;
   await loadAppState();
   app.phase = app.onboarding ? 'onboarding' : 'main';
@@ -140,6 +151,7 @@ export async function switchProfile() {
   closeHelp();
   clearToasts();
   await api.closeProfile();
+  app.assetFilter = null;
   await loadProfiles();
   app.phase = 'picker';
 }

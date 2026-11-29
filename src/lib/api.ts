@@ -182,6 +182,7 @@ export interface Line {
   asset_id: number | null;
   asset_name?: string | null;
   increases_asset_value?: boolean;
+  base_amount?: number;
 }
 
 export interface Transaction {
@@ -336,16 +337,18 @@ export const api = {
   setCategoryArchived: (id: number, archived: boolean) => invoke<void>('set_category_archived', { id, archived }),
   deleteCategory: (id: number) => invoke<number>('delete_category', { id }),
   mergeCategory: (fromId: number, intoId: number) => invoke<void>('merge_category', { fromId, intoId }),
-  listTransactions: (month: string) => invoke<Transaction[]>('list_transactions', { month }),
-  searchTransactions: (query: string, limit: number) => invoke<Transaction[]>('search_transactions', { query, limit }),
+  listTransactions: (month: string, assetId: number | null = null) => invoke<Transaction[]>('list_transactions', { month, assetId }),
+  searchTransactions: (query: string, limit: number, assetId: number | null = null) =>
+    invoke<Transaction[]>('search_transactions', { query, limit, assetId }),
   createTransaction: (input: TransactionInput) => invoke<number>('create_transaction', { input }),
   updateTransaction: (id: number, input: TransactionInput) => invoke<number>('update_transaction', { id, input }),
   deleteTransaction: (id: number) => invoke<number>('delete_transaction', { id }),
   undoDelete: (token: number) => invoke<string>('undo_delete', { token }),
   suggest: (prefix: string) => invoke<Suggestion[]>('suggest', { prefix }),
   monthSummary: (month: string) => invoke<MonthSummary>('month_summary', { month }),
-  yearSummary: (year: number) => invoke<MonthSummary[]>('year_summary', { year }),
-  categoryMonths: (fromMonth: string, toMonth: string) => invoke<CategoryMonth[]>('category_months', { fromMonth, toMonth }),
+  yearSummary: (year: number, assetId: number | null = null) => invoke<MonthSummary[]>('year_summary', { year, assetId }),
+  categoryMonths: (fromMonth: string, toMonth: string, assetId: number | null = null) =>
+    invoke<CategoryMonth[]>('category_months', { fromMonth, toMonth, assetId }),
   budget: (month: string) => invoke<BudgetRow[]>('budget', { month }),
   setBudget: (month: string, categoryId: number, planned: number | null) =>
     invoke<void>('set_budget', { month, categoryId, planned }),
