@@ -4,6 +4,7 @@
   import { app, closeQuickAdd, refresh, toastDeleted } from '$lib/app.svelte';
   import { amountInput, billNames, currentMonth, parseAmount, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
+  import { toast } from '$lib/toast.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from './Icon.svelte';
   import Toasts from './Toasts.svelte';
@@ -227,7 +228,10 @@
       const id = editing ? await api.updateTransaction(editing.id, input) : await api.createTransaction(input);
       if (repeat !== 'none' && !editing?.recurring_id) {
         const [frequency, interval] = repeat.split('.');
-        await api.createRecurring(id, frequency as Frequency, Number(interval), repeatAuto);
+        const ruleId = await api.createRecurring(id, frequency as Frequency, Number(interval), repeatAuto);
+        const caught = await api.catchUpRecurring(ruleId, today());
+        if (caught.created > 0) toast.success(t('recurring.earlier_added', { count: caught.created }));
+        if (caught.pending > 0) toast.info(t('recurring.earlier_pending', { count: caught.pending }));
       }
       localStorage.setItem('last_account', String(accountId));
       refresh();

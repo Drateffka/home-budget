@@ -472,6 +472,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-024: Poprawka: „Pomiń na razie” w kreatorze profilu nie otwiera już formularza nowego konta.
   - BBB-075: README opisuje, jak odblokować instalator w Windows (Edge „Zachowaj mimo to”, Właściwości > Odblokuj).
   - BBB-074: Nieruchomość można teraz sprzedać albo przekazać (np. darowizna) zamiast archiwizować. Przy sprzedaży podajesz datę, cenę i konto: pieniądze trafiają na konto, ale nie liczą się do przychodów ani wyniku. Od tej daty nieruchomość nie liczy się do majątku netto, a jej historia zostaje w grupie „Sprzedane i przekazane”. Sprzedaż i przekazanie można cofnąć. Dotychczas zarchiwizowane nieruchomości są pokazane jako przekazane.
+  - TST-025: Poprawka: cykliczna transakcja z datą startu w przeszłości dodaje od razu wszystkie wystąpienia do dziś (albo pokazuje je do potwierdzenia) i mówi o tym komunikatem.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -492,6 +493,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-024: Fix: "Skip for now" in the profile wizard no longer opens the new account form.
   - BBB-075: The README explains how to unblock the Windows installer (Edge "Keep anyway", Properties > Unblock).
   - BBB-074: A property can now be sold or handed over (e.g. as a gift) instead of archived. A sale asks for the date, the price and the account: the money goes to the account but does not count as income or towards the result. From that date the property no longer counts towards net worth, and its history stays in the "Sold and handed over" group. A sale or hand-over can be undone. Properties archived before are shown as handed over.
+  - TST-025: Fix: a recurring transaction with a past start date adds every occurrence up to today at once (or lists them for confirmation) and says so in a message.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -654,3 +656,16 @@ The owner tested the app by hand on a separate test data folder (debug build, em
 - **Backward compatibility:** the owner says the app has no production installs yet, so changes do not need to keep old settings (e.g. the custom backup folder). Data must still carry over or fail with a visible message, never silently.
 - **Not a bug:** description suggestions work; the owner did not know how to trigger them (type the start of a description used before, then pick it from the list).
 - Phases 4 and 5 are back In progress. The properties and bills sections of the manual test wait for BBB-083..087 and TST-029..031; the owner tests them after these changes.
+
+## 2026-11-29 (TST-025)
+
+Recurring transaction with a past start date (developer):
+
+- **Cause:** the rule's due dates (start date up to today, after `last_generated`) were already right, and the Month view already listed the past occurrences of a rule that needs confirmation. An automatic rule, however, generated its missed occurrences only in `run_auto_recurring` at app start, so right after Quick add only the saved transaction existed and the later dates appeared only after a restart, in their own (past) months, with no notice.
+- **Fix:** new command `catch_up_recurring(id, today)`, called by Quick add right after `create_recurring` (which still returns the rule id, so tests that use that id keep working); `update_recurring` takes an optional `today` (same pattern as bills; without it nothing is generated until the next start) and does the same catch-up after saving. Both return `{ created, pending }`. For an automatic rule they create every due occurrence after the start date up to today and the end date right away, each as its own transaction with its own date and a `created` occurrence row (so app start does not create them again). Switching a rule to automatic in Settings therefore also adds the waiting occurrences at once (skipped ones stay skipped). `run_auto_recurring` at start is unchanged and still catches up rules that fell behind.
+- **Past due items:** no change in the Month view: the "Do potwierdzenia" / "To confirm" card lists every due item of every month, oldest first with its date, whichever month is open, so past occurrences are reached from the current month. Confirming one creates the transaction in its own month.
+- **Next date:** `next_date` stays "the earliest occurrence not yet handled": for an automatic rule after the catch-up it is the first one after today (7 November in the ticket's example); for a rule that needs confirmation it is the oldest pending item until it is added or skipped (RBILL tests rely on this).
+- **Notice (coordinator decision):** the owner complained that occurrences went by without notice, so Quick add shows a success toast "Dodano też wcześniejsze wystąpienia: N." / "Earlier occurrences added too: N." after an automatic catch-up and an info toast "Wcześniejsze wystąpienia czekają na potwierdzenie w widoku Miesiąc: N." / "Earlier occurrences wait for confirmation in the Month view: N." for a confirmed rule with past occurrences; Settings shows the first one when switching a rule to automatic (or a new end date) adds occurrences. Keys `recurring.earlier_added`, `recurring.earlier_pending`. The count is returned by the command, not computed in the UI.
+- Coordinator decisions: the next date of a confirmed rule stays the oldest pending occurrence; a failed catch-up after the first transaction was saved shows its error in Quick add (the transaction and the rule stay), as before for the rule itself.
+- No migration.
+- E2E for TST-025: REC-18..24 in `e2e/recurring.spec.ts` 13/13 (REC-02, REC-06 and CAPX-11 also check the new toasts); recurring-bills 11/11, capex-value 13/13, toasts 4/4, transactions 22/22, data 15/15.

@@ -877,6 +877,7 @@ test('CAPX-11 a recurring template copies the flag to every confirmed occurrence
   await propertySelect(dialog).selectOption({ label: 'Flat A' });
   await valueCheckbox(dialog).check();
   await saveAndClose(dialog);
+  await expect(page.getByRole('status').filter({ hasText: 'Earlier occurrences wait for confirmation in the Month view: 2.' })).toBeVisible();
 
   await goTo(page, texts.en.month);
   const pending = page.locator('section.pending .pending-row');

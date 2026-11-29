@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, photoAvatar, type Avatar, type BackupFile, type BackupFolder, type Category, type RecurringRule } from '$lib/api';
   import { app, loadAppState, loadProfiles, refresh, toastDeleted, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
-  import { billNames, money } from '$lib/format';
+  import { billNames, money, today } from '$lib/format';
   import { errorText, getLocale, locales, t } from '$lib/i18n/index.svelte';
   import AvatarPicker from '$lib/components/AvatarPicker.svelte';
   import DeleteProfileDialog from '$lib/components/DeleteProfileDialog.svelte';
@@ -162,6 +162,13 @@
     } catch (e) {
       toast.error(errorText(e));
     }
+  }
+
+  function updateRule(rule: RecurringRule, autoConfirm: boolean, endDate: string | null) {
+    run(async () => {
+      const caught = await api.updateRecurring(rule.id, autoConfirm, endDate, today());
+      if (caught.created > 0) toast.success(t('recurring.earlier_added', { count: caught.created }));
+    });
   }
 
   function addCategory() {
@@ -343,10 +350,10 @@
             </span>
             <strong class="num" class:income={rule.kind === 'income'} class:expense={rule.kind === 'expense'}>{money(rule.amount, rule.currency)}</strong>
             <label class="inline">
-              <input type="checkbox" checked={rule.auto_confirm} onchange={(e) => run(() => api.updateRecurring(rule.id, e.currentTarget.checked, rule.end_date))} />
+              <input type="checkbox" checked={rule.auto_confirm} onchange={(e) => updateRule(rule, e.currentTarget.checked, rule.end_date)} />
               {t('settings.auto')}
             </label>
-            <input class="input end" type="date" aria-label={t('settings.end_date')} title={t('settings.end_date')} value={rule.end_date ?? ''} onchange={(e) => run(() => api.updateRecurring(rule.id, rule.auto_confirm, e.currentTarget.value || null))} />
+            <input class="input end" type="date" aria-label={t('settings.end_date')} title={t('settings.end_date')} value={rule.end_date ?? ''} onchange={(e) => updateRule(rule, rule.auto_confirm, e.currentTarget.value || null)} />
             <button class="btn icon ghost" type="button" aria-label="{t('common.delete')}: {rule.description}" data-tooltip={t('common.delete')} onclick={() => confirm(t('common.confirm_delete')) && run(() => api.deleteRecurring(rule.id))}><Icon name="trash" size={16} /></button>
           </div>
         {/each}

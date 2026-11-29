@@ -209,7 +209,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-022 | Esc does not close Quick add after focus leaves the dialog | 0.0.3 | 0.1.0 | Done |
 | TST-023 | A valuation can be dated in the future | 0.0.3 | 0.1.0 | Done |
 | TST-024 | Skipping the accounts step still opens the new account form | 0.0.3 | 0.1.0 | Done |
-| TST-025 | Recurring transaction with a past start date adds only the first occurrence | 0.0.3 | | To do |
+| TST-025 | Recurring transaction with a past start date adds only the first occurrence | 0.0.3 | | In test |
 | TST-026 | Confirmations use the browser's native dialog instead of an in-app one | 0.0.3 | | To do |
 | TST-027 | A split cannot be removed: its close button is disabled | 0.0.3 | | To do |
 | TST-028 | Ctrl+Enter does nothing after a failed save until a mouse click | 0.0.3 | | To do |
@@ -381,6 +381,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** today is 1 November. Quick add, an expense dated 10 October, Repeat weekly, automatic; Add.
 - **Expected:** every occurrence from the start date up to today is added (10, 17, 24 and 31 October); the next due date in Settings is 7 November. If a confirmed (not automatic) rule starts in the past, the past occurrences wait for confirmation.
 - **Actual:** only the 10 October transaction is added; Settings shows the next occurrence on 7 November, and 17, 24 and 31 October are lost without a warning.
+- **Resolution:** the due dates were computed correctly, but an automatic rule only generated its missed occurrences at the next app start, so right after Add only the saved transaction existed. Quick add now calls `catch_up_recurring(id, today)` after `create_recurring`, and `update_recurring` takes `today`; an automatic rule at once creates every occurrence after the start date up to today (and its end date), each with its own date and an occurrence row, so the next date is the first one after today; app start still catches up rules that fell behind. A confirmed rule lists every past occurrence in the Month view's "To confirm" card (all months, oldest first, with Add/Skip). A toast gives the count: "Dodano też wcześniejsze wystąpienia: N." / "Earlier occurrences added too: N." or "Wcześniejsze wystąpienia czekają na potwierdzenie w widoku Miesiąc: N." / "Earlier occurrences wait for confirmation in the Month view: N.". Unit tests for weekly, every 2 weeks, monthly on the 31st, every 2/3/6 months, yearly from 29 Feb, end date before today, switching to automatic and app start.
 
 ### TST-026 (P2, BBB-012, BBB-026, BBB-028)
 

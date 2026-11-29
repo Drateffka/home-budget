@@ -244,6 +244,8 @@
   "month.confirm": "Dodaj",
   "month.skip": "Pomiń",
   "recurring.pays_bill": "Opłaca rachunek: {bills}",
+  "recurring.earlier_added": "Dodano też wcześniejsze wystąpienia: {count}.",
+  "recurring.earlier_pending": "Wcześniejsze wystąpienia czekają na potwierdzenie w widoku Miesiąc: {count}.",
   "settings.recurring": "Transakcje cykliczne",
   "settings.recurring_empty": "Brak. Transakcję cykliczną ustawisz przy dodawaniu lub edycji transakcji, w polu „Powtarzaj”.",
   "settings.next": "Następna: {date}",

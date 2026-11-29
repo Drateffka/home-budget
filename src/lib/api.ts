@@ -363,6 +363,11 @@ export interface BillLink {
   category_name: string;
 }
 
+export interface CatchUp {
+  created: number;
+  pending: number;
+}
+
 export interface RecurringRule {
   id: number;
   frequency: Frequency;
@@ -479,8 +484,9 @@ export const api = {
   skipRecurring: (ruleId: number, date: string) => invoke<void>('skip_recurring', { ruleId, date }),
   createRecurring: (transactionId: number, frequency: Frequency, interval: number, autoConfirm: boolean) =>
     invoke<number>('create_recurring', { transactionId, frequency, interval, autoConfirm }),
-  updateRecurring: (id: number, autoConfirm: boolean, endDate: string | null) =>
-    invoke<void>('update_recurring', { id, autoConfirm, endDate }),
+  catchUpRecurring: (id: number, today: string) => invoke<CatchUp>('catch_up_recurring', { id, today }),
+  updateRecurring: (id: number, autoConfirm: boolean, endDate: string | null, today: string) =>
+    invoke<CatchUp>('update_recurring', { id, autoConfirm, endDate, today }),
   deleteRecurring: (id: number) => invoke<void>('delete_recurring', { id }),
   backupNow: () => invoke<string>('backup_now'),
   listBackups: () => invoke<BackupFile[]>('list_backups'),

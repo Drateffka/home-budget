@@ -173,14 +173,16 @@ Test data sets:
 
 Recurring tests control "today" in the UI (Playwright clock), because due dates are computed from the date sent by the front end.
 
+TST-025 cases (REC-18 to REC-24, `e2e/recurring.spec.ts`) use the real date of the run and stay independent of the day: weekly rules start 24 days before today (occurrences at -24, -17, -10 and -3 days, next +4), the monthly rule starts on the 31st of the latest month at least 3 months back that has a 31st, and each date is checked in its own month through `list_transactions` and the Month view (current and previous month).
+
 | ID | P | Method | Case | Expected |
 |---|---|---|---|---|
 | REC-01 | P1 | E2E | Expense today with "Repeat: monthly", not automatic | Rule in Settings with next date = same day next month; no pending item today |
-| REC-02 | P1 | E2E | Expense dated 3 months ago, monthly, not automatic | 3 pending items in Month "To confirm", oldest first |
+| REC-02 | P1 | E2E | Expense dated 3 months ago, monthly, not automatic | Info toast "Earlier occurrences wait for confirmation in the Month view: 3." (TST-025); 3 pending items in Month "To confirm", oldest first |
 | REC-03 | P1 | E2E | Confirm pending items oldest first | Each becomes a transaction on its own date; list shrinks; balances correct |
 | REC-04 | P1 | E2E | Confirm or skip the newest pending item first | Older pending items stay in the list (see D-01) |
 | REC-05 | P1 | E2E | Skip | No transaction; item gone; does not come back after restart |
-| REC-06 | P1 | E2E | Automatic rule, start date 2 months ago, restart the app | Missed occurrences created once on start; second restart creates nothing more |
+| REC-06 | P1 | E2E | Automatic rule, start date 2 months ago, restart the app | Missed occurrences created right after Add with the toast "Earlier occurrences added too: 2." (TST-025); restarts create nothing more |
 | REC-07 | P1 | U + E2E | 31st of the month, monthly | Feb 28/29, Mar 31, Apr 30 (clamped, day kept) |
 | REC-08 | P2 | U + E2E | Weekly, every 2 weeks, every 2/3/6 months, yearly from Feb 29 | Correct dates for each option |
 | REC-09 | P2 | E2E | Set end date in Settings | No occurrences after it; next date empty after the end |
@@ -192,6 +194,13 @@ Recurring tests control "today" in the UI (Playwright clock), because due dates 
 | REC-15 | P2 | E2E | Rule whose account was archived | Decide expected behaviour (today it keeps generating into the archived account, Q-06) |
 | REC-16 | P2 | E2E | Delete a recurring transaction's source transaction | Rule still works (template is a copy) |
 | REC-17 | P3 | M | Rule older than 1 000 periods (weekly since 2006) | Not realistic; note only |
+| REC-18 | P1 | E2E | TST-025: Quick add, expense 24 days ago, Every week, automatic; Add; then restart | Toast "Earlier occurrences added too: 3."; right after Add (no restart) 4 transactions at -24, -17, -10, -3 days, each in its own month; no "To confirm" card; Settings "Next: <today + 4>"; after a restart the same 4, no toast |
+| REC-19 | P1 | E2E | TST-025: same, not automatic; in Month Add, Skip, Add the three pending items | Info toast "Earlier occurrences wait for confirmation in the Month view: 3."; only the saved transaction exists; "To confirm" lists -17, -10, -3 oldest first with the date; Settings next = -17 until handled; each Add creates the transaction on its date, Skip creates none; afterwards next = today + 4 |
+| REC-20 | P1 | E2E | TST-025: automatic monthly rule on the 31st of the latest month at least 3 months back with a 31st | Every month up to today gets one transaction on min(31, last day) (at least one clamped); toast count = occurrences - 1; Settings next = first clamped date after today |
+| REC-21 | P2 | E2E | TST-025: not automatic, start -24 days; in Settings "Until" = -12 days; then tick Automatic; restart | No toast on the end date change; "To confirm" keeps only -17; switching to automatic: toast "Earlier occurrences added too: 1.", transactions -24 and -17 only, rule "ended", no pending; restart adds nothing |
+| REC-22 | P1 | E2E | TST-025: not automatic, start -24 days; skip -10 in Month; tick Automatic in Settings; restart | Toast "Earlier occurrences added too: 2."; transactions -24, -17, -3 (the skipped -10 stays skipped); Settings next = today + 4; no pending; restart adds nothing |
+| REC-23 | P2 | E2E | TST-025: start date today, automatic monthly and confirmed weekly; then tick Automatic on the weekly one | No earlier-occurrences toast at any step; one transaction each; no pending; next date unchanged (today + 7) |
+| REC-24 | P2 | E2E | TST-025: Polish UI, automatic and confirmed weekly rules from -24 days; switch the confirmed one to automatic | "Dodano też wcześniejsze wystąpienia: 3.", "Wcześniejsze wystąpienia czekają na potwierdzenie w widoku Miesiąc: 3.", then "Dodano też wcześniejsze wystąpienia: 3." in Settings; "Następna:" moves from -17 to today + 4 |
 
 ### 5.7 Month view (BBB-013)
 
@@ -754,6 +763,11 @@ Found by reading the code, then reproduced with E2E on 2026-11-28. Column "Resul
 - Fresh `npm run build:e2e` (CARGO_BUILD_JOBS=2). New `e2e/property-disposal.spec.ts` (DISP-01 to DISP-13, section 5.30). Every helper that called `set_asset_archived` now calls `dispose_property` (hand-over today unless the case says otherwise); `e2e/helpers.ts` gained `dropDisposalColumns` to emulate a pre-0005 `assets` table (DISP-09, BOARD-12). Rewritten for the new behaviour: PROP-02/03/05/06/07/09/10/11/12, VAL-09, PASSET-01/08/09/12 (suffix "(handed over)", new `asset_archived` text), PMON-09/10/15, PDET-11/12, CAPX-09 ("(sold)"), PFLT-01/09/10, BILL-09/11, BOARD-01/08/11/12 (`user_version` 5), TREND-01/03/04.
 - E2E one spec per command: property-disposal 12/13, properties 29/29, asset-field 13/13, bill-schedules 15/15, bill-trends 7/7, bills-board 14/14, capex-value 13/13, data 15/15, help 11/11, layout 8/8, onboarding 16/16, photo 12/12, profiles 20/20, property-detail 17/17, property-filter 11/11, property-month 15/15, recurring-bills 11/11, recurring 6/6, search 7/7, smoke 6/6, toasts 4/4, transactions 22/22, undo 9/9: 293/294, no flaky retries.
 - DISP-13 fails (app): after a sale, `suggest` no longer offers an ordinary transaction whose description equals the sale description ("Sale: Flat A"), because the newest transaction with that description is the excluded sale. Reported to the coordinator.
+
+### 2026-11-29, TST-025 recurring rule with a past start date (test writer, uncommitted working tree)
+
+- Fresh `npm run build:e2e` (CARGO_BUILD_JOBS=2). New REC-18 to REC-24 in `e2e/recurring.spec.ts`; REC-02, REC-06 and CAPX-11 now also check the new toasts (info 3, success 2, info 2).
+- E2E one spec per command: recurring 13/13, recurring-bills 11/11, capex-value 13/13, toasts 4/4, transactions 22/22, data 15/15; no flaky retries. No mismatch between the documentation and the behaviour found.
 
 ## 10. Owner checks at the end of the iteration
 

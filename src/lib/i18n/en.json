@@ -244,6 +244,8 @@
   "month.confirm": "Add",
   "month.skip": "Skip",
   "recurring.pays_bill": "Pays the bill: {bills}",
+  "recurring.earlier_added": "Earlier occurrences added too: {count}.",
+  "recurring.earlier_pending": "Earlier occurrences wait for confirmation in the Month view: {count}.",
   "settings.recurring": "Recurring transactions",
   "settings.recurring_empty": "None yet. Set a transaction as recurring when adding or editing it, in the \"Repeat\" field.",
   "settings.next": "Next: {date}",
