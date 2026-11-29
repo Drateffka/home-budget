@@ -484,8 +484,8 @@ struct Period {
 }
 
 impl Period {
-    fn filled(&self) -> bool {
-        self.skipped || (!self.assigned.is_empty() && (self.expected == 0 || self.paid * 100 >= self.expected * (100 - UNUSUAL_PERCENT)))
+    fn settled(&self) -> bool {
+        !self.assigned.is_empty() && (self.expected == 0 || self.paid * 100 >= self.expected * (100 - UNUSUAL_PERCENT))
     }
 
     fn assign(&mut self, index: usize, amount: i64, manual: bool) {
@@ -546,23 +546,24 @@ fn ledger(conn: &Connection, schedule: &BoardSchedule, months: &[String]) -> Res
         });
         month = shift_month(&month, step as i32);
     }
-    let mut automatic = Vec::new();
-    for (index, payment) in ledger.payments.iter().enumerate() {
-        let manual = overrides.iter().find(|(id, period)| *id == payment.transaction_id && due_in(schedule, period).is_some());
-        match manual {
-            Some((_, period)) => {
-                if let Some(target) = ledger.periods.iter_mut().find(|p| &p.month == period) {
-                    target.assign(index, payment.amount, true);
-                }
-            }
-            None => automatic.push(index),
+    let mut manual = Vec::new();
+    for index in 0..ledger.payments.len() {
+        let (transaction_id, amount) = (ledger.payments[index].transaction_id, ledger.payments[index].amount);
+        if let Some((_, period)) = overrides.iter().find(|(id, period)| *id == transaction_id && due_in(schedule, period).is_some()) {
+            manual.push((index, period.clone()));
+            continue;
         }
-    }
-    for index in automatic {
-        let (date, amount) = (ledger.payments[index].date.as_str(), ledger.payments[index].amount);
+        let date = ledger.payments[index].date.as_str();
         let Some(home) = ledger.periods.iter().position(|p| p.window_start.as_str() <= date && date <= p.window_end.as_str()) else { continue };
-        let ahead = home + 1 < ledger.periods.len() && ledger.periods[home].filled() && !ledger.periods[home + 1].filled();
+        let periods = &ledger.periods;
+        let ahead = home + 1 < periods.len() && !periods[home].skipped && periods[home].settled() && !periods[home + 1].skipped && !periods[home + 1].settled();
         ledger.periods[if ahead { home + 1 } else { home }].assign(index, amount, false);
+    }
+    for (index, period) in manual {
+        let amount = ledger.payments[index].amount;
+        if let Some(target) = ledger.periods.iter_mut().find(|p| p.month == period) {
+            target.assign(index, amount, true);
+        }
     }
     Ok(ledger)
 }
@@ -1896,5 +1897,43 @@ mod tests {
         assert_eq!(statuses(&board(&conn, "2026-11", 3, "2026-11-29", None).unwrap(), id), vec!["skipped", "paid", "missing"]);
         set_payment_period(&conn, id, payment, Some("2026-11")).unwrap();
         assert_eq!(statuses(&board(&conn, "2026-11", 3, "2026-11-29", None).unwrap(), id), vec!["skipped", "missing", "paid"]);
+    }
+
+    #[test]
+    fn a_period_marked_not_applicable_keeps_its_own_payment_and_the_next_stays_pending() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { expected_amount: Some(10000), active_from: "2026-10".into(), ..bill(flat, water) });
+        let payment = spend(&conn, "2026-10-05", pln, 1.0, 20000, water, Some(flat));
+        assert_eq!(statuses(&board(&conn, "2026-11", 2, "2026-11-05", None).unwrap(), id), vec!["unusual", "pending"]);
+        set_skip(&conn, id, "2026-10", true).unwrap();
+        let shown = board(&conn, "2026-11", 2, "2026-11-05", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["skipped", "pending"]);
+        assert_eq!(payments_of(&shown, id, "2026-10"), vec![(payment, false)]);
+        assert_eq!(cell(&shown, id, "2026-11").paid, None);
+    }
+
+    #[test]
+    fn moving_a_payment_into_a_paid_period_leaves_its_payment_in_place() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        let october = spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
+        let second = spend(&conn, "2026-10-25", pln, 1.0, 54000, gas, Some(flat));
+        let november = spend(&conn, "2026-11-12", pln, 1.0, 54000, gas, Some(flat));
+        let shown = board(&conn, "2026-12", 3, "2026-12-29", None).unwrap();
+        assert_eq!(statuses(&shown, id), vec!["paid", "paid", "paid"]);
+        assert_eq!(payments_of(&shown, id, "2026-12"), vec![(november, false)]);
+
+        set_payment_period(&conn, id, second, Some("2026-10")).unwrap();
+        let moved = board(&conn, "2026-12", 3, "2026-12-29", None).unwrap();
+        assert_eq!(statuses(&moved, id), vec!["unusual", "paid", "missing"]);
+        assert_eq!(payments_of(&moved, id, "2026-10"), vec![(october, false), (second, true)]);
+        assert_eq!(payments_of(&moved, id, "2026-11"), vec![(november, false)]);
+        assert_eq!(cell(&moved, id, "2026-10").paid, Some(108000));
     }
 }
