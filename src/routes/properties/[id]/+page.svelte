@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { page } from '$app/state';
-  import { api, type Asset, type BillCell, type BillFrequency, type BillSchedule, type Category, type PropertyDetail } from '$lib/api';
+  import { api, type Account, type Asset, type BillCell, type BillFrequency, type BillSchedule, type Category, type Disposal, type PropertyDetail } from '$lib/api';
   import { app, refresh, showPropertyTransactions, toastDeleted } from '$lib/app.svelte';
   import { amountInput, currentMonth, dateLabel, money, moneyShort, monthLabel, monthShort, parseAmount, shiftMonth, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
@@ -37,6 +37,12 @@
   let billAverage = $state<number | null>(null);
   let billCategoryInput: HTMLSelectElement | undefined = $state();
   let billOpener: HTMLElement | null = null;
+  let accounts = $state<Account[]>([]);
+  let disposer = $state<{ asset: Asset; disposal: Disposal; dateText: string; priceText: string; accountId: number | null; note: string } | null>(null);
+  let disposerError = $state('');
+  let disposerDateInput: HTMLInputElement | undefined = $state();
+  let disposerOpener: HTMLElement | null = null;
+  let heading: HTMLHeadingElement | undefined = $state();
 
   const enabled = $derived(app.settings.module_properties === '1');
   const assetId = $derived(Number(page.params.id));
@@ -109,6 +115,8 @@
     });
   });
 
+  const saleAccounts = $derived(accounts.filter((a) => !a.archived && a.type !== 'loan'));
+  const saleCurrency = $derived(saleAccounts.find((a) => a.id === disposer?.accountId)?.currency ?? app.baseCurrency);
   const activeBills = $derived(bills && bills.assetId === assetId ? bills.items.filter((b) => b.active_to === null) : []);
   const editedCategoryId = $derived(billEditor && billEditor.id !== null ? (activeBills.find((b) => b.id === billEditor?.id)?.category_id ?? null) : null);
   const billCategories = $derived(
@@ -266,10 +274,72 @@
     }
   }
 
+  async function openDisposer(asset: Asset, disposal: Disposal) {
+    disposerOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    disposerError = '';
+    if (disposal === 'sold') {
+      try {
+        accounts = await api.listAccounts(app.month);
+      } catch (e) {
+        toast.error(errorText(e));
+        return;
+      }
+    }
+    const usable = accounts.filter((a) => !a.archived && a.type !== 'loan');
+    disposer = { asset, disposal, dateText: today(), priceText: '', accountId: usable[0]?.id ?? null, note: '' };
+    await tick();
+    disposerDateInput?.focus();
+  }
+
+  function closeDisposer() {
+    disposer = null;
+    disposerOpener?.focus();
+    disposerOpener = null;
+  }
+
+  async function dispose() {
+    if (!disposer) return;
+    const sold = disposer.disposal === 'sold';
+    if (!disposer.dateText) {
+      disposerError = t('error.invalid_date');
+      return;
+    }
+    const price = sold ? parseAmount(disposer.priceText.trim()) : null;
+    if (sold && (price === null || price < 0)) {
+      disposerError = t('error.invalid_sale_price');
+      return;
+    }
+    if (sold && disposer.accountId === null) {
+      disposerError = t('error.account_required');
+      return;
+    }
+    const { asset } = disposer;
+    try {
+      await api.disposeProperty(
+        asset.id,
+        { disposal: disposer.disposal, date: disposer.dateText, price, account_id: sold ? disposer.accountId : null, note: disposer.note },
+        today(),
+      );
+      disposer = null;
+      disposerOpener = null;
+      toast.success(t(sold ? 'properties.sold_done' : 'properties.handed_over_done', { name: asset.name }));
+      refresh();
+      await tick();
+      heading?.focus();
+    } catch (e) {
+      disposerError = errorText(e);
+    }
+  }
+
   function onKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || app.quickAdd.open || !billEditor) return;
-    event.preventDefault();
-    closeBill();
+    if (event.key !== 'Escape' || app.quickAdd.open) return;
+    if (billEditor) {
+      event.preventDefault();
+      closeBill();
+    } else if (disposer) {
+      event.preventDefault();
+      closeDisposer();
+    }
   }
 
   function disposalStatus(a: Asset) {
@@ -300,7 +370,7 @@
   {:else if asset}
     <div class="page-head">
       <div class="title">
-        <h1>{asset.name}</h1>
+        <h1 tabindex="-1" bind:this={heading}>{asset.name}</h1>
         <span class="muted meta">
           {t(`properties.role.${asset.role}`)} · {t(`properties.kind.${asset.kind}`)}{asset.notes ? ` · ${asset.notes}` : ''}{purchase(asset) ? ` · ${purchase(asset)}` : ''}
         </span>
@@ -569,6 +639,13 @@
         </section>
       </div>
     {/if}
+    {#if !asset.archived}
+      {@const shown = asset}
+      <div class="disposal-actions">
+        <button class="btn sell" type="button" onclick={() => openDisposer(shown, 'sold')}><Icon name="income" size={18} stroke={2} />{t('properties.sell_title')}</button>
+        <button class="btn hand-over" type="button" onclick={() => openDisposer(shown, 'handed_over')}><Icon name="export" size={18} stroke={2} />{t('properties.hand_over_title')}</button>
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -625,6 +702,42 @@
     </div>
   </div>
 {/if}
+
+{#if disposer}
+  {@const sold = disposer.disposal === 'sold'}
+  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeDisposer()}>
+    <Toasts docked />
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="disposal-dialog-title" aria-describedby="disposal-dialog-hint">
+      <form onsubmit={(e) => { e.preventDefault(); dispose(); }}>
+        <div class="dialog-head">
+          <h2 id="disposal-dialog-title">{t(sold ? 'properties.sell_title' : 'properties.hand_over_title')}</h2>
+          <span class="muted disposal-name">{disposer.asset.name}</span>
+        </div>
+        <p class="hint muted" id="disposal-dialog-hint">{t(sold ? 'properties.sell_hint' : 'properties.hand_over_hint')}</p>
+        {#if sold}
+          <div class="two">
+            <label class="field">{t('properties.disposal.sale_date')}<input class="input" type="date" bind:this={disposerDateInput} bind:value={disposer.dateText} max={today()} required /></label>
+            <label class="field">{t('properties.disposal.price', { currency: saleCurrency })}<input class="input num" bind:value={disposer.priceText} use:amountMask inputmode="decimal" required /></label>
+          </div>
+          <label class="field">{t('properties.disposal.account')}
+            <select class="input" bind:value={disposer.accountId} required>
+              {#each saleAccounts as account (account.id)}<option value={account.id}>{account.name} · {account.currency}</option>{/each}
+            </select>
+          </label>
+        {:else}
+          <label class="field">{t('properties.disposal.hand_over_date')}<input class="input" type="date" bind:this={disposerDateInput} bind:value={disposer.dateText} max={today()} required /></label>
+        {/if}
+        <label class="field">{t('properties.disposal.note')}<input class="input" bind:value={disposer.note} maxlength="200" /></label>
+        {#if disposerError}<p class="error" role="alert">{disposerError}</p>{/if}
+        <div class="dialog-actions">
+          <button class="btn" type="button" onclick={closeDisposer}>{t('common.cancel')}</button>
+          <button class="btn primary" type="submit">{t(sold ? 'properties.sell' : 'properties.hand_over')}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
+
 
 <style>
   .back {
@@ -1061,6 +1174,52 @@
 
   .bills {
     grid-column: 1 / -1;
+  }
+
+  .two {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .disposal-name {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .title h1:focus {
+    outline: none;
+  }
+
+  .title h1:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .disposal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+  }
+
+  .btn.sell {
+    background: var(--bad-bg);
+    border-color: var(--bad-bg);
+    color: var(--bad-fg);
+  }
+
+  .btn.hand-over {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--bg);
+  }
+
+  .btn.sell:hover:not(:disabled),
+  .btn.hand-over:hover:not(:disabled) {
+    border-color: var(--ink);
+    filter: brightness(1.08);
   }
 
   .dialog-actions {

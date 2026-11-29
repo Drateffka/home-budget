@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, type Account, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type Disposal, type PropertyMonth, type PropertyMonthRow, type Valuation } from '$lib/api';
+  import { api, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type PropertyMonth, type PropertyMonthRow, type Valuation } from '$lib/api';
   import { app, refresh, toastDeleted } from '$lib/app.svelte';
   import { amountInput, dateLabel, money, moneyShort, monthLabel, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
@@ -17,10 +17,6 @@
   let currencies = $state<Currency[]>([]);
   let loaded = $state(false);
   let figures = $state<PropertyMonth | null>(null);
-  let accounts = $state<Account[]>([]);
-  let disposer = $state<{ asset: Asset; disposal: Disposal; dateText: string; priceText: string; accountId: number | null; note: string } | null>(null);
-  let disposerError = $state('');
-  let disposerDateInput: HTMLInputElement | undefined = $state();
   let editor = $state<{ id: number | null; form: AssetInput; priceText: string; dateText: string } | null>(null);
   let error = $state('');
   let nameInput: HTMLInputElement | undefined = $state();
@@ -68,8 +64,6 @@
     ...roles.map((role) => ({ key: role, items: active.filter((a) => a.role === role) })),
     { key: 'disposed', items: disposed },
   ].filter((g) => g.items.length > 0));
-  const saleAccounts = $derived(accounts.filter((a) => !a.archived && a.type !== 'loan'));
-  const saleCurrency = $derived(saleAccounts.find((a) => a.id === disposer?.accountId)?.currency ?? app.baseCurrency);
 
   const monthRows = $derived(new Map((figures?.rows ?? []).map((row) => [row.asset_id, row])));
   const monthName = $derived(monthLabel(app.month));
@@ -254,61 +248,6 @@
     return t('properties.status.handed_over', { date });
   }
 
-  async function openDisposer(asset: Asset, disposal: Disposal) {
-    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    disposerError = '';
-    if (disposal === 'sold') {
-      try {
-        accounts = await api.listAccounts(app.month);
-      } catch (e) {
-        toast.error(errorText(e));
-        return;
-      }
-    }
-    const usable = accounts.filter((a) => !a.archived && a.type !== 'loan');
-    disposer = { asset, disposal, dateText: today(), priceText: '', accountId: usable[0]?.id ?? null, note: '' };
-    await tick();
-    disposerDateInput?.focus();
-  }
-
-  function closeDisposer() {
-    disposer = null;
-    opener?.focus();
-    opener = null;
-  }
-
-  async function dispose() {
-    if (!disposer) return;
-    const sold = disposer.disposal === 'sold';
-    if (!disposer.dateText) {
-      disposerError = t('error.invalid_date');
-      return;
-    }
-    const price = sold ? parseAmount(disposer.priceText.trim()) : null;
-    if (sold && (price === null || price < 0)) {
-      disposerError = t('error.invalid_sale_price');
-      return;
-    }
-    if (sold && disposer.accountId === null) {
-      disposerError = t('error.account_required');
-      return;
-    }
-    const { asset } = disposer;
-    try {
-      await api.disposeProperty(
-        asset.id,
-        { disposal: disposer.disposal, date: disposer.dateText, price, account_id: sold ? disposer.accountId : null, note: disposer.note },
-        today(),
-      );
-      disposer = null;
-      opener = null;
-      toast.success(t(sold ? 'properties.sold_done' : 'properties.handed_over_done', { name: asset.name }));
-      refresh();
-    } catch (e) {
-      disposerError = errorText(e);
-    }
-  }
-
   async function undoDisposal(asset: Asset) {
     const sold = asset.disposal === 'sold';
     const confirmed = await ask({
@@ -332,9 +271,6 @@
     if (editor) {
       event.preventDefault();
       closeEditor();
-    } else if (disposer) {
-      event.preventDefault();
-      closeDisposer();
     } else if (history) {
       event.preventDefault();
       closeHistory();
@@ -478,12 +414,9 @@
                   {/if}
                   <td class="actions-col">
                     <div class="actions">
-                      <button class="btn ghost small-btn" type="button" aria-label={t('properties.edit_named', { name: asset.name })} onclick={() => openEditor(asset)}><Icon name="edit" size={16} />{t('common.edit')}</button>
+                      <button class="btn ghost icon-btn" type="button" aria-label={t('properties.edit_named', { name: asset.name })} title={t('common.edit')} onclick={() => openEditor(asset)}><Icon name="edit" size={16} /></button>
                       {#if asset.archived}
-                        <button class="btn ghost small-btn" type="button" aria-label={t(asset.disposal === 'sold' ? 'properties.undo_sale_named' : 'properties.undo_hand_over_named', { name: asset.name })} onclick={() => undoDisposal(asset)}><Icon name="refresh" size={16} />{t('common.undo')}</button>
-                      {:else}
-                        <button class="btn ghost small-btn" type="button" aria-label={t('properties.sell_named', { name: asset.name })} onclick={() => openDisposer(asset, 'sold')}><Icon name="income" size={16} />{t('properties.sell')}</button>
-                        <button class="btn ghost small-btn" type="button" aria-label={t('properties.hand_over_named', { name: asset.name })} onclick={() => openDisposer(asset, 'handed_over')}><Icon name="export" size={16} />{t('properties.hand_over')}</button>
+                        <button class="btn ghost icon-btn" type="button" aria-label={t(asset.disposal === 'sold' ? 'properties.undo_sale_named' : 'properties.undo_hand_over_named', { name: asset.name })} title={t(asset.disposal === 'sold' ? 'properties.undo_sale' : 'properties.undo_hand_over')} onclick={() => undoDisposal(asset)}><Icon name="refresh" size={16} /></button>
                       {/if}
                     </div>
                   </td>
@@ -533,41 +466,6 @@
         <div class="dialog-actions">
           <button class="btn" type="button" onclick={closeEditor}>{t('common.cancel')}</button>
           <button class="btn primary" type="submit">{t('common.save')}</button>
-        </div>
-      </form>
-    </div>
-  </div>
-{/if}
-
-{#if disposer}
-  {@const sold = disposer.disposal === 'sold'}
-  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeDisposer()}>
-    <Toasts docked />
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="disposal-dialog-title" aria-describedby="disposal-dialog-hint">
-      <form onsubmit={(e) => { e.preventDefault(); dispose(); }}>
-        <div class="dialog-head">
-          <h2 id="disposal-dialog-title">{t(sold ? 'properties.sell_title' : 'properties.hand_over_title')}</h2>
-          <span class="muted">{disposer.asset.name}</span>
-        </div>
-        <p class="hint muted" id="disposal-dialog-hint">{t(sold ? 'properties.sell_hint' : 'properties.hand_over_hint')}</p>
-        {#if sold}
-          <div class="two">
-            <label class="field">{t('properties.disposal.sale_date')}<input class="input" type="date" bind:this={disposerDateInput} bind:value={disposer.dateText} max={today()} required /></label>
-            <label class="field">{t('properties.disposal.price', { currency: saleCurrency })}<input class="input num" bind:value={disposer.priceText} use:amountMask inputmode="decimal" required /></label>
-          </div>
-          <label class="field">{t('properties.disposal.account')}
-            <select class="input" bind:value={disposer.accountId} required>
-              {#each saleAccounts as account (account.id)}<option value={account.id}>{account.name} · {account.currency}</option>{/each}
-            </select>
-          </label>
-        {:else}
-          <label class="field">{t('properties.disposal.hand_over_date')}<input class="input" type="date" bind:this={disposerDateInput} bind:value={disposer.dateText} max={today()} required /></label>
-        {/if}
-        <label class="field">{t('properties.disposal.note')}<input class="input" bind:value={disposer.note} maxlength="200" /></label>
-        {#if disposerError}<p class="error" role="alert">{disposerError}</p>{/if}
-        <div class="dialog-actions">
-          <button class="btn" type="button" onclick={closeDisposer}>{t('common.cancel')}</button>
-          <button class="btn primary" type="submit">{t(sold ? 'properties.sell' : 'properties.hand_over')}</button>
         </div>
       </form>
     </div>
@@ -861,11 +759,6 @@
   }
 
   @container (max-width: 760px) {
-    .actions {
-      flex-direction: column;
-      align-items: stretch;
-    }
-
     tbody td,
     tbody th,
     thead th {
@@ -876,10 +769,6 @@
     thead th:first-child,
     .name-cell {
       padding-left: 12px;
-    }
-
-    .actions .small-btn {
-      padding: 0 8px;
     }
 
     .value-cell .value-btn {
@@ -899,12 +788,6 @@
     .name-stack {
       min-width: 80px;
     }
-  }
-
-  .small-btn {
-    height: 34px;
-    font-size: 12px;
-    padding: 0 12px;
   }
 
   .visually-hidden {
@@ -948,17 +831,6 @@
 
   .dialog h2 {
     font-size: 20px;
-  }
-
-  .dialog-head {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .dialog-head span {
-    font-size: 13px;
-    overflow-wrap: anywhere;
   }
 
   .status-cell {
