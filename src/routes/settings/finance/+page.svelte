@@ -69,7 +69,7 @@
   });
 
   async function deleteRule(rule: RecurringRule) {
-    const confirmed = await ask({ title: t('confirm.delete_recurring_title'), message: t('confirm.delete_recurring_message'), confirmLabel: t('common.delete'), danger: true });
+    const confirmed = await ask({ title: t('confirm.delete_recurring_title'), message: t('confirm.delete_recurring_message'), names: { name: ruleName(rule) }, confirmLabel: t('common.delete'), danger: true });
     if (confirmed) run(() => api.deleteRecurring(rule.id));
   }
 </script>

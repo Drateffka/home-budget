@@ -97,7 +97,7 @@
   async function toggleArchive(account: Account) {
     const archive = !account.archived;
     const amount = money(account.type === 'loan' ? Math.abs(account.current_balance) : account.current_balance, account.currency);
-    if (archive && account.current_balance !== 0 && !(await ask({ title: t('confirm.archive_account_title'), message: t('accounts.archive_confirm', { name: account.name, amount }), confirmLabel: t('common.archive') }))) return;
+    if (archive && account.current_balance !== 0 && !(await ask({ title: t('confirm.archive_account_title'), message: t('confirm.archive_account_message', { amount }), names: { name: account.name }, confirmLabel: t('common.archive') }))) return;
     try {
       await api.setAccountArchived(account.id, archive);
       toast.success(t(archive ? 'accounts.archived_done' : 'accounts.restored_done', { name: account.name }));
@@ -108,7 +108,7 @@
   }
 
   async function deleteAccount(account: Account) {
-    if (!(await ask({ title: t('confirm.delete_account_title'), message: t('accounts.delete_confirm', { name: account.name }), confirmLabel: t('common.delete'), danger: true }))) return;
+    if (!(await ask({ title: t('confirm.delete_account_title'), names: { name: account.name }, confirmLabel: t('common.delete'), danger: true }))) return;
     try {
       toastDeleted(t('accounts.deleted_done', { name: account.name }), await api.deleteAccount(account.id));
       refresh();
@@ -194,7 +194,8 @@
   async function deleteCurrency(code: string) {
     const confirmed = await ask({
       title: t('confirm.delete_currency_title'),
-      message: t('confirm.delete_currency_message', { code }),
+      message: t('confirm.delete_currency_message'),
+      names: { code },
       confirmLabel: t('common.delete'),
       danger: true,
     });

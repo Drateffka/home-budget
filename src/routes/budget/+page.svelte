@@ -41,7 +41,7 @@
         toast.info(errorText('nothing_to_copy'));
         return;
       }
-      if (hasPlan(rows) && !(await ask({ title: t('confirm.overwrite_plan_title'), message: t('budget.copy_confirm', { month: monthLabel(app.month), previous: monthLabel(previous) }), confirmLabel: t('confirm.overwrite'), danger: true }))) return;
+      if (hasPlan(rows) && !(await ask({ title: t('confirm.overwrite_plan_title'), message: t('confirm.overwrite_plan_copy_message'), names: { month: monthLabel(app.month), previous: monthLabel(previous) }, confirmLabel: t('confirm.overwrite'), danger: true }))) return;
       await api.copyBudget(previous, app.month);
       toast.success(t('budget.copied', { previous: monthLabel(previous) }));
       refresh();
@@ -51,7 +51,7 @@
   }
 
   async function useAverages() {
-    if (hasPlan(rows) && !(await ask({ title: t('confirm.overwrite_plan_title'), message: t('budget.average_confirm', { month: monthLabel(app.month) }), confirmLabel: t('confirm.overwrite'), danger: true }))) return;
+    if (hasPlan(rows) && !(await ask({ title: t('confirm.overwrite_plan_title'), message: t('confirm.overwrite_plan_average_message'), names: { month: monthLabel(app.month) }, confirmLabel: t('confirm.overwrite'), danger: true }))) return;
     try {
       for (const row of rows) {
         if (row.average > 0) await api.setBudget(app.month, row.category_id, Math.round(row.average / 1000) * 1000);

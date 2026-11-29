@@ -318,7 +318,7 @@
 
   async function removeRule() {
     if (!rule) return;
-    const confirmed = await ask({ title: t('confirm.delete_recurring_title'), message: t('confirm.delete_recurring_message'), confirmLabel: t('common.delete'), danger: true });
+    const confirmed = await ask({ title: t('confirm.delete_recurring_title'), message: t('confirm.delete_recurring_message'), names: { name: rule.description || rule.category_name || t(`kind.${rule.kind}`) }, confirmLabel: t('common.delete'), danger: true });
     if (!confirmed) return;
     try {
       await api.deleteRecurring(rule.id);
@@ -330,7 +330,7 @@
   }
 
   async function removeTransaction() {
-    if (!editing || !(await ask({ title: t('confirm.delete_transaction_title'), message: t('common.confirm_delete'), confirmLabel: t('common.delete'), danger: true }))) return;
+    if (!editing || !(await ask({ title: t('confirm.delete_transaction_title'), confirmLabel: t('common.delete'), danger: true }))) return;
     try {
       const token = await api.deleteTransaction(editing.id);
       refresh();

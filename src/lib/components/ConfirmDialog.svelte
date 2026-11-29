@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { t } from '$lib/i18n/index.svelte';
-  import { answerConfirm, confirmDialog } from '$lib/confirm.svelte';
+  import { answerConfirm, confirmDialog, emphasiseNames } from '$lib/confirm.svelte';
   import Toasts from './Toasts.svelte';
 
   const request = confirmDialog.request!;
+  const title = emphasiseNames(request.title, request.names);
+  const message = request.message ? emphasiseNames(request.message, request.names) : [];
 
   let cancelButton: HTMLButtonElement | undefined = $state();
   let confirmButton: HTMLButtonElement | undefined = $state();
@@ -31,9 +33,11 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && answerConfirm(false)}>
-  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
-    <h2 id="confirm-title">{request.title}</h2>
-    <p id="confirm-message">{request.message}</p>
+  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby={message.length ? 'confirm-message' : undefined}>
+    <h2 id="confirm-title">{#each title as part, index (index)}{#if part.emphasis}<strong>{part.text}</strong>{:else}{part.text}{/if}{/each}</h2>
+    {#if message.length}
+      <p id="confirm-message">{#each message as part, index (index)}{#if part.emphasis}<strong>{part.text}</strong>{:else}{part.text}{/if}{/each}</p>
+    {/if}
     <div class="actions">
       <button class="btn" type="button" bind:this={cancelButton} onclick={() => answerConfirm(false)}>{t('common.cancel')}</button>
       <button class="btn" class:danger={request.danger} class:primary={!request.danger} type="button" bind:this={confirmButton} onclick={() => answerConfirm(true)}>{request.confirmLabel}</button>
@@ -75,8 +79,13 @@
 
   h2 {
     font-size: 18px;
-    font-weight: 700;
+    font-weight: 600;
     margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  strong {
+    font-weight: 800;
   }
 
   p {

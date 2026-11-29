@@ -83,7 +83,7 @@
   }
 
   async function restore(name: string) {
-    if (!(await ask({ title: t('confirm.restore_backup_title'), message: t('settings.restore_confirm', { name }), confirmLabel: t('common.restore'), danger: true }))) return;
+    if (!(await ask({ title: t('confirm.restore_backup_title'), message: t('confirm.restore_backup_message'), names: { name }, confirmLabel: t('common.restore'), danger: true }))) return;
     try {
       await api.restoreBackup(name);
       await loadAppState();

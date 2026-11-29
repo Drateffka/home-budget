@@ -71,7 +71,7 @@
     const into = categories.find((c) => c.id === intoId);
     mergingId = null;
     if (!into) return;
-    const confirmed = await ask({ title: t('confirm.merge_title'), message: t('settings.merge_confirm', { from: from.name, into: into.name }), confirmLabel: t('confirm.merge'), danger: true });
+    const confirmed = await ask({ title: t('confirm.merge_title'), message: t('confirm.merge_message'), names: { from: from.name, into: into.name }, confirmLabel: t('confirm.merge'), danger: true });
     const merged = confirmed && (await run(() => api.mergeCategory(from.id, into.id)));
     await tick();
     if (!merged) return mergeButtons[from.id]?.focus();

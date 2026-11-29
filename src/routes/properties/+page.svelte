@@ -272,7 +272,8 @@
     const sold = asset.disposal === 'sold';
     const confirmed = await ask({
       title: t(sold ? 'confirm.undo_sale_title' : 'confirm.undo_hand_over_title'),
-      message: t(sold ? 'properties.undo_sale_confirm' : 'properties.undo_hand_over_confirm', { name: asset.name }),
+      message: sold ? t('confirm.undo_sale_message') : undefined,
+      names: { name: asset.name },
       confirmLabel: t('common.undo'),
       danger: sold,
     });

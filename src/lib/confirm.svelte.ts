@@ -1,9 +1,22 @@
 export type ConfirmOptions = {
   title: string;
-  message: string;
+  message?: string;
+  names?: Record<string, string>;
   confirmLabel: string;
   danger?: boolean;
 };
+
+export type TextPart = { text: string; emphasis: boolean };
+
+export function emphasiseNames(text: string, names: Record<string, string> = {}): TextPart[] {
+  return text
+    .split(/(\{\w+\})/)
+    .filter((piece) => piece !== '')
+    .map((piece) => {
+      const key = piece.slice(1, -1);
+      return piece.startsWith('{') && Object.hasOwn(names, key) ? { text: names[key], emphasis: true } : { text: piece, emphasis: false };
+    });
+}
 
 type ConfirmRequest = ConfirmOptions & { resolve: (answer: boolean) => void; opener: HTMLElement | null };
 
