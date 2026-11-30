@@ -193,3 +193,35 @@ export async function openFinanceSettings(page: Page, language: 'English' | 'Pol
   await finances.click();
   await expect(finances).toHaveAttribute('aria-current', 'page');
 }
+
+export type FiltersTitle = 'Transaction filters' | 'Dashboard filters';
+
+export function filtersButton(page: Page) {
+  return page.getByRole('button', { name: /^Filters( · \d+)?$/ });
+}
+
+export function activeFilters(page: Page) {
+  return page.getByRole('group', { name: 'Active filters' });
+}
+
+export function filterNote(page: Page) {
+  return page.locator('p.note[aria-live="polite"]');
+}
+
+export async function openFilters(page: Page, title: FiltersTitle) {
+  await filtersButton(page).click();
+  const panel = page.getByRole('dialog', { name: title, exact: true });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+export async function closeFilters(page: Page) {
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: /^(Transaction|Dashboard) filters$/ })).toHaveCount(0);
+}
+
+export async function chooseFilterProperty(page: Page, title: FiltersTitle, label: string) {
+  const panel = await openFilters(page, title);
+  await panel.getByRole('group', { name: 'Property', exact: true }).getByRole('radio', { name: label, exact: true }).check();
+  await closeFilters(page);
+}

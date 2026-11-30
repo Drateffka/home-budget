@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { goTo, isoDate, quickAdd, fillTransaction, startWithAccount } from './helpers';
+import { chooseFilterProperty, fillTransaction, goTo, isoDate, quickAdd, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -376,12 +376,6 @@ function propertySelect(page: Page, language: Language = 'en') {
   return page.getByRole('combobox', { name: texts[language].property, exact: true });
 }
 
-async function chooseProperty(page: Page, label: string, language: Language = 'en') {
-  const select = propertySelect(page, language);
-  await select.selectOption({ label });
-  await expect.poll(() => select.evaluate((element) => ((element as HTMLSelectElement).selectedOptions[0]?.textContent ?? '').trim())).toBe(label);
-}
-
 function filterNote(page: Page) {
   return page.locator('.property-filter .note');
 }
@@ -435,7 +429,7 @@ test('BOARD-02 the badge counts missing and unusual bills of all properties in t
   await nextMonth(page, 'en', 0);
   await expectBadge(page, 2);
 
-  await chooseProperty(page, 'Flat B');
+  await chooseFilterProperty(page, 'Dashboard filters', 'Flat B');
   await expectBadge(page, 2);
   await expect.poll(() => widgetRows(page)).toEqual([[en.status.unusual, 'Flat B · Electricity', en.due(dateText(lastDay(0)))]]);
 

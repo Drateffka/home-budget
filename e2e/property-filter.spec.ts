@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
-import type { Locator, Page } from '@playwright/test';
-import { goTo, isoDate, startWithAccount } from './helpers';
+import type { Page } from '@playwright/test';
+import { activeFilters, chooseFilterProperty, closeFilters, filterNote, filtersButton, goTo, isoDate, openFilters, startWithAccount } from './helpers';
 
 type Language = 'en' | 'pl';
 
@@ -102,25 +102,8 @@ async function startEnglish(page: Page) {
   return accountId(page, 'PKO');
 }
 
-function propertySelect(page: Page, language: Language = 'en') {
-  return page.getByRole('combobox', { name: language === 'en' ? 'Property' : 'Nieruchomość', exact: true });
-}
-
-function clearButton(page: Page, language: Language = 'en') {
-  return page.getByRole('button', { name: language === 'en' ? 'Clear property filter' : 'Wyczyść filtr nieruchomości', exact: true });
-}
-
-function filterNote(page: Page) {
-  return page.locator('.property-filter .note');
-}
-
-async function chosen(select: Locator) {
-  return select.evaluate((element) => ((element as HTMLSelectElement).selectedOptions[0]?.textContent ?? '').trim());
-}
-
-async function choose(page: Page, label: string, language: Language = 'en') {
-  await propertySelect(page, language).selectOption({ label });
-  await expect.poll(() => chosen(propertySelect(page, language))).toBe(label);
+function chip(page: Page, name: string) {
+  return activeFilters(page).getByRole('button', { name: `Remove filter: ${name}`, exact: true });
 }
 
 async function openMonth(page: Page, language: Language = 'en', offset = 0) {
@@ -192,7 +175,7 @@ async function categoryList(page: Page) {
 }
 
 async function heatRows(page: Page) {
-  return page.locator('table.heat tbody tr').evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim())));
+  return page.getByRole('table', { name: 'Spending map: category × month', exact: true }).locator('tbody tr').evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim())));
 }
 
 async function seedMonth(page: Page, account: number) {
@@ -225,7 +208,7 @@ test('PFLT-02 the month view shows only the property lines: split parts, day tot
   await expect(page.locator('aside .budget-row')).toHaveText([/^Food\s*PLN\s80\s*\/\sPLN\s100\s*$/]);
   await expect(filterNote(page)).toHaveText('');
 
-  await choose(page, 'Flat A');
+  await chooseFilterProperty(page, 'Transaction filters', 'Flat A');
   await expect.poll(() => monthRows(page)).toEqual(
     sorted([
       { title: 'Tenant rent', line: 'Rent · Flat A', amount: '+PLN 2,000.00', notes: [] },
@@ -235,15 +218,16 @@ test('PFLT-02 the month view shows only the property lines: split parts, day tot
   );
   expect(await dayTotals(page)).toEqual(['−PLN 270.00', '+PLN 2,000.00']);
   expect(await chips(page)).toEqual(['All · 3', 'Expenses · 2', 'Income · 1', 'Transfers · 0']);
-  await expect(filterNote(page)).toHaveText('Only Flat A. The top bar and the side panel show the whole budget.');
-  await expect(clearButton(page)).toBeVisible();
+  await expect(filterNote(page)).toHaveText('The top bar and the side panel show the whole budget.');
+  await expect(filtersButton(page)).toHaveText(/Filters · 1/);
+  await expect(chip(page, 'Flat A')).toBeVisible();
   expect(normalise(await page.locator('header').innerText())).toBe(kpiBefore);
   expect(normalise(await page.locator('aside').innerText())).toBe(sideBefore);
 
   await page.getByRole('group', { name: 'Kind filter' }).getByRole('button', { name: 'Expenses · 2' }).click();
   await expect.poll(() => rowTitles(page)).toEqual(['Repairs', 'Utilities']);
 
-  await choose(page, 'Flat B');
+  await chooseFilterProperty(page, 'Transaction filters', 'Flat B');
   await expect.poll(() => monthRows(page)).toEqual(
     sorted([
       { title: 'Water bill', line: 'Water · Flat B', amount: '−PLN 300.00', notes: [] },
@@ -252,7 +236,9 @@ test('PFLT-02 the month view shows only the property lines: split parts, day tot
   );
   expect(await dayTotals(page)).toEqual(['−PLN 80.00', '−PLN 300.00']);
   expect(await chips(page)).toEqual(['All · 2', 'Expenses · 2', 'Income · 0', 'Transfers · 0']);
-  await expect(filterNote(page)).toHaveText('Only Flat B. The top bar and the side panel show the whole budget.');
+  await expect(filterNote(page)).toHaveText('The top bar and the side panel show the whole budget.');
+  await expect(chip(page, 'Flat B')).toBeVisible();
+  await expect(chip(page, 'Flat A')).toHaveCount(0);
   expect(normalise(await page.locator('header').innerText())).toBe(kpiBefore);
   expect(normalise(await page.locator('aside').innerText())).toBe(sideBefore);
 });
@@ -305,7 +291,7 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
     ['Food', ...wholeHeat(foodMonths)],
   ]);
 
-  await choose(page, 'Flat A');
+  await chooseFilterProperty(page, 'Dashboard filters', 'Flat A');
   await expect.poll(() => dashboardCards(page)).toEqual([
     [`Income ${year}`, 'PLN 2,000', `${pln(200_000 / activeMonths)} / month on average`],
     [`Expenses ${year}`, 'PLN 1,420', `${pln(142_000 / activeMonths)} / month on average Including capital outlays: PLN 1,000`],
@@ -313,7 +299,7 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
   ]);
   await expect(page.getByRole('heading', { name: 'Net worth at month end', exact: true })).toHaveCount(0);
   await expect(page.locator('.kpis').getByText('Net worth')).toHaveCount(0);
-  await expect(filterNote(page)).toHaveText('Only Flat A. The top bar shows the whole budget; net worth is hidden because it cannot be split by property.');
+  await expect(filterNote(page)).toHaveText('The top bar shows the whole budget; net worth is hidden because the filters cannot split it.');
   expect(normalise(await page.locator('header').innerText())).toBe(kpiBefore);
 
   const income = Array<number>(12).fill(0);
@@ -343,7 +329,7 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
   const rowBox = (await page.locator('.row-3').boundingBox())!;
   expect(monthlyBox.width).toBeGreaterThan(rowBox.width - 4);
 
-  await choose(page, 'Flat B');
+  await chooseFilterProperty(page, 'Dashboard filters', 'Flat B');
   await expect.poll(() => dashboardCards(page)).toEqual([
     [`Income ${year}`, 'PLN 0', 'PLN 0 / month on average'],
     [`Expenses ${year}`, 'PLN 500', 'PLN 500 / month on average'],
@@ -351,14 +337,13 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
   ]);
   expect(await categoryList(page)).toEqual([['Water', 'PLN 500', '100%']]);
 
-
-  await clearButton(page).click();
+  await chip(page, 'Flat B').click();
   await expect.poll(() => dashboardCards(page).then((cards) => cards.length)).toBe(4);
   await expect.poll(() => dashboardCards(page).then((cards) => cards[2])).toEqual(['Balance of the year', '+PLN 4,800', 'savings rate 69%']);
   await expect(page.getByRole('heading', { name: 'Net worth at month end', exact: true })).toBeVisible();
 });
 
-test('PFLT-13 "Property: any" shows everything, "All properties" only the property lines of every property; the dashboard shows their margin (BBB-094)', async ({ page }) => {
+test('PFLT-13 "Property: any" shows everything, "Properties only" only the property lines of every property; the dashboard shows their margin (BBB-094)', async ({ page }) => {
   const account = await startEnglish(page);
   const flatA = await createProperty(page, 'Flat A');
   const flatB = await createProperty(page, 'Flat B');
@@ -371,12 +356,14 @@ test('PFLT-13 "Property: any" shows everything, "All properties" only the proper
   await record(page, 'expense', account, day(0, 2), 'Utilities', [[30_000, water, flatA], [10_000, food, null]]);
 
   await openMonth(page);
-  await expect.poll(() => chosen(propertySelect(page))).toBe('any');
   await expect.poll(() => rowTitles(page)).toEqual(['Groceries', 'Tenant rent', 'Utilities', 'Water bill']);
   await expect(filterNote(page)).toHaveText('');
-  await expect(clearButton(page)).toHaveCount(0);
+  await expect(activeFilters(page)).toHaveCount(0);
+  const panel = await openFilters(page, 'Transaction filters');
+  await expect(panel.getByRole('radio', { name: 'any', exact: true })).toBeChecked();
+  await closeFilters(page);
 
-  await choose(page, 'All properties');
+  await chooseFilterProperty(page, 'Transaction filters', 'Properties only');
   await expect.poll(() => monthRows(page)).toEqual(
     sorted([
       { title: 'Tenant rent', line: 'Rent · Flat A', amount: '+PLN 2,000.00', notes: [] },
@@ -386,11 +373,11 @@ test('PFLT-13 "Property: any" shows everything, "All properties" only the proper
   );
   expect(await dayTotals(page)).toEqual(['−PLN 800.00', '+PLN 2,000.00']);
   expect(await chips(page)).toEqual(['All · 3', 'Expenses · 2', 'Income · 1', 'Transfers · 0']);
-  await expect(filterNote(page)).toHaveText('Only property costs and income. The top bar and the side panel show the whole budget.');
-  await expect(clearButton(page)).toBeVisible();
+  await expect(filterNote(page)).toHaveText('The top bar and the side panel show the whole budget.');
+  await expect(chip(page, 'Properties only')).toBeVisible();
 
   await openDashboard(page);
-  await expect.poll(() => chosen(propertySelect(page))).toBe('All properties');
+  await expect(chip(page, 'Properties only')).toBeVisible();
   await expect.poll(() => dashboardCards(page)).toEqual([
     [`Income ${year}`, 'PLN 2,000', 'PLN 2,000 / month on average'],
     [`Expenses ${year}`, 'PLN 800', 'PLN 800 / month on average'],
@@ -398,9 +385,9 @@ test('PFLT-13 "Property: any" shows everything, "All properties" only the proper
   ]);
   await expect(page.getByRole('heading', { name: 'Net worth at month end', exact: true })).toHaveCount(0);
   expect(await categoryList(page)).toEqual([['Water', 'PLN 800', '100%']]);
-  await expect(filterNote(page)).toHaveText('Only property costs and income. The top bar shows the whole budget; net worth is hidden because it cannot be split by property.');
+  await expect(filterNote(page)).toHaveText('The top bar shows the whole budget; net worth is hidden because the filters cannot split it.');
 
-  await choose(page, 'any');
+  await chooseFilterProperty(page, 'Dashboard filters', 'any');
   await expect.poll(() => dashboardCards(page).then((cards) => cards.slice(0, 3))).toEqual([
     [`Income ${year}`, 'PLN 2,000', 'PLN 2,000 / month on average'],
     [`Expenses ${year}`, 'PLN 950', 'PLN 950 / month on average'],

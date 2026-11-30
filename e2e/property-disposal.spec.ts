@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { acceptConfirm, cancelConfirm, goTo, isoDate, kpi, quickAdd, startWithAccount } from './helpers';
+import { acceptConfirm, cancelConfirm, chooseFilterProperty, goTo, isoDate, kpi, quickAdd, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -50,9 +50,8 @@ const texts = {
     handedOverSuffix: (name: string) => `${name} (handed over)`,
     missingRate: "This account's currency has no exchange rate. Add one under Accounts & rates.",
     assetArchived: 'This property was sold or handed over. Choose another one, or undo the sale or hand-over in Properties.',
-    filter: 'Property',
     anyProperty: 'any',
-    allProperties: 'All properties',
+    onlyProperties: 'Properties only',
     noProperty: 'No property',
     summary: 'Month summary',
   },
@@ -100,9 +99,8 @@ const texts = {
     handedOverSuffix: (name: string) => `${name} (przekazana)`,
     missingRate: 'Brak kursu dla waluty tego konta. Dodaj kurs w zakładce Konta i kursy.',
     assetArchived: 'Ta nieruchomość została sprzedana lub przekazana. Wybierz inną albo cofnij sprzedaż lub przekazanie w Nieruchomościach.',
-    filter: 'Nieruchomość',
     anyProperty: 'dowolna',
-    allProperties: 'Wszystkie nieruchomości',
+    onlyProperties: 'Tylko nieruchomości',
     noProperty: 'Bez nieruchomości',
     summary: 'Podsumowanie miesiąca',
   },
@@ -184,6 +182,15 @@ interface TransactionRow {
   base_amount: number;
   sale_asset_id: number | null;
   lines: unknown[];
+}
+
+interface YearMonth {
+  month: string;
+  income: number;
+  operating_expenses: number;
+  capital_expenses: number;
+  net_worth: number | null;
+  net_worth_change: number | null;
 }
 
 interface Summary {
@@ -283,7 +290,7 @@ async function summary(page: Page, month = monthKey(0)) {
   return invoke<Summary>(page, 'month_summary', { month });
 }
 
-function figures(s: Summary) {
+function figures(s: Summary | YearMonth) {
   const { net_worth: _, net_worth_change: __, ...rest } = s;
   return rest;
 }
@@ -533,8 +540,8 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
   const cardsBefore = (await dashboardCards(page)).slice(0, 3);
   const kpiBefore = await kpiTexts(page);
   const summaryBefore = await summary(page);
-  const yearBefore = (await invoke<Summary[]>(page, 'year_summary', { year, assetId: null })).map(figures);
-  const flatYearBefore = await invoke<Summary[]>(page, 'year_summary', { year, assetId: flat });
+  const yearBefore = (await invoke<YearMonth[]>(page, 'year_summary', { year, filter: {} })).map(figures);
+  const flatYearBefore = await invoke<YearMonth[]>(page, 'year_summary', { year, filter: { asset_id: flat } });
   const propertyMonthBefore = await invoke(page, 'property_month', { month: monthKey(0) });
   const budgetBefore = await invoke(page, 'budget', { month: monthKey(0) });
   const detailBefore = await invoke<{ totals: unknown }>(page, 'property_detail', { assetId: flat, month: monthKey(0) });
@@ -545,8 +552,8 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
   const summaryAfter = await summary(page);
   expect(figures(summaryAfter)).toEqual(figures(summaryBefore));
   expect(summaryAfter.net_worth - summaryBefore.net_worth).toBe(60_000_000 - 50_000_000);
-  expect((await invoke<Summary[]>(page, 'year_summary', { year, assetId: null })).map(figures)).toEqual(yearBefore);
-  expect((await invoke<Summary[]>(page, 'year_summary', { year, assetId: flat })).map(figures)).toEqual(flatYearBefore.map(figures));
+  expect((await invoke<YearMonth[]>(page, 'year_summary', { year, filter: {} })).map(figures)).toEqual(yearBefore);
+  expect((await invoke<YearMonth[]>(page, 'year_summary', { year, filter: { asset_id: flat } })).map(figures)).toEqual(flatYearBefore.map(figures));
   expect(await invoke(page, 'property_month', { month: monthKey(0) })).toEqual(propertyMonthBefore);
   expect(await invoke(page, 'budget', { month: monthKey(0) })).toEqual(budgetBefore);
   expect((await invoke<{ totals: unknown }>(page, 'property_detail', { assetId: flat, month: monthKey(0) })).totals).toEqual(detailBefore.totals);
@@ -587,12 +594,12 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
   expect((await monthRows(page)).sort()).toEqual([`a | ${en.saleDescription('Flat A')} | ${en.saleLine} | +PLN 600,000.00`, 'button | Tenant rent | Rent · Flat A | +PLN 2,000.00'].sort());
   await page.getByRole('group', { name: 'Kind filter' }).getByRole('button', { name: /^All/ }).click();
 
-  await page.getByRole('combobox', { name: en.filter, exact: true }).selectOption({ label: en.soldSuffix('Flat A') });
+  await chooseFilterProperty(page, 'Transaction filters', en.soldSuffix('Flat A'));
   await expect.poll(async () => (await monthRows(page)).map((r) => r.split(' | ')[1]).sort()).toEqual(['Tenant rent', 'Water bill']);
-  await page.getByRole('combobox', { name: en.filter, exact: true }).selectOption({ label: en.allProperties });
+  await chooseFilterProperty(page, 'Transaction filters', en.onlyProperties);
   await expect.poll(async () => (await monthRows(page)).map((r) => r.split(' | ')[1]).sort()).toEqual(['Tenant rent', 'Water bill']);
   await expect(link).toHaveCount(0);
-  await page.getByRole('combobox', { name: en.filter, exact: true }).selectOption({ label: en.anyProperty });
+  await chooseFilterProperty(page, 'Transaction filters', en.anyProperty);
   await expect(link).toHaveCount(1);
 
   await link.click();
