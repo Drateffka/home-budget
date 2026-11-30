@@ -14,6 +14,8 @@
   let loadError = $state('');
   let attempt = $state(0);
   let filtersPanel = $state<ReturnType<typeof FiltersPanel>>();
+  const rangeDelay = 150;
+  let requestedRange: DateRange | null = null;
 
   const year = $derived(Number(app.month.slice(0, 4)));
   const assetId = $derived(propertyFilter());
@@ -29,21 +31,29 @@
     const filterOn = filter.scope !== null || filter.categoryIds.length > 0 || filter.accountIds.length > 0 || filter.range !== null;
     void app.version;
     void attempt;
+    const delay = filter.range && filter.range !== requestedRange ? rangeDelay : 0;
+    requestedRange = filter.range;
     let current = true;
-    Promise.all([api.yearSummary(y, filter), api.categoryMonths(`${y}-01`, `${y}-12`, filter)]).then(
-      ([s, c]) => {
-        if (!current) return;
-        summaries = s;
-        categoryMonths = c;
-        filtered = filterOn;
-        loadError = '';
-      },
-      (e) => {
-        if (current) loadError = errorText(e);
-      },
-    );
+
+    function load() {
+      Promise.all([api.yearSummary(y, filter), api.categoryMonths(`${y}-01`, `${y}-12`, filter)]).then(
+        ([s, c]) => {
+          if (!current) return;
+          summaries = s;
+          categoryMonths = c;
+          filtered = filterOn;
+          loadError = '';
+        },
+        (e) => {
+          if (current) loadError = errorText(e);
+        },
+      );
+    }
+
+    const timer = setTimeout(load, delay);
     return () => {
       current = false;
+      clearTimeout(timer);
     };
   });
 
@@ -120,16 +130,21 @@
     return { line, area: `${line} L ${lastX} 170 L 0 170 Z` };
   });
 
-  const expenseCategories = $derived.by(() => {
-    const map = new Map<number, { id: number; name: string; total: number; months: Map<string, number> }>();
-    for (const row of categoryMonths.filter((c) => c.kind === 'expense')) {
+  type CategoryTotals = { id: number; name: string; total: number; months: Map<string, number> };
+
+  function categoryTotals(kind: CategoryMonth['kind']): CategoryTotals[] {
+    const map = new Map<number, CategoryTotals>();
+    for (const row of categoryMonths.filter((c) => c.kind === kind)) {
       const entry = map.get(row.category_id) ?? { id: row.category_id, name: row.name, total: 0, months: new Map() };
       entry.total += row.total;
       entry.months.set(row.month, row.total);
       map.set(row.category_id, entry);
     }
     return [...map.values()].sort((a, b) => b.total - a.total);
-  });
+  }
+
+  const expenseCategories = $derived(categoryTotals('expense'));
+  const incomeCategories = $derived(categoryTotals('income'));
   const categoryMax = $derived(Math.max(1, ...expenseCategories.map((c) => c.total)));
   const heatMonths = $derived(summaries.slice(0, shownIndex + 1).map((s) => s.month));
 
@@ -139,6 +154,41 @@
     return t(assetId === 'any' ? 'dashboard.empty_properties' : 'dashboard.empty_property', { year });
   }
 </script>
+
+{#snippet heatMap(title: string, categories: CategoryTotals[], color: string)}
+  <section class="card">
+    <div class="section-head">
+      <h2>{title}</h2>
+      <span class="muted small">{t('dashboard.heatmap_hint')}</span>
+    </div>
+    <div class="heat-scroll">
+      <table class="heat" aria-label={title}>
+        <thead>
+          <tr>
+            <th></th>
+            {#each heatMonths as month (month)}<th scope="col">{monthShort(month)}</th>{/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#each categories as category (category.id)}
+            {@const values = heatMonths.map((m) => category.months.get(m) ?? 0)}
+            {@const max = Math.max(1, ...values)}
+            <tr>
+              <th scope="row">{category.name}</th>
+              {#each values as value, i (heatMonths[i])}
+                <td
+                  class="num"
+                  title={moneyShort(value, app.baseCurrency)}
+                  style:background="color-mix(in srgb, {color} {value ? Math.round(8 + (value / max) * 40) : 0}%, var(--surface))"
+                >{value ? Math.round(value / 100).toLocaleString(intlLocale()) : '–'}</td>
+              {/each}
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{/snippet}
 
 <div class="page">
   <FiltersPanel bind:this={filtersPanel} title="dashboard.filters_dialog" period={String(year)} bind:range={dateRange} note="filter.dashboard_note">
@@ -250,59 +300,32 @@
       {/if}
     </div>
 
-    <div class="row-2">
-      <section class="card">
-        <div class="section-head">
-          <h2>{t('dashboard.by_category', { year })}</h2>
-          <span class="muted small">{t('dashboard.share')}</span>
-        </div>
-        <div class="cats">
-          {#each expenseCategories as category (category.id)}
-            <div class="cat">
-              <span>{category.name}</span>
-              <div class="bar-track"><div class="bar-fill" style:width="{(category.total / categoryMax) * 100}%" style:background="var(--expense)"></div></div>
-              <span class="num strong">{moneyShort(category.total, app.baseCurrency)}</span>
-              <span class="num muted">{percent(totals.expenses ? category.total / totals.expenses : null)}</span>
-            </div>
-          {/each}
-        </div>
-      </section>
+    {#if expenseCategories.length > 0}
+      <div class="row-2">
+        <section class="card">
+          <div class="section-head">
+            <h2>{t('dashboard.by_category', { year })}</h2>
+            <span class="muted small">{t('dashboard.share')}</span>
+          </div>
+          <div class="cats">
+            {#each expenseCategories as category (category.id)}
+              <div class="cat">
+                <span>{category.name}</span>
+                <div class="bar-track"><div class="bar-fill" style:width="{(category.total / categoryMax) * 100}%" style:background="var(--expense)"></div></div>
+                <span class="num strong">{moneyShort(category.total, app.baseCurrency)}</span>
+                <span class="num muted">{percent(totals.expenses ? category.total / totals.expenses : null)}</span>
+              </div>
+            {/each}
+          </div>
+        </section>
 
-      <section class="card">
-        <div class="section-head">
-          <h2>{t('dashboard.heatmap')}</h2>
-          <span class="muted small">{t('dashboard.heatmap_hint')}</span>
-        </div>
-        <div class="heat-scroll">
-          <table class="heat">
-            <thead>
-              <tr>
-                <th></th>
-                {#each heatMonths as month (month)}<th>{monthShort(month)}</th>{/each}
-              </tr>
-            </thead>
-            <tbody>
-              {#each expenseCategories.slice(0, 10) as category (category.id)}
-                {@const values = heatMonths.map((m) => category.months.get(m) ?? 0)}
-                {@const max = Math.max(1, ...values)}
-                <tr>
-                  <th scope="row">{category.name}</th>
-                  {#each values as value, i (heatMonths[i])}
-                    {@const share = Math.round(8 + (value / max) * 80)}
-                    <td
-                      class="num"
-                      title={moneyShort(value, app.baseCurrency)}
-                      style:background="color-mix(in srgb, var(--expense) {value ? share : 0}%, var(--surface))"
-                      style:color={share > 50 ? 'var(--surface)' : 'var(--ink)'}
-                    >{value ? Math.round(value / 100).toLocaleString(intlLocale()) : '–'}</td>
-                  {/each}
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
+        {@render heatMap(t('dashboard.heatmap'), expenseCategories.slice(0, 10), 'var(--expense)')}
+      </div>
+    {/if}
+
+    {#if incomeCategories.length > 0}
+      {@render heatMap(t('dashboard.heatmap_income'), incomeCategories, 'var(--income)')}
+    {/if}
   {/if}
 </div>
 
@@ -399,7 +422,7 @@
 
   .row-2 {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
     gap: 16px;
   }
 
@@ -519,14 +542,24 @@
     text-align: left;
     color: var(--ink);
     font-size: 12px;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+  }
+
+  .heat tr > :first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: 160px;
+    min-width: 120px;
     padding-right: 8px;
+    background: var(--surface);
   }
 
   .heat td {
     height: 30px;
     min-width: 40px;
     border-radius: 6px;
+    color: var(--ink);
     text-align: center;
   }
 </style>
