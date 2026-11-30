@@ -1,6 +1,6 @@
 # Backlog and development plan
 
-- **Last change:** 2026-11-29
+- **Last change:** 2026-11-30
 - **Keys:** `BBB-NNN` = feature or task (Bad Boy Budget), `TST-NNN` = bug found in testing. Numbers are never reused.
 - **Sizes:** S = up to half a day, M = 1-2 days, L = 3+ days (rough, for ordering only).
 - **Statuses:** To do, In progress, In test (built, waiting for the owner's manual test), Done.
@@ -27,8 +27,8 @@
 | 1 | 0.0.1 | Foundation | Done |
 | 2 | 0.0.2 | Everyday use | Done |
 | 3 | 0.0.3 | Stabilisation and distribution | Done |
-| 4 | 0.1.0 | Assets and properties | In test |
-| 5 | 0.2.0 | Bills control | In test |
+| 4 | 0.1.0 | Assets and properties | In progress |
+| 5 | 0.2.0 | Bills control | In progress |
 | 6 | 0.3.0 | Vehicles | To do |
 | 7 | 0.4.0 | Loans, leasing and net worth | To do |
 | 8 | 0.5.0 | Goals and reporting | To do |
@@ -123,6 +123,11 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-092 | Links to category editing | S | Owner manual test 2026-11-29 (round 2). Quick add (and the recurring rule dialog) and the bill schedule dialog have a small link or icon next to the category field that opens the matching category editor (general categories in Settings > Finances; property categories in the property categories editor). Nothing typed so far is lost silently (either kept or the user is asked) | Done |
 | BBB-093 | Quick add field order: property before category, amount last | S | Owner manual test 2026-11-29 (round 2). In Quick add, the rule dialog and split lines the Property field comes before the category (a property changes the category list, not the other way round). The amount moves to the bottom of the form, after the other fields and before Repeat and the save buttons; in a split the total amount is at the bottom too. Initial focus and Tab order follow the new order; Enter and Ctrl+Enter keep working; the layout still fits 960x640 | Done |
 | BBB-094 | Property filter: empty means everything, "All properties" means property costs only | S | Owner manual test 2026-11-29 (round 2). The property filter in the month view and on the dashboard is empty by default (placeholder like "Nieruchomość: dowolna" / "Property: any") and then shows everything. The option "Wszystkie nieruchomości" / "All properties" shows only transactions (and split parts) assigned to any property, without food and other general items; a single property works as now. Dashboard figures follow the same rule (margin instead of savings rate, as for one property) | Done |
+| BBB-097 | Delete buttons stand out | S | Owner manual test 2026-11-30 (round 3). Every button that deletes (confirmation dialogs and the Delete button in the edit dialogs) is solid orange with white text and icon in both themes, with a contrast of at least 4.5:1 (the light orange of the dark theme is too light for white text). Icon-only row actions stay as they are | To do |
+| BBB-098 | Property filter inside the Filters panel | S | Owner manual test 2026-11-30 (round 3). On Transactions the property filter moves from its own select into the "Filtry" / "Filters" panel, with the same chips and clearing as the other filters ("Clear filters" now clears it too). "Wszystkie nieruchomości" / "All properties" becomes "Tylko nieruchomości" / "Properties only". The meaning of the states does not change (BBB-094). The Bills page keeps its own property select | To do |
+| BBB-099 | Filters on the dashboard | L | Owner manual test 2026-11-30 (round 3). and decision of the same day. The dashboard gets the same Filters panel as Transactions (property, expense, property and income categories, accounts, date range within the year) and all its figures, charts and heat maps follow the filters, with split lines counted by the matching part. With any filter on, the net worth card and chart disappear, and the margin replaces the savings rate, as with the property filter today. Categories, accounts and property are shared between the dashboard and Transactions; the date range is separate on each. Sums are calculated in Rust. The KPI bar stays unfiltered | To do |
+| BBB-100 | Income heat map on the dashboard | S | Owner manual test 2026-11-30 (round 3). A category x month heat map of income for all income categories, like the one for expenses; it follows the dashboard filters | To do |
+| BBB-101 | Refunds | L | Owner manual test 2026-11-30 (round 3). A saved expense opened for editing (never the form for a new one) has a large green "Zwrot" / "Refund" banner button above the description. It opens a separate dialog: refund all or part, to the same account or other accounts (one or more). The refunded part is a cancellation: it is not counted as an expense, and the refund is never income. Design note (ADR-0024) reviewed by the tester before coding; migration with a backup before it and an upgrade test; Rust tests for every place that sums expenses | To do |
 
 ## Phase 5: Bills control, v0.2.0
 
@@ -134,7 +139,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-042 | Bill price trends | S | Chart of a bill over time per property (e.g. gas in flat 2 vs flat 3) | Done |
 | BBB-087 | Bills board: tooltips instead of a legend | S | Owner manual test 2026-11-29. The legend under the bills board is removed; each status icon has its text as a tooltip and as an accessible name, so the status is still not shown by colour alone | Done |
 | BBB-090 | Bills: acknowledge problems to clear the badge | M | Owner manual test 2026-11-29 (round 2). and decision of the same day. When the bills board has problems the user has not acknowledged yet (missing bills and unusual amounts), a banner at the top of the Bills page lists them with a button "OK, widzę" / "OK, got it". The button acknowledges all of them: the sidebar badge and the banner drop them, the board keeps showing their statuses. The badge and the banner come back only for a new problem (another bill or another period, or a status that changed). Acknowledgements are stored in the profile | Done |
-| BBB-091 | Bills board: payment history per bill and property | M | Owner manual test 2026-11-29 (round 2). Clicking a bill row (bill x property) opens the list of all past payments of that bill (date, amount, assigned period, link to the transaction). Clicking a status cell opens the details of that one period as now; the whole cell is clickable, not only the icon | Done |
+| BBB-091 | Bills board: payment history per bill and property | M | Reopened 2026-11-30 (owner): the whole row must be clickable. A click anywhere outside a status cell or a link (first column, expected amount, months without a due date) opens the payment history; a status cell opens its period. Keyboard access stays on the existing buttons. Owner manual test 2026-11-29 (round 2). Clicking a bill row (bill x property) opens the list of all past payments of that bill (date, amount, assigned period, link to the transaction). Clicking a status cell opens the details of that one period as now; the whole cell is clickable, not only the icon | To do |
 | BBB-095 | Month view: filter by category, account and dates | M | Owner manual test 2026-11-29 (round 2). Besides the kind filter, the month view (later Transactions) can be filtered by expense categories, income categories, accounts and a date range chosen with a slider within the shown period; filters combine, show what is active and can be cleared at once | Done |
 | BBB-096 | Transactions view: month picker, whole year and search fallback | L | Owner manual test 2026-11-29 (round 2). and decision of the same day. (a) Clicking the month name opens a month picker: a 4x3 grid of months with a year switch at the top, months only. (b) Under the grid a "Cały rok" / "Whole year" button. (c) The whole-year view lists the year's transactions, the KPI bar shows the year (sums), the side panel shows summed budgets (hidden when the year has no budget) and account balances for the year; transactions can be added as usual. (d) The "This month / All months" switch is removed; when a search finds nothing in the shown month the view says so ("Brak takich transakcji w okresie ...") with a link that searches the whole year; when the year finds nothing too, a link searches all years (results list without KPI and budget, like today's All months). (e) The tab is renamed "Transakcje" / "Transactions". Other pages keep using a single month | Done |
 ## Phase 6: Vehicles, v0.3.0
@@ -224,7 +229,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | 0.1.0 | Done |
 | TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | 0.1.0 | Done |
 | TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | 0.1.0 | Done |
-| TST-032 | A toast moves above a confirmation dialog and never disappears | 0.0.3 | 0.1.0 | Done |
+| TST-032 | A toast moves above a confirmation dialog and never disappears | 0.0.3 | | To do |
 | TST-033 | Capital expense on the day of a valuation does not increase the value | 0.0.3 | 0.1.0 | Done |
 | TST-034 | Bill trend sums payments by transaction date, not by assigned period | 0.0.3 | 0.1.0 | Done |
 | TST-035 | Bill trend gives one property different colours in different bills | 0.0.3 | 0.1.0 | Done |
@@ -234,6 +239,9 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-039 | Delete confirmations are wordy and the object's name blends in | 0.0.3 | 0.1.0 | Done |
 | TST-040 | Value increase is not offered for own-use properties | 0.0.3 | 0.1.0 | Done |
 | TST-041 | Wide windows: pages and Help stop short of the window width | 0.0.3 | 0.1.0 | Done |
+| TST-042 | Quick add has to be scrolled on a small screen again | 0.0.3 | | To do |
+| TST-043 | Bill problems in the banner are cut off | 0.0.3 | | To do |
+| TST-044 | "Kategorie nieruchomości" is ambiguous | 0.0.3 | | To do |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -455,6 +463,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** With a toast visible in the bottom-right corner, open a confirmation dialog (e.g. delete a custom currency in Accounts, or add a property with a name that already exists).
 - **Expected:** Toasts stay in their corner (or under the dialog) and disappear as usual.
 - **Actual:** The toast jumps to the top right, above the dialog, and never disappears. Probably the same for every dialog opened while a toast is visible.
+- **Reopened 2026-11-30 (owner):** the toast still moves when a dialog opens, now to a place under the dialog. Reproduced by the tester at 1280x650: "Currency XAA added" is at y = 573; after the delete confirmation opens it jumps to y = 383, and disappears on time. Two visible toasts also push Quick add up and shrink its form to 357 px (TST-042). Expected: a toast never changes its place when a dialog opens or closes, never changes the size or position of a dialog, and never covers its buttons. Owner decision: ALL toasts disappear after 4 seconds, including errors, warnings, backup messages and those with Undo.
 
 ### TST-033 (P2, BBB-037)
 
@@ -518,6 +527,27 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** Maximise the window on a large (e.g. 24-inch) screen; open pages and Help.
 - **Expected:** Page content uses the width of the window (in line with the KPI bar), and the Help dialog (especially "Co nowego") is wider, sized in % of the window.
 - **Actual:** Content ends where the KPI values start in the top bar; Help is very narrow. Small windows look fine and must stay so (960x640).
+
+### TST-042 (P1, BBB-012, BBB-093, TST-009)
+
+- **Found by:** the owner, manual test 2026-11-30 (round 3).
+- **Steps:** Windows at 1920x1080 with 150% scaling (window content 1280x650), Properties module on; open Quick add.
+- **Expected:** Quick add and the edit dialog NEVER scroll, down to 960x640 (key requirement of the owner). Owner's choice: a wider dialog with two columns (left: description, property, category, value increase; right: account, date, repeat, amount). This holds with the value increase, Repeat with all its fields and hints, a transfer between currencies, an error message and a visible toast. In a split with many lines only the list of lines may scroll; all other fields and the buttons stay in place.
+- **Actual:** Measured by the tester (content / visible height of the form, no toast): at 1280x650 a plain expense 523/484, with Repeat 571/484, a 3-line split 533/484; at 960x640 523/474, 571/474, 533/474. Two visible toasts shrink the form to 357 px at 1280x650, because the docked toasts take height from the dialog (TST-032). TX-23 checks 1360x880 only and TX-24 accepts scrolling at 960x640, so the E2E suite did not catch it.
+
+### TST-043 (P3, BBB-090)
+
+- **Found by:** the owner, manual test 2026-11-30 (round 3).
+- **Steps:** Bills page with several problems in the banner.
+- **Expected:** One problem per line, one under another, with the full text (wrapping if needed, no ellipsis).
+- **Actual:** Problems are placed side by side and long names are cut off.
+
+### TST-044 (P3, BBB-086)
+
+- **Found by:** the owner, manual test 2026-11-30 (round 3).
+- **Steps:** Settings > Finance.
+- **Expected:** "Kategorie wydatków dla nieruchomości" / "Expense categories for properties", the same name everywhere the list is named.
+- **Actual:** "Kategorie nieruchomości" can be read as categories of properties.
 
 ## Open questions for the owner
 

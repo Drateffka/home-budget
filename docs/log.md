@@ -1083,3 +1083,11 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Batch D: BBB-096 (0081aaf), BBB-095 (9c3d7f4), tests fdad83f, ADR-0023 Accepted (9039b75); debug exe of 23:04 (newer than the changed sources, unchanged during the run). `npm run check` 0/0, `cargo test` 219/219; `year_budget_rows` checked: plans summed per category, actuals for the whole year.
 - E2E: transactions-periods 3/3, search 1/1, transactions 11/11, layout 8/8, smoke 3/3, property-categories 4/4, data 4/4 (the developer's full slim suite: 97/97 in 22 specs).
 - BBB-095, BBB-096 -> Done. All remarks of the owner's second manual test are built; phases 4 and 5 -> In test, waiting for the owner's check. No open questions for the owner.
+
+## 2026-11-30 (tester: owner's third manual test)
+
+- New: TST-042..044 and BBB-097..101. Reopened: TST-032 and BBB-091. Everything goes into this release: the owner wants to be fully satisfied with the current functions first; the next release should only add modules.
+- Tester's mistake: TST-032 was accepted without checking the position of the toast, and the E2E checks of Quick add did not cover the owner's window size (1280x650). Retests of layout fixes are now measured at 1280x650 and 960x640, also with a toast visible.
+- Owner decisions: Quick add gets two columns and never scrolls (only a long list of split lines may); categories, accounts and property are shared between the dashboard and Transactions, the date range is separate; ALL toasts disappear after 4 seconds (errors, warnings, backup messages and Undo included), which replaces the rule that errors stay until closed.
+- Refund rule from the owner: a refund cancels the expense in the refunded part; it is not income.
+- Work order: E (TST-032, 042, 043, 044, BBB-091, 097), F (BBB-098, 099, 100), G (BBB-101, ADR-0024 reviewed before coding); E2E once per batch, the full slim suite after G. No release or version bump without the owner's approval.
