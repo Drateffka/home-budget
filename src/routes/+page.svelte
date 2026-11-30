@@ -405,6 +405,18 @@
     font-weight: 700;
   }
 
+  @media (max-width: 1279px) {
+    .kpis:not(.filtered) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 1099px) {
+    .kpis.filtered .big {
+      font-size: 20px;
+    }
+  }
+
   .small {
     font-size: 12px;
   }
