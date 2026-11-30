@@ -6,7 +6,6 @@
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from '$lib/components/Icon.svelte';
-  import Toasts from '$lib/components/Toasts.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
 
@@ -353,7 +352,6 @@
         <button class="btn primary" type="submit">{t('common.save')}</button>
       </div>
     </form>
-    <Toasts docked />
   </div>
 {/if}
 

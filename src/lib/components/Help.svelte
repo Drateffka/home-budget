@@ -4,7 +4,6 @@
   import { getLocale, t } from '$lib/i18n/index.svelte';
   import { releaseNotes } from '$lib/releaseNotes';
   import Icon from './Icon.svelte';
-  import Toasts from './Toasts.svelte';
   import TourImage from './TourImage.svelte';
   import { version } from '../../../package.json';
 
@@ -133,7 +132,6 @@
       </div>
     {/if}
   </div>
-  <Toasts docked />
 </div>
 
 <style>

@@ -229,7 +229,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | 0.1.0 | Done |
 | TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | 0.1.0 | Done |
 | TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | 0.1.0 | Done |
-| TST-032 | A toast moves above a confirmation dialog and never disappears | 0.0.3 | | To do |
+| TST-032 | A toast moves above a confirmation dialog and never disappears | 0.0.3 | | In test |
 | TST-033 | Capital expense on the day of a valuation does not increase the value | 0.0.3 | 0.1.0 | Done |
 | TST-034 | Bill trend sums payments by transaction date, not by assigned period | 0.0.3 | 0.1.0 | Done |
 | TST-035 | Bill trend gives one property different colours in different bills | 0.0.3 | 0.1.0 | Done |

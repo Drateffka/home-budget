@@ -8,7 +8,6 @@
   import { ask } from '$lib/confirm.svelte';
   import { amountMask } from '$lib/mask';
   import Icon from './Icon.svelte';
-  import Toasts from './Toasts.svelte';
 
   const editing = app.quickAdd.editing;
   const rule = app.quickAdd.rule;
@@ -581,7 +580,6 @@
       </div>
     </div>
   </div>
-  <Toasts docked />
 </div>
 
 <style>

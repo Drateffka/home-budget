@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import { t } from '$lib/i18n/index.svelte';
   import { answerConfirm, confirmDialog, emphasiseNames } from '$lib/confirm.svelte';
-  import Toasts from './Toasts.svelte';
 
   const request = confirmDialog.request!;
   const title = emphasiseNames(request.title, request.names);
@@ -43,7 +42,6 @@
       <button class="btn" class:danger={request.danger} class:primary={!request.danger} type="button" bind:this={confirmButton} onclick={() => answerConfirm(true)}>{request.confirmLabel}</button>
     </div>
   </div>
-  <Toasts docked />
 </div>
 
 <style>

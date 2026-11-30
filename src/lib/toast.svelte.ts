@@ -5,33 +5,18 @@ export type ToastAction = { label: string; run: () => unknown };
 export type Toast = { id: number; kind: ToastKind; text: string; action: ToastAction | null };
 
 const visibleLimit = 3;
-const successDuration = 4000;
+const duration = 4000;
 
 let nextId = 1;
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
 export const toasts = $state<Toast[]>([]);
 
-export const toastDock = $state({ stack: [] as number[] });
-
-let nextDockId = 1;
-
-export function dockToasts() {
-  const id = nextDockId++;
-  toastDock.stack.push(id);
-  return id;
-}
-
-export function undockToasts(id: number) {
-  const index = toastDock.stack.indexOf(id);
-  if (index >= 0) toastDock.stack.splice(index, 1);
-}
-
-function show(kind: ToastKind, text: string, options: { action?: ToastAction; duration?: number } = {}) {
+function show(kind: ToastKind, text: string, options: { action?: ToastAction } = {}) {
   const id = nextId++;
   toasts.unshift({ id, kind, text, action: options.action ?? null });
   while (toasts.length > visibleLimit) dismissToast(toasts[toasts.length - 1].id);
-  if (kind !== 'error' && kind !== 'warning') timers.set(id, setTimeout(() => dismissToast(id), options.duration ?? successDuration));
+  timers.set(id, setTimeout(() => dismissToast(id), duration));
   return id;
 }
 
@@ -47,8 +32,8 @@ export function clearToasts() {
 }
 
 export const toast = {
-  success: (text: string, options?: { action?: ToastAction; duration?: number }) => show('success', text, options),
-  info: (text: string, options?: { action?: ToastAction; duration?: number }) => show('info', text, options),
+  success: (text: string, options?: { action?: ToastAction }) => show('success', text, options),
+  info: (text: string, options?: { action?: ToastAction }) => show('info', text, options),
   warning: (text: string) => show('warning', text),
   error: (text: string, options?: { action?: ToastAction }) => show('error', text, options),
 };

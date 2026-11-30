@@ -48,10 +48,8 @@ export function refresh() {
   app.version += 1;
 }
 
-const undoDuration = 8000;
-
 export function toastDeleted(text: string, token: number) {
-  toast.success(text, { duration: undoDuration, action: undoAction(token) });
+  toast.success(text, { action: undoAction(token) });
 }
 
 function undoAction(token: number) {

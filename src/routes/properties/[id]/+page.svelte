@@ -8,7 +8,6 @@
   import { amountMask } from '$lib/mask';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import Toasts from '$lib/components/Toasts.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
 
@@ -724,7 +723,6 @@
         </div>
       </form>
     </div>
-    <Toasts docked />
   </div>
 {/if}
 
@@ -759,7 +757,6 @@
         </div>
       </form>
     </div>
-    <Toasts docked />
   </div>
 {/if}
 

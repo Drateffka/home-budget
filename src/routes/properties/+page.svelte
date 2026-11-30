@@ -8,7 +8,6 @@
   import Icon from '$lib/components/Icon.svelte';
   import CategoryEditor from '$lib/components/CategoryEditor.svelte';
   import PropertyTypes from '$lib/components/PropertyTypes.svelte';
-  import Toasts from '$lib/components/Toasts.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
 
@@ -499,7 +498,6 @@
         <button class="btn" type="button" onclick={closeTypes}>{t('common.close')}</button>
       </div>
     </div>
-    <Toasts docked />
   </div>
 {/if}
 
@@ -511,7 +509,6 @@
         <button class="btn" type="button" onclick={closeCostCategories}>{t('common.close')}</button>
       </div>
     </div>
-    <Toasts docked />
   </div>
 {/if}
 
@@ -551,7 +548,6 @@
         </div>
       </form>
     </div>
-    <Toasts docked />
   </div>
 {/if}
 
@@ -627,7 +623,6 @@
         </div>
       </div>
     </div>
-    <Toasts docked />
   </div>
 {/if}
 

@@ -493,7 +493,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-087: Na tablicy rachunków zamiast legendy są podpowiedzi przy komórkach.
   - TST-037: Poprawka: kolumna stanu rachunków na stronie nieruchomości nazywa się po prostu „Stan”.
   - TST-038: Poprawka: przyciski „Dodaj” i „Anuluj” przy własnej walucie mają równą szerokość.
-  - TST-032: Poprawka: powiadomienia przy otwartym oknie pokazują się pod oknem zamiast przeskakiwać nad nie.
+  - TST-032: Poprawka: powiadomienia są zawsze w lewym dolnym rogu, nie ruszają się przy otwieraniu i zamykaniu okien, niczego nie przesuwają i wszystkie znikają po 4 sekundach (także błędy i te z „Cofnij”).
   - TST-039: Poprawka: potwierdzenia to krótkie pytania (np. „Czy na pewno chcesz usunąć transakcję?”) bez zdania o cofaniu, a nazwa konta, kategorii czy reguły jest pogrubiona.
   - TST-041: Poprawka: na dużych ekranach strony zajmują całą szerokość okna, a Pomoc (także „Co nowego”) jest szersza.
   - BBB-093: Szybkie dodawanie: nieruchomość jest nad kategorią, a kwota na dole formularza, przed powtarzaniem i przyciskami; kursor startuje w opisie.
@@ -549,7 +549,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-087: The bills board shows tooltips on cells instead of a legend.
   - TST-037: Fix: the bills status column on a property page is now just "Status".
   - TST-038: Fix: the "Add" and "Cancel" buttons of the custom currency form have equal widths.
-  - TST-032: Fix: with a dialog open, notifications show under the dialog instead of jumping above it.
+  - TST-032: Fix: notifications always stay in the bottom-left corner, do not move when a dialog opens or closes, push nothing aside, and all disappear after 4 seconds (errors and those with Undo too).
   - TST-039: Fix: confirmations are short questions (e.g. "Delete this transaction?") without the undo sentence, and the name of the account, category or rule is in bold.
   - TST-041: Fix: on large screens pages use the full window width, and Help (including "What's new") is wider.
   - BBB-093: Quick add: the property comes before the category and the amount is at the bottom, before Repeat and the buttons; the cursor starts in the description.
