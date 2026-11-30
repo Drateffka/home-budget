@@ -127,8 +127,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-098 | Property filter inside the Filters panel | S | Owner manual test 2026-11-30 (round 3). On Transactions the property filter moves from its own select into the "Filtry" / "Filters" panel, with the same chips and clearing as the other filters ("Clear filters" now clears it too). "Wszystkie nieruchomości" / "All properties" becomes "Tylko nieruchomości" / "Properties only". The meaning of the states does not change (BBB-094). The Bills page keeps its own property select | Done |
 | BBB-099 | Filters on the dashboard | L | Owner manual test 2026-11-30 (round 3). and decision of the same day. The dashboard gets the same Filters panel as Transactions (property, expense, property and income categories, accounts, date range within the year) and all its figures, charts and heat maps follow the filters, with split lines counted by the matching part. With any filter on, the net worth card and chart disappear, and the margin replaces the savings rate, as with the property filter today. Categories, accounts and property are shared between the dashboard and Transactions; the date range is separate on each. Sums are calculated in Rust. The KPI bar stays unfiltered | Done |
 | BBB-100 | Income heat map on the dashboard | S | Owner manual test 2026-11-30 (round 3). A category x month heat map of income for all income categories, like the one for expenses; it follows the dashboard filters | Done |
-| BBB-101 | Refunds | L | Owner manual test 2026-11-30 (round 3). A saved expense opened for editing (never the form for a new one) has a large green "Zwrot" / "Refund" banner button above the description. It opens a separate dialog: refund all or part, to the same account or other accounts (one or more). The refunded part is a cancellation: it is not counted as an expense, and the refund is never income. Design note (ADR-0024) reviewed by the tester before coding; migration with a backup before it and an upgrade test; Rust tests for every place that sums expenses | To do |
-
+| BBB-101 | Refunds | L | Owner manual test 2026-11-30 (round 3). A saved expense opened for editing (never the form for a new one) has a large green "Zwrot" / "Refund" banner button above the description. It opens a separate dialog: refund all or part, to the same account or other accounts (one or more). The refunded part is a cancellation: it is not counted as an expense, and the refund is never income. Design note (ADR-0024) reviewed by the tester before coding; migration with a backup before it and an upgrade test; Rust tests for every place that sums expenses | In progress |
 ## Phase 5: Bills control, v0.2.0
 
 | Key | Title | Size | Done when | Status |
@@ -242,7 +241,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-042 | Quick add has to be scrolled on a small screen again | 0.0.3 | 0.1.0 | Done |
 | TST-043 | Bill problems in the banner are cut off | 0.0.3 | 0.1.0 | Done |
 | TST-044 | "Kategorie nieruchomości" is ambiguous | 0.0.3 | 0.1.0 | Done |
-| TST-045 | Large amounts do not fit in the dashboard cards in a narrow window | 0.0.3 | | To do |
+| TST-045 | Large amounts do not fit in the dashboard cards in a narrow window | 0.0.3 | | In progress |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.

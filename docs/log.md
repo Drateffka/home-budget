@@ -1153,3 +1153,9 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - New TST-045 (P3, older than batch F): large amounts do not fit in the dashboard cards at 960 px. It goes into batch G.
 - Accepted as is: day totals and the "≈" amounts in rows still round once per transaction, so they can differ from "Widoczne" by a few hundredths.
 - For the owner to judge, not a ticket: at 1280 px the spending map shows about seven months and the rest needs sideways scrolling inside its card. The 40 px minimum cell width is older than batch F. The income map uses the full width and fits. There can also be empty space under the spending map.
+
+## 2026-11-30 (developer: ADR-0024 proposed, BBB-101)
+
+- ADR-0024 (Proposed): refunds in three new tables (migration 0010); `line_values` becomes net and `account_movements` gets the refund money; line ids stay the same when a transaction is edited. It lists every place that sums expenses and marks each rule as the owner's, the tester's default or the developer's proposal. No refund code before the tester's review.
+- Proposed change to one default: a refund lowers the property value only while the outlay itself is still added (a newer valuation replaces it).
+- Found on the way: the currency of an account with transactions can be changed. Not part of BBB-101; the tester decides about a ticket.
