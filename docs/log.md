@@ -1176,3 +1176,9 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 
 - ADR-0024 is updated with the tester's review: no value instead of 0 without a base, the date of the value, a simpler check before Undo (the purchase's `created_at` and `updated_at`, and the currencies of the accounts), a way from the purchase to its refunds, and what happens after saving. The account currency rule is now TST-046.
 - `updated_at` gets milliseconds when a transaction is edited, because with seconds two edits in the same second look the same.
+
+## 2026-11-30 (developer: refunds backend, BBB-101)
+
+- The refunds backend is built as described in ADR-0024. The view `line_values` joins refunds grouped by line, because looking them up line by line made the dashboard queries 1.8 to 2.5 times slower. Now they are at most 1.13 times slower than before refunds.
+- Tester's decisions: the two cases of reused ids in Undo stay as known limits (ADR-0024, section 8). If an edit removed a refunded line after its refund was deleted, Undo gives `refund_undo_conflict`. Two migration backups in the same second get the same name; the second upgrade attempt stops before anything changes, and a later retry works. No ticket.
+- Existing limits on 36 000 invented transactions, not part of this round and without a ticket: the unfiltered dashboard takes about 5 s (net worth is calculated 24 times; a rough time from separate runs), and `budget` takes about 0.55 s.
