@@ -496,7 +496,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-032: Poprawka: powiadomienia są zawsze w lewym dolnym rogu, nie ruszają się przy otwieraniu i zamykaniu okien, niczego nie przesuwają i wszystkie znikają po 4 sekundach (także błędy i te z „Cofnij”).
   - TST-039: Poprawka: potwierdzenia to krótkie pytania (np. „Czy na pewno chcesz usunąć transakcję?”) bez zdania o cofaniu, a nazwa konta, kategorii czy reguły jest pogrubiona.
   - TST-041: Poprawka: na dużych ekranach strony zajmują całą szerokość okna, a Pomoc (także „Co nowego”) jest szersza.
-  - BBB-093: Szybkie dodawanie: nieruchomość jest nad kategorią, a kwota na dole formularza, przed powtarzaniem i przyciskami; kursor startuje w opisie.
+  - BBB-093: Szybkie dodawanie ma dwie kolumny i nigdy nie trzeba go przewijać: po lewej opis, nieruchomość i kategoria, po prawej konto, data, powtarzanie i kwota; kursor startuje w opisie.
   - BBB-092: Przy wyborze kategorii w szybkim dodawaniu, regule cyklicznej i oknie rachunku jest link „Edytuj kategorie”; gdy coś już wpisano, aplikacja najpierw pyta.
   - TST-033: Poprawka: nakład zwiększający wartość z tą samą datą co wycena (albo zakup) dolicza się do wartości tego dnia.
   - TST-040: Poprawka: „Zwiększa wartość nieruchomości” można zaznaczyć także przy nieruchomości do własnego użytku.
@@ -511,6 +511,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-043: Poprawka: problemy z rachunkami na stronie Rachunki są jeden pod drugim, z pełną nazwą.
   - BBB-097: Przyciski usuwania są pomarańczowe z białym napisem, w jasnym i ciemnym motywie.
   - TST-044: Poprawka: lista kategorii dla nieruchomości nazywa się wszędzie „Kategorie wydatków dla nieruchomości”.
+  - TST-042: Poprawka: okno dodawania i edycji transakcji mieści się bez przewijania także na małym ekranie; przewija się tylko długa lista pozycji podziału, a błędy widać u góry okna.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -555,7 +556,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-032: Fix: notifications always stay in the bottom-left corner, do not move when a dialog opens or closes, push nothing aside, and all disappear after 4 seconds (errors and those with Undo too).
   - TST-039: Fix: confirmations are short questions (e.g. "Delete this transaction?") without the undo sentence, and the name of the account, category or rule is in bold.
   - TST-041: Fix: on large screens pages use the full window width, and Help (including "What's new") is wider.
-  - BBB-093: Quick add: the property comes before the category and the amount is at the bottom, before Repeat and the buttons; the cursor starts in the description.
+  - BBB-093: Quick add has two columns and never needs scrolling: description, property and category on the left, account, date, Repeat and amount on the right; the cursor starts in the description.
   - BBB-092: Quick add, the recurring rule and the bill dialog have an "Edit categories" link next to the category; if something was already entered, the app asks first.
   - TST-033: Fix: a value-increasing outlay dated on the day of a valuation (or the purchase) is added to that day's value.
   - TST-040: Fix: "Increases property value" can be ticked for own-use properties too.
@@ -570,6 +571,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-043: Fix: bill problems on the Bills page are listed one under another with their full text.
   - BBB-097: Delete buttons are solid orange with white text in the light and dark themes.
   - TST-044: Fix: the category list for properties is called "Expense categories for properties" everywhere.
+  - TST-042: Fix: the dialog for adding and editing a transaction fits a small screen without scrolling; only a long list of split lines scrolls, and errors show at the top of the dialog.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -1097,3 +1099,10 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Owner decisions: Quick add gets two columns and never scrolls (only a long list of split lines may); categories, accounts and property are shared between the dashboard and Transactions, the date range is separate; ALL toasts disappear after 4 seconds (errors, warnings, backup messages and Undo included), which replaces the rule that errors stay until closed.
 - Refund rule from the owner: a refund cancels the expense in the refunded part; it is not income.
 - Work order: E (TST-032, 042, 043, 044, BBB-091, 097), F (BBB-098, 099, 100), G (BBB-101, ADR-0024 reviewed before coding); E2E once per batch, the full slim suite after G. No release or version bump without the owner's approval.
+
+## 2026-11-30 (developer: batch E decisions)
+
+- TST-032: one toast stack, fixed in the bottom-left corner and independent of dialogs (the docked stacks are removed). Dialog footer buttons are on the right, so the bottom-left corner is the only place free of them at both 1280x650 and 960x640. On a page without a dialog a toast can cover Settings and Help in the sidebar for up to 4 seconds; its close button removes it earlier.
+- TST-042: errors of Quick add moved from the form to its header, where they take no height. The hint about paid bills names at most three bills, then "(+N)", with all of them in its tooltip.
+- BBB-097: the solid orange style applies to every danger button, so also to confirmations that replace data (overwrite a plan, restore a backup, merge, undo a sale), and to Delete on the account cards.
+- TST-044: the button "Kategorie kosztów" / "Cost categories" on the Properties page gets the same new name as the list.

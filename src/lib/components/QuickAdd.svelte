@@ -35,6 +35,7 @@
   let amountField: HTMLInputElement | undefined = $state();
   let descriptionField: HTMLInputElement | undefined = $state();
   let dialog: HTMLDivElement | undefined = $state();
+  let splitList: HTMLDivElement | undefined = $state();
   let suggestionsStyle = $state('');
   let splitLines = $state<{ categoryId: number | null; assetId: number | null; increasesValue: boolean; amountText: string }[]>(
     source && source.lines.length > 1
@@ -81,6 +82,12 @@
     amountField?.focus();
   }
 
+  async function addLine() {
+    splitLines.push({ categoryId: null, assetId: null, increasesValue: false, amountText: remaining > 0 ? amountInput(remaining) : '' });
+    await tick();
+    splitList?.scrollTo(0, splitList.scrollHeight);
+  }
+
   async function removeLine(index: number) {
     splitLines.splice(index, 1);
     if (splitLines.length === 1) return stopSplit();
@@ -117,11 +124,16 @@
     }
   });
 
+  const listedBillsLimit = 3;
   const paidBills = $derived.by(() => {
     if (!propertiesOn || kind !== 'expense' || repeat === 'none') return [];
     const lines = splitting ? splitLines : [{ categoryId, assetId }];
     return schedules.filter((s) => s.active_to === null && lines.some((l) => l.categoryId === s.category_id && l.assetId === s.asset_id));
   });
+
+  const paidBillsText = $derived(
+    billNames(paidBills.slice(0, listedBillsLimit)) + (paidBills.length > listedBillsLimit ? ` (+${paidBills.length - listedBillsLimit})` : ''),
+  );
 
   function scopeFor(lineAssetId: number | null) {
     return kind === 'expense' && lineAssetId !== null ? 'property' : 'general';
@@ -384,187 +396,192 @@
   <div class="dialog" bind:this={dialog} role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
     <div class="head">
       <h2>{title}</h2>
+      {#if error}<p class="error save-error" role="alert">{error}</p>{/if}
       <button class="btn icon ghost" type="button" aria-label={t('common.close')} title="Esc" onclick={closeQuickAdd}><Icon name="close" size={18} stroke={2} /></button>
     </div>
 
     <div class="body" onscroll={placeSuggestions}>
-      {#if loaded && usable.length === 0}
-        <p class="error">{t('tx.no_accounts')}</p>
-      {/if}
-
       <div class="segmented" role="tablist" aria-label={t('tx.kind')}>
         {#each ['expense', 'income', 'transfer'] as const as option (option)}
           <button type="button" role="tab" aria-selected={kind === option} disabled={!!rule && option !== kind} onclick={() => setKind(option)}>{t(`kind.${option}`)}</button>
         {/each}
       </div>
 
-      <label class="field">
-        {t('tx.description')}
-        <input class="input" bind:this={descriptionField} bind:value={description} oninput={onDescription} autocomplete="off" />
-      </label>
-      {#if suggestions.length > 0}
-        <div class="suggestions" style={suggestionsStyle}>
-          {#each suggestions as s (s.description)}
-            <button type="button" onclick={() => applySuggestion(s)}>{s.description}</button>
-          {/each}
-        </div>
-      {/if}
+      <div class="columns" class:splitting>
+        <div class="column">
+          <label class="field">
+            {t('tx.description')}
+            <input class="input" bind:this={descriptionField} bind:value={description} oninput={onDescription} autocomplete="off" />
+          </label>
+          {#if suggestions.length > 0}
+            <div class="suggestions" style={suggestionsStyle}>
+              {#each suggestions as s (s.description)}
+                <button type="button" onclick={() => applySuggestion(s)}>{s.description}</button>
+              {/each}
+            </div>
+          {/if}
 
-      {#if kind !== 'transfer' && splitting}
-        <div class="field">
-          <div class="field-head">
-            {t('tx.category')}
-            <span class="head-links">
-              <button class="link" type="button" onclick={editCategories}>{t('tx.edit_categories')}</button>
-              <button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>
-            </span>
-          </div>
-          {#each splitLines as line, i (i)}
-            <div class="split-row" class:with-asset={showAssets}>
-              {#if showAssets}
-                <select class="input" aria-label={t('tx.line_asset', { n: i + 1 })} bind:value={line.assetId} onchange={() => onLineAssetChange(i)}>
+          {#if kind !== 'transfer' && splitting}
+            <div class="field split">
+              <div class="field-head">
+                {t('tx.category')}
+                <span class="head-links">
+                  <button class="link" type="button" onclick={editCategories}>{t('tx.edit_categories')}</button>
+                  <button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>
+                </span>
+              </div>
+              <div class="split-lines" bind:this={splitList}>
+                {#each splitLines as line, i (i)}
+                  <div class="split-row" class:with-asset={showAssets}>
+                    {#if showAssets}
+                      <select class="input" aria-label={t('tx.line_asset', { n: i + 1 })} bind:value={line.assetId} onchange={() => onLineAssetChange(i)}>
+                        <option value={null}>{t('tx.asset_none')}</option>
+                        {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
+                      </select>
+                    {/if}
+                    <select class="input line-category" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
+                      <option value={null}>–</option>
+                      {#each categoriesFor(line.assetId) as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
+                    </select>
+                    <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask inputmode="decimal" autocomplete="off" />
+                    <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} onclick={() => removeLine(i)}><Icon name="close" size={16} /></button>
+                    {#if showAssets && canIncreaseValue(line.categoryId, line.assetId)}
+                      <label class="check line-check">
+                        <input type="checkbox" aria-label={t('tx.line_increases_value', { n: i + 1 })} bind:checked={line.increasesValue} />
+                        <span aria-hidden="true">{t('tx.increases_value')}</span>
+                      </label>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+              <div class="field-head">
+                <span class="num" class:expense={remaining !== 0}>{t('tx.remaining', { amount: amountInput(remaining) })}</span>
+                <button class="link" type="button" onclick={addLine}>+ {t('tx.add_line')}</button>
+              </div>
+            </div>
+          {:else if kind !== 'transfer'}
+            {#if showAssets}
+              <label class="field">
+                {t('tx.asset')}
+                <select class="input" bind:value={assetId} onchange={onAssetChange}>
                   <option value={null}>{t('tx.asset_none')}</option>
                   {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
                 </select>
-              {/if}
-              <select class="input line-category" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
-                <option value={null}>–</option>
-                {#each categoriesFor(line.assetId) as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
-              </select>
-              <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask inputmode="decimal" autocomplete="off" />
-              <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} onclick={() => removeLine(i)}><Icon name="close" size={16} /></button>
-              {#if showAssets && canIncreaseValue(line.categoryId, line.assetId)}
-                <label class="check line-check">
-                  <input type="checkbox" aria-label={t('tx.line_increases_value', { n: i + 1 })} bind:checked={line.increasesValue} />
-                  <span aria-hidden="true">{t('tx.increases_value')}</span>
-                </label>
-              {/if}
-            </div>
-          {/each}
-          <div class="field-head">
-            <button class="link" type="button" onclick={() => splitLines.push({ categoryId: null, assetId: null, increasesValue: false, amountText: remaining > 0 ? amountInput(remaining) : '' })}>+ {t('tx.add_line')}</button>
-            <span class="num" class:expense={remaining !== 0}>{t('tx.remaining', { amount: amountInput(remaining) })}</span>
-          </div>
-        </div>
-      {:else if kind !== 'transfer'}
-        {#if showAssets}
-          <label class="field">
-            {t('tx.asset')}
-            <select class="input" bind:value={assetId} onchange={onAssetChange}>
-              <option value={null}>{t('tx.asset_none')}</option>
-              {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
-            </select>
-          </label>
-        {/if}
-        <div class="field">
-          <div class="field-head">
-            {t('tx.recent_categories')}
-            <span class="head-links">
-              <button class="link" type="button" onclick={editCategories}>{t('tx.edit_categories')}</button>
-              <button class="link" type="button" onclick={startSplit}>{t('tx.split_link')}</button>
-            </span>
-          </div>
-          <div class="chips">
-            {#each frequent as category (category.id)}
-              <button class="chip" type="button" aria-pressed={categoryId === category.id} onclick={() => (categoryId = category.id)}>{category.name}</button>
-            {/each}
-            {#if others.length > 0}
-              <select
-                class="input more"
-                class:chosen={others.some((c) => c.id === categoryId)}
-                aria-label={t('tx.more_categories')}
-                value={others.some((c) => c.id === categoryId) ? categoryId : ''}
-                onchange={(e) => (categoryId = Number(e.currentTarget.value) || null)}
-              >
-                <option value="">{t('tx.more_categories')}</option>
-                {#each others as category (category.id)}
-                  <option value={category.id}>{category.name}</option>
-                {/each}
-              </select>
+              </label>
             {/if}
-          </div>
-        </div>
-        {#if showAssets && canIncreaseValue(categoryId, assetId)}
-          <label class="check">
-            <input type="checkbox" aria-describedby="increases-value-hint" bind:checked={increasesValue} />
-            <span>{t('tx.increases_value')} <small class="hint" id="increases-value-hint" aria-hidden="true">{t('tx.increases_value_hint')}</small></span>
-          </label>
-        {/if}
-      {/if}
-
-      <div class="row">
-        <label class="field">
-          {kind === 'income' ? t('tx.to_account') : t('tx.from_account')}
-          <select class="input" bind:value={accountId} onchange={() => (accountTouched = true)}>
-            {#each usable as account (account.id)}
-              <option value={account.id}>{account.name} · {account.currency}</option>
-            {/each}
-          </select>
-        </label>
-        {#if kind === 'transfer'}
-          <label class="field">
-            {t('tx.to_account')}
-            <select class="input" bind:value={toAccountId}>
-              <option value={null}>–</option>
-              {#each usable.filter((a) => a.id !== accountId) as account (account.id)}
-                <option value={account.id}>{account.name} · {account.currency}</option>
-              {/each}
-            </select>
-          </label>
-        {/if}
-        <label class="field">
-          {rule ? t('recurring.start_date') : t('tx.date')}
-          <input class="input" type="date" bind:value={date} />
-        </label>
-      </div>
-
-      <label class="amount" class:income={kind === 'income'} class:expense={kind === 'expense'}>
-        <span class="sr">{t('tx.amount')}</span>
-        <input bind:this={amountField} bind:value={amountText} use:amountMask inputmode="decimal" placeholder="0,00" autocomplete="off" />
-        <span class="currency">{fromAccount?.currency ?? app.baseCurrency}</span>
-      </label>
-
-      {#if needsAmountTo || !editing?.recurring_id}
-        <div class="row">
-          {#if needsAmountTo}
-            <label class="field">
-              {t('tx.amount_to', { currency: toAccount?.currency ?? '' })}
-              <input class="input" bind:value={amountToText} use:amountMask inputmode="decimal" autocomplete="off" />
-              {#if impliedRate}<span class="hint num">{t('tx.implied_rate', { rate: impliedRate })}</span>{/if}
-            </label>
-          {/if}
-          {#if !editing?.recurring_id}
-            <label class="field">
-              {t('tx.repeat')}
-              <select class="input" bind:value={repeat}>
-                {#each repeatOptions as option (option)}<option value={option}>{t(`repeat.${option}`)}</option>{/each}
-              </select>
-            </label>
-            {#if repeat !== 'none'}
-              <label class="field">
-                {t('tx.repeat_until')}
-                <input class="input" type="date" min={date} bind:value={repeatUntil} />
+            <div class="field">
+              <div class="field-head">
+                {t('tx.recent_categories')}
+                <span class="head-links">
+                  <button class="link" type="button" onclick={editCategories}>{t('tx.edit_categories')}</button>
+                  <button class="link" type="button" onclick={startSplit}>{t('tx.split_link')}</button>
+                </span>
+              </div>
+              <div class="chips">
+                {#each frequent as category (category.id)}
+                  <button class="chip" type="button" aria-pressed={categoryId === category.id} onclick={() => (categoryId = category.id)}>{category.name}</button>
+                {/each}
+                {#if others.length > 0}
+                  <select
+                    class="input more"
+                    class:chosen={others.some((c) => c.id === categoryId)}
+                    aria-label={t('tx.more_categories')}
+                    value={others.some((c) => c.id === categoryId) ? categoryId : ''}
+                    onchange={(e) => (categoryId = Number(e.currentTarget.value) || null)}
+                  >
+                    <option value="">{t('tx.more_categories')}</option>
+                    {#each others as category (category.id)}
+                      <option value={category.id}>{category.name}</option>
+                    {/each}
+                  </select>
+                {/if}
+              </div>
+            </div>
+            {#if showAssets && canIncreaseValue(categoryId, assetId)}
+              <label class="check">
+                <input type="checkbox" aria-describedby="increases-value-hint" bind:checked={increasesValue} />
+                <span>{t('tx.increases_value')} <small class="hint" id="increases-value-hint" aria-hidden="true">{t('tx.increases_value_hint')}</small></span>
               </label>
             {/if}
           {/if}
+
+          {#if rule}<p class="hint">{t('recurring.edit_note')}</p>{/if}
         </div>
-      {/if}
 
-      {#if editing?.recurring_id}
-        <p class="hint">{t('tx.recurring_note')}</p>
-      {:else if repeat !== 'none'}
-        <label class="check" title={t('tx.repeat_auto_hint')}>
-          <input type="checkbox" bind:checked={repeatAuto} />
-          <span>{t('tx.repeat_auto')} <small class="hint">{t('tx.repeat_auto_hint')}</small></span>
-        </label>
-        {#if paidBills.length > 0}
-          <p class="hint pays-bill" role="status">{t('tx.repeat_pays_bill', { bills: billNames(paidBills) })}</p>
-        {/if}
-      {/if}
+        <div class="column">
+          {#if loaded && usable.length === 0}
+            <p class="error">{t('tx.no_accounts')}</p>
+          {/if}
 
-      {#if rule}<p class="hint">{t('recurring.edit_note')}</p>{/if}
+          <div class="row">
+            <label class="field">
+              {kind === 'income' ? t('tx.to_account') : t('tx.from_account')}
+              <select class="input" bind:value={accountId} onchange={() => (accountTouched = true)}>
+                {#each usable as account (account.id)}
+                  <option value={account.id}>{account.name} · {account.currency}</option>
+                {/each}
+              </select>
+            </label>
+            {#if kind === 'transfer'}
+              <label class="field">
+                {t('tx.to_account')}
+                <select class="input" bind:value={toAccountId}>
+                  <option value={null}>–</option>
+                  {#each usable.filter((a) => a.id !== accountId) as account (account.id)}
+                    <option value={account.id}>{account.name} · {account.currency}</option>
+                  {/each}
+                </select>
+              </label>
+            {/if}
+            <label class="field">
+              {rule ? t('recurring.start_date') : t('tx.date')}
+              <input class="input" type="date" bind:value={date} />
+            </label>
+            {#if !editing?.recurring_id}
+              <label class="field">
+                {t('tx.repeat')}
+                <select class="input" bind:value={repeat}>
+                  {#each repeatOptions as option (option)}<option value={option}>{t(`repeat.${option}`)}</option>{/each}
+                </select>
+              </label>
+              {#if repeat !== 'none'}
+                <label class="field">
+                  {t('tx.repeat_until')}
+                  <input class="input" type="date" min={date} bind:value={repeatUntil} />
+                </label>
+              {/if}
+            {/if}
+          </div>
 
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
+          {#if editing?.recurring_id}
+            <p class="hint">{t('tx.recurring_note')}</p>
+          {:else if repeat !== 'none'}
+            <label class="check" title={t('tx.repeat_auto_hint')}>
+              <input type="checkbox" bind:checked={repeatAuto} />
+              <span>{t('tx.repeat_auto')} <small class="hint">{t('tx.repeat_auto_hint')}</small></span>
+            </label>
+            {#if paidBills.length > 0}
+              <p class="hint pays-bill" role="status" title={billNames(paidBills)}>{t('tx.repeat_pays_bill', { bills: paidBillsText })}</p>
+            {/if}
+          {/if}
+
+          <label class="amount" class:income={kind === 'income'} class:expense={kind === 'expense'}>
+            <span class="sr">{t('tx.amount')}</span>
+            <input bind:this={amountField} bind:value={amountText} use:amountMask inputmode="decimal" placeholder="0,00" autocomplete="off" />
+            <span class="currency">{fromAccount?.currency ?? app.baseCurrency}</span>
+          </label>
+
+          {#if needsAmountTo}
+            <label class="field amount-to">
+              <span>
+                {t('tx.amount_to', { currency: toAccount?.currency ?? '' })}
+                {#if impliedRate}<span class="hint num">{t('tx.implied_rate', { rate: impliedRate })}</span>{/if}
+              </span>
+              <input class="input num" bind:value={amountToText} use:amountMask inputmode="decimal" autocomplete="off" />
+            </label>
+          {/if}
+        </div>
+      </div>
     </div>
 
     <div class="foot">
@@ -593,11 +610,11 @@
     justify-content: center;
     gap: 12px;
     z-index: 50;
-    padding: 16px;
+    padding: 12px;
   }
 
   .dialog {
-    width: 560px;
+    width: 1040px;
     max-width: 100%;
     max-height: 100%;
     min-height: 0;
@@ -614,10 +631,16 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 14px 16px 6px 24px;
+    gap: 16px;
+    padding: 8px 16px 4px 24px;
+  }
+
+  .head .btn {
+    flex: none;
   }
 
   .head h2 {
+    flex: none;
     font-size: 18px;
     font-weight: 700;
   }
@@ -626,10 +649,63 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    padding: 6px 24px 14px;
+    padding: 4px 24px 12px;
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+
+  .body > .segmented {
+    flex: none;
+  }
+
+  .columns {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 24px;
+  }
+
+  .columns.splitting {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  }
+
+  .columns select.input {
+    padding: 0 4px 0 8px;
+  }
+
+  .columns select.more {
+    padding-right: 0;
+  }
+
+  .column {
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .column > * {
+    flex: none;
+  }
+
+  .column > .split {
+    flex: 0 1 auto;
+    min-height: 0;
+  }
+
+  .split-lines {
+    min-height: 0;
+    margin: -3px -3px 0;
+    padding: 3px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
 
   .foot {
@@ -638,7 +714,7 @@
     justify-content: flex-end;
     align-items: center;
     gap: 12px;
-    padding: 14px 24px 18px;
+    padding: 10px 24px;
     border-top: 1px solid var(--line);
   }
 
@@ -671,7 +747,8 @@
   }
 
   .amount input {
-    width: 240px;
+    flex: 1;
+    min-width: 0;
     border: 0;
     outline: 0;
     background: transparent;
@@ -710,16 +787,22 @@
   }
 
   .chips .chip {
-    height: 32px;
+    max-width: calc((100% - 13px) / 3);
+    height: auto;
+    min-height: 32px;
+    padding: 1px 12px;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
   }
 
   .more {
+    flex: 1 1 calc((100% - 13px) / 3);
     width: auto;
-    max-width: 100%;
+    min-width: 0;
+    max-width: 260px;
     height: 32px;
     border-radius: 999px;
     font-size: 13px;
-    padding: 0 10px 0 14px;
   }
 
   .more.chosen {
@@ -736,9 +819,26 @@
 
   .row {
     display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
+  }
+
+  .amount-to {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .amount-to .input {
+    flex: none;
+    width: 140px;
+    text-align: right;
+  }
+
+  .amount-to .hint {
+    display: block;
+    margin-top: 2px;
   }
 
   .field-head {
@@ -765,13 +865,22 @@
   }
 
   .split-row {
+    flex: none;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 130px 40px;
     gap: 8px;
   }
 
   .split-row.with-asset {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 110px 40px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 108px 32px;
+  }
+
+  .split-row input.num {
+    padding: 0 8px;
+  }
+
+  .split-row .btn.icon {
+    width: 100%;
   }
 
   .line-check {
@@ -818,6 +927,23 @@
 
   .suggestions button:hover {
     background: var(--surface-2);
+  }
+
+  .error {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .save-error {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-left: auto;
+    padding: 2px 12px;
+    border-radius: var(--radius-s);
+    background: var(--warn-bg);
+    color: var(--warn-fg);
+    font-weight: 600;
+    line-height: 1.35;
   }
 
   .hint {
