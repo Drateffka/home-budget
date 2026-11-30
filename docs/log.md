@@ -1106,3 +1106,7 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - TST-042: errors of Quick add moved from the form to its header, where they take no height. The hint about paid bills names at most three bills, then "(+N)", with all of them in its tooltip.
 - BBB-097: the solid orange style applies to every danger button, so also to confirmations that replace data (overwrite a plan, restore a backup, merge, undo a sale), and to Delete on the account cards.
 - TST-044: the button "Kategorie kosztów" / "Cost categories" on the Properties page gets the same new name as the list.
+
+## 2026-11-30 (tester: refund rules confirmed by the owner)
+
+- BBB-101, confirmed by the owner: a refund lowers the expense in its original month, and the money returns to the account on the refund date, without any income. Several partial refunds are allowed up to the full amount; in a split, an amount is given per line. On the list the refund is its own row outside the totals, and the purchase is marked "Zwrócono X z Y". A fully refunded payment does not pay its bill.
