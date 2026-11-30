@@ -258,7 +258,7 @@
                     <button class="btn ghost small-btn" type="button" onclick={() => toggleArchive(account)}><Icon name="archive" size={16} />{account.archived ? t('common.restore') : t('common.archive')}</button>
                   {/if}
                   {#if !account.in_use}
-                    <button class="btn ghost small-btn" type="button" onclick={() => deleteAccount(account)}><Icon name="trash" size={16} />{t('common.delete')}</button>
+                    <button class="btn danger small-btn" type="button" onclick={() => deleteAccount(account)}><Icon name="trash" size={16} />{t('common.delete')}</button>
                   {/if}
                 </div>
               </div>

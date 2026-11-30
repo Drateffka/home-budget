@@ -11,6 +11,8 @@
   --accent-soft: #dce9e1;
   --income: #2f6b4f;
   --expense: #b4572b;
+  --danger: #bf5218;
+  --on-danger: #ffffff;
   --side: #eceae3;
   --side-active: #ffffff;
   --scrim: rgba(31, 36, 32, 0.45);
@@ -158,7 +160,14 @@ a {
 }
 
 .btn.danger {
-  color: var(--expense);
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--on-danger);
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 88%, black);
+  border-color: color-mix(in srgb, var(--danger) 88%, black);
 }
 
 .btn:disabled {
