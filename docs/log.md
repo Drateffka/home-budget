@@ -1102,7 +1102,7 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 
 ## 2026-11-30 (developer: batch E decisions)
 
-- TST-032: one toast stack, fixed at the bottom of the window just right of the sidebar and independent of dialogs (the docked stacks are removed). Dialog footer buttons are on the right, so the stack ends just past the middle of the window at 960 px. The first version sat in the bottom-left corner; the E2E run showed that it covered Settings and Help, so a deletion that needs a trip to Settings could not be undone by mouse in 4 seconds. The stack was moved before the hand-over.
+- TST-032: one toast stack, fixed at the bottom of the window just right of the sidebar and independent of dialogs (the docked stacks are removed). Dialog footer buttons are on the right, so in narrow windows the stack ends just before the middle of the window (x = 476 at 960 px; the leftmost dialog button measured, Cancel next to "Archiwizuj", starts at 481). The first version sat in the bottom-left corner; the E2E run showed that it covered Settings and Help, so a deletion that needs a trip to Settings could not be undone by mouse in 4 seconds. The stack was moved before the hand-over.
 - TST-042: errors of Quick add moved from the form to its header, where they take no height. The hint about paid bills names at most three bills, then "(+N)", with all of them in its tooltip.
 - BBB-097: the solid orange style applies to every danger button, so also to confirmations that replace data (overwrite a plan, restore a backup, merge, undo a sale), and to Delete on the account cards.
 - TST-044: the button "Kategorie kosztów" / "Cost categories" on the Properties page gets the same new name as the list.

@@ -32,7 +32,7 @@
     left: 244px;
     bottom: 12px;
     z-index: 100;
-    width: min(340px, calc(50vw - 230px));
+    width: min(340px, calc(50vw - 248px));
     display: flex;
     flex-direction: column-reverse;
     gap: 6px;
