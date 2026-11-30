@@ -1110,3 +1110,9 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 ## 2026-11-30 (tester: refund rules confirmed by the owner)
 
 - BBB-101, confirmed by the owner: a refund lowers the expense in its original month, and the money returns to the account on the refund date, without any income. Several partial refunds are allowed up to the full amount; in a split, an amount is given per line. On the list the refund is its own row outside the totals, and the purchase is marked "Zwrócono X z Y". A fully refunded payment does not pay its bill.
+
+## 2026-11-30 (tester: retest of batch E, round 3)
+
+- TST-032 (84ce56b, 62cfe29, 108664d), TST-042 (977bf9b), TST-043 (35153a0), TST-044 (49a5b9b), BBB-091 (d0ea378) -> Done; details in docs/testing/test-plan.md.
+- BBB-097 (bc35441) -> In progress: the dialogs are accepted, but the Delete button on account cards also became solid orange. The owner asked about dialogs only, so the card goes back to its earlier style in batch F.
+- Accepted limit of TST-032, for the owner to judge: toasts are now next to the sidebar, in the bottom left part of the content (they no longer fit on the right next to the wider Quick add). In the developer's sweep no toast covered a sidebar item, and after 108664d footer buttons, Close and "Add line" should stay clear (multi-toast case by calculation, not re-measured). Two or three toasts at once, with a long text, can still cover other controls in a dialog, such as category chips, for up to 4 s. The tester's one-toast checks and "Add another" had no overlap.

@@ -951,7 +951,7 @@ Found by reading the code, then reproduced with E2E on 2026-11-28. Column "Resul
 - Commit 62cfe29. Fresh `npm run build:e2e` (23 s Rust compile). TX-28 is back to its original category route with normal mouse clicks (Settings click 29 ms, about 0.3 s from confirming the delete to the first Undo click). GEN-15 expects x = 244; its other checks are unchanged.
 - Runs, all passed: undo 8 passed (56.9s, with trace), layout 8 passed (1.6m), transactions 11 passed (49.1s), property-categories 4 passed (20.8s), bills-board 6 passed (37.7s).
 - Temporary measurements at 1280x650 and 960x640, then deleted: no sidebar item overlapped with 1 to 3 toasts; toast, confirmation and Quick add boxes do not change with toasts. A 4 s timer stretched in the test kept real toasts up for the dialog sweep; the box comparisons used the real timer.
-- Open app bug (not changed, no test weakened): at 960x640 the stack ends at x = 494 and wrapped toasts reach the left edge of Cancel in confirmations with a long confirm label. Archive account ("Archiwizuj"): Cancel at x 481, 13 px overlapped; restore backup ("Przywróć"): x 488, 6 px overlapped. Seen with 2 toasts (one long path) and 3 toasts; the middle of Cancel stays clickable. GEN-15 does not catch it because its toasts are short. No other footer button, Close or "Add line" was overlapped in the dialogs measured.
+- Fixed in 108664d (the stack now ends at x = 476 at 960x640; the tester's retest below confirms no overlap with Cancel in the delete currency confirmation). Found on 62cfe29: at 960x640 the stack ends at x = 494 and wrapped toasts reach the left edge of Cancel in confirmations with a long confirm label. Archive account ("Archiwizuj"): Cancel at x 481, 13 px overlapped; restore backup ("Przywróć"): x 488, 6 px overlapped. Seen with 2 toasts (one long path) and 3 toasts; the middle of Cancel stays clickable. GEN-15 does not catch it because its toasts are short. No other footer button, Close or "Add line" was overlapped in the dialogs measured.
 
 ## 10. Owner checks at the end of the iteration
 
@@ -968,3 +968,9 @@ Collected for the owner's own test after phases 0-3 (report at the end of the it
 
 - Each run: date, version, environment, passed / failed / blocked per area; failed cases link to `TST` keys.
 - Playwright HTML report and traces kept locally in `e2e/report/` (not committed).
+
+### Retest of batch E, round 3 (tester, 2026-11-30)
+
+- Debug exe of 11:43 (108664d, unchanged during the run), `npm run check` 0/0, `cargo test` 219/219. E2E: layout 8/8, undo 8/8, transactions 11/11, bills-board 6/6, property-categories 4/4, asset-field 7/7.
+- Own measurements with a temporary spec (deleted), one real toast: the toast box is the same before and after the confirmation opens (244, 593, 340x45 at 1280x650; 244, 577, 232x51 at 960x640), the confirmation is 440x157, its buttons are not covered, and the toast is gone after 4.5 s. "Add another" three times shows no toast, and nothing in Quick add is covered (1040x424 and 921x424). Clicks near the bottom right corner of each cell in a bill row: the name, the expected amount and the three months without a due date open the payment history; the three status cells open their periods. Banner with a long property name: one problem per line, full text (1280x650).
+- Not repeated by the tester: several toasts at once, the dark theme, the other confirmations. Not run yet on the final build: the other specs (full suite after batch G).
