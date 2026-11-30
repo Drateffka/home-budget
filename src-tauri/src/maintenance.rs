@@ -538,7 +538,7 @@ mod tests {
 
     #[test]
     fn transactions_csv_lists_refunds_and_its_net_column_adds_up_to_the_expenses_of_the_app() {
-        use crate::refunds::{RefundInput, RefundLineInput, RefundPayoutInput, add_refund};
+        use crate::refunds::{RefundInput, RefundPayoutInput, add_refund, tests::insert_older_refund};
         let mut conn = db::open(Path::new(":memory:")).unwrap();
         conn.execute_batch(
             "INSERT INTO accounts (id, name, type, currency, opening_date) VALUES (1, 'PKO', 'current', 'PLN', '2025-01-01'), (2, 'Euro', 'current', 'EUR', '2025-01-01');
@@ -549,13 +549,13 @@ mod tests {
              INSERT INTO transaction_lines (id, transaction_id, amount, category_id) VALUES (1, 1, 10000, 1), (2, 1, 5000, 2), (3, 2, 101, 1), (4, 3, 900, 3);",
         )
         .unwrap();
-        let mut refund = |transaction_id: i64, date: &str, line_id: i64, amount: i64, payouts: &[(i64, i64, Option<i64>)]| {
+        let mut refund = |transaction_id: i64, date: &str, line_id: i64, payouts: &[(i64, i64, Option<i64>)]| {
             let payouts = payouts.iter().map(|p| RefundPayoutInput { account_id: p.0, amount: p.1, received: p.2 }).collect();
-            add_refund(&mut conn, &RefundInput { transaction_id, date: date.into(), lines: vec![RefundLineInput { line_id, amount }], payouts }, "2026-11-30").unwrap();
+            add_refund(&mut conn, &RefundInput { transaction_id, line_id, date: date.into(), payouts }, "2026-11-30").unwrap();
         };
-        refund(1, "2026-02-01", 2, 5000, &[(1, 5000, None)]);
-        refund(1, "2026-01-05", 1, 4000, &[(2, 1000, Some(230)), (1, 3000, None)]);
-        refund(2, "2026-06-01", 3, 33, &[(2, 33, None)]);
+        refund(1, "2026-02-01", 2, &[(1, 5000, None)]);
+        refund(1, "2026-01-05", 1, &[(2, 1000, Some(230)), (1, 3000, None)]);
+        refund(2, "2026-06-01", 3, &[(2, 33, None)]);
         let body = |year: Option<i32>| transactions_csv(&conn, year).unwrap().lines().skip(1).map(String::from).collect::<Vec<_>>();
         let expected = [
             "2025-12-10,expense,\"Buty, zimowe\",PKO,,Food,-100.00,PLN,,,-100.00,40.00,-60.00",
@@ -579,6 +579,19 @@ mod tests {
         }
         assert_eq!(crate::commands::account_balance(&conn, 1, "2026-12-31").unwrap(), -10000 - 5000 + 3000 + 5000 + 900 - 500);
         assert_eq!(crate::commands::account_balance(&conn, 2, "2026-12-31").unwrap(), 230 - 101 + 33 + 110);
+        conn.execute_batch(
+            "INSERT INTO transactions (id, kind, date, description, account_id, amount, rate_to_base) VALUES (5, 'expense', '2027-01-10', 'Split', 1, 3000, 1.0);
+             INSERT INTO transaction_lines (id, transaction_id, amount, category_id) VALUES (5, 5, 1000, 1), (6, 5, 2000, 2);",
+        )
+        .unwrap();
+        insert_older_refund(&conn, 5, "2027-02-01", &[(5, 400), (6, 2000)], &[(2, 400, 90), (1, 2000, 2000)]);
+        let older = [
+            "2027-01-10,expense,Split,PKO,,Food,-10.00,PLN,,,-10.00,4.00,-6.00",
+            "2027-01-10,expense,Split,PKO,,Boots,-20.00,PLN,,,-20.00,20.00,0.00",
+            "2027-02-01,refund,Split,PKO,,,20.00,PLN,,,,,",
+            "2027-02-01,refund,Split,Euro,,,0.90,EUR,,,,,",
+        ];
+        assert_eq!(body(Some(2027)), older);
         conn.execute("UPDATE settings SET value = 'en' WHERE key = 'locale'", []).unwrap();
         assert!(transactions_csv(&conn, None).unwrap().lines().next().unwrap().ends_with(",Amount in base currency,Refunded,Amount after refunds in base currency"));
     }

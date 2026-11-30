@@ -2442,22 +2442,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    use crate::refunds::{RefundInput, RefundLineInput, RefundPayoutInput, add_refund, remove_refund};
+    use crate::refunds::{RefundInput, RefundPayoutInput, add_refund, remove_refund, tests::insert_older_refund};
 
-    fn refund_parts(conn: &mut Connection, transaction_id: i64, date: &str, parts: &[(i64, i64)]) -> Res<i64> {
+    fn refund_line(conn: &mut Connection, transaction_id: i64, date: &str, line_id: i64, amount: i64) -> Res<i64> {
         let account_id = conn.query_row("SELECT account_id FROM transactions WHERE id = ?1", params![transaction_id], |r| r.get(0)).unwrap();
         let input = RefundInput {
             transaction_id,
+            line_id,
             date: date.into(),
-            lines: parts.iter().map(|(line_id, amount)| RefundLineInput { line_id: *line_id, amount: *amount }).collect(),
-            payouts: vec![RefundPayoutInput { account_id, amount: parts.iter().map(|p| p.1).sum(), received: None }],
+            payouts: vec![RefundPayoutInput { account_id, amount, received: None }],
         };
         add_refund(conn, &input, "2027-12-31")
     }
 
     fn refund(conn: &mut Connection, transaction_id: i64, date: &str, amount: i64) -> i64 {
         let line_id = conn.query_row("SELECT MIN(id) FROM transaction_lines WHERE transaction_id = ?1", params![transaction_id], |r| r.get(0)).unwrap();
-        refund_parts(conn, transaction_id, date, &[(line_id, amount)]).unwrap()
+        refund_line(conn, transaction_id, date, line_id, amount).unwrap()
     }
 
     #[test]
@@ -2570,12 +2570,24 @@ mod tests {
             (cell(&shown, id, "2026-11").status, cell(&shown, id, "2026-11").paid)
         };
         assert_eq!(shown(&conn), ("paid", Some(54000)));
-        refund_parts(&mut conn, payment, "2026-11-20", &[(first, 10000)]).unwrap();
+        refund_line(&mut conn, payment, "2026-11-20", first, 10000).unwrap();
         assert_eq!(shown(&conn), ("paid", Some(44000)));
-        refund_parts(&mut conn, payment, "2026-11-20", &[(second, 43999)]).unwrap();
+        let most = refund_line(&mut conn, payment, "2026-11-20", second, 43999).unwrap();
         assert_eq!(shown(&conn), ("unusual", Some(1)));
-        refund_parts(&mut conn, payment, "2026-11-20", &[(second, 1)]).unwrap();
+        let rest = refund_line(&mut conn, payment, "2026-11-20", second, 1).unwrap();
         assert_eq!(shown(&conn), ("missing", None));
+
+        for id in [most, rest, conn.query_row("SELECT MIN(id) FROM refunds", [], |r| r.get(0)).unwrap()] {
+            remove_refund(&mut conn, id).unwrap();
+        }
+        assert_eq!(shown(&conn), ("paid", Some(54000)));
+        let part = insert_older_refund(&conn, payment, "2026-11-20", &[(first, 10000), (second, 500)], &[(pln, 10500, 10500)]);
+        assert_eq!(shown(&conn), ("paid", Some(43500)));
+        remove_refund(&mut conn, part).unwrap();
+        let full = insert_older_refund(&conn, payment, "2026-11-20", &[(first, 10000), (second, 44000)], &[(pln, 54000, 54000)]);
+        assert_eq!(shown(&conn), ("missing", None));
+        remove_refund(&mut conn, full).unwrap();
+        assert_eq!(shown(&conn), ("paid", Some(54000)));
     }
 
     #[test]

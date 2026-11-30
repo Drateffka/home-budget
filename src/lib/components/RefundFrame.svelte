@@ -29,7 +29,7 @@
     if (event.key === 'Escape') {
       event.preventDefault();
       onclose();
-    } else if (event.key === 'Enter' && onenter && !event.isComposing && event.target instanceof HTMLInputElement) {
+    } else if (event.key === 'Enter' && onenter && !event.isComposing && (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) {
       event.preventDefault();
       if (!event.repeat) onenter();
     }
@@ -52,7 +52,7 @@
         <div class="column">{@render right()}</div>
       </div>
     </div>
-    <div class="foot">{@render actions()}</div>
+    <div class="foot" data-dialog-footer>{@render actions()}</div>
   </div>
 </div>
 
@@ -147,6 +147,36 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+
+  .column :global(.pair) {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .column :global(.payouts) {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .column :global(.payout-row) {
+    display: grid;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .column :global(.payout-heads) {
+    font-size: 12px;
+    font-weight: 600;
+    text-align: right;
+  }
+
+  .column :global(.payout-heads span:first-child) {
+    text-align: left;
   }
 
   .foot {

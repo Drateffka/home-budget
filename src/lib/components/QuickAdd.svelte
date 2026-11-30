@@ -504,7 +504,7 @@
                 {/each}
               </div>
               {#if removalBlocked}<p class="hint">{t('refund.line_locked')}</p>{/if}
-              <div class="field-head split-foot">
+              <div class="field-head">
                 <span class="num" class:expense={remaining !== 0}>{t('tx.remaining', { amount: amountInput(remaining) })}</span>
                 <button class="link" type="button" onclick={addLine}>+ {t('tx.add_line')}</button>
               </div>
@@ -634,7 +634,7 @@
       </div>
     </div>
 
-    <div class="foot">
+    <div class="foot" data-dialog-footer>
       <div class="actions">
         {#if rule}
           <button class="btn danger" type="button" onclick={removeRule}><Icon name="trash" size={16} />{t('common.delete')}</button>
@@ -699,10 +699,10 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    padding: 4px 24px 12px;
+    padding: 4px 24px 10px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
   }
 
   .body > .segmented {
@@ -761,12 +761,12 @@
   .refund-banner {
     display: flex;
     gap: 8px;
-    height: 44px;
+    height: calc(1lh + 46px);
+    font-size: 12px;
   }
 
   .refund-banner button {
     min-width: 0;
-    height: 44px;
     border-radius: var(--radius-s);
     font-weight: 700;
     cursor: pointer;
@@ -958,12 +958,6 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
-  }
-
-  @media (max-width: 1240px) {
-    .split-foot {
-      flex-direction: row-reverse;
-    }
   }
 
   .head-links {

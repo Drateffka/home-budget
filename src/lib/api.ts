@@ -393,8 +393,8 @@ export interface TransactionInput {
 
 export interface RefundInput {
   transaction_id: number;
+  line_id: number;
   date: string;
-  lines: { line_id: number; amount: number }[];
   payouts: { account_id: number; amount: number; received: number | null }[];
 }
 

@@ -1,47 +1,29 @@
 <script lang="ts">
+  import type { Transaction } from '$lib/api';
+  import { app } from '$lib/app.svelte';
   import { dateLabel, money } from '$lib/format';
   import { t } from '$lib/i18n/index.svelte';
+  import ReadOnlyField from './ReadOnlyField.svelte';
 
-  let { name, date, amount, refunded, currency }: { name: string; date: string; amount: number; refunded: number; currency: string } = $props();
+  let { purchase, left, total }: { purchase: Transaction; left: number | null; total: number } = $props();
+
+  const name = $derived(purchase.description || [...new Set(purchase.lines.map((l) => l.category_name).filter(Boolean))].join(', '));
+  const onlyLine = $derived(purchase.lines.length === 1 ? purchase.lines[0] : null);
+  const property = $derived(app.settings.module_properties === '1' ? onlyLine?.asset_name : null);
 </script>
 
-<div class="purchase">
-  <span class="label">{t('refund.purchase')}</span>
-  <strong class="name">{name}</strong>
-  <span class="num">{dateLabel(date)} · {money(amount, currency)}</span>
-  {#if refunded > 0}<span class="num refunded">{t('refund.done_of', { refunded: money(refunded, currency), amount: money(amount, currency) })}</span>{/if}
+<ReadOnlyField label={t('refund.name')} value={name} />
+<div class="pair">
+  <ReadOnlyField label={t('refund.purchase_date')} value={dateLabel(purchase.date)} />
+  <ReadOnlyField label={t('refund.purchase_amount')} value={money(purchase.amount, purchase.currency)} amount />
 </div>
-
-<style>
-  .purchase {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 8px 12px;
-    border-radius: var(--radius-s);
-    background: var(--surface-2);
-    font-size: 13px;
-  }
-
-  .label {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--muted);
-  }
-
-  .name {
-    font-size: 14px;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
-    overflow-wrap: anywhere;
-  }
-
-  .refunded {
-    color: var(--accent-ink);
-    font-weight: 600;
-  }
-</style>
+{#if onlyLine}
+  <div class:pair={property}>
+    <ReadOnlyField label={t('tx.category')} value={onlyLine.category_name ?? ''} />
+    {#if property}<ReadOnlyField label={t('tx.asset')} value={property} />{/if}
+  </div>
+{/if}
+<div class="pair">
+  <ReadOnlyField label={t('refund.left_to_refund')} value={left === null ? '–' : money(left, purchase.currency)} amount />
+  <ReadOnlyField label={t('refund.total')} value={money(total, purchase.currency)} amount />
+</div>

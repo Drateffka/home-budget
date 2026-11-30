@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
-  import { api, type Refund } from '$lib/api';
+  import { api, type Refund, type Transaction } from '$lib/api';
   import { app, closeRefund, forgetOpener, openPurchaseFromRefund, refresh, toastDeleted } from '$lib/app.svelte';
   import { ask } from '$lib/confirm.svelte';
-  import { dateLabel, money } from '$lib/format';
+  import { amountInput, dateLabel, money } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import Icon from './Icon.svelte';
+  import ReadOnlyField from './ReadOnlyField.svelte';
   import RefundFrame from './RefundFrame.svelte';
   import RefundPurchase from './RefundPurchase.svelte';
 
@@ -14,6 +15,7 @@
   const firstId = view.kind === 'details' ? view.refundId : null;
   const fromPurchase = view.kind === 'details' && view.fromPurchase;
 
+  let purchase = $state<Transaction | null>(null);
   let refunds = $state<Refund[]>([]);
   let shownId = $state<number | null>(firstId);
   let error = $state('');
@@ -28,14 +30,19 @@
   const propertiesOn = $derived(app.settings.module_properties === '1');
   const index = $derived(refunds.findIndex((r) => r.id === shownId));
   const refund = $derived(refunds[index]);
-  const name = $derived(refund ? refund.description || [...new Set(refund.lines.map((l) => l.category_name).filter(Boolean))].join(', ') : '');
+  const lineIds = $derived(refund?.lines.map((l) => l.line_id) ?? []);
+  const leftToRefund = $derived(purchase?.lines.filter((l) => l.id && lineIds.includes(l.id)).reduce((sum, l) => sum + l.amount - (l.refunded ?? 0), 0) ?? 0);
+  const onlyLine = $derived(refund?.lines.length === 1 ? refund.lines[0] : null);
+  const lineProperty = $derived(propertiesOn ? onlyLine?.asset_name : null);
+  const anyForeign = $derived(refund?.payouts.some((p) => p.currency !== refund.currency));
 
   async function load() {
     const request = ++latestLoad;
     const isStale = () => destroyed || request !== latestLoad;
     try {
-      const found = await api.purchaseRefunds(purchaseId);
+      const [foundPurchase, found] = await Promise.all([api.getTransaction(purchaseId), api.purchaseRefunds(purchaseId)]);
       if (isStale()) return;
+      purchase = foundPurchase;
       refunds = found;
       if (shownId === null) shownId = found[0]?.id ?? null;
       loadFailed = !found.some((r) => r.id === shownId);
@@ -129,46 +136,51 @@
   {/snippet}
 
   {#snippet left()}
-    {#if refund}
-      <RefundPurchase {name} date={refund.purchase_date} amount={refund.purchase_amount} refunded={refund.purchase_refunded} currency={refund.currency} />
-      <div class="box lines-box">
-        <h3>{t('refund.lines')}</h3>
-        <ul class="lines">
-          {#each refund.lines as line (line.line_id)}
-            <li>
-              <span class="what">
-                <strong>{line.category_name ?? ''}</strong>
-                {#if propertiesOn && line.asset_name}<small class="muted">{line.asset_name}</small>{/if}
-              </span>
-              <strong class="num">{money(line.amount, refund.currency)}</strong>
-            </li>
-          {/each}
-        </ul>
-      </div>
+    {#if refund && purchase}
+      <RefundPurchase {purchase} left={leftToRefund} total={refund.amount} />
     {/if}
   {/snippet}
 
   {#snippet right()}
-    {#if refund}
-      <div class="box">
-        <h3>{t('refund.date')}</h3>
-        <strong class="num date">{dateLabel(refund.date)}</strong>
+    {#if refund && purchase}
+      {#if !onlyLine}
+        <div class="lines-box">
+          <h3>{t('refund.refunded_categories')}</h3>
+          <ul class="lines">
+            {#each refund.lines as line (line.line_id)}
+              <li>
+                <span class="what">
+                  <strong>{line.category_name ?? ''}</strong>
+                  {#if propertiesOn && line.asset_name}<small class="muted">{line.asset_name}</small>{/if}
+                </span>
+                <strong class="num">{money(line.amount, refund.currency)}</strong>
+              </li>
+            {/each}
+          </ul>
+        </div>
+      {:else if purchase.lines.length > 1}
+        <div class:pair={lineProperty}>
+          <ReadOnlyField label={t('refund.refunded_category')} value={onlyLine.category_name ?? ''} />
+          {#if lineProperty}<ReadOnlyField label={t('tx.asset')} value={lineProperty} />{/if}
+        </div>
+      {/if}
+      <ReadOnlyField label={t('refund.date')} value={dateLabel(refund.date)} />
+      <div class="payouts" class:foreign={anyForeign}>
+        <div class="payout-row payout-heads muted" aria-hidden="true">
+          <span>{t('tx.account')}</span>
+          <span>{t('refund.amount_in', { currency: refund.currency })}</span>
+          {#if anyForeign}<span>{t('refund.received')}</span>{/if}
+        </div>
+        {#each refund.payouts as payout, i (payout.account_id)}
+          <div class="payout-row">
+            <ReadOnlyField label={t('refund.account', { n: i + 1 })} value={payout.account_name} labelHidden />
+            <ReadOnlyField label={t('refund.account_amount', { n: i + 1 })} value={amountInput(payout.amount)} labelHidden amount />
+            {#if payout.currency !== refund.currency}
+              <ReadOnlyField label={t('refund.account_received', { n: i + 1, currency: payout.currency })} value={money(payout.received, payout.currency)} labelHidden amount />
+            {/if}
+          </div>
+        {/each}
       </div>
-      <div class="box">
-        <h3>{t('refund.accounts')}</h3>
-        <ul class="accounts">
-          {#each refund.payouts as payout (payout.account_id)}
-            <li>
-              <span class="what"><strong>{payout.account_name}</strong></span>
-              <span class="amounts num">
-                <strong>{money(payout.amount, refund.currency)}</strong>
-                {#if payout.currency !== refund.currency}<small class="muted">{t('refund.received')}: {money(payout.received, payout.currency)}</small>{/if}
-              </span>
-            </li>
-          {/each}
-        </ul>
-      </div>
-      <p class="total"><span class="muted">{t('refund.total')}</span><strong class="num">{money(refund.amount, refund.currency)}</strong></p>
     {/if}
   {/snippet}
 
@@ -181,21 +193,16 @@
 </RefundFrame>
 
 <style>
-  h3 {
-    flex: none;
-    margin: 0;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--muted);
-  }
-
   ul {
+    min-height: 0;
     margin: 0;
-    padding: 0;
+    padding: 0 8px 0 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
     list-style: none;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
 
   li {
@@ -204,8 +211,9 @@
     justify-content: space-between;
     align-items: center;
     gap: 12px;
-    padding-bottom: 8px;
+    padding-bottom: 6px;
     border-bottom: 1px solid var(--line);
+    font-size: 13px;
   }
 
   li > strong {
@@ -231,23 +239,28 @@
     cursor: default;
   }
 
-  .box {
-    flex: none;
+  .lines-box {
+    flex: 0 1 auto;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     gap: 6px;
   }
 
-  .lines-box {
-    flex: 0 1 auto;
-    min-height: 0;
+  .lines-box h3 {
+    flex: none;
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
   }
 
-  .lines {
-    min-height: 0;
-    padding-right: 8px;
-    overflow-y: auto;
-    scrollbar-width: thin;
+  .payout-row {
+    grid-template-columns: minmax(0, 1fr) 108px;
+  }
+
+  .foreign .payout-row {
+    grid-template-columns: minmax(0, 1fr) 108px 148px;
   }
 
   .what {
@@ -255,36 +268,10 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
-    font-size: 13px;
     overflow-wrap: anywhere;
   }
 
-  .what small,
-  .amounts small {
+  .what small {
     font-size: 12px;
-  }
-
-  .amounts {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 1px;
-  }
-
-  .date {
-    font-size: 16px;
-  }
-
-  .total {
-    flex: none;
-    margin: 0;
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-  }
-
-  .total strong {
-    font-size: 24px;
   }
 </style>

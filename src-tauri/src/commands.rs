@@ -3237,8 +3237,8 @@ mod tests {
         let transaction_id = conn.query_row("SELECT transaction_id FROM transaction_lines WHERE id = ?1", params![line_id], |r| r.get(0)).unwrap();
         let input = refunds::RefundInput {
             transaction_id,
+            line_id,
             date: date.into(),
-            lines: vec![refunds::RefundLineInput { line_id, amount }],
             payouts: vec![refunds::RefundPayoutInput { account_id: payout.0, amount, received: payout.1 }],
         };
         refunds::add_refund(conn, &input, "2027-12-31").unwrap()
@@ -3273,7 +3273,19 @@ mod tests {
         assert_eq!(net(&LineFilter { from: Some("2026-05-06".into()), to: Some("2026-12-30".into()), ..all.clone() }), (0, 0));
         assert_dashboard_agrees_with_transactions(&data);
 
-        for id in added {
+        let (purchase, property_line): (i64, i64) = data
+            .conn
+            .query_row("SELECT t.id, MIN(l.id) FROM transactions t JOIN transaction_lines l ON l.transaction_id = t.id WHERE t.date = '2026-04-16'", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        let parts = [(property_line, 60), (property_line + 1, 50), (property_line + 2, 107)];
+        let older = refunds::tests::insert_older_refund(&data.conn, purchase, "2027-03-01", &parts, &[(1, 117, 500), (2, 100, 100)]);
+        assert_eq!(year_totals(&data.conn, &all), (205000 + 2849, 800 + 7000 + (289 + 430) + 225));
+        assert_eq!(year_totals(&data.conn, &by_property(3)), (1433, 0));
+        assert_dashboard_agrees_with_transactions(&data);
+
+        for id in added.into_iter().chain([older]) {
             refunds::remove_refund(&mut data.conn, id).unwrap();
         }
         assert_eq!(year_totals(&data.conn, &all), (205000 + 2849, 100 + 1300 + 7000 + 900 + 2613));

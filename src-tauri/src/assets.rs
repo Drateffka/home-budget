@@ -1760,14 +1760,14 @@ mod tests {
         assert_eq!(values(&conn, c.rental).iter().filter(|v| v.0 == "2026-03-15").count(), 2);
     }
 
-    use crate::refunds::{RefundInput, RefundLineInput, RefundPayoutInput, add_refund, remove_refund};
+    use crate::refunds::{RefundInput, RefundPayoutInput, add_refund, remove_refund, tests::insert_older_refund};
 
     fn refund(conn: &mut Connection, transaction_id: i64, date: &str, amount: i64, account_id: i64) -> i64 {
         let line_id = conn.query_row("SELECT MIN(id) FROM transaction_lines WHERE transaction_id = ?1", params![transaction_id], |r| r.get(0)).unwrap();
         let input = RefundInput {
             transaction_id,
+            line_id,
             date: date.into(),
-            lines: vec![RefundLineInput { line_id, amount }],
             payouts: vec![RefundPayoutInput { account_id, amount, received: None }],
         };
         add_refund(conn, &input, TODAY).unwrap()
@@ -1783,6 +1783,23 @@ mod tests {
 
     fn valued(value: i64, date: &str) -> Option<(i64, String)> {
         Some((value, date.into()))
+    }
+
+    #[test]
+    fn an_older_refund_of_several_outlays_lowers_the_value_by_each_line() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        write_valuation(&mut conn, c.rental, None, "2026-01-01", 50000000, TODAY).unwrap();
+        let lines = vec![line(300000, c.repair, Some(c.rental), true), line(200000, c.repair, Some(c.rental), true), line(70000, c.repair, Some(c.rental), false)];
+        let purchase = save_transaction(&mut conn, None, &spend("expense", "2026-02-01", c.pln, lines)).unwrap();
+        let first: i64 = conn.query_row("SELECT MIN(id) FROM transaction_lines WHERE transaction_id = ?1", params![purchase], |r| r.get(0)).unwrap();
+        assert_eq!(value_on(&conn, c.rental, "2026-03-01"), valued(50500000, "2026-02-01"));
+        let parts = [(first, 300000), (first + 1, 50000), (first + 2, 70000)];
+        let older = insert_older_refund(&conn, purchase, "2026-03-01", &parts, &[(c.pln, 420000, 420000)]);
+        assert_eq!(value_on(&conn, c.rental, "2026-02-28"), valued(50500000, "2026-02-01"));
+        assert_eq!(value_on(&conn, c.rental, "2026-03-01"), valued(50150000, "2026-03-01"));
+        remove_refund(&mut conn, older).unwrap();
+        assert_eq!(value_on(&conn, c.rental, "2026-03-01"), valued(50500000, "2026-02-01"));
     }
 
     #[test]

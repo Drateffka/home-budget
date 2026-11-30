@@ -10,15 +10,9 @@ const MAX_ACCOUNTS: usize = 4;
 #[derive(Deserialize, Clone)]
 pub struct RefundInput {
     pub transaction_id: i64,
-    pub date: String,
-    pub lines: Vec<RefundLineInput>,
-    pub payouts: Vec<RefundPayoutInput>,
-}
-
-#[derive(Deserialize, Clone)]
-pub struct RefundLineInput {
     pub line_id: i64,
-    pub amount: i64,
+    pub date: String,
+    pub payouts: Vec<RefundPayoutInput>,
 }
 
 #[derive(Deserialize, Clone)]
@@ -68,25 +62,13 @@ fn account_currency(conn: &Connection, account_id: i64) -> Res<Option<String>> {
     conn.query_row("SELECT currency FROM accounts WHERE id = ?1", params![account_id], |r| r.get(0)).optional().map_err(err)
 }
 
-fn check_lines(conn: &Connection, input: &RefundInput, currency: &str) -> Res<i64> {
-    let saved = refundable_lines(conn, input.transaction_id)?;
-    if saved.iter().all(|line| line.refunded >= line.amount) {
+fn line_to_refund(conn: &Connection, input: &RefundInput) -> Res<PurchaseLine> {
+    let mut left = refundable_lines(conn, input.transaction_id)?;
+    left.retain(|line| line.refunded < line.amount);
+    if left.is_empty() {
         return Err("refund_nothing_left".into());
     }
-    let mut used = HashSet::new();
-    let mut total = 0;
-    for line in &input.lines {
-        let found = saved.iter().find(|s| s.id == line.line_id).filter(|_| used.insert(line.line_id)).ok_or("refund_line_invalid")?;
-        if line.amount < 0 {
-            return Err("refund_amount_negative".into());
-        }
-        let left = found.amount - found.refunded;
-        if line.amount > left {
-            return Err(format!("refund_above_left|{left}|{currency}|{}", found.category));
-        }
-        total += line.amount;
-    }
-    if total == 0 { Err("refund_amount_required".into()) } else { Ok(total) }
+    left.into_iter().find(|line| line.id == input.line_id).ok_or_else(|| "refund_line_invalid".into())
 }
 
 fn received_amount(conn: &Connection, payout: &RefundPayoutInput, currency: &str) -> Res<i64> {
@@ -107,7 +89,7 @@ fn received_amount(conn: &Connection, payout: &RefundPayoutInput, currency: &str
     payout.received.filter(|received| *received > 0).ok_or_else(|| "refund_received_required".into())
 }
 
-fn check_payouts(conn: &Connection, payouts: &[RefundPayoutInput], currency: &str, total: i64) -> Res<Vec<i64>> {
+fn check_payouts(conn: &Connection, payouts: &[RefundPayoutInput], currency: &str) -> Res<Vec<i64>> {
     if payouts.is_empty() {
         return Err("account_required".into());
     }
@@ -118,11 +100,16 @@ fn check_payouts(conn: &Connection, payouts: &[RefundPayoutInput], currency: &st
     if accounts.len() < payouts.len() {
         return Err("refund_account_repeated".into());
     }
-    let received = payouts.iter().map(|payout| received_amount(conn, payout, currency)).collect::<Res<Vec<i64>>>()?;
-    if payouts.iter().try_fold(0i64, |sum, p| sum.checked_add(p.amount)) != Some(total) {
-        return Err("refund_sum_mismatch".into());
-    }
-    Ok(received)
+    payouts.iter().map(|payout| received_amount(conn, payout, currency)).collect()
+}
+
+fn refund_amount(payouts: &[RefundPayoutInput], line: &PurchaseLine, currency: &str) -> Res<i64> {
+    let left = line.amount - line.refunded;
+    payouts
+        .iter()
+        .try_fold(0i64, |sum, payout| sum.checked_add(payout.amount))
+        .filter(|amount| *amount <= left)
+        .ok_or_else(|| format!("refund_above_left|{left}|{currency}|{}", line.category))
 }
 
 pub(crate) fn add_refund(conn: &mut Connection, input: &RefundInput, today: &str) -> Res<i64> {
@@ -143,13 +130,12 @@ pub(crate) fn add_refund(conn: &mut Connection, input: &RefundInput, today: &str
     if input.date.as_str() > today {
         return Err("refund_in_future".into());
     }
-    let total = check_lines(&tx, input, &purchase.currency)?;
-    let received = check_payouts(&tx, &input.payouts, &purchase.currency, total)?;
+    let line = line_to_refund(&tx, input)?;
+    let received = check_payouts(&tx, &input.payouts, &purchase.currency)?;
+    let amount = refund_amount(&input.payouts, &line, &purchase.currency)?;
     tx.execute("INSERT INTO refunds (transaction_id, date) VALUES (?1, ?2)", params![input.transaction_id, input.date]).map_err(err)?;
     let id = tx.last_insert_rowid();
-    for line in input.lines.iter().filter(|line| line.amount > 0) {
-        tx.execute("INSERT INTO refund_lines (refund_id, line_id, amount) VALUES (?1, ?2, ?3)", params![id, line.line_id, line.amount]).map_err(err)?;
-    }
+    tx.execute("INSERT INTO refund_lines (refund_id, line_id, amount) VALUES (?1, ?2, ?3)", params![id, line.id, amount]).map_err(err)?;
     for (payout, received) in input.payouts.iter().zip(received) {
         tx.execute(
             "INSERT INTO refund_payouts (refund_id, account_id, amount, received) VALUES (?1, ?2, ?3, ?4)",
@@ -436,7 +422,7 @@ pub fn purchase_refunds(state: State<Db>, transaction_id: i64) -> Res<Vec<Refund
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod upgrade_tests;

@@ -94,17 +94,35 @@ fn saved_lines(conn: &Connection, id: i64) -> Vec<i64> {
     stmt.query_map(params![id], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
 }
 
-fn request(transaction_id: i64, date: &str, lines: &[(i64, i64)], payouts: &[(i64, i64, Option<i64>)]) -> RefundInput {
+fn request(transaction_id: i64, date: &str, line_id: i64, payouts: &[(i64, i64, Option<i64>)]) -> RefundInput {
     RefundInput {
         transaction_id,
+        line_id,
         date: date.into(),
-        lines: lines.iter().map(|(line_id, amount)| RefundLineInput { line_id: *line_id, amount: *amount }).collect(),
         payouts: payouts.iter().map(|(account_id, amount, received)| RefundPayoutInput { account_id: *account_id, amount: *amount, received: *received }).collect(),
     }
 }
 
+pub(crate) fn insert_older_refund(conn: &Connection, transaction_id: i64, date: &str, lines: &[(i64, i64)], payouts: &[(i64, i64, i64)]) -> i64 {
+    assert!(lines.len() > 1);
+    assert_eq!(lines.iter().map(|l| l.1).sum::<i64>(), payouts.iter().map(|p| p.1).sum::<i64>());
+    conn.execute("INSERT INTO refunds (transaction_id, date) VALUES (?1, ?2)", params![transaction_id, date]).unwrap();
+    let id = conn.last_insert_rowid();
+    for (line_id, amount) in lines {
+        let left: i64 = conn
+            .query_row(&format!("SELECT l.amount - {LINE_REFUNDED} FROM transaction_lines l WHERE l.id = ?1 AND l.transaction_id = ?2"), params![line_id, transaction_id], |r| r.get(0))
+            .unwrap();
+        assert!(*amount <= left);
+        conn.execute("INSERT INTO refund_lines (refund_id, line_id, amount) VALUES (?1, ?2, ?3)", params![id, line_id, amount]).unwrap();
+    }
+    for (account_id, amount, received) in payouts {
+        conn.execute("INSERT INTO refund_payouts (refund_id, account_id, amount, received) VALUES (?1, ?2, ?3, ?4)", params![id, account_id, amount, received]).unwrap();
+    }
+    id
+}
+
 fn refund(conn: &mut Connection, transaction_id: i64, date: &str, line_id: i64, amount: i64, account_id: i64) -> i64 {
-    add_refund(conn, &request(transaction_id, date, &[(line_id, amount)], &[(account_id, amount, None)]), TODAY).unwrap()
+    add_refund(conn, &request(transaction_id, date, line_id, &[(account_id, amount, None)]), TODAY).unwrap()
 }
 
 fn figure(value: &impl Serialize) -> Value {
@@ -205,7 +223,7 @@ fn the_month_summary_uses_net_amounts_for_the_result_cash_flow_savings_and_budge
         ["income", "operating_expenses", "capital_expenses", "result", "cash_flow", "left_in_budget"].map(|key| found[key].as_i64().unwrap())
     };
     assert_eq!(figures(&conn), [20000, 9000, 5000, 11000, 6000, -4000]);
-    add_refund(&mut conn, &request(purchase, "2026-09-01", &[(lines[0], 4500), (lines[1], 5000)], &[(PKO, 9500, None)]), TODAY).unwrap();
+    insert_older_refund(&conn, purchase, "2026-09-01", &[(lines[0], 4500), (lines[1], 5000)], &[(PKO, 9500, 9500)]);
     assert_eq!(figures(&conn), [20000, 4500, 0, 15500, 15500, 5500]);
     assert_eq!(month(&conn, "2026-08")["savings_rate"], 0.775);
     let months = figure(&query_year_months(&conn, 2026, &LineFilter::default()).unwrap());
@@ -254,8 +272,7 @@ fn property_figures_are_net_and_a_fully_refunded_outlay_is_not_listed() {
     let before = month_rows(&conn);
     assert_eq!(["costs", "capex", "result"].map(|key| before["rows"][0][key].as_i64().unwrap()), [12000, 14000, 38000]);
 
-    add_refund(&mut conn, &request(purchase, "2026-07-01", &[(lines[0], 3000), (lines[1], 8000), (lines[2], 2400), (lines[3], 1000)], &[(CASH, 14400, None)]), TODAY)
-        .unwrap();
+    insert_older_refund(&conn, purchase, "2026-07-01", &[(lines[0], 3000), (lines[1], 8000), (lines[2], 2400), (lines[3], 1000)], &[(CASH, 14400, 14400)]);
     let after = month_rows(&conn);
     assert_eq!(["income", "costs", "capex", "result"].map(|key| after["rows"][0][key].as_i64().unwrap()), [50000, 9000, 5000, 41000]);
     assert_eq!(["costs", "capex"].map(|key| after["rows"][1][key].as_i64().unwrap()), [0, 0]);
@@ -290,7 +307,7 @@ fn only_saved_expenses_dated_up_to_today_can_be_refunded() {
     let sold: i64 = conn.query_row("SELECT sale_transaction_id FROM assets WHERE id = 2", [], |r| r.get(0)).unwrap();
     let (future, future_lines) = buy(&mut conn, "2026-12-01", PKO, &[(700, food)]);
     let check = |conn: &mut Connection, id: i64, date: &str, line_id: i64| {
-        add_refund(conn, &request(id, date, &[(line_id, 500)], &[(PKO, 500, None)]), TODAY).unwrap_err()
+        add_refund(conn, &request(id, date, line_id, &[(PKO, 500, None)]), TODAY).unwrap_err()
     };
     assert_eq!(check(&mut conn, 999, TODAY, lines[0]), "not_found");
     assert_eq!(check(&mut conn, income, TODAY, income_lines[0]), "refund_only_expenses");
@@ -308,42 +325,119 @@ fn only_saved_expenses_dated_up_to_today_can_be_refunded() {
 }
 
 #[test]
-fn refund_lines_stay_within_what_is_left_on_each_line() {
+fn a_refund_covers_one_line_and_stays_within_what_is_left_on_it() {
     let World { mut conn, food, health, .. } = setup();
     let (purchase, lines) = buy(&mut conn, "2026-03-10", REVOLUT, &[(6000, food), (4000, health)]);
     let (other, other_lines) = buy(&mut conn, "2026-03-10", REVOLUT, &[(1000, food)]);
-    let check = |conn: &mut Connection, lines: &[(i64, i64)], total: i64| add_refund(conn, &request(purchase, TODAY, lines, &[(REVOLUT, total, None)]), TODAY);
-    assert_eq!(check(&mut conn, &[(other_lines[0], 100)], 100).unwrap_err(), "refund_line_invalid");
-    assert_eq!(check(&mut conn, &[(lines[0], 100), (lines[0], 200)], 300).unwrap_err(), "refund_line_invalid");
-    assert_eq!(check(&mut conn, &[(lines[0], 0), (lines[0], 200)], 200).unwrap_err(), "refund_line_invalid");
-    assert_eq!(check(&mut conn, &[(lines[0], 200), (lines[1], -100)], 100).unwrap_err(), "refund_amount_negative");
-    assert_eq!(check(&mut conn, &[(lines[0], 0), (lines[1], 0)], 0).unwrap_err(), "refund_amount_required");
-    assert_eq!(check(&mut conn, &[], 0).unwrap_err(), "refund_amount_required");
-    assert_eq!(check(&mut conn, &[(lines[0], 6001)], 6001).unwrap_err(), "refund_above_left|6000|EUR|Jedzenie");
-    assert_eq!(check(&mut conn, &[(lines[0], 100), (lines[1], i64::MAX)], 100).unwrap_err(), "refund_above_left|4000|EUR|Zdrowie");
+    let check = |conn: &mut Connection, line_id: i64, amount: i64| add_refund(conn, &request(purchase, TODAY, line_id, &[(REVOLUT, amount, None)]), TODAY);
+    for line_id in [0, -1, 999, other_lines[0]] {
+        assert_eq!(check(&mut conn, line_id, 100).unwrap_err(), "refund_line_invalid");
+    }
+    for amount in [0, -100, i64::MIN] {
+        assert_eq!(check(&mut conn, lines[0], amount).unwrap_err(), "refund_payout_required");
+    }
+    assert_eq!(check(&mut conn, lines[0], 6001).unwrap_err(), "refund_above_left|6000|EUR|Jedzenie");
+    assert_eq!(check(&mut conn, lines[1], 4001).unwrap_err(), "refund_above_left|4000|EUR|Zdrowie");
+    assert_eq!(check(&mut conn, lines[1], i64::MAX).unwrap_err(), "refund_above_left|4000|EUR|Zdrowie");
     assert_eq!((count(&conn, "refunds"), count(&conn, "refund_lines"), count(&conn, "refund_payouts")), (0, 0, 0));
 
-    check(&mut conn, &[(lines[0], 2500), (lines[1], 0)], 2500).unwrap();
+    check(&mut conn, lines[0], 2500).unwrap();
     assert_eq!(rows(&conn, "SELECT line_id, amount FROM refund_lines"), vec![vec![SqlValue::Integer(lines[0]), SqlValue::Integer(2500)]]);
-    assert_eq!(check(&mut conn, &[(lines[0], 3501)], 3501).unwrap_err(), "refund_above_left|3500|EUR|Jedzenie");
-    check(&mut conn, &[(lines[0], 3500), (lines[1], 4000)], 7500).unwrap();
-    assert_eq!(check(&mut conn, &[(lines[0], 1)], 1).unwrap_err(), "refund_nothing_left");
+    assert_eq!(check(&mut conn, lines[0], 3501).unwrap_err(), "refund_above_left|3500|EUR|Jedzenie");
+    check(&mut conn, lines[0], 3500).unwrap();
+    assert_eq!(check(&mut conn, lines[0], 1).unwrap_err(), "refund_line_invalid");
+    check(&mut conn, lines[1], 4000).unwrap();
+    assert_eq!(check(&mut conn, lines[0], 1).unwrap_err(), "refund_nothing_left");
+    assert_eq!(check(&mut conn, other_lines[0], 1).unwrap_err(), "refund_nothing_left");
+    assert_eq!((count(&conn, "refunds"), count(&conn, "refund_lines")), (3, 3));
     assert_eq!(expenses(&conn, "2026-03").1, 4500);
 
     conn.execute("UPDATE transaction_lines SET to_account_id = 3 WHERE id = ?1", params![other_lines[0]]).unwrap();
-    let blocked = request(other, TODAY, &[(other_lines[0], 100)], &[(REVOLUT, 100, None)]);
+    let blocked = request(other, TODAY, other_lines[0], &[(REVOLUT, 100, None)]);
     assert_eq!(add_refund(&mut conn, &blocked, TODAY).unwrap_err(), "refund_nothing_left");
     conn.execute("INSERT INTO transaction_lines (transaction_id, amount, category_id) VALUES (?1, 50, ?2)", params![other, food]).unwrap();
     assert_eq!(add_refund(&mut conn, &blocked, TODAY).unwrap_err(), "refund_line_invalid");
 }
 
 #[test]
-fn payouts_go_to_one_to_four_active_accounts_and_add_up_to_the_lines() {
+fn the_request_needs_one_line_and_the_old_shape_is_refused() {
+    let request = |line: Value| {
+        let mut input = json!({ "transaction_id": 1, "date": TODAY, "payouts": [{ "account_id": 1, "amount": 100, "received": null }] });
+        input.as_object_mut().unwrap().extend(line.as_object().unwrap().clone());
+        serde_json::from_value::<RefundInput>(input)
+    };
+    assert_eq!(request(json!({ "line_id": 7 })).unwrap().line_id, 7);
+    for line in [json!({}), json!({ "line_id": null }), json!({ "line_id": [7] }), json!({ "lines": [{ "line_id": 7, "amount": 100 }] })] {
+        assert!(request(line).is_err());
+    }
+}
+
+#[test]
+fn the_same_request_sent_twice_never_refunds_more_than_what_is_left() {
+    let World { mut conn, food, health, .. } = setup();
+    let (purchase, lines) = buy(&mut conn, "2026-03-10", PKO, &[(6000, food), (4000, health)]);
+    let mut twice = |line_id: i64, payouts: &[(i64, i64, Option<i64>)]| {
+        let input = request(purchase, TODAY, line_id, payouts);
+        add_refund(&mut conn, &input, TODAY).unwrap();
+        let before = stored(&conn);
+        let error = add_refund(&mut conn, &input, TODAY).unwrap_err();
+        assert_eq!(stored(&conn), before);
+        error
+    };
+    assert_eq!(twice(lines[0], &[(PKO, 2000, None), (CASH, 1500, None)]), "refund_above_left|2500|PLN|Jedzenie");
+    assert_eq!(twice(lines[0], &[(PKO, 2500, None)]), "refund_line_invalid");
+    assert_eq!(twice(lines[1], &[(CASH, 4000, None)]), "refund_nothing_left");
+}
+
+#[test]
+fn older_refunds_of_several_lines_limit_the_new_ones() {
+    let World { mut conn, food, health, .. } = setup();
+    let (purchase, lines) = buy(&mut conn, "2026-03-10", PKO, &[(6000, food), (4000, health), (500, food)]);
+    let older = insert_older_refund(&conn, purchase, "2026-04-01", &[(lines[0], 1000), (lines[1], 4000)], &[(PKO, 5000, 5000)]);
+    let check = |conn: &mut Connection, line_id: i64, amount: i64| add_refund(conn, &request(purchase, TODAY, line_id, &[(PKO, amount, None)]), TODAY);
+    assert_eq!(check(&mut conn, lines[0], 5001).unwrap_err(), "refund_above_left|5000|PLN|Jedzenie");
+    assert_eq!(check(&mut conn, lines[1], 1).unwrap_err(), "refund_line_invalid");
+    check(&mut conn, lines[0], 5000).unwrap();
+    assert_eq!(expenses(&conn, "2026-03").1, 500);
+    let mut log = UndoLog::default();
+    let token = log.push("anna", remove_refund(&mut conn, older).unwrap());
+    check(&mut conn, lines[1], 1).unwrap();
+    assert_eq!(log.undo(&mut conn, "anna", token).unwrap_err(), "refund_undo_conflict");
+    assert_eq!(expenses(&conn, "2026-03").1, 1000 + 3999 + 500);
+}
+
+#[test]
+fn edits_keep_every_line_of_an_older_refund_of_several_lines() {
+    let World { mut conn, food, health, .. } = setup();
+    let (purchase, lines) = buy(&mut conn, "2026-03-10", PKO, &[(6000, food), (4000, health), (500, food)]);
+    insert_older_refund(&conn, purchase, "2026-04-01", &[(lines[0], 1000), (lines[1], 2000)], &[(PKO, 3000, 3000)]);
+    let edit = |conn: &mut Connection, change: &dyn Fn(&mut TransactionInput)| {
+        let mut input = edit_of(conn, purchase);
+        change(&mut input);
+        input.amount = input.lines.iter().map(|l| l.amount).sum();
+        save_transaction(conn, Some(purchase), &input)
+    };
+    let before = stored(&conn);
+    assert_eq!(edit(&mut conn, &|input| drop(input.lines.remove(0))).unwrap_err(), "refunded_line_removed|1000|PLN|Jedzenie");
+    assert_eq!(edit(&mut conn, &|input| drop(input.lines.remove(1))).unwrap_err(), "refunded_line_removed|2000|PLN|Zdrowie");
+    assert_eq!(edit(&mut conn, &|input| input.lines[1].amount = 1999).unwrap_err(), "amount_below_refund|2000|PLN|Zdrowie");
+    assert_eq!(edit(&mut conn, &|input| input.date = "2026-04-02".into()).unwrap_err(), "date_after_refund|2026-04-01");
+    assert_eq!(stored(&conn), before);
+    edit(&mut conn, &|input| {
+        input.lines.truncate(2);
+        input.lines[0].amount = 1000;
+        input.lines[1].amount = 2001;
+    })
+    .unwrap();
+    assert_eq!((saved_lines(&conn, purchase), expenses(&conn, "2026-03").1), (lines[..2].to_vec(), 1));
+}
+
+#[test]
+fn payouts_go_to_one_to_four_active_accounts_and_their_sum_is_the_refund() {
     let World { mut conn, food, .. } = setup();
     let (purchase, lines) = buy(&mut conn, "2026-05-01", PKO, &[(10000, food)]);
     conn.execute("INSERT INTO accounts (id, name, type, currency, opening_date) VALUES (7, 'Card', 'loan', 'PLN', '2025-01-01')", []).unwrap();
-    let check =
-        |conn: &mut Connection, payouts: &[(i64, i64, Option<i64>)]| add_refund(conn, &request(purchase, "2026-05-05", &[(lines[0], 10000)], payouts), TODAY).unwrap_err();
+    let check = |conn: &mut Connection, payouts: &[(i64, i64, Option<i64>)]| add_refund(conn, &request(purchase, "2026-05-05", lines[0], payouts), TODAY).unwrap_err();
     assert_eq!(check(&mut conn, &[]), "account_required");
     assert_eq!(check(&mut conn, &[(999, 10000, None)]), "account_required");
     assert_eq!(check(&mut conn, &[(CLOSED, 10000, None)]), "account_archived");
@@ -354,13 +448,16 @@ fn payouts_go_to_one_to_four_active_accounts_and_add_up_to_the_lines() {
     assert_eq!(check(&mut conn, &[(PKO, 11000, None), (CASH, -1000, None)]), "refund_payout_required");
     assert_eq!(check(&mut conn, &[(REVOLUT, 10000, None)]), "refund_received_required");
     assert_eq!(check(&mut conn, &[(REVOLUT, 10000, Some(0))]), "refund_received_required");
-    assert_eq!(check(&mut conn, &[(PKO, 9999, None)]), "refund_sum_mismatch");
-    assert_eq!(check(&mut conn, &[(PKO, 10000, None), (CASH, 1, None)]), "refund_sum_mismatch");
-    assert_eq!(check(&mut conn, &[(PKO, i64::MAX, None), (CASH, i64::MAX, None), (7, 10002, None)]), "refund_sum_mismatch");
+    let above = "refund_above_left|10000|PLN|Jedzenie";
+    assert_eq!(check(&mut conn, &[(PKO, 10001, None)]), above);
+    assert_eq!(check(&mut conn, &[(PKO, 10000, None), (CASH, 1, None)]), above);
+    assert_eq!(check(&mut conn, &[(PKO, i64::MAX, None), (CASH, 1, None)]), above);
+    assert_eq!(check(&mut conn, &[(PKO, i64::MAX, None), (CASH, i64::MAX, None), (7, 10002, None)]), above);
     assert_eq!((count(&conn, "refunds"), count(&conn, "refund_lines"), count(&conn, "refund_payouts")), (0, 0, 0));
 
     let four = [(PKO, 4000, Some(1)), (REVOLUT, 3000, Some(700)), (WISE, 2000, Some(550)), (MONZO, 1000, Some(200))];
-    add_refund(&mut conn, &request(purchase, "2026-05-05", &[(lines[0], 10000)], &four), TODAY).unwrap();
+    add_refund(&mut conn, &request(purchase, "2026-05-05", lines[0], &four), TODAY).unwrap();
+    assert_eq!(rows(&conn, "SELECT line_id, amount FROM refund_lines"), vec![vec![SqlValue::Integer(lines[0]), SqlValue::Integer(10000)]]);
     assert_eq!([PKO, REVOLUT, WISE, MONZO].map(|id| balance(&conn, id, "2026-05-04")), [90000, 0, 0, 0]);
     assert_eq!([PKO, REVOLUT, WISE, MONZO].map(|id| balance(&conn, id, "2026-05-05")), [94000, 700, 550, 200]);
     assert_eq!(expenses(&conn, "2026-05"), (0, 0, 0));
@@ -378,7 +475,7 @@ fn a_loan_or_card_account_can_be_paid_and_the_rate_difference_changes_only_net_w
 
     let (abroad, lines) = buy(&mut conn, "2026-02-10", REVOLUT, &[(1000, food)]);
     assert_eq!(net_worth(&conn, "2026-02-10").unwrap().0, 96000);
-    add_refund(&mut conn, &request(abroad, "2026-02-20", &[(lines[0], 1000)], &[(PKO, 1000, Some(4300))]), TODAY).unwrap();
+    add_refund(&mut conn, &request(abroad, "2026-02-20", lines[0], &[(PKO, 1000, Some(4300))]), TODAY).unwrap();
     assert_eq!(expenses(&conn, "2026-02"), (0, 0, 0));
     assert_eq!(net_worth(&conn, "2026-02-20").unwrap().0, 100300);
     assert_eq!(month(&conn, "2026-02")["net_worth_change"], 300);
@@ -422,7 +519,7 @@ fn listed_lines_have_ids_refunds_and_net_amounts_and_a_whole_transaction_is_roun
     assert_eq!(listed("net_base_amount"), vec![289, 430, 430]);
     assert_eq!(expenses(&conn, "2026-04").1, 1149);
 
-    add_refund(&mut conn, &request(purchase, "2026-06-01", &[(lines[0], 68), (lines[1], 101), (lines[2], 101)], &[(REVOLUT, 270, None)]), TODAY).unwrap();
+    insert_older_refund(&conn, purchase, "2026-06-01", &[(lines[0], 68), (lines[1], 101), (lines[2], 101)], &[(REVOLUT, 270, 270)]);
     let full = shown(&conn, purchase);
     assert_eq!(["amount", "base_amount", "refunded", "net_base_amount"].map(|key| full[key].as_i64().unwrap()), [303, 1289, 303, 0]);
     assert!(read_transactions(&conn, Some("2026-06"), None).unwrap().is_empty());
@@ -447,7 +544,7 @@ fn a_fully_refunded_purchase_stays_in_the_property_filter_and_search() {
         assert_eq!((listed(&conn, FLAT), listed(&conn, 0), listed(&conn, HOUSE)), (vec![purchase, income], vec![purchase, income], vec![]));
         assert_eq!((found(&conn, FLAT), found(&conn, 0), found(&conn, HOUSE)), (vec![purchase, income], vec![purchase, income], vec![]));
         if count(&conn, "refunds") == 0 {
-            add_refund(&mut conn, &request(purchase, TODAY, &[(lines[0], 1000), (lines[1], 500)], &[(PKO, 1500, None)]), TODAY).unwrap();
+            insert_older_refund(&conn, purchase, TODAY, &[(lines[0], 1000), (lines[1], 500)], &[(PKO, 1500, 1500)]);
         }
     }
 }
@@ -461,7 +558,7 @@ fn refunds_are_listed_by_their_own_date_with_their_lines_and_accounts() {
     };
     let (purchase, lines) = save(&mut conn, &input);
     let (other, other_lines) = buy(&mut conn, "2026-02-01", REVOLUT, &[(2000, food)]);
-    let first = add_refund(&mut conn, &request(purchase, "2026-03-05", &[(lines[0], 1000), (lines[1], 2000)], &[(CASH, 2500, None), (REVOLUT, 500, Some(111))]), TODAY).unwrap();
+    let first = insert_older_refund(&conn, purchase, "2026-03-05", &[(lines[0], 1000), (lines[1], 2000)], &[(CASH, 2500, 2500), (REVOLUT, 500, 111)]);
     let second = refund(&mut conn, purchase, "2026-03-05", lines[0], 1250, PKO);
     let third = refund(&mut conn, other, "2026-04-01", other_lines[0], 2000, REVOLUT);
     let ids = |found: Vec<RefundRow>| found.iter().map(|row| row.id).collect::<Vec<_>>();
@@ -501,7 +598,7 @@ fn refund_search_works_like_transaction_search() {
         ..transaction("expense", "2026-01-10", PKO, vec![line(20000, food), LineInput { asset_id: Some(FLAT), ..line(4000, power) }])
     };
     let (shop, lines) = save(&mut conn, &input);
-    let split = add_refund(&mut conn, &request(shop, "2026-03-05", &[(lines[0], 14640), (lines[1], 4000)], &[(CASH, 18000, None), (REVOLUT, 640, Some(155))]), TODAY).unwrap();
+    let split = insert_older_refund(&conn, shop, "2026-03-05", &[(lines[0], 14640), (lines[1], 4000)], &[(CASH, 18000, 18000), (REVOLUT, 640, 155)]);
     let cash = refund(&mut conn, shop, "2026-04-05", lines[0], 1200, CASH);
     let ids = |conn: &Connection, query: &str, limit: Option<usize>, asset: Option<i64>| {
         find_refunds(conn, None, Some(query), asset, limit).unwrap().iter().map(|r| r.id).collect::<Vec<_>>()
@@ -756,7 +853,7 @@ fn recurring_templates_never_store_line_ids_or_refunds() {
     let october = recurring::confirm(&mut conn, rule, "2026-10-10").unwrap();
     let october_lines = saved_lines(&conn, october);
     assert!(october_lines.iter().all(|id| !lines.contains(id)));
-    add_refund(&mut conn, &request(october, "2026-10-11", &[(october_lines[0], 6000), (october_lines[1], 4000)], &[(PKO, 10000, None)]), TODAY).unwrap();
+    insert_older_refund(&conn, october, "2026-10-11", &[(october_lines[0], 6000), (october_lines[1], 4000)], &[(PKO, 10000, 10000)]);
     assert_eq!(pending(&conn), vec!["2026-11-10"]);
     assert_eq!(recurring::confirm(&mut conn, rule, "2026-10-10").unwrap(), october);
 }
@@ -880,7 +977,7 @@ fn removing_refunds_returns_every_figure_and_undo_brings_the_refunds_back() {
     let BusyWorld { world: World { mut conn, .. }, purchase, lines } = busy_world();
     let clean = figures(&conn);
     let full = [(lines[0], 50000), (lines[1], 3001), (lines[2], 1999), (lines[3], 8000)];
-    let part = add_refund(&mut conn, &request(purchase, "2026-05-05", &[(lines[0], 12345), (lines[1], 1001)], &[(PKO, 13000, Some(58000)), (WISE, 346, Some(400))]), TODAY).unwrap();
+    let part = insert_older_refund(&conn, purchase, "2026-05-05", &[(lines[0], 12345), (lines[1], 1001)], &[(PKO, 13000, 58000), (WISE, 346, 400)]);
     let with_part = figures(&conn);
     let mut unchanged: Vec<&String> = clean.as_object().unwrap().iter().filter(|(key, value)| with_part[key.as_str()] == **value).map(|(key, _)| key).collect();
     unchanged.sort();
@@ -893,7 +990,7 @@ fn removing_refunds_returns_every_figure_and_undo_brings_the_refunds_back() {
     assert_eq!(figures(&conn), with_part);
     remove_refund(&mut conn, part).unwrap();
 
-    let whole = add_refund(&mut conn, &request(purchase, "2026-06-01", &full, &[(REVOLUT, 63000, None)]), TODAY).unwrap();
+    let whole = insert_older_refund(&conn, purchase, "2026-06-01", &full, &[(REVOLUT, 63000, 63000)]);
     assert_ne!(figures(&conn), clean);
     assert_eq!(figures(&conn)["csv"].as_str().unwrap().lines().count(), clean["csv"].as_str().unwrap().lines().count() + 1);
     remove_refund(&mut conn, whole).unwrap();
@@ -904,7 +1001,7 @@ fn removing_refunds_returns_every_figure_and_undo_brings_the_refunds_back() {
 #[test]
 fn deleting_a_purchase_removes_its_refunds_and_one_undo_restores_everything() {
     let BusyWorld { world: World { mut conn, .. }, purchase, lines } = busy_world();
-    add_refund(&mut conn, &request(purchase, "2026-05-05", &[(lines[0], 12345), (lines[1], 1001)], &[(WISE, 346, Some(400)), (PKO, 13000, Some(58000))]), TODAY).unwrap();
+    insert_older_refund(&conn, purchase, "2026-05-05", &[(lines[0], 12345), (lines[1], 1001)], &[(WISE, 346, 400), (PKO, 13000, 58000)]);
     refund(&mut conn, purchase, "2026-06-01", lines[2], 1999, REVOLUT);
     let before = figures(&conn);
     let mut log = UndoLog::default();
@@ -929,8 +1026,7 @@ fn removed_refund() -> Removed {
     let mut world = setup();
     let (purchase, lines) = buy(&mut world.conn, "2026-03-10", PKO, &[(10000, world.food), (2000, world.health)]);
     world.conn.execute("UPDATE transactions SET created_at = '2026-03-10 08:00:00', updated_at = '2026-03-10 08:00:00'", []).unwrap();
-    let input = request(purchase, "2026-05-05", &[(lines[0], 6000), (lines[1], 500)], &[(CASH, 4000, None), (REVOLUT, 2500, Some(600))]);
-    let id = add_refund(&mut world.conn, &input, TODAY).unwrap();
+    let id = insert_older_refund(&world.conn, purchase, "2026-05-05", &[(lines[0], 6000), (lines[1], 500)], &[(CASH, 4000, 4000), (REVOLUT, 2500, 600)]);
     let mut log = UndoLog::default();
     let token = log.push("anna", remove_refund(&mut world.conn, id).unwrap());
     Removed { world, purchase, lines, log, token }
@@ -1111,7 +1207,7 @@ fn undo_of_a_deleted_purchase_with_refunds_compares_the_currencies() {
     for account in [REVOLUT, CASH] {
         let World { mut conn, food, .. } = setup();
         let (purchase, lines) = buy(&mut conn, "2026-03-10", REVOLUT, &[(10000, food)]);
-        add_refund(&mut conn, &request(purchase, "2026-05-05", &[(lines[0], 1000)], &[(CASH, 1000, Some(4400))]), TODAY).unwrap();
+        add_refund(&mut conn, &request(purchase, "2026-05-05", lines[0], &[(CASH, 1000, Some(4400))]), TODAY).unwrap();
         let before = stored(&conn);
         let mut log = UndoLog::default();
         let token = log.push("anna", remove_transaction(&mut conn, purchase).unwrap());
