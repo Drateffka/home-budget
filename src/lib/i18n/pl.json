@@ -458,7 +458,6 @@
   "refund.purchase_amount": "Kwota zakupu",
   "refund.left_to_refund": "Zostało do zwrotu",
   "refund.date": "Data zwrotu",
-  "refund.left": "Zostało: {amount}",
   "refund.line": "Kategoria do zwrotu",
   "refund.choose_line": "Wybierz kategorię",
   "refund.line_number": "pozycja {n}",

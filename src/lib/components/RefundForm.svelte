@@ -38,8 +38,6 @@
   const refundable = $derived(purchase?.lines.filter((l) => leftOn(l) > 0) ?? []);
   const line = $derived(purchase?.lines.find((l) => l.id === lineId));
   const leftToRefund = $derived(line ? leftOn(line) : null);
-  const lineProperty = $derived(split && propertiesOn ? line?.asset_name : null);
-  const lineLabels = $derived(refundable.map(lineLabel));
   const single = $derived(payouts.length === 1);
   const anyForeign = $derived(payouts.some(isForeign));
   const total = $derived(sumOf(payouts));
@@ -53,15 +51,15 @@
     return rows.reduce((sum, p) => sum + (parseAmount(p.amountText) ?? 0), 0);
   }
 
-  function lineLabel(choice: Line): string {
-    const property = propertiesOn ? choice.asset_name : null;
-    return [choice.category_name, t('refund.left', { amount: money(leftOn(choice), currency) }), property].filter(Boolean).join(' · ');
+  function lineLabel(choice: Line, lineNumber = ''): string {
+    const details = [propertiesOn ? choice.asset_name : null, lineNumber].filter(Boolean).join(', ');
+    return details ? `${choice.category_name} (${details})` : (choice.category_name ?? '');
   }
 
-  function choiceLabel(index: number): string {
-    const label = lineLabels[index];
-    if (lineLabels.indexOf(label) === lineLabels.lastIndexOf(label)) return label;
-    return `${label} · ${t('refund.line_number', { n: (purchase?.lines.findIndex((l) => l.id === refundable[index].id) ?? 0) + 1 })}`;
+  function choiceLabel(choice: Line): string {
+    const label = lineLabel(choice);
+    if (refundable.filter((l) => lineLabel(l) === label).length < 2) return label;
+    return lineLabel(choice, t('refund.line_number', { n: (purchase?.lines.findIndex((l) => l.id === choice.id) ?? 0) + 1 }));
   }
 
   function payout(accountId: number | null): PayoutRow {
@@ -246,11 +244,10 @@
       {#if split}
         <div class="field">
           <label for="refund-line">{t('refund.line')}</label>
-          <select id="refund-line" class="input line-choice" title={line && lineLabel(line)} aria-describedby={lineProperty ? 'refund-line-property' : undefined} required bind:value={lineId} onchange={resetSingleAmount}>
+          <select id="refund-line" class="input line-choice" title={line && choiceLabel(line)} required bind:value={lineId} onchange={resetSingleAmount}>
             <option value={null}>{t('refund.choose_line')}</option>
-            {#each refundable as choice, i (choice.id)}<option value={choice.id}>{choiceLabel(i)}</option>{/each}
+            {#each refundable as choice (choice.id)}<option value={choice.id}>{choiceLabel(choice)}</option>{/each}
           </select>
-          {#if lineProperty}<small id="refund-line-property">{lineProperty}</small>{/if}
         </div>
       {/if}
       <label class="field">
@@ -298,11 +295,6 @@
 <style>
   .line-choice {
     padding: 0 4px 0 8px;
-  }
-
-  .field small {
-    font-size: 12px;
-    overflow-wrap: anywhere;
   }
 
   .link {

@@ -1267,3 +1267,9 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - **Known limit, no ticket (tester):** backups in the same second get the same name. This also happens with "Back up now" in the same second as the daily backup: it shows "Coś poszło nie tak: output file already exists". The backup stops with an error; that nothing is overwritten was not tested. The same limit of migration backups is in an earlier entry.
 - The refund button in the edit form is 62 px high in the app (WebView2), not 63 px (the earlier value came from Edge). It is as tall as the first row on the right, and the rows still line up (0 px).
 - Process: every temporary spec has an action timeout, and only processes started by the own run are stopped, by PID, never by name.
+
+## 2026-11-30 (batch H: first retest)
+
+- Tester: TST-032, TST-047 and TST-048 are accepted; their statuses change after the final check. One BBB-101 fix is left.
+- BBB-101, tester's decision: a choice in "Kategoria do zwrotu" shows only the category and, in brackets, the property ("Remonty (Mieszkanie przy Nadrzecznej)"). The line number is added in the brackets only when two choices would look the same. The amount left is no longer in the choices, and the property is no longer repeated under the list; the list's tooltip has the full text. Reason: the owner's remarks about repeated information and values joined with "·" on this screen. This replaces the developer's earlier choice text. The text `refund.left` is removed.
+- Accepted by the tester, no code: the form of a recurring rule with one bill can grow when its bill schedules load late (features.md, Notifications). Quick add showing no error when its data fails to load is older than this batch and stays. Refunds get no idempotency key.

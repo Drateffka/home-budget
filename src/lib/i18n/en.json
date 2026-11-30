@@ -458,7 +458,6 @@
   "refund.purchase_amount": "Purchase amount",
   "refund.left_to_refund": "Left to refund",
   "refund.date": "Refund date",
-  "refund.left": "Left: {amount}",
   "refund.line": "Category to refund",
   "refund.choose_line": "Choose a category",
   "refund.line_number": "line {n}",
