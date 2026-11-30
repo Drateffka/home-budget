@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { page } from '$app/state';
   import { api, type Account, type Asset, type BillCell, type BillFrequency, type BillSchedule, type Category, type Disposal, type PropertyDetail } from '$lib/api';
-  import { app, openCategoryEditor, refresh, showPropertyTransactions, toastDeleted } from '$lib/app.svelte';
+  import { app, openCategoryEditor, refresh, showPropertyTransactions, toastDeleted, transactionDialogOpen } from '$lib/app.svelte';
   import { amountInput, currentMonth, dateLabel, money, moneyShort, monthLabel, monthShort, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
@@ -352,7 +352,7 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || app.quickAdd.open) return;
+    if (event.key !== 'Escape' || transactionDialogOpen()) return;
     if (billEditor) {
       event.preventDefault();
       closeBill();

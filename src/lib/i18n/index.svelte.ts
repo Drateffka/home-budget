@@ -30,7 +30,7 @@ export function t(key: string, params?: Record<string, string | number>): string
   let text = dictionaries[current][key] ?? dictionaries.pl[key] ?? key;
   if (params) {
     for (const [name, value] of Object.entries(params)) {
-      text = text.replaceAll(`{${name}}`, String(value));
+      text = text.replaceAll(`{${name}}`, () => String(value));
     }
   }
   return text;

@@ -518,6 +518,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-045: Poprawka: duże kwoty na kartach panelu mieszczą się też w wąskim oknie.
   - TST-046: Poprawka: nie można zmienić waluty konta, które jest już używane (np. ma transakcje), żeby zapisane kwoty nie zmieniły znaczenia.
   - BBB-104: Mapa wydatków na panelu zajmuje całą szerokość, a lista wydatków według kategorii jest nad nią.
+  - BBB-101: Zwroty: zapisany wydatek można zwrócić w całości lub w części, na jedno lub kilka kont. Wydatek maleje w miesiącu zakupu, pieniądze wracają na konta w dniu zwrotu, a zwrot nie liczy się jako przychód. Przed aktualizacją bazy powstaje kopia zapasowa.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -584,6 +585,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-045: Fix: large amounts on the dashboard cards fit in a narrow window too.
   - TST-046: Fix: the currency of an account in use (for example, one with transactions) can't be changed, so saved amounts keep their meaning.
   - BBB-104: The spending map on the dashboard takes the full width, with the list of expenses by category above it.
+  - BBB-101: Refunds: you can refund all or part of a saved expense to one or more accounts. The expense drops in the month of the purchase, the money returns to the accounts on the refund date, and a refund never counts as income. A backup is made before the database upgrade.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -1209,3 +1211,10 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 ## 2026-11-30 (tester: owner's answer about the property value)
 
 - Owner, BBB-101: a refund of an outlay does not lower a newer valuation. In the example, the value stays 520 000. This confirms the built rule, so the code does not change, and there are no open questions for the owner.
+
+## 2026-11-30 (developer: refunds UI, BBB-101)
+
+- A saved expense can be refunded in full or in part, per line, to 1-4 accounts, also in other currencies. Edits keep line ids, so refunds stay on their lines. Within a day, refund rows come after transactions. A too high amount is refused, not lowered.
+- Browser tests in Edge with a mock backend (not the real app): 42 behaviour tests, and 432 measured dialog states at 1280x650 and 960x640 in both languages, with the worst cases in dark too. No dialog scrolls. They found two cut-off texts and a scrollbar touching amounts, all fixed. E2E and the checks in the real app come next.
+- As in Quick add, a click outside the refund form closes it without asking (for the owner to judge).
+- The shared `t()` function now inserts values literally, so text such as `$&` in a description is shown as typed.

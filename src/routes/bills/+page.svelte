@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { api, type BillCell, type BillHistoryPayment, type BillPayment, type BillsBoard, type BillsBoardRow, type BillStatus as Status } from '$lib/api';
-  import { app, matchesProperty, openQuickAdd, propertyFilter, refresh } from '$lib/app.svelte';
+  import { app, matchesProperty, openQuickAdd, propertyFilter, refresh, transactionDialogOpen } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import BillTrend from '$lib/components/BillTrend.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -160,11 +160,10 @@
 
   async function openTransaction(payment: BillHistoryPayment) {
     try {
-      const found = (await api.listTransactions(payment.date.slice(0, 7))).find((tx) => tx.id === payment.transaction_id);
-      if (found) openQuickAdd(found);
-      else toast.error(t('bills.transaction_missing'));
+      const found = await api.getTransaction(payment.transaction_id);
+      if (!transactionDialogOpen()) openQuickAdd(found);
     } catch (e) {
-      toast.error(errorText(e));
+      toast.error(String(e) === 'not_found' ? t('bills.transaction_missing') : errorText(e));
     }
   }
 

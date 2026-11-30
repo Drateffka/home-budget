@@ -35,6 +35,8 @@
     <path d="M17 17L7 7M16 7H7v9" />
   {:else if name === 'transfer'}
     <path d="M7 7h13l-4-4M17 17H4l4 4" />
+  {:else if name === 'refund'}
+    <path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-4" />
   {:else if name === 'edit'}
     <path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13 7l4 4" />
   {:else if name === 'archive'}

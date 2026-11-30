@@ -4,7 +4,7 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import type { Avatar } from '$lib/api';
-  import { app, createAndOpenProfile, openQuickAdd, startApp } from '$lib/app.svelte';
+  import { app, createAndOpenProfile, openQuickAdd, startApp, transactionDialogOpen } from '$lib/app.svelte';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
   import { confirmDialog } from '$lib/confirm.svelte';
   import Help from '$lib/components/Help.svelte';
@@ -16,6 +16,8 @@
   import Onboarding from '$lib/components/Onboarding.svelte';
   import ProfilePicker from '$lib/components/ProfilePicker.svelte';
   import QuickAdd from '$lib/components/QuickAdd.svelte';
+  import RefundDetails from '$lib/components/RefundDetails.svelte';
+  import RefundForm from '$lib/components/RefundForm.svelte';
   import Sidebar from '$lib/components/Sidebar.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
 
@@ -55,7 +57,7 @@
   function onKeydown(event: KeyboardEvent) {
     const target = event.target instanceof Element ? event.target : null;
     const typing = target?.closest('input, textarea, select, [contenteditable]');
-    if (!typing && !app.quickAdd.open && !app.helpOpen && !confirmDialog.request && app.phase === 'main' && (event.key === 'n' || event.key === 'N') && !event.ctrlKey && !event.metaKey) {
+    if (!typing && !transactionDialogOpen() && !app.helpOpen && !confirmDialog.request && app.phase === 'main' && (event.key === 'n' || event.key === 'N') && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       openQuickAdd();
     }
@@ -92,7 +94,7 @@
 {:else if app.phase === 'onboarding'}
   <Onboarding />
 {:else}
-  <div class="shell">
+  <div class="shell" inert={app.refund !== null}>
     <Sidebar />
     <div class="main">
       <KpiBar />
@@ -102,6 +104,11 @@
   {#if app.quickAdd.open}
     {#key app.quickAdd.editing ?? app.quickAdd.rule}
       <QuickAdd />
+    {/key}
+  {/if}
+  {#if app.refund}
+    {#key app.refund}
+      {#if app.refund.kind === 'form'}<RefundForm />{:else}<RefundDetails />{/if}
     {/key}
   {/if}
   {#if app.helpOpen}

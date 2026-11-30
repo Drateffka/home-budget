@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { api, type Account, type Asset, type BillSchedule, type Category, type Frequency, type Kind, type Suggestion } from '$lib/api';
-  import { app, closeQuickAdd, openCategoryEditor, refresh, toastDeleted, type CategoryScope } from '$lib/app.svelte';
-  import { amountInput, billNames, currentMonth, parseAmount, today } from '$lib/format';
+  import { app, closeQuickAdd, forgetOpener, openCategoryEditor, openRefundDetails, openRefundForm, refresh, toastDeleted, type CategoryScope } from '$lib/app.svelte';
+  import { amountInput, billNames, currentMonth, money, parseAmount, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
@@ -12,6 +12,9 @@
   const editing = app.quickAdd.editing;
   const rule = app.quickAdd.rule;
   const source = editing ?? rule?.template ?? null;
+  const savedExpense = editing?.kind === 'expense' ? editing : null;
+  const hasRefunds = (savedExpense?.refunded ?? 0) > 0;
+  const refundBlocked = savedExpense && savedExpense.refunded >= savedExpense.amount ? 'refund.all_refunded' : savedExpense && savedExpense.date > today() ? 'refund.in_future' : '';
 
   let accounts = $state<Account[]>([]);
   let categories = $state<Category[]>([]);
@@ -22,6 +25,7 @@
   let amountToText = $state(source?.amount_to ? amountInput(source.amount_to) : '');
   let categoryId = $state<number | null>(source?.lines[0]?.category_id ?? null);
   let assetId = $state<number | null>(source?.lines[0]?.asset_id ?? null);
+  let lineId = $state<number | null>(editing?.lines[0]?.id ?? null);
   let increasesValue = $state(source?.lines.length === 1 && !!source.lines[0].increases_asset_value);
   let assetTouched = $state(source?.lines.some((l) => l.asset_id !== null) ?? false);
   let accountId = $state<number | null>(source?.account_id ?? null);
@@ -37,9 +41,9 @@
   let dialog: HTMLDivElement | undefined = $state();
   let splitList: HTMLDivElement | undefined = $state();
   let suggestionsStyle = $state('');
-  let splitLines = $state<{ categoryId: number | null; assetId: number | null; increasesValue: boolean; amountText: string }[]>(
+  let splitLines = $state<{ id: number | null; categoryId: number | null; assetId: number | null; increasesValue: boolean; amountText: string }[]>(
     source && source.lines.length > 1
-      ? source.lines.map((l) => ({ categoryId: l.category_id, assetId: l.asset_id, increasesValue: !!l.increases_asset_value, amountText: amountInput(l.amount) }))
+      ? source.lines.map((l) => ({ id: editing ? (l.id ?? null) : null, categoryId: l.category_id, assetId: l.asset_id, increasesValue: !!l.increases_asset_value, amountText: amountInput(l.amount) }))
       : [],
   );
   let repeat = $state(rule ? `${rule.frequency}.${rule.interval}` : 'none');
@@ -55,25 +59,44 @@
   const splitting = $derived(splitLines.length > 0);
   const remaining = $derived((parseAmount(amountText) ?? 0) - splitLines.reduce((sum, l) => sum + (parseAmount(l.amountText) ?? 0), 0));
 
+  const unsplitBlocked = $derived(splitLines.slice(1).some((l) => isRefunded(l.id)));
+  const removalBlocked = $derived(splitLines.some((l) => isRefunded(l.id)));
+
+  function isRefunded(id: number | null): boolean {
+    return hasRefunds && id !== null && !!savedExpense?.lines.some((l) => l.id === id && (l.refunded ?? 0) > 0);
+  }
+
   function formState() {
     return JSON.stringify({ kind, amountText, amountToText, categoryId, assetId, increasesValue, toAccountId, date, description, splitLines, repeat, repeatAuto, repeatUntil });
   }
 
+  function isTouched() {
+    return accountTouched || formState() !== pristine;
+  }
+
+  async function openRefunds(open: (purchaseId: number) => void) {
+    if (!savedExpense || saving) return;
+    const discard = { title: t('confirm.discard_for_refund_title'), message: t('confirm.discard_for_refund_message'), confirmLabel: t('confirm.discard') };
+    if (isTouched() && !(await ask(discard))) return;
+    if (app.quickAdd.editing?.id === savedExpense.id && !saving) open(savedExpense.id);
+  }
+
   async function editCategories() {
-    const touched = accountTouched || formState() !== pristine;
-    if (touched && !(await ask({ title: t('confirm.discard_for_categories_title'), confirmLabel: t('confirm.discard') }))) return;
+    if (isTouched() && !(await ask({ title: t('confirm.discard_for_categories_title'), confirmLabel: t('confirm.discard') }))) return;
     openCategoryEditor(editorScope);
   }
 
   function startSplit() {
     const amount = parseAmount(amountText);
     splitLines = [
-      { categoryId, assetId, increasesValue, amountText: amount ? amountInput(amount) : '' },
-      { categoryId: null, assetId: null, increasesValue: false, amountText: '' },
+      { id: lineId, categoryId, assetId, increasesValue, amountText: amount ? amountInput(amount) : '' },
+      { id: null, categoryId: null, assetId: null, increasesValue: false, amountText: '' },
     ];
   }
 
   async function stopSplit() {
+    if (unsplitBlocked) return;
+    lineId = splitLines[0]?.id ?? null;
     categoryId = splitLines[0]?.categoryId ?? null;
     assetId = splitLines[0]?.assetId ?? null;
     increasesValue = splitLines[0]?.increasesValue ?? false;
@@ -83,12 +106,13 @@
   }
 
   async function addLine() {
-    splitLines.push({ categoryId: null, assetId: null, increasesValue: false, amountText: remaining > 0 ? amountInput(remaining) : '' });
+    splitLines.push({ id: null, categoryId: null, assetId: null, increasesValue: false, amountText: remaining > 0 ? amountInput(remaining) : '' });
     await tick();
     splitList?.scrollTo(0, splitList.scrollHeight);
   }
 
   async function removeLine(index: number) {
+    if (isRefunded(splitLines[index].id)) return;
     splitLines.splice(index, 1);
     if (splitLines.length === 1) return stopSplit();
     await tick();
@@ -96,7 +120,7 @@
     categorySelects?.[Math.min(index, splitLines.length - 1)]?.focus();
   }
 
-  const usable = $derived(accounts.filter((a) => !a.archived || a.id === rule?.template.account_id));
+  const usable = $derived(accounts.filter((a) => (!a.archived || a.id === rule?.template.account_id) && (!hasRefunds || a.currency === savedExpense?.currency)));
   const propertiesOn = $derived(app.settings.module_properties === '1');
   const editorScope = $derived<CategoryScope>(
     propertiesOn && kind === 'expense' && (splitting ? splitLines.some((l) => l.assetId !== null) : assetId !== null) ? 'property' : 'general',
@@ -204,6 +228,7 @@
     if (next === kind) return;
     kind = next;
     categoryId = null;
+    if (splitting) lineId = splitLines[0].id;
     splitLines = [];
     error = '';
   }
@@ -217,7 +242,7 @@
       return;
     }
     suggestTimer = setTimeout(async () => {
-      suggestions = (await api.suggest(prefix)).filter((s) => s.description !== description && (!rule || s.kind === kind));
+      suggestions = (await api.suggest(prefix)).filter((s) => s.description !== description && ((!rule && !hasRefunds) || s.kind === kind));
       placeSuggestions();
     }, 150);
   }
@@ -247,6 +272,7 @@
     amountText = '';
     amountToText = '';
     description = '';
+    lineId = null;
     categoryId = null;
     assetId = null;
     increasesValue = false;
@@ -272,6 +298,7 @@
       error = t('error.account_required');
       return;
     }
+    const savedId = (id: number | null) => (editing && id !== null ? { id } : {});
     const input = {
       kind,
       date,
@@ -285,12 +312,13 @@
           ? []
           : splitting
             ? splitLines.map((l) => ({
+                ...savedId(l.id),
                 amount: parseAmount(l.amountText) ?? 0,
                 category_id: l.categoryId,
                 asset_id: l.assetId,
                 increases_asset_value: l.increasesValue && canIncreaseValue(l.categoryId, l.assetId),
               }))
-            : [{ amount, category_id: categoryId, asset_id: assetId, increases_asset_value: increasesValue && canIncreaseValue(categoryId, assetId) }],
+            : [{ ...savedId(lineId), amount, category_id: categoryId, asset_id: assetId, increases_asset_value: increasesValue && canIncreaseValue(categoryId, assetId) }],
     };
     if (splitting && remaining !== 0) {
       error = t('error.lines_sum_mismatch');
@@ -356,9 +384,16 @@
   }
 
   async function removeTransaction() {
-    if (!editing || !(await ask({ title: t('confirm.delete_transaction_title'), confirmLabel: t('common.delete'), danger: true }))) return;
+    if (!editing || saving) return;
+    error = '';
     try {
+      const refunds = editing.kind === 'expense' ? await api.purchaseRefunds(editing.id) : [];
+      const refunded = money(refunds.reduce((sum, refund) => sum + refund.amount, 0), editing.currency);
+      const message = refunds.length > 0 ? t('confirm.delete_refunded_message', { count: refunds.length, amount: refunded }) : undefined;
+      if (app.quickAdd.editing?.id !== editing.id) return;
+      if (!(await ask({ title: t('confirm.delete_transaction_title'), message, confirmLabel: t('common.delete'), danger: true }))) return;
       const token = await api.deleteTransaction(editing.id);
+      forgetOpener();
       refresh();
       closeQuickAdd();
       toastDeleted(t('tx.deleted_done'), token);
@@ -403,12 +438,26 @@
     <div class="body" onscroll={placeSuggestions}>
       <div class="segmented" role="tablist" aria-label={t('tx.kind')}>
         {#each ['expense', 'income', 'transfer'] as const as option (option)}
-          <button type="button" role="tab" aria-selected={kind === option} disabled={!!rule && option !== kind} onclick={() => setKind(option)}>{t(`kind.${option}`)}</button>
+          <button type="button" role="tab" aria-selected={kind === option} disabled={(!!rule || hasRefunds) && option !== kind} title={hasRefunds && option !== kind ? t('error.refund_kind_locked') : undefined} onclick={() => setKind(option)}>{t(`kind.${option}`)}</button>
         {/each}
       </div>
 
       <div class="columns" class:splitting>
         <div class="column">
+          {#if savedExpense}
+            <div class="refund-banner">
+              <button class="refund-button" type="button" disabled={refundBlocked !== ''} aria-describedby={refundBlocked ? 'refund-blocked' : undefined} onclick={() => openRefunds(openRefundForm)}>
+                <Icon name="refund" size={18} stroke={2.2} />
+                <span class="refund-label">
+                  {t('refund.action')}
+                  {#if refundBlocked}<small id="refund-blocked" aria-hidden="true">{t(refundBlocked)}</small>{/if}
+                </span>
+              </button>
+              {#if hasRefunds}
+                <button class="refunded-button num" type="button" onclick={() => openRefunds((id) => openRefundDetails(id, null, true))}>{t('refund.done_of', { refunded: money(savedExpense.refunded, savedExpense.currency), amount: money(savedExpense.amount, savedExpense.currency) })}</button>
+              {/if}
+            </div>
+          {/if}
           <label class="field">
             {t('tx.description')}
             <input class="input" bind:this={descriptionField} bind:value={description} oninput={onDescription} autocomplete="off" />
@@ -427,7 +476,7 @@
                 {t('tx.category')}
                 <span class="head-links">
                   <button class="link" type="button" onclick={editCategories}>{t('tx.edit_categories')}</button>
-                  <button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>
+                  {#if !unsplitBlocked}<button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>{/if}
                 </span>
               </div>
               <div class="split-lines" bind:this={splitList}>
@@ -444,7 +493,7 @@
                       {#each categoriesFor(line.assetId) as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
                     </select>
                     <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask inputmode="decimal" autocomplete="off" />
-                    <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} onclick={() => removeLine(i)}><Icon name="close" size={16} /></button>
+                    <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} disabled={isRefunded(line.id)} title={isRefunded(line.id) ? t('refund.line_locked') : undefined} onclick={() => removeLine(i)}><Icon name="close" size={16} /></button>
                     {#if showAssets && canIncreaseValue(line.categoryId, line.assetId)}
                       <label class="check line-check">
                         <input type="checkbox" aria-label={t('tx.line_increases_value', { n: i + 1 })} bind:checked={line.increasesValue} />
@@ -454,6 +503,7 @@
                   </div>
                 {/each}
               </div>
+              {#if removalBlocked}<p class="hint">{t('refund.line_locked')}</p>{/if}
               <div class="field-head split-foot">
                 <span class="num" class:expense={remaining !== 0}>{t('tx.remaining', { amount: amountInput(remaining) })}</span>
                 <button class="link" type="button" onclick={addLine}>+ {t('tx.add_line')}</button>
@@ -706,6 +756,68 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+
+  .refund-banner {
+    display: flex;
+    gap: 8px;
+    height: 44px;
+  }
+
+  .refund-banner button {
+    min-width: 0;
+    height: 44px;
+    border-radius: var(--radius-s);
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .refund-banner button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .refund-button {
+    flex: 1 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 12px;
+    border: 1px solid var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 15px;
+  }
+
+  .refund-button:disabled {
+    border: 1px dashed var(--muted);
+    background: var(--surface-2);
+    color: var(--muted);
+    cursor: not-allowed;
+  }
+
+  .refund-label {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+    text-align: left;
+  }
+
+  .refund-label small {
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .refunded-button {
+    flex: 1 1 auto;
+    padding: 0 10px;
+    border: 1px solid var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    font-size: 13px;
+    line-height: 1.2;
   }
 
   .foot {

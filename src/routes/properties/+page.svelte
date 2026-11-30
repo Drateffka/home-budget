@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { api, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type PropertyMonth, type PropertyMonthRow, type PropertyType, type Valuation } from '$lib/api';
-  import { app, refresh, toastDeleted } from '$lib/app.svelte';
+  import { app, refresh, toastDeleted, transactionDialogOpen } from '$lib/app.svelte';
   import { amountInput, dateLabel, money, moneyShort, monthLabel, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
@@ -115,7 +115,7 @@
   }
 
   function valuationAmount(valuation: Valuation, currency: string) {
-    if (valuation.source !== 'capitalised') return amount(valuation.value, currency);
+    if (valuation.source !== 'capitalised' && valuation.source !== 'refund') return amount(valuation.value, currency);
     return signedMoney(valuation.value, currency, valuation.value % 100 === 0 ? 0 : 2);
   }
 
@@ -317,7 +317,7 @@
   }
 
   function onKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || app.quickAdd.open) return;
+    if (event.key !== 'Escape' || transactionDialogOpen()) return;
     if (typesOpen) {
       event.preventDefault();
       closeTypes();
@@ -587,12 +587,12 @@
                 </tr>
               </thead>
               <tbody>
-                {#each history.items as valuation (`${valuation.date}-${valuation.source}-${valuation.line_id ?? ''}`)}
+                {#each history.items as valuation (`${valuation.date}-${valuation.source}-${valuation.line_id ?? ''}-${valuation.refund_id ?? ''}`)}
                   <tr class:editing={valuation.source === 'manual' && history.editing === valuation.date}>
                     <th scope="row" class="num date-cell">{dateLabel(valuation.date)}</th>
                     <td>
-                      {#if valuation.source === 'capitalised'}
-                        <span class="badge">{t('properties.valuations.source.capitalised')}</span>
+                      {#if valuation.source === 'capitalised' || valuation.source === 'refund'}
+                        <span class="badge">{t(`properties.valuations.source.${valuation.source}`)}</span>
                         {#if valuation.description || valuation.category}
                           <span class="muted capitalised-from">{valuation.description || valuation.category}</span>
                         {/if}

@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { goto } from '$app/navigation';
 import { api, photoAvatar, type AccountInput, type Asset, type DailyBackup, type Profile, type PropertyScope, type RecurringRule, type Transaction } from './api';
 import { currentMonth, today } from './format';
@@ -7,6 +8,10 @@ import { clearToasts, toast } from './toast.svelte';
 import { version as appVersion } from '../../package.json';
 
 export type Phase = 'loading' | 'welcome' | 'picker' | 'onboarding' | 'main';
+
+export type RefundView =
+  | { kind: 'form'; purchaseId: number }
+  | { kind: 'details'; purchaseId: number; refundId: number | null; fromPurchase: boolean };
 
 export const app = $state({
   phase: 'loading' as Phase,
@@ -25,6 +30,7 @@ export const app = $state({
   accountFilter: [] as number[],
   version: 0,
   quickAdd: { open: false, editing: null as Transaction | null, rule: null as RecurringRule | null },
+  refund: null as RefundView | null,
   helpOpen: false,
   startupError: '',
   pickerError: '',
@@ -76,7 +82,7 @@ async function undoDelete(token: number) {
     refresh();
     toast.success(t('common.undo_done'));
   } catch (e) {
-    toast.error(errorText(e), String(e) === 'undo_blocked' ? { action: undoAction(token) } : undefined);
+    toast.error(errorText(e), ['undo_blocked', 'refund_undo_conflict'].includes(String(e)) ? { action: undoAction(token) } : undefined);
   }
 }
 
@@ -117,7 +123,7 @@ export async function startApp() {
 
 export async function openProfile(id: string) {
   const backup = await api.openProfile(id);
-  closeQuickAdd();
+  resetTransactionDialogs();
   closeHelp();
   clearToasts();
   app.startupError = '';
@@ -171,7 +177,7 @@ export function closeHelp() {
 }
 
 export async function switchProfile() {
-  closeQuickAdd();
+  resetTransactionDialogs();
   closeHelp();
   clearToasts();
   await api.closeProfile();
@@ -193,7 +199,7 @@ export async function deleteProfile(id: string) {
   const backup = await api.deleteProfile(id);
   const wasActive = app.profile?.id === id;
   if (wasActive) {
-    closeQuickAdd();
+    resetTransactionDialogs();
     clearToasts();
   }
   await loadProfiles();
@@ -252,22 +258,90 @@ export async function finishOnboarding(accounts: AccountInput[]) {
   refresh();
 }
 
+let dialogOpener: HTMLElement | null = null;
+let refundWasOpen = false;
+
+export function transactionDialogOpen(): boolean {
+  return app.quickAdd.open || app.refund !== null;
+}
+
+function rememberOpener() {
+  if (transactionDialogOpen()) return;
+  dialogOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  refundWasOpen = false;
+}
+
+async function returnFocus() {
+  await tick();
+  if (!refundWasOpen || transactionDialogOpen()) return;
+  refundWasOpen = false;
+  if (dialogOpener?.isConnected) dialogOpener.focus();
+  else document.querySelector<HTMLElement>('.page-head button')?.focus({ preventScroll: true });
+}
+
+export function forgetOpener() {
+  dialogOpener = null;
+}
+
+function resetTransactionDialogs() {
+  refundWasOpen = false;
+  app.refund = null;
+  closeQuickAdd();
+}
+
 export function openQuickAdd(editing: Transaction | null = null) {
+  rememberOpener();
+  app.refund = null;
   app.quickAdd = { open: true, editing, rule: null };
 }
 
 export function openRuleEdit(rule: RecurringRule) {
+  rememberOpener();
   app.quickAdd = { open: true, editing: null, rule };
 }
 
 export function closeQuickAdd() {
   app.quickAdd = { open: false, editing: null, rule: null };
+  returnFocus();
+}
+
+function showRefund(view: RefundView) {
+  rememberOpener();
+  refundWasOpen = true;
+  app.refund = view;
+  app.quickAdd = { open: false, editing: null, rule: null };
+}
+
+export function openRefundForm(purchaseId: number) {
+  showRefund({ kind: 'form', purchaseId });
+}
+
+export function openRefundDetails(purchaseId: number, refundId: number | null, fromPurchase: boolean) {
+  showRefund({ kind: 'details', purchaseId, refundId, fromPurchase });
+}
+
+export function closeRefund() {
+  app.refund = null;
+  returnFocus();
+}
+
+export async function openPurchaseFromRefund(purchaseId: number) {
+  const view = app.refund;
+  try {
+    const purchase = await api.getTransaction(purchaseId);
+    if (view && app.refund === view) openQuickAdd(purchase);
+  } catch (e) {
+    if (!view || app.refund !== view) return;
+    closeRefund();
+    toast.error(errorText(e));
+  }
 }
 
 export type CategoryScope = 'general' | 'property';
 
 export async function openCategoryEditor(scope: CategoryScope) {
   const id = scope === 'property' ? 'property-categories' : 'categories';
+  refundWasOpen = false;
   closeQuickAdd();
   await goto('/settings/finance');
   setTimeout(() => {

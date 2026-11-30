@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { api, type Account, type BudgetRow, type DateRange, type Kind, type Line, type PendingOccurrence, type PropertyScope, type Transaction } from '$lib/api';
-  import { app, matchesProperty, openQuickAdd, propertyFilter, refresh } from '$lib/app.svelte';
+  import { api, type Account, type BudgetRow, type DateRange, type Kind, type Line, type PendingOccurrence, type PropertyScope, type Refund, type Transaction } from '$lib/api';
+  import { app, matchesProperty, openQuickAdd, openRefundDetails, propertyFilter, refresh } from '$lib/app.svelte';
   import { tick } from 'svelte';
   import { billNames, dayLabel, money, monthInText, monthLabel, monthShort, moneyShort, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
@@ -9,6 +9,7 @@
   import { toast } from '$lib/toast.svelte';
 
   let transactions = $state<Transaction[]>([]);
+  let refunds = $state<Refund[]>([]);
   let budget = $state<BudgetRow[]>([]);
   let plannedMonths = $state(0);
   let accounts = $state<Account[]>([]);
@@ -16,6 +17,7 @@
   let search = $state('');
   let allYears = $state(false);
   let results = $state<Transaction[]>([]);
+  let refundResults = $state<Refund[]>([]);
   let resultsQuery = $state('');
   const searchLimit = 200;
   let pending = $state<PendingOccurrence[]>([]);
@@ -90,12 +92,13 @@
       }
     }
     let current = true;
-    Promise.all([api.listTransactions(shown, asset), loadBudget(shown), loadAccounts(shown)])
-      .then(([tx, b, a]) => {
+    Promise.all([api.listTransactions(shown, asset), loadBudget(shown), loadAccounts(shown), api.listRefunds(shown, null, asset)])
+      .then(([tx, b, a, r]) => {
         if (!current) return;
         loaded = { period: shown, month: app.month, wholeYear: app.wholeYear, asset, version };
         loadError = '';
         transactions = tx;
+        refunds = r;
         budget = b.rows;
         plannedMonths = b.planned_months;
         accounts = a;
@@ -131,15 +134,17 @@
     void attempt;
     if (!text) {
       results = [];
+      refundResults = [];
       resultsQuery = '';
       return;
     }
     let cancelled = false;
     const timer = setTimeout(() => {
-      api.searchTransactions(text, searchLimit, asset).then(
-        (found) => {
+      Promise.all([api.searchTransactions(text, searchLimit, asset), api.listRefunds(null, text, asset, searchLimit)]).then(
+        ([found, foundRefunds]) => {
           if (cancelled) return;
           results = found;
+          refundResults = foundRefunds;
           resultsQuery = text;
           searchError = '';
         },
@@ -159,6 +164,8 @@
   const shownError = $derived(showAllYears ? searchError : loadError);
   const listed = $derived(showAllYears ? (resultsQuery === query ? results : []) : transactions);
   const source = $derived(shownError ? [] : listed);
+  const listedRefunds = $derived(showAllYears ? (resultsQuery === query ? refundResults : []) : refunds);
+  const refundSource = $derived(shownError ? [] : listedRefunds);
   const searchPending = $derived(showAllYears && resultsQuery !== query);
 
   function categoryLabel(tx: Transaction): string {
@@ -188,10 +195,12 @@
   const lineFilterOn = $derived(assetId !== null || categoryIds.length > 0);
   const extraFiltersOn = $derived(categoryIds.length > 0 || accountIds.length > 0 || shownRange !== null);
   const anyFilterOn = $derived(extraFiltersOn || assetId !== null || filter !== 'all');
-  const usedCategories = $derived(new Set(source.flatMap((tx) => tx.lines.map((l) => l.category_id)).filter((id) => id !== null)));
-  const usedAccounts = $derived(new Set(source.flatMap((tx) => [tx.account_id, tx.to_account_id]).filter((id) => id !== null)));
+  const usedCategories = $derived(new Set([...source, ...refundSource].flatMap((row) => row.lines.map((l) => l.category_id)).filter((id) => id !== null)));
+  const usedAccounts = $derived(
+    new Set([...source.flatMap((tx) => [tx.account_id, tx.to_account_id]), ...refundSource.flatMap((r) => r.payouts.map((p) => p.account_id))].filter((id) => id !== null)),
+  );
 
-  function lineMatches(line: Line): boolean {
+  function lineMatches(line: Pick<Line, 'asset_id' | 'category_id'>): boolean {
     return matchesProperty(assetId, line.asset_id) && (categoryIds.length === 0 || (line.category_id !== null && categoryIds.includes(line.category_id)));
   }
 
@@ -213,6 +222,62 @@
 
   function shownBase(tx: Transaction): number {
     return isPart(tx) ? matchedBase(tx) : tx.base_amount;
+  }
+
+  function matchedNetBase(tx: Transaction): number {
+    return matchedLines(tx).reduce((sum, l) => sum + (l.net_base_amount ?? 0), 0);
+  }
+
+  function shownNetBase(tx: Transaction): number {
+    return isPart(tx) ? matchedNetBase(tx) : tx.net_base_amount;
+  }
+
+  function shownRefunded(tx: Transaction): number {
+    return isPart(tx) ? matchedLines(tx).reduce((sum, l) => sum + (l.refunded ?? 0), 0) : tx.refunded;
+  }
+
+  function matchedRefundLines(refund: Refund) {
+    return refund.lines.filter(lineMatches);
+  }
+
+  function isRefundPart(refund: Refund): boolean {
+    return lineFilterOn && matchedRefundLines(refund).length < refund.lines.length;
+  }
+
+  function refundAmount(refund: Refund): number {
+    return isRefundPart(refund) ? matchedRefundLines(refund).reduce((sum, l) => sum + l.amount, 0) : refund.amount;
+  }
+
+  function uniqueNames(names: (string | null)[]): string {
+    return [...new Set(names.filter((name) => !!name))].join(', ');
+  }
+
+  function refundCategories(refund: Refund): string {
+    return uniqueNames(refund.lines.map((l) => l.category_name));
+  }
+
+  function refundAssets(refund: Refund): string {
+    return propertiesOn ? uniqueNames(refund.lines.map((l) => l.asset_name)) : '';
+  }
+
+  function refundAccounts(refund: Refund): string {
+    return refund.payouts.map((p) => p.account_name).join(', ');
+  }
+
+  function foreignPayouts(refund: Refund) {
+    return isRefundPart(refund) ? [] : refund.payouts.filter((p) => p.currency !== refund.currency);
+  }
+
+  function refundPassesFilters(refund: Refund): boolean {
+    if (lineFilterOn && matchedRefundLines(refund).length === 0) return false;
+    if (accountIds.length > 0 && !refund.payouts.some((p) => accountIds.includes(p.account_id))) return false;
+    if (shownRange && (refund.date < shownRange.from || refund.date > shownRange.to)) return false;
+    return true;
+  }
+
+  function amountTexts(minor: number): string[] {
+    const text = (minor / 100).toFixed(2);
+    return [text, text.replace('.', ',')];
   }
 
   function passesFilters(tx: Transaction): boolean {
@@ -242,9 +307,10 @@
   }
 
   const filtered = $derived(extraFiltersOn ? source.filter(passesFilters) : source);
+  const filteredRefunds = $derived(refundSource.filter(refundPassesFilters));
 
   const counts = $derived({
-    all: filtered.length,
+    all: filtered.length + filteredRefunds.length,
     expense: filtered.filter((x) => x.kind === 'expense').length,
     income: filtered.filter((x) => x.kind === 'income').length,
     transfer: filtered.filter((x) => x.kind === 'transfer').length,
@@ -255,28 +321,49 @@
     return filtered.filter((tx) => {
       if (filter !== 'all' && tx.kind !== filter) return false;
       if (showAllYears || !needle) return true;
-      const haystack = [tx.description, categoryLabel(tx), assetLabel(tx), accountLabel(tx), (tx.amount / 100).toFixed(2), (tx.amount / 100).toFixed(2).replace('.', ',')].join(' ').toLowerCase();
+      const haystack = [tx.description, categoryLabel(tx), assetLabel(tx), accountLabel(tx), ...amountTexts(tx.amount)].join(' ').toLowerCase();
       return haystack.includes(needle);
     });
   });
 
+  const visibleRefunds = $derived.by(() => {
+    if (filter !== 'all') return [];
+    const needle = query.toLowerCase();
+    if (showAllYears || !needle) return filteredRefunds;
+    return filteredRefunds.filter((refund) => {
+      const amounts = [refund.amount, ...refund.payouts.flatMap((p) => [p.amount, p.received])];
+      const haystack = [refund.description, refundCategories(refund), refundAssets(refund), refundAccounts(refund), ...amounts.flatMap(amountTexts)].join(' ').toLowerCase();
+      return haystack.includes(needle);
+    });
+  });
+  const nothingVisible = $derived(visible.length === 0 && visibleRefunds.length === 0);
+
+  type ListRow = { key: string; date: string; tx: Transaction | null; refund: Refund | null };
+
+  const listRows = $derived<ListRow[]>(
+    [
+      ...visible.map((tx) => ({ key: `tx-${tx.id}`, date: tx.date, tx, refund: null })),
+      ...visibleRefunds.map((refund) => ({ key: `refund-${refund.id}`, date: refund.date, tx: null, refund })),
+    ].sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1)),
+  );
+
   const months = $derived.by(() => {
-    const groups: { month: string; days: { date: string; sum: number; rows: Transaction[] }[] }[] = [];
-    for (const tx of visible) {
-      const key = tx.date.slice(0, 7);
+    const groups: { month: string; days: { date: string; sum: number; rows: ListRow[] }[] }[] = [];
+    for (const row of listRows) {
+      const key = row.date.slice(0, 7);
       let monthGroup = groups.find((g) => g.month === key);
       if (!monthGroup) {
         monthGroup = { month: key, days: [] };
         groups.push(monthGroup);
       }
-      let group = monthGroup.days.find((g) => g.date === tx.date);
+      let group = monthGroup.days.find((g) => g.date === row.date);
       if (!group) {
-        group = { date: tx.date, sum: 0, rows: [] };
+        group = { date: row.date, sum: 0, rows: [] };
         monthGroup.days.push(group);
       }
-      group.rows.push(tx);
-      if (tx.kind === 'income' && tx.sale_asset_id === null) group.sum += shownBase(tx);
-      if (tx.kind === 'expense') group.sum -= shownBase(tx);
+      group.rows.push(row);
+      if (row.tx?.kind === 'income' && row.tx.sale_asset_id === null) group.sum += shownNetBase(row.tx);
+      if (row.tx?.kind === 'expense') group.sum -= shownNetBase(row.tx);
     }
     return groups;
   });
@@ -285,8 +372,8 @@
     let income = 0;
     let expenses = 0;
     for (const tx of visible) {
-      if (tx.kind === 'income' && tx.sale_asset_id === null) income += matchedBase(tx);
-      if (tx.kind === 'expense') expenses += matchedBase(tx);
+      if (tx.kind === 'income' && tx.sale_asset_id === null) income += matchedNetBase(tx);
+      if (tx.kind === 'expense') expenses += matchedNetBase(tx);
     }
     return { income, expenses };
   });
@@ -365,12 +452,27 @@
   <span class="what">
     <strong>{tx.description || categoryLabel(tx)}</strong>
     <small class="muted">{categoryLabel(tx)}{#if assetLabel(tx)}<span class="asset">{` · ${assetLabel(tx)}`}</span>{/if}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
+    {#if shownRefunded(tx) > 0}<small class="num refunded">{t('refund.done_of', { refunded: money(shownRefunded(tx), tx.currency), amount: money(shownAmount(tx), tx.currency) })}</small>{/if}
   </span>
   <span class="acc muted">{accountLabel(tx)}</span>
   <span class="amt">
     <strong class="num" class:income={tx.kind === 'income'} class:expense={tx.kind === 'expense'}>{amountLabel(tx)}</strong>
     {#if subLabel(tx)}<small class="muted num">{subLabel(tx)}</small>{/if}
     {#if isPart(tx)}<small class="muted num part">{t('month.part_of', { amount: money(tx.amount, tx.currency) })}</small>{/if}
+  </span>
+{/snippet}
+
+{#snippet refundContent(refund: Refund)}
+  <span class="icon transfer"><Icon name="refund" size={18} stroke={2} /></span>
+  <span class="what">
+    <strong>{t('refund.row', { name: refund.description || refundCategories(refund) })}</strong>
+    <small class="muted">{refundCategories(refund)}{#if refundAssets(refund)}<span class="asset">{` · ${refundAssets(refund)}`}</span>{/if}</small>
+  </span>
+  <span class="acc muted" title={refundAccounts(refund)}>{refundAccounts(refund)}</span>
+  <span class="amt">
+    <strong class="num">{money(refundAmount(refund), refund.currency)}</strong>
+    {#each foreignPayouts(refund) as payout (payout.account_id)}<small class="muted num">→ {money(payout.received, payout.currency)}</small>{/each}
+    {#if isRefundPart(refund)}<small class="muted num part">{t('month.part_of', { amount: money(refund.amount, refund.currency) })}</small>{/if}
   </span>
 {/snippet}
 
@@ -469,7 +571,7 @@
           <button class="link" type="button" onclick={backToPeriod}>{t('month.back_to', { period: app.wholeYear ? year : monthLabel(app.month) })}</button>
         </div>
       {/if}
-      {#if showTotals && !searchPending && visible.length > 0}
+      {#if showTotals && !searchPending && !nothingVisible}
         <p class="totals num" aria-live="polite">{t('month.visible_totals', { income: signedMoney(visibleTotals.income, app.baseCurrency, 2), expenses: signedMoney(-visibleTotals.expenses, app.baseCurrency, 2) })}</p>
       {/if}
       {#if shownError}
@@ -482,7 +584,7 @@
         </div>
       {:else if searchPending}
         <div class="empty"></div>
-      {:else if query && visible.length === 0 && !showAllYears}
+      {:else if query && nothingVisible && !showAllYears}
         <div class="empty fallback">
           {#if app.wholeYear}
             <p>{t('month.none_in_year', { year })}</p>
@@ -493,17 +595,17 @@
           {/if}
           {#if anyFilterOn}<button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>{/if}
         </div>
-      {:else if !showAllYears && transactions.length === 0}
+      {:else if !showAllYears && transactions.length === 0 && refunds.length === 0}
         <div class="empty fallback">
           <p>{t(emptyKey())}</p>
           {#if assetId !== null}<button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>{/if}
         </div>
-      {:else if visible.length === 0 && anyFilterOn && !query}
+      {:else if nothingVisible && anyFilterOn && !query}
         <div class="empty fallback">
           <p>{t('month.no_filter_results')}</p>
           <button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>
         </div>
-      {:else if visible.length === 0}
+      {:else if nothingVisible}
         <div class="empty fallback">
           <p>{t('month.no_results')}</p>
           {#if anyFilterOn}<button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>{/if}
@@ -512,6 +614,9 @@
         {#if showAllYears && results.length >= searchLimit}
           <p class="limit muted">{t('month.search_limit', { count: searchLimit })}</p>
         {/if}
+        {#if showAllYears && refundResults.length >= searchLimit}
+          <p class="limit muted">{t('month.search_limit_refunds', { count: searchLimit })}</p>
+        {/if}
         {#each months as group (group.month)}
           {#if monthHeadings}<h2 class="month-head">{monthLabel(group.month)}</h2>{/if}
           {#each group.days as day (day.date)}
@@ -519,10 +624,12 @@
               <span>{dayLabel(day.date)}</span>
               <span class="num">{day.sum ? signedMoney(day.sum, app.baseCurrency, 2) : ''}</span>
             </div>
-            {#each day.rows as tx (tx.id)}
-              {#if tx.sale_asset_id !== null}
+            {#each day.rows as { key, tx, refund } (key)}
+              {#if refund}
+                <button class="row refund" type="button" onclick={() => openRefundDetails(refund.transaction_id, refund.id, false)}>{@render refundContent(refund)}</button>
+              {:else if tx && tx.sale_asset_id !== null}
                 <a class="row" href="/properties/{tx.sale_asset_id}" title={t('month.sale_hint')}>{@render rowContent(tx)}</a>
-              {:else}
+              {:else if tx}
                 <button class="row" type="button" onclick={() => openQuickAdd(tx)}>{@render rowContent(tx)}</button>
               {/if}
             {/each}
@@ -762,6 +869,11 @@
 
   .part {
     white-space: nowrap;
+  }
+
+  .refunded {
+    color: var(--accent-ink);
+    font-weight: 600;
   }
 
   .totals {
