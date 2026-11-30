@@ -505,7 +505,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-036: Poprawka: średnia z 12 miesięcy dla nowego rachunku dzieli przez okresy, które już minęły lub są zapłacone, a nie przez 12.
   - TST-035: Poprawka: w trendzie rachunków nieruchomość ma ten sam kolor, styl linii i znacznik przy każdym rachunku.
   - BBB-090: Strona Rachunki pokazuje nowe problemy (brak rachunku, nietypowa kwota) z przyciskiem „OK, widzę”; plakietka wraca dopiero przy nowym problemie. Przed aktualizacją bazy powstaje kopia zapasowa.
-  - BBB-091: Na tablicy rachunków kliknięcie nazwy rachunku pokazuje historię jego wpłat dla nieruchomości (data, kwota, okres, link do transakcji); całą komórkę stanu można kliknąć.
+  - BBB-091: Na tablicy rachunków kliknięcie w dowolne miejsce wiersza poza komórką stanu i linkiem pokazuje historię wpłat rachunku dla nieruchomości (data, kwota, okres, link do transakcji); komórka stanu otwiera swój okres.
   - BBB-096: Zakładka „Miesiąc” nazywa się teraz „Transakcje”. Kliknięcie nazwy miesiąca otwiera wybór miesiąca i roku z opcją „Cały rok” (transakcje, sumy, budżet i salda za rok); wyszukiwanie bez wyników proponuje cały rok, a potem wszystkie lata.
   - BBB-095: W Transakcjach są filtry kategorii, kont i zakresu dat (suwak); aktywne filtry widać jako etykiety, a „Wyczyść filtry” usuwa je naraz.
   - TST-043: Poprawka: problemy z rachunkami na stronie Rachunki są jeden pod drugim, z pełną nazwą.
@@ -562,7 +562,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-036: Fix: the 12-month average of a new bill divides by the periods already due or paid, not by 12.
   - TST-035: Fix: in bill trends a property has the same colour, line style and marker in every bill.
   - BBB-090: The Bills page lists new problems (missing bill, unusual amount) with an "OK, got it" button; the badge comes back only for a new problem. A backup is made before the database upgrade.
-  - BBB-091: On the bills board, clicking a bill's name shows its payment history for the property (date, amount, period, link to the transaction); the whole status cell is clickable.
+  - BBB-091: On the bills board, clicking anywhere in a row outside a status cell or a link shows the bill's payment history for the property (date, amount, period, link to the transaction); a status cell opens its period.
   - BBB-096: The "Month" tab is now "Transactions". Clicking the month name opens a month and year picker with "Whole year" (the year's transactions, sums, budget and balances); a search with no results offers the whole year, then all years.
   - BBB-095: Transactions can be filtered by categories, accounts and a date range (slider); active filters show as chips and "Clear filters" removes them at once.
   - TST-043: Fix: bill problems on the Bills page are listed one under another with their full text.

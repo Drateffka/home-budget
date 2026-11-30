@@ -150,6 +150,14 @@
     historyHeading?.focus();
   }
 
+  function onRowClick(event: MouseEvent, row: BillsBoardRow) {
+    const target = event.target as Element;
+    if (target.closest('a, button')) return;
+    const statusCell = target.closest('td.clickable');
+    if (statusCell) statusCell.querySelector('button')?.click();
+    else chooseHistory(row);
+  }
+
   async function openTransaction(payment: BillHistoryPayment) {
     try {
       const found = (await api.listTransactions(payment.date.slice(0, 7))).find((tx) => tx.id === payment.transaction_id);
@@ -301,7 +309,7 @@
               <tbody>
                 {#each shown as row (row.schedule_id)}
                   {@const last = row.cells[row.cells.length - 1]}
-                  <tr class:issue={attention(row)}>
+                  <tr class:issue={attention(row)} class:open={historyOpen(row)} onclick={(e) => onRowClick(e, row)}>
                     <th scope="row" class="sticky">
                       <button
                         class="bill-name"
@@ -641,6 +649,21 @@
   tr.issue,
   tr.issue th.sticky {
     background: var(--issue-row);
+  }
+
+  tbody tr {
+    cursor: pointer;
+  }
+
+  tbody tr.open,
+  tbody tr.open th.sticky,
+  tbody tr:hover:not(:has(td.clickable:hover, a:hover)),
+  tbody tr:hover:not(:has(td.clickable:hover, a:hover)) th.sticky {
+    background: var(--surface-2);
+  }
+
+  tbody tr:hover:not(:has(td.clickable:hover, a:hover)) .bill-name {
+    text-decoration-color: currentColor;
   }
 
   .bill-name {
