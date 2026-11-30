@@ -78,7 +78,7 @@ All checks are in Rust, in one database transaction. The UI only repeats them to
 A value-increasing outlay is added to the value when its date is on or after the date of the latest valuation or purchase price (BBB-037, TST-033). For the value on date X:
 
 - **[T]** Each refund dated on or before X lowers the value from the refund date, so past net worth does not dip. The outlay itself still counts in full from its own date.
-- **[T]** This applies **only while the outlay itself is still added** (see "Property value after a newer valuation"). The owner has not decided this, so the rule is in one place in the code and easy to change.
+- **[O]** This applies **only while the outlay itself is still added** (see "Property value after a newer valuation"; confirmed by the owner on 2026-11-30). The rule is in one place in the code.
 - **[T] Value without a base:** when a property has no valuation and no purchase price, its value comes only from outlays. When refunds have cancelled all of them, there is no value (none, not 0) from the refund date. If anything is left, that amount is the value. With a valuation or purchase price, the value is always returned, even if it is 0.
 - **[T] Date of the value:** the returned date is the date of the latest change that counts, so it can be a refund date.
 - **[D] Currency and rounding:** with N(c) = the value of `amount - c` in the property's currency, using the same conversion as the outlay (its date and rate), a refund lowers the value by N(refunded before it) - N(refunded including it). Refunds are taken by date, then id. The steps add up exactly, so a full refund removes exactly what the outlay added.
@@ -233,11 +233,11 @@ Errors: `refunded_line_removed`, `amount_below_refund`, `date_after_refund`, `re
 
 ## Property value after a newer valuation
 
-The tester's first default was that a refund always lowers the property value from the refund date. In the review, the tester accepted the rule in section 3 instead. **The owner has not decided this.** It is a non-blocking question in docs/backlog.md.
+**[O]** The owner confirmed the rule in section 3 on 2026-11-30. It replaces the tester's first default, where a refund always lowered the property value from the refund date.
 
 - **Example:** value 500 000; an outlay of 10 000 in January makes it 510 000. In March the user enters a valuation of 520 000, so the outlay is no longer added. In April the 10 000 is refunded.
-- **First default:** the value drops to 510 000, although the user entered 520 000 and the outlay adds nothing to it.
-- **Rule used:** the value stays 520 000, because a valuation replaces everything before it, as it does for outlays. If the valuation is now too high, the user enters a new one. Net worth rises by 10 000 in April.
+- **First default (not used):** the value drops to 510 000, although the user entered 520 000 and the outlay adds nothing to it.
+- **Confirmed rule:** the value stays 520 000, because a valuation replaces everything before it, as it does for outlays. If the valuation is now too high, the user enters a new one. Net worth rises by 10 000 in April.
 
 ## Tests
 
@@ -272,4 +272,4 @@ The tester's first default was that a refund always lowers the property value fr
 
 ## Open points
 
-One question for the owner, which does not block the work: the property value after a newer valuation (docs/backlog.md, "Open questions for the owner").
+None. The owner answered the question about the property value on 2026-11-30 (section 3).

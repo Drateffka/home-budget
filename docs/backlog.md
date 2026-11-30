@@ -571,7 +571,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 
 Questions that block a ticket while the owner is away. The ticket waits; the rest goes on.
 
-- BBB-101, does not block (built with the proposed answer, can be changed): a property is worth 500 000 and an outlay of 10 000 is added to the value. Later the owner enters a new valuation of 520 000, and after that the 10 000 is refunded. Should the value stay 520 000 (proposed: a valuation replaces everything before it) or drop to 510 000?
+- (none)
 
 ## Ideas (not planned yet)
 

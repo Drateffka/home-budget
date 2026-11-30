@@ -1205,3 +1205,7 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 ## 2026-11-30 (developer: spending map at full width, BBB-104)
 
 - Expenses by category, the spending map and the income map are separate full-width cards, in this order. This replaces the BBB-100 layout, where the first two were side by side (stacked below 400 px each).
+
+## 2026-11-30 (tester: owner's answer about the property value)
+
+- Owner, BBB-101: a refund of an outlay does not lower a newer valuation. In the example, the value stays 520 000. This confirms the built rule, so the code does not change, and there are no open questions for the owner.
