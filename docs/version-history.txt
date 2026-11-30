@@ -22,7 +22,7 @@ Poprawki i zmiany:
 - Ustawienia mają dwie części: "Aplikacja" oraz "Finanse" (kategorie i transakcje cykliczne).
 - Scalanie kategorii jest pod ikoną przy kategorii. Z okna dodawania transakcji można przejść do edycji kategorii; jeśli coś już wpisano, aplikacja najpierw zapyta.
 - Pełna lista walut NBP jest dostępna od początku, także w kreatorze nowego profilu. Można też dodać własną walutę i wpisywać jej kursy ręcznie.
-- Walutę dodaną do listy kursów przyciskiem "+ Waluta" można od razu usunąć z listy, jeśli nie używa jej żadne aktywne konto.
+- Walutę dodaną do listy kursów przez "+ Waluta" można od razu usunąć z listy, jeśli nie używa jej żadne aktywne konto.
 - Nie można już zmienić waluty konta, które jest używane (np. ma transakcje), żeby zapisane kwoty nie zmieniły znaczenia.
 - "Pomiń na razie" w kreatorze nowego profilu nie otwiera już formularza nowego konta.
 - Po nieudanym wczytaniu miesiąca nagłówek i górny pasek zostają przy miesiącu, który widać na liście.
@@ -39,9 +39,9 @@ Nowe funkcje:
   - Typy nieruchomości (np. mieszkanie, dom, działka) i kategorie wydatków dla nieruchomości można zmieniać. W budżecie wszystkie te kategorie to jeden wiersz "Nieruchomości", tak samo na panelu, gdy nie filtruje się tam nieruchomości ani kategorii.
 - Rachunki: po włączeniu modułu Nieruchomości można sprawdzać rachunki każdej nieruchomości.
   - Na stronie nieruchomości ustala się, jakich rachunków oczekiwać: kategorię, jak często, termin, dni tolerancji oraz stałą kwotę albo średnią z 12 miesięcy.
-  - Ekran "Rachunki" pokazuje 6 miesięcy: co jest zapłacone (także po terminie), czego brakuje, gdzie kwota jest nietypowa i co jest jeszcze przed terminem. Okres można oznaczyć jako "nie dotyczy", a wpłatę przenieść do innego okresu.
+  - Ekran "Rachunki" pokazuje 6 miesięcy: co jest zapłacone (także po terminie), czego brakuje, gdzie kwota jest nietypowa i co jest jeszcze przed terminem. Okres można oznaczyć jako "nie dotyczy", a płatność przenieść do innego okresu.
   - Nowe problemy widać na górze ekranu Rachunki i na plakietce w menu. Po kliknięciu "OK, widzę" plakietka wraca dopiero przy nowym problemie. Panel pokazuje rachunki do sprawdzenia w wybranym miesiącu.
-  - Kliknięcie w wiersz rachunku otwiera historię wpłat, a kliknięcie w komórkę stanu - szczegóły okresu.
+  - Kliknięcie w wiersz rachunku otwiera historię płatności, a kliknięcie w komórkę stanu - szczegóły okresu.
   - Transakcja cykliczna z tą samą nieruchomością i kategorią co rachunek opłaca go po potwierdzeniu albo automatycznym dodaniu.
   - Wykres pokazuje, jak zmieniała się kwota wybranego rachunku w 12 lub 24 miesiącach, osobno dla każdej nieruchomości. Te same dane można zobaczyć w tabeli.
 - Zwroty: zapisany wydatek można zwrócić w całości lub w części. Służy do tego zielony przycisk "Zwrot" w oknie edycji wydatku.

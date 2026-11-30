@@ -215,7 +215,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-013 | A failed undo drops the undo entry, so the deleted transaction is lost for good | 0.0.3 | 0.0.3 | Done |
 | TST-014 | Undo of a deleted account bypasses the case-insensitive unique name rule | 0.0.3 | 0.0.3 | Done |
 | TST-015 | All-months search hangs without a message when the search command fails | 0.0.3 | 0.0.3 | Done |
-| TST-016 | After a failed month load the heading and the list show different months | 0.0.3 | | Done |
+| TST-016 | After a failed month load the heading and the list show different months | 0.0.3 | 0.1.0 | Done |
 | TST-017 | Installer stays in English after choosing Polish in its language selector | 0.0.3 | | To do |
 | TST-018 | Quick-add shortcut hint wraps in the middle of "Ctrl+Enter adds another" | 0.0.3 | 0.0.3 | Done |
 | TST-019 | "Exchange rates" sits inside the CSV export section of Settings | 0.0.3 | 0.0.3 | Done |
