@@ -493,7 +493,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-087: Na tablicy rachunków zamiast legendy są podpowiedzi przy komórkach.
   - TST-037: Poprawka: kolumna stanu rachunków na stronie nieruchomości nazywa się po prostu „Stan”.
   - TST-038: Poprawka: przyciski „Dodaj” i „Anuluj” przy własnej walucie mają równą szerokość.
-  - TST-032: Poprawka: powiadomienia są zawsze w lewym dolnym rogu, nie ruszają się przy otwieraniu i zamykaniu okien, niczego nie przesuwają i wszystkie znikają po 4 sekundach (także błędy i te z „Cofnij”).
+  - TST-032: Poprawka: powiadomienia są zawsze w tym samym miejscu u dołu, obok menu, nie ruszają się przy otwieraniu i zamykaniu okien, niczego nie przesuwają i wszystkie znikają po 4 sekundach (także błędy i te z „Cofnij”).
   - TST-039: Poprawka: potwierdzenia to krótkie pytania (np. „Czy na pewno chcesz usunąć transakcję?”) bez zdania o cofaniu, a nazwa konta, kategorii czy reguły jest pogrubiona.
   - TST-041: Poprawka: na dużych ekranach strony zajmują całą szerokość okna, a Pomoc (także „Co nowego”) jest szersza.
   - BBB-093: Szybkie dodawanie ma dwie kolumny i nigdy nie trzeba go przewijać: po lewej opis, nieruchomość i kategoria, po prawej konto, data, powtarzanie i kwota; kursor startuje w opisie.
@@ -553,7 +553,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-087: The bills board shows tooltips on cells instead of a legend.
   - TST-037: Fix: the bills status column on a property page is now just "Status".
   - TST-038: Fix: the "Add" and "Cancel" buttons of the custom currency form have equal widths.
-  - TST-032: Fix: notifications always stay in the bottom-left corner, do not move when a dialog opens or closes, push nothing aside, and all disappear after 4 seconds (errors and those with Undo too).
+  - TST-032: Fix: notifications always stay in the same place at the bottom, next to the menu, do not move when a dialog opens or closes, push nothing aside, and all disappear after 4 seconds (errors and those with Undo too).
   - TST-039: Fix: confirmations are short questions (e.g. "Delete this transaction?") without the undo sentence, and the name of the account, category or rule is in bold.
   - TST-041: Fix: on large screens pages use the full window width, and Help (including "What's new") is wider.
   - BBB-093: Quick add has two columns and never needs scrolling: description, property and category on the left, account, date, Repeat and amount on the right; the cursor starts in the description.
@@ -1102,7 +1102,7 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 
 ## 2026-11-30 (developer: batch E decisions)
 
-- TST-032: one toast stack, fixed in the bottom-left corner and independent of dialogs (the docked stacks are removed). Dialog footer buttons are on the right, so the bottom-left corner is the only place free of them at both 1280x650 and 960x640. On a page without a dialog a toast can cover Settings and Help in the sidebar for up to 4 seconds; its close button removes it earlier.
+- TST-032: one toast stack, fixed at the bottom of the window just right of the sidebar and independent of dialogs (the docked stacks are removed). Dialog footer buttons are on the right, so the stack ends just past the middle of the window at 960 px. The first version sat in the bottom-left corner; the E2E run showed that it covered Settings and Help, so a deletion that needs a trip to Settings could not be undone by mouse in 4 seconds. The stack was moved before the hand-over.
 - TST-042: errors of Quick add moved from the form to its header, where they take no height. The hint about paid bills names at most three bills, then "(+N)", with all of them in its tooltip.
 - BBB-097: the solid orange style applies to every danger button, so also to confirmations that replace data (overwrite a plan, restore a backup, merge, undo a sale), and to Delete on the account cards.
 - TST-044: the button "Kategorie kosztów" / "Cost categories" on the Properties page gets the same new name as the list.

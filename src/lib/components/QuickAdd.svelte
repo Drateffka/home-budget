@@ -454,7 +454,7 @@
                   </div>
                 {/each}
               </div>
-              <div class="field-head">
+              <div class="field-head split-foot">
                 <span class="num" class:expense={remaining !== 0}>{t('tx.remaining', { amount: amountInput(remaining) })}</span>
                 <button class="link" type="button" onclick={addLine}>+ {t('tx.add_line')}</button>
               </div>
@@ -846,6 +846,12 @@
     justify-content: space-between;
     align-items: center;
     gap: 8px;
+  }
+
+  @media (max-width: 1240px) {
+    .split-foot {
+      flex-direction: row-reverse;
+    }
   }
 
   .head-links {
