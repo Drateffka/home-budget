@@ -1,7 +1,7 @@
 use crate::db;
 use crate::property_categories;
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -1266,14 +1266,50 @@ struct Flow {
     planned: i64,
 }
 
-fn month_flow(conn: &Connection, month: &str, asset_id: Option<i64>) -> rusqlite::Result<Flow> {
+#[derive(Deserialize, Default, Clone)]
+#[serde(default)]
+pub struct LineFilter {
+    asset_id: Option<i64>,
+    category_ids: Vec<i64>,
+    account_ids: Vec<i64>,
+    from: Option<String>,
+    to: Option<String>,
+}
+
+impl LineFilter {
+    fn is_empty(&self) -> bool {
+        self.asset_id.is_none() && self.category_ids.is_empty() && self.account_ids.is_empty() && self.from.is_none() && self.to.is_none()
+    }
+}
+
+fn json_ids(ids: &[i64]) -> Option<String> {
+    (!ids.is_empty()).then(|| serde_json::json!(ids).to_string())
+}
+
+const FILTERED_LINES: &str = "line_values v JOIN transactions t ON t.id = v.transaction_id
+         WHERE (:asset IS NULL OR v.asset_id = :asset OR (:asset = 0 AND v.asset_id IS NOT NULL))
+           AND (:categories IS NULL OR v.category_id IN (SELECT value FROM json_each(:categories)))
+           AND (:accounts IS NULL OR t.account_id IN (SELECT value FROM json_each(:accounts)))
+           AND (:from IS NULL OR v.date >= :from)
+           AND (:to IS NULL OR v.date <= :to)";
+
+fn month_flow(conn: &Connection, month: &str, filter: &LineFilter) -> rusqlite::Result<Flow> {
     let (income, operating, capital): (i64, i64, i64) = conn.query_row(
-        "SELECT
-            COALESCE(SUM(CASE WHEN category_kind = 'income' THEN base_amount END), 0),
-            COALESCE(SUM(CASE WHEN category_kind = 'expense' AND expense_class = 'operating' THEN base_amount END), 0),
-            COALESCE(SUM(CASE WHEN category_kind = 'expense' AND expense_class = 'capital' THEN base_amount END), 0)
-         FROM line_values WHERE month = ?1 AND (?2 IS NULL OR asset_id = ?2 OR (?2 = 0 AND asset_id IS NOT NULL))",
-        params![month, asset_id],
+        &format!(
+            "SELECT
+                COALESCE(SUM(CASE WHEN v.category_kind = 'income' THEN v.base_amount END), 0),
+                COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'operating' THEN v.base_amount END), 0),
+                COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'capital' THEN v.base_amount END), 0)
+             FROM {FILTERED_LINES} AND v.month = :month"
+        ),
+        named_params! {
+            ":month": month,
+            ":asset": filter.asset_id,
+            ":categories": json_ids(&filter.category_ids),
+            ":accounts": json_ids(&filter.account_ids),
+            ":from": filter.from,
+            ":to": filter.to,
+        },
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let planned: i64 = conn.query_row(
@@ -1306,8 +1342,8 @@ fn period_summary(conn: &Connection, label: &str, flow: Flow, end: &str, previou
     })
 }
 
-fn summary(conn: &Connection, month: &str, asset_id: Option<i64>) -> rusqlite::Result<MonthSummary> {
-    let flow = month_flow(conn, month, asset_id)?;
+fn summary(conn: &Connection, month: &str) -> rusqlite::Result<MonthSummary> {
+    let flow = month_flow(conn, month, &LineFilter::default())?;
     period_summary(conn, month, flow, &month_end(month), &month_end(&shift_month(month, -1)))
 }
 
@@ -1318,7 +1354,7 @@ fn year_months(year: i32) -> impl Iterator<Item = String> {
 fn year_summary_total(conn: &Connection, year: i32) -> rusqlite::Result<MonthSummary> {
     let mut total = Flow::default();
     for month in year_months(year) {
-        let flow = month_flow(conn, &month, None)?;
+        let flow = month_flow(conn, &month, &LineFilter::default())?;
         total.income += flow.income;
         total.operating += flow.operating;
         total.capital += flow.capital;
@@ -1329,12 +1365,45 @@ fn year_summary_total(conn: &Connection, year: i32) -> rusqlite::Result<MonthSum
 
 #[tauri::command]
 pub fn month_summary(state: State<Db>, month: String) -> Res<MonthSummary> {
-    with_db(&state, |conn| summary(conn, &month, None))
+    with_db(&state, |conn| summary(conn, &month))
+}
+
+#[derive(Serialize)]
+pub struct YearMonth {
+    month: String,
+    income: i64,
+    operating_expenses: i64,
+    capital_expenses: i64,
+    net_worth: Option<i64>,
+    net_worth_change: Option<i64>,
 }
 
 #[tauri::command]
-pub fn year_summary(state: State<Db>, year: i32, asset_id: Option<i64>) -> Res<Vec<MonthSummary>> {
-    with_db(&state, |conn| year_months(year).map(|month| summary(conn, &month, asset_id)).collect())
+pub fn year_summary(state: State<Db>, year: i32, filter: LineFilter) -> Res<Vec<YearMonth>> {
+    with_db(&state, |conn| query_year_months(conn, year, &filter))
+}
+
+fn query_year_months(conn: &Connection, year: i32, filter: &LineFilter) -> rusqlite::Result<Vec<YearMonth>> {
+    year_months(year)
+        .map(|month| {
+            let flow = month_flow(conn, &month, filter)?;
+            let worth = if filter.is_empty() {
+                let (now, _) = net_worth(conn, &month_end(&month))?;
+                let (previous, _) = net_worth(conn, &month_end(&shift_month(&month, -1)))?;
+                Some((now, now - previous))
+            } else {
+                None
+            };
+            Ok(YearMonth {
+                month,
+                income: flow.income,
+                operating_expenses: flow.operating,
+                capital_expenses: flow.capital,
+                net_worth: worth.map(|w| w.0),
+                net_worth_change: worth.map(|w| w.1),
+            })
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -1352,23 +1421,31 @@ pub struct CategoryMonth {
 }
 
 #[tauri::command]
-pub fn category_months(state: State<Db>, from_month: String, to_month: String, asset_id: Option<i64>) -> Res<Vec<CategoryMonth>> {
-    with_db(&state, |conn| query_category_months(conn, &from_month, &to_month, asset_id))
+pub fn category_months(state: State<Db>, from_month: String, to_month: String, filter: LineFilter) -> Res<Vec<CategoryMonth>> {
+    with_db(&state, |conn| query_category_months(conn, &from_month, &to_month, &filter))
 }
 
-fn query_category_months(conn: &Connection, from_month: &str, to_month: &str, asset_id: Option<i64>) -> rusqlite::Result<Vec<CategoryMonth>> {
-    let mut stmt = conn.prepare(
-        "SELECT c.id, c.name, c.kind, v.month, SUM(v.base_amount)
-         FROM line_values v
-         JOIN categories c ON c.id = CASE WHEN ?3 IS NULL AND v.category_scope = 'property'
-                                          THEN COALESCE((SELECT g.id FROM categories g WHERE g.scope = 'property_group' ORDER BY g.id LIMIT 1), v.category_id)
-                                          ELSE v.category_id END
-         WHERE v.month BETWEEN ?1 AND ?2 AND (?3 IS NULL OR v.asset_id = ?3 OR (?3 = 0 AND v.asset_id IS NOT NULL))
-         GROUP BY c.id, v.month ORDER BY c.kind, c.sort_order, v.month",
+fn query_category_months(conn: &Connection, from_month: &str, to_month: &str, filter: &LineFilter) -> rusqlite::Result<Vec<CategoryMonth>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT c.id, c.name, c.kind, f.month, SUM(f.base_amount)
+         FROM (SELECT v.* FROM {FILTERED_LINES} AND v.month BETWEEN :from_month AND :to_month) f
+         JOIN categories c ON c.id = CASE WHEN :asset IS NULL AND :categories IS NULL AND f.category_scope = 'property'
+                                          THEN COALESCE((SELECT g.id FROM categories g WHERE g.scope = 'property_group' ORDER BY g.id LIMIT 1), f.category_id)
+                                          ELSE f.category_id END
+         GROUP BY c.id, f.month ORDER BY c.kind, c.sort_order, f.month"
+    ))?;
+    let rows = stmt.query_map(
+        named_params! {
+            ":from_month": from_month,
+            ":to_month": to_month,
+            ":asset": filter.asset_id,
+            ":categories": json_ids(&filter.category_ids),
+            ":accounts": json_ids(&filter.account_ids),
+            ":from": filter.from,
+            ":to": filter.to,
+        },
+        |r| Ok(CategoryMonth { category_id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, month: r.get(3)?, total: r.get(4)? }),
     )?;
-    let rows = stmt.query_map(params![from_month, to_month, asset_id], |r| {
-        Ok(CategoryMonth { category_id: r.get(0)?, name: r.get(1)?, kind: r.get(2)?, month: r.get(3)?, total: r.get(4)? })
-    })?;
     rows.collect()
 }
 
@@ -1554,7 +1631,7 @@ mod tests {
         add(&mut conn, "expense", "2026-02-20", 1, None, 150000, None, Some(irregular)).unwrap();
 
         assert_eq!(account_balance(&conn, 1, "2026-02-28").unwrap(), 100000 + 920000 - 18640 - 150000);
-        let s = summary(&conn, "2026-02", None).unwrap();
+        let s = summary(&conn, "2026-02").unwrap();
         assert_eq!(s.income, 920000);
         assert_eq!(s.operating_expenses, 18640);
         assert_eq!(s.capital_expenses, 150000);
@@ -1570,17 +1647,17 @@ mod tests {
         add(&mut conn, "transfer", "2026-02-05", 1, Some(2), 43000, Some(10000), None).unwrap();
         add(&mut conn, "expense", "2026-02-06", 2, None, 2400, None, Some(food)).unwrap();
         assert_eq!(account_balance(&conn, 2, "2026-02-28").unwrap(), 7600);
-        let s = summary(&conn, "2026-02", None).unwrap();
+        let s = summary(&conn, "2026-02").unwrap();
         assert_eq!(s.operating_expenses, 9600);
         conn.execute("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-02-01', 5.0)", []).unwrap();
-        assert_eq!(summary(&conn, "2026-02", None).unwrap().operating_expenses, 9600);
+        assert_eq!(summary(&conn, "2026-02").unwrap().operating_expenses, 9600);
     }
 
     #[test]
     fn transfers_are_neutral_and_validated() {
         let mut conn = setup();
         add(&mut conn, "transfer", "2026-02-05", 1, Some(3), 50000, None, None).unwrap();
-        let s = summary(&conn, "2026-02", None).unwrap();
+        let s = summary(&conn, "2026-02").unwrap();
         assert_eq!(s.income + s.operating_expenses + s.capital_expenses, 0);
         assert_eq!(s.net_worth_change, 0);
         assert_eq!(account_balance(&conn, 3, "2026-02-28").unwrap(), 50000);
@@ -1726,7 +1803,7 @@ mod tests {
         input.lines[0].amount = 2000;
         write_transaction(&mut conn, Some(id), &input).unwrap();
         assert_eq!(stored_rate(&conn, id), 4.0);
-        assert_eq!(summary(&conn, "2026-02", None).unwrap().operating_expenses, 8000);
+        assert_eq!(summary(&conn, "2026-02").unwrap().operating_expenses, 8000);
 
         input.date = "2026-03-05".into();
         write_transaction(&mut conn, Some(id), &input).unwrap();
@@ -1975,7 +2052,7 @@ mod tests {
         let after: Vec<_> = tables.iter().map(|sql| dump(&conn, sql)).collect();
         assert_eq!(after, before);
         assert_eq!(account_balance(&conn, 1, "2026-02-28").unwrap(), balance);
-        assert_eq!(summary(&conn, "2026-02", None).unwrap().operating_expenses, 3500);
+        assert_eq!(summary(&conn, "2026-02").unwrap().operating_expenses, 3500);
         assert_eq!(undo(&mut conn, &mut log, "anna", token).unwrap_err(), "undo_expired");
     }
 
@@ -2214,6 +2291,10 @@ mod tests {
 
     const ANY_PROPERTY: i64 = 0;
 
+    fn by_property(asset_id: i64) -> LineFilter {
+        LineFilter { asset_id: Some(asset_id), ..LineFilter::default() }
+    }
+
     fn filter_setup() -> (Connection, i64, i64, Vec<i64>) {
         let mut conn = setup();
         setup_assets(&conn);
@@ -2268,23 +2349,19 @@ mod tests {
     #[test]
     fn dashboard_sums_follow_the_property_filter_line_by_line() {
         let (conn, food, salary, _) = filter_setup();
-        let whole = summary(&conn, "2026-02", None).unwrap();
+        let whole = summary(&conn, "2026-02").unwrap();
         assert_eq!(whole.operating_expenses, 1000 + 1300 + 2500 + 6000);
-        let flat = summary(&conn, "2026-02", Some(1)).unwrap();
-        assert_eq!(flat.income, 200000);
-        assert_eq!(flat.operating_expenses, 1000 + 600 + 4000);
-        assert_eq!(flat.capital_expenses, 50000);
-        assert_eq!(flat.result, 200000 - 5600);
-        assert_eq!(flat.net_worth, whole.net_worth);
-        let garage = summary(&conn, "2026-02", Some(3)).unwrap();
-        assert_eq!((garage.income, garage.operating_expenses, garage.capital_expenses), (0, 300, 0));
-        let months = query_category_months(&conn, "2026-01", "2026-12", Some(1)).unwrap();
+        let flat = month_flow(&conn, "2026-02", &by_property(1)).unwrap();
+        assert_eq!((flat.income, flat.operating, flat.capital), (200000, 1000 + 600 + 4000, 50000));
+        let garage = month_flow(&conn, "2026-02", &by_property(3)).unwrap();
+        assert_eq!((garage.income, garage.operating, garage.capital), (0, 300, 0));
+        let months = query_category_months(&conn, "2026-01", "2026-12", &by_property(1)).unwrap();
         let cell = |cat: i64, month: &str| months.iter().find(|m| m.category_id == cat && m.month == month).map(|m| m.total);
         assert_eq!(cell(food + PROPERTY_TWIN, "2026-02"), Some(5600));
         assert_eq!(cell(food + PROPERTY_TWIN, "2026-03"), Some(700));
         assert_eq!(cell(salary, "2026-02"), Some(200000));
         assert_eq!(cell(food, "2026-02"), None);
-        let all = query_category_months(&conn, "2026-01", "2026-12", None).unwrap();
+        let all = query_category_months(&conn, "2026-01", "2026-12", &LineFilter::default()).unwrap();
         let group = category(&conn, "Nieruchomości");
         let total = |cat: i64, month: &str| all.iter().find(|m| m.category_id == cat && m.month == month).map(|m| m.total);
         assert_eq!(total(food, "2026-02"), Some(400 + 2500 + 2000));
@@ -2327,20 +2404,14 @@ mod tests {
     #[test]
     fn any_property_sums_only_lines_on_some_property() {
         let (conn, food, salary, _) = filter_setup();
-        let whole = summary(&conn, "2026-02", None).unwrap();
-        let any = summary(&conn, "2026-02", Some(ANY_PROPERTY)).unwrap();
-        assert_eq!(any.income, 200000);
-        assert_eq!(any.operating_expenses, 1000 + 600 + 300 + 4000);
-        assert_eq!(any.capital_expenses, 50000);
-        assert_eq!(any.result, 200000 - 5900);
-        assert_eq!(any.cash_flow, 200000 - 5900 - 50000);
-        assert_eq!(any.savings_rate, Some((200000 - 5900 - 50000) as f64 / 200000.0));
-        assert_eq!(any.net_worth, whole.net_worth);
-        let flat = summary(&conn, "2026-02", Some(1)).unwrap();
-        let garage = summary(&conn, "2026-02", Some(3)).unwrap();
-        assert_eq!(any.operating_expenses, flat.operating_expenses + garage.operating_expenses);
-        assert_eq!(whole.operating_expenses - any.operating_expenses, 400 + 2500 + 2000);
-        let months = query_category_months(&conn, "2026-01", "2026-12", Some(ANY_PROPERTY)).unwrap();
+        let whole = summary(&conn, "2026-02").unwrap();
+        let any = month_flow(&conn, "2026-02", &by_property(ANY_PROPERTY)).unwrap();
+        assert_eq!((any.income, any.operating, any.capital), (200000, 1000 + 600 + 300 + 4000, 50000));
+        let flat = month_flow(&conn, "2026-02", &by_property(1)).unwrap();
+        let garage = month_flow(&conn, "2026-02", &by_property(3)).unwrap();
+        assert_eq!(any.operating, flat.operating + garage.operating);
+        assert_eq!(whole.operating_expenses - any.operating, 400 + 2500 + 2000);
+        let months = query_category_months(&conn, "2026-01", "2026-12", &by_property(ANY_PROPERTY)).unwrap();
         let cell = |cat: i64, month: &str| months.iter().find(|m| m.category_id == cat && m.month == month).map(|m| m.total);
         assert_eq!(cell(food + PROPERTY_TWIN, "2026-02"), Some(1000 + 600 + 300 + 4000));
         assert_eq!(cell(food + PROPERTY_TWIN, "2026-03"), Some(700));
@@ -2355,10 +2426,10 @@ mod tests {
         setup_assets(&conn);
         let salary = category(&conn, "Wynagrodzenie");
         add(&mut conn, "income", "2026-02-10", 1, None, 920000, None, Some(salary)).unwrap();
-        let before = summary(&conn, "2026-02", None).unwrap();
+        let before = summary(&conn, "2026-02").unwrap();
         let sale = crate::assets::DisposalInput { disposal: "sold".into(), date: "2026-02-20".into(), price: Some(50000000), account_id: Some(1), note: String::new() };
         crate::assets::dispose_asset(&mut conn, 1, &sale, "2026-11-29").unwrap();
-        let after = summary(&conn, "2026-02", None).unwrap();
+        let after = summary(&conn, "2026-02").unwrap();
         assert_eq!((after.income, after.result, after.cash_flow, after.savings_rate), (before.income, before.result, before.cash_flow, before.savings_rate));
         assert_eq!(after.net_worth - before.net_worth, 50000000);
         assert_eq!(account_balance(&conn, 1, "2026-02-20").unwrap(), 100000 + 920000 + 50000000);
@@ -2553,7 +2624,7 @@ mod tests {
         assert_eq!((properties.scope.as_str(), properties.planned, properties.actual, properties.previous_actual), ("property_group", Some(9000), 5000, 2000));
         assert_eq!(properties.average, 2000);
         assert_eq!(rows.iter().find(|r| r.category_id == food).unwrap().actual, 700);
-        let month = summary(&conn, "2026-02", None).unwrap();
+        let month = summary(&conn, "2026-02").unwrap();
         assert_eq!((month.operating_expenses, month.capital_expenses, month.planned_expenses), (1700, 4000, 9000));
     }
 
@@ -2671,7 +2742,7 @@ mod tests {
         assert_eq!(year.left_in_budget, 60000 - 50000);
         assert_eq!(year.net_worth, 100000 - 5000 + 150000 - 50000);
         assert_eq!(year.net_worth_change, 150000 - 50000);
-        assert_eq!(year.net_worth, summary(&conn, "2026-12", None).unwrap().net_worth);
+        assert_eq!(year.net_worth, summary(&conn, "2026-12").unwrap().net_worth);
 
         let empty = year_summary_total(&conn, 2024).unwrap();
         assert_eq!((empty.income, empty.savings_rate, empty.planned_expenses), (0, None, 0));
@@ -2703,5 +2774,271 @@ mod tests {
         let none = year_budget_rows(&conn, 2027).unwrap();
         assert_eq!(none.planned_months, 0);
         assert!(none.rows.iter().all(|r| r.planned.is_none() && r.actual == 0));
+    }
+
+    struct FilterData {
+        conn: Connection,
+        food: i64,
+        health: i64,
+        salary: i64,
+        property_food: i64,
+    }
+
+    fn line(amount: i64, category_id: i64, asset_id: Option<i64>) -> LineInput {
+        LineInput { amount, category_id: Some(category_id), asset_id, increases_asset_value: false }
+    }
+
+    fn record(conn: &mut Connection, kind: &str, date: &str, account_id: i64, lines: Vec<LineInput>) -> i64 {
+        let lines: Vec<LineInput> = lines
+            .into_iter()
+            .map(|l| LineInput { category_id: l.category_id.map(|c| if kind == "expense" { on_property(c, l.asset_id) } else { c }), ..l })
+            .collect();
+        let input = TransactionInput {
+            kind: kind.into(),
+            date: date.into(),
+            description: String::new(),
+            account_id,
+            to_account_id: None,
+            amount: lines.iter().map(|l| l.amount).sum(),
+            amount_to: None,
+            lines,
+        };
+        save_transaction(conn, None, &input).unwrap()
+    }
+
+    fn filter_data() -> FilterData {
+        let mut conn = setup();
+        setup_assets(&conn);
+        conn.execute("INSERT INTO assets (id, kind, role, name, currency) VALUES (3, 'real_estate', 'rental', 'Garage', 'PLN')", []).unwrap();
+        conn.execute("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-04-01', 4.2537)", []).unwrap();
+        let food = category(&conn, "Jedzenie");
+        let health = category(&conn, "Zdrowie");
+        let salary = category(&conn, "Wynagrodzenie");
+        let property_food = food + PROPERTY_TWIN;
+        let capital = category(&conn, "Nieregularne");
+        record(&mut conn, "expense", "2026-01-01", 1, vec![line(100, food, None)]);
+        record(&mut conn, "expense", "2026-02-10", 1, vec![line(600, food, None), line(400, health, None), line(300, food, Some(1))]);
+        record(&mut conn, "expense", "2026-02-28", 1, vec![line(7000, capital, None)]);
+        record(&mut conn, "income", "2026-03-01", 1, vec![line(200000, salary, Some(1)), line(5000, salary, None)]);
+        record(&mut conn, "expense", "2026-04-15", 2, vec![line(101, food, None), line(101, food, None), line(101, food, None)]);
+        record(&mut conn, "expense", "2026-04-16", 2, vec![line(101, food, Some(3)), line(103, health, None), line(107, food, None)]);
+        record(&mut conn, "income", "2026-05-05", 2, vec![line(333, salary, None), line(337, salary, Some(3))]);
+        record(&mut conn, "expense", "2026-12-31", 1, vec![line(900, health, None)]);
+        record(&mut conn, "expense", "2025-12-31", 1, vec![line(11111, food, None)]);
+        add(&mut conn, "transfer", "2026-02-11", 1, Some(3), 500, None, None).unwrap();
+        add(&mut conn, "transfer", "2026-02-12", 1, Some(2), 400, Some(100), None).unwrap();
+        conn.execute("INSERT INTO transactions (id, kind, date, description, account_id, amount, rate_to_base) VALUES (900, 'income', '2026-06-01', 'Sale', 1, 60000000, 1.0)", []).unwrap();
+        conn.execute("UPDATE assets SET archived_at = '2026-06-01', disposal = 'sold', sale_transaction_id = 900 WHERE id = 3", []).unwrap();
+        FilterData { conn, food, health, salary, property_food }
+    }
+
+    fn year_totals(conn: &Connection, filter: &LineFilter) -> (i64, i64) {
+        let months = query_year_months(conn, 2026, filter).unwrap();
+        (months.iter().map(|m| m.income).sum(), months.iter().map(|m| m.operating_expenses + m.capital_expenses).sum())
+    }
+
+    fn category_totals(conn: &Connection, filter: &LineFilter) -> (i64, i64) {
+        let rows = query_category_months(conn, "2026-01", "2026-12", filter).unwrap();
+        let total = |kind: &str| rows.iter().filter(|r| r.kind == kind).map(|r| r.total).sum();
+        (total("income"), total("expense"))
+    }
+
+    fn line_matches(filter: &LineFilter, line: &LineRow) -> bool {
+        let property = match filter.asset_id {
+            None => true,
+            Some(ANY_PROPERTY) => line.asset_id.is_some(),
+            chosen => line.asset_id == chosen,
+        };
+        property && (filter.category_ids.is_empty() || line.category_id.is_some_and(|id| filter.category_ids.contains(&id)))
+    }
+
+    fn visible_rows(conn: &Connection, filter: &LineFilter) -> Vec<TransactionRow> {
+        read_transactions(conn, Some("2026"), filter.asset_id)
+            .unwrap()
+            .into_iter()
+            .filter(|tx| filter.category_ids.is_empty() || tx.lines.iter().any(|l| line_matches(filter, l)))
+            .filter(|tx| {
+                filter.account_ids.is_empty()
+                    || filter.account_ids.contains(&tx.account_id)
+                    || tx.to_account_id.is_some_and(|id| filter.account_ids.contains(&id))
+            })
+            .filter(|tx| filter.from.as_ref().is_none_or(|from| tx.date >= *from) && filter.to.as_ref().is_none_or(|to| tx.date <= *to))
+            .collect()
+    }
+
+    fn visible_totals(conn: &Connection, filter: &LineFilter) -> (i64, i64) {
+        let rows = visible_rows(conn, filter);
+        let total = |kind: &str| {
+            rows.iter()
+                .filter(|tx| tx.kind == kind && tx.sale_asset_id.is_none())
+                .flat_map(|tx| tx.lines.iter().filter(|l| line_matches(filter, l)))
+                .map(|l| l.base_amount)
+                .sum()
+        };
+        (total("income"), total("expense"))
+    }
+
+    fn shown_base_totals(conn: &Connection, filter: &LineFilter) -> (i64, i64) {
+        let by_lines = filter.asset_id.is_some() || !filter.category_ids.is_empty();
+        let rows = visible_rows(conn, filter);
+        let shown_base = |tx: &TransactionRow| {
+            let matched: Vec<&LineRow> = tx.lines.iter().filter(|l| line_matches(filter, l)).collect();
+            if by_lines && matched.len() < tx.lines.len() { matched.iter().map(|l| l.base_amount).sum() } else { tx.base_amount }
+        };
+        let total = |kind: &str| rows.iter().filter(|tx| tx.kind == kind && tx.sale_asset_id.is_none()).map(&shown_base).sum();
+        (total("income"), total("expense"))
+    }
+
+    #[test]
+    fn category_filter_counts_only_matching_split_parts_and_joins_categories_with_or() {
+        let FilterData { conn, food, health, salary, .. } = filter_data();
+        let by = |ids: &[i64]| LineFilter { category_ids: ids.to_vec(), ..LineFilter::default() };
+        let february = |ids: &[i64]| {
+            let flow = month_flow(&conn, "2026-02", &by(ids)).unwrap();
+            (flow.income, flow.operating, flow.capital)
+        };
+        assert_eq!(february(&[food]), (0, 600, 0));
+        assert_eq!(february(&[health]), (0, 400, 0));
+        assert_eq!(february(&[food, health]), (0, 1000, 0));
+        assert_eq!(february(&[salary]), (0, 0, 0));
+        let march = month_flow(&conn, "2026-03", &by(&[food, salary])).unwrap();
+        assert_eq!((march.income, march.operating), (205000, 0));
+        assert_eq!(february(&[999_999]), (0, 0, 0));
+    }
+
+    #[test]
+    fn filter_groups_are_joined_with_and() {
+        let FilterData { conn, food, health, property_food, salary, .. } = filter_data();
+        let combined = LineFilter {
+            asset_id: Some(1),
+            category_ids: vec![property_food, health, salary],
+            account_ids: vec![1],
+            from: Some("2026-02-10".into()),
+            to: Some("2026-03-01".into()),
+        };
+        assert_eq!(year_totals(&conn, &combined), (200000, 300));
+        assert_eq!(year_totals(&conn, &LineFilter { account_ids: vec![2], ..combined.clone() }), (0, 0));
+        assert_eq!(year_totals(&conn, &LineFilter { category_ids: vec![food], ..combined.clone() }), (0, 0));
+        assert_eq!(year_totals(&conn, &LineFilter { to: Some("2026-02-28".into()), ..combined.clone() }), (0, 300));
+        assert_eq!(year_totals(&conn, &LineFilter { asset_id: Some(3), ..combined.clone() }), (0, 0));
+        assert_eq!(year_totals(&conn, &LineFilter { asset_id: None, ..combined }), (205000, 700));
+    }
+
+    #[test]
+    fn account_filter_uses_the_account_of_income_and_expenses_and_ignores_transfer_targets() {
+        let FilterData { conn, .. } = filter_data();
+        let on = |ids: &[i64]| LineFilter { account_ids: ids.to_vec(), ..LineFilter::default() };
+        assert_eq!(year_totals(&conn, &on(&[3])), (0, 0));
+        assert!(query_category_months(&conn, "2026-01", "2026-12", &on(&[3])).unwrap().is_empty());
+        assert_eq!(visible_rows(&conn, &on(&[3])).len(), 1);
+        let (first, second) = (year_totals(&conn, &on(&[1])), year_totals(&conn, &on(&[2])));
+        assert_eq!(first, (205000, 100 + 1300 + 7000 + 900));
+        assert_eq!(year_totals(&conn, &on(&[1, 2, 3])), (first.0 + second.0, first.1 + second.1));
+        assert_eq!(year_totals(&conn, &on(&[1, 2])), year_totals(&conn, &LineFilter::default()));
+    }
+
+    #[test]
+    fn date_range_includes_both_days_and_cuts_partial_months() {
+        let FilterData { conn, .. } = filter_data();
+        let expenses = |from: &str, to: &str| year_totals(&conn, &LineFilter { from: Some(from.into()), to: Some(to.into()), ..LineFilter::default() }).1;
+        assert_eq!(expenses("2026-02-10", "2026-02-10"), 1300);
+        assert_eq!(expenses("2026-02-11", "2026-02-27"), 0);
+        assert_eq!(expenses("2026-02-11", "2026-02-28"), 7000);
+        assert_eq!(expenses("2026-02-10", "2026-02-28"), 8300);
+        assert_eq!(expenses("2026-01-01", "2026-01-01"), 100);
+        assert_eq!(expenses("2026-01-02", "2026-02-09"), 0);
+        assert_eq!(expenses("2026-12-31", "2026-12-31"), 900);
+        assert_eq!(expenses("2026-12-01", "2026-12-30"), 0);
+        assert_eq!(expenses("2026-01-01", "2026-12-31"), year_totals(&conn, &LineFilter::default()).1);
+        let from_only = LineFilter { from: Some("2026-12-31".into()), ..LineFilter::default() };
+        assert_eq!(year_totals(&conn, &from_only), (0, 900));
+    }
+
+    #[test]
+    fn property_categories_fold_only_without_property_and_category_filters() {
+        let FilterData { conn, food, property_food, .. } = filter_data();
+        let group = category(&conn, "Nieruchomości");
+        let ids = |filter: &LineFilter| {
+            let rows = query_category_months(&conn, "2026-02", "2026-02", filter).unwrap();
+            let mut ids: Vec<i64> = rows.iter().map(|r| r.category_id).filter(|id| [food, property_food, group].contains(id)).collect();
+            ids.sort();
+            ids
+        };
+        let mut folded = vec![food, group];
+        folded.sort();
+        assert_eq!(ids(&LineFilter::default()), folded);
+        assert_eq!(ids(&LineFilter { account_ids: vec![1], ..LineFilter::default() }), folded);
+        assert_eq!(ids(&LineFilter { from: Some("2026-02-01".into()), to: Some("2026-02-20".into()), ..LineFilter::default() }), folded);
+        assert_eq!(ids(&LineFilter { category_ids: vec![property_food], ..LineFilter::default() }), vec![property_food]);
+        assert_eq!(ids(&LineFilter { category_ids: vec![property_food], account_ids: vec![1], ..LineFilter::default() }), vec![property_food]);
+        assert_eq!(ids(&by_property(1)), vec![property_food]);
+        assert_eq!(ids(&by_property(ANY_PROPERTY)), vec![property_food]);
+        assert!(ids(&LineFilter { category_ids: vec![group], ..LineFilter::default() }).is_empty());
+    }
+
+    #[test]
+    fn unfiltered_year_equals_the_month_summaries_and_only_it_has_net_worth() {
+        let FilterData { conn, food, .. } = filter_data();
+        let empty: LineFilter = serde_json::from_str("{}").unwrap();
+        let whole = query_year_months(&conn, 2026, &empty).unwrap();
+        assert_eq!(whole.len(), 12);
+        for month in &whole {
+            let expected = summary(&conn, &month.month).unwrap();
+            assert_eq!((month.income, month.operating_expenses, month.capital_expenses), (expected.income, expected.operating_expenses, expected.capital_expenses));
+            assert_eq!((month.net_worth, month.net_worth_change), (Some(expected.net_worth), Some(expected.net_worth_change)));
+        }
+        let year = year_summary_total(&conn, 2026).unwrap();
+        assert_eq!(year_totals(&conn, &empty), (year.income, year.operating_expenses + year.capital_expenses));
+        let filters = [
+            by_property(1),
+            LineFilter { category_ids: vec![food], ..LineFilter::default() },
+            LineFilter { account_ids: vec![1], ..LineFilter::default() },
+            LineFilter { from: Some("2026-01-02".into()), ..LineFilter::default() },
+            LineFilter { to: Some("2026-12-30".into()), ..LineFilter::default() },
+        ];
+        for filter in &filters {
+            assert!(query_year_months(&conn, 2026, filter).unwrap().iter().all(|m| m.net_worth.is_none() && m.net_worth_change.is_none()));
+        }
+    }
+
+    #[test]
+    fn filtered_dashboard_totals_agree_with_the_visible_totals_of_transactions() {
+        let FilterData { conn, food, health, salary, property_food } = filter_data();
+        let ranges = [(None, None), (Some("2026-02-10"), Some("2026-04-15")), (Some("2026-04-16"), None), (None, Some("2026-04-15"))];
+        let mut compared = 0;
+        for asset_id in [None, Some(ANY_PROPERTY), Some(1), Some(3)] {
+            for category_ids in [vec![], vec![food], vec![property_food, salary], vec![food, health, property_food, salary]] {
+                for account_ids in [vec![], vec![1], vec![2], vec![3], vec![2, 3]] {
+                    for (from, to) in ranges {
+                        let filter = LineFilter {
+                            asset_id,
+                            category_ids: category_ids.clone(),
+                            account_ids: account_ids.clone(),
+                            from: from.map(str::to_string),
+                            to: to.map(str::to_string),
+                        };
+                        let dashboard = year_totals(&conn, &filter);
+                        let label = format!("{asset_id:?} {category_ids:?} {account_ids:?} {from:?} {to:?}");
+                        assert_eq!(dashboard, visible_totals(&conn, &filter), "{label}");
+                        assert_eq!(dashboard, category_totals(&conn, &filter), "{label}");
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(compared, 320);
+    }
+
+    #[test]
+    fn rounding_whole_foreign_splits_once_would_differ_from_the_dashboard() {
+        let FilterData { conn, food, .. } = filter_data();
+        let euro = LineFilter { account_ids: vec![2], ..LineFilter::default() };
+        let food_day = LineFilter { category_ids: vec![food], to: Some("2026-04-15".into()), account_ids: vec![2], ..LineFilter::default() };
+        assert_eq!(year_totals(&conn, &euro), (2849, 2613));
+        assert_eq!(visible_totals(&conn, &euro), (2849, 2613));
+        assert_eq!(shown_base_totals(&conn, &euro), (2850, 2612));
+        assert_eq!(year_totals(&conn, &food_day), (0, 3 * 430));
+        assert_eq!(visible_totals(&conn, &food_day), (0, 3 * 430));
+        assert_eq!(shown_base_totals(&conn, &food_day), (0, 1289));
     }
 }

@@ -10,6 +10,25 @@ function scopeParam(scope: PropertyScope): number | null {
   return scope === 'any' ? anyPropertyId : scope;
 }
 
+export type DateRange = { from: string; to: string };
+
+export interface LineFilter {
+  scope: PropertyScope;
+  categoryIds: number[];
+  accountIds: number[];
+  range: DateRange | null;
+}
+
+function filterParam(filter: LineFilter) {
+  return {
+    asset_id: scopeParam(filter.scope),
+    category_ids: filter.categoryIds,
+    account_ids: filter.accountIds,
+    from: filter.range?.from ?? null,
+    to: filter.range?.to ?? null,
+  };
+}
+
 export interface AppState {
   initialized: boolean;
   settings: Record<string, string>;
@@ -390,6 +409,15 @@ export interface MonthSummary {
   left_in_budget: number;
 }
 
+export interface YearMonth {
+  month: string;
+  income: number;
+  operating_expenses: number;
+  capital_expenses: number;
+  net_worth: number | null;
+  net_worth_change: number | null;
+}
+
 export interface CategoryMonth {
   category_id: number;
   name: string;
@@ -546,9 +574,9 @@ export const api = {
   suggest: (prefix: string) => invoke<Suggestion[]>('suggest', { prefix }),
   monthSummary: (month: string) => invoke<MonthSummary>('month_summary', { month }),
   yearTotal: (year: number) => invoke<MonthSummary>('year_total', { year }),
-  yearSummary: (year: number, scope: PropertyScope = null) => invoke<MonthSummary[]>('year_summary', { year, assetId: scopeParam(scope) }),
-  categoryMonths: (fromMonth: string, toMonth: string, scope: PropertyScope = null) =>
-    invoke<CategoryMonth[]>('category_months', { fromMonth, toMonth, assetId: scopeParam(scope) }),
+  yearSummary: (year: number, filter: LineFilter) => invoke<YearMonth[]>('year_summary', { year, filter: filterParam(filter) }),
+  categoryMonths: (fromMonth: string, toMonth: string, filter: LineFilter) =>
+    invoke<CategoryMonth[]>('category_months', { fromMonth, toMonth, filter: filterParam(filter) }),
   budget: (month: string) => invoke<BudgetRow[]>('budget', { month }),
   yearBudget: (year: number) => invoke<YearBudget>('year_budget', { year }),
   setBudget: (month: string, categoryId: number, planned: number | null) =>

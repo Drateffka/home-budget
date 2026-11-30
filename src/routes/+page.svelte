@@ -1,29 +1,47 @@
 <script lang="ts">
-  import { api, type BillsBoard, type CategoryMonth, type MonthSummary } from '$lib/api';
+  import { api, type BillsBoard, type CategoryMonth, type DateRange, type LineFilter, type YearMonth } from '$lib/api';
   import { app, matchesProperty, propertyFilter } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
-  import PropertyFilter from '$lib/components/PropertyFilter.svelte';
+  import FiltersPanel from '$lib/components/FiltersPanel.svelte';
   import { dateLabel, moneyShort, monthLabel, monthShort, percent, signedMoney, today } from '$lib/format';
-  import { intlLocale, t } from '$lib/i18n/index.svelte';
+  import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
+  import { toast } from '$lib/toast.svelte';
 
-  let summaries = $state<MonthSummary[]>([]);
+  let summaries = $state<YearMonth[]>([]);
   let categoryMonths = $state<CategoryMonth[]>([]);
   let bills = $state<BillsBoard | null>(null);
+  let filtered = $state(false);
+  let loadError = $state('');
+  let attempt = $state(0);
+  let filtersPanel = $state<ReturnType<typeof FiltersPanel>>();
 
   const year = $derived(Number(app.month.slice(0, 4)));
   const assetId = $derived(propertyFilter());
-  const filtered = $derived(assetId !== null);
+  let dateRange = $derived.by<DateRange | null>(() => {
+    void year;
+    return null;
+  });
+  const lineFilter = $derived<LineFilter>({ scope: assetId, categoryIds: app.categoryFilter, accountIds: app.accountFilter, range: dateRange });
 
   $effect(() => {
     const y = year;
-    const asset = assetId;
+    const filter = lineFilter;
+    const filterOn = filter.scope !== null || filter.categoryIds.length > 0 || filter.accountIds.length > 0 || filter.range !== null;
     void app.version;
+    void attempt;
     let current = true;
-    Promise.all([api.yearSummary(y, asset), api.categoryMonths(`${y}-01`, `${y}-12`, asset)]).then(([s, c]) => {
-      if (!current) return;
-      summaries = s;
-      categoryMonths = c;
-    });
+    Promise.all([api.yearSummary(y, filter), api.categoryMonths(`${y}-01`, `${y}-12`, filter)]).then(
+      ([s, c]) => {
+        if (!current) return;
+        summaries = s;
+        categoryMonths = c;
+        filtered = filterOn;
+        loadError = '';
+      },
+      (e) => {
+        if (current) loadError = errorText(e);
+      },
+    );
     return () => {
       current = false;
     };
@@ -37,9 +55,16 @@
       return;
     }
     let current = true;
-    api.billsBoard(month, 1, today()).then((board) => {
-      if (current) bills = board;
-    });
+    api.billsBoard(month, 1, today()).then(
+      (board) => {
+        if (current) bills = board;
+      },
+      (e) => {
+        if (!current) return;
+        bills = null;
+        toast.error(errorText(e));
+      },
+    );
     return () => {
       current = false;
     };
@@ -47,7 +72,7 @@
 
   const billAlerts = $derived(
     (bills?.rows ?? [])
-      .filter((row) => matchesProperty(assetId, row.asset_id))
+      .filter((row) => matchesProperty(assetId, row.asset_id) && (app.categoryFilter.length === 0 || app.categoryFilter.includes(row.category_id)))
       .flatMap((row) => row.cells.filter((cell) => (cell.status === 'missing' || cell.status === 'unusual') && !cell.acknowledged).map((cell) => ({ row, cell })))
       .sort((a, b) => Number(b.cell.status === 'missing') - Number(a.cell.status === 'missing')),
   );
@@ -70,7 +95,7 @@
   const savingsRate = $derived(totals.income > 0 ? totals.result / totals.income : null);
   const shownIndex = $derived(Math.max(lastIndex, 0));
   const netWorth = $derived(summaries[shownIndex]?.net_worth ?? 0);
-  const yearStartWorth = $derived(summaries.length ? summaries[0].net_worth - summaries[0].net_worth_change : 0);
+  const yearStartWorth = $derived((summaries[0]?.net_worth ?? 0) - (summaries[0]?.net_worth_change ?? 0));
 
   const barMax = $derived(Math.max(1, ...summaries.map((s) => Math.max(s.income, s.operating_expenses + s.capital_expenses))));
   const bars = $derived(
@@ -82,7 +107,7 @@
     })),
   );
 
-  const worthPoints = $derived(summaries.slice(0, shownIndex + 1).map((s) => s.net_worth));
+  const worthPoints = $derived(summaries.slice(0, shownIndex + 1).map((s) => s.net_worth ?? 0));
   const worthPath = $derived.by(() => {
     if (worthPoints.length === 0) return { line: '', area: '' };
     const min = Math.min(...worthPoints);
@@ -96,9 +121,9 @@
   });
 
   const expenseCategories = $derived.by(() => {
-    const map = new Map<number, { name: string; total: number; months: Map<string, number> }>();
+    const map = new Map<number, { id: number; name: string; total: number; months: Map<string, number> }>();
     for (const row of categoryMonths.filter((c) => c.kind === 'expense')) {
-      const entry = map.get(row.category_id) ?? { name: row.name, total: 0, months: new Map() };
+      const entry = map.get(row.category_id) ?? { id: row.category_id, name: row.name, total: 0, months: new Map() };
       entry.total += row.total;
       entry.months.set(row.month, row.total);
       map.set(row.category_id, entry);
@@ -107,44 +132,64 @@
   });
   const categoryMax = $derived(Math.max(1, ...expenseCategories.map((c) => c.total)));
   const heatMonths = $derived(summaries.slice(0, shownIndex + 1).map((s) => s.month));
+
+  function emptyText(): string {
+    if (!filtered) return t('dashboard.empty');
+    if (assetId === null || app.categoryFilter.length > 0 || app.accountFilter.length > 0 || dateRange) return t('dashboard.empty_filters', { year });
+    return t(assetId === 'any' ? 'dashboard.empty_properties' : 'dashboard.empty_property', { year });
+  }
 </script>
 
 <div class="page">
-  <div class="page-head">
-    <h1>{t('dashboard.title')}</h1>
-    <div class="head-tools">
-      <PropertyFilter note="filter.dashboard_note" anyPropertyLabel="filter.only_properties" />
-      <span class="muted">{t('dashboard.year', { year })}</span>
-    </div>
-  </div>
-
-  <div class="kpis" class:filtered>
-    <div class="card kpi">
-      <span class="muted">{t('dashboard.income_year', { year })}</span>
-      <span class="big num income">{moneyShort(totals.income, app.baseCurrency)}</span>
-      <span class="small muted">{t('dashboard.avg', { amount: moneyShort(totals.avgIncome, app.baseCurrency) })}</span>
-    </div>
-    <div class="card kpi">
-      <span class="muted">{t('dashboard.expenses_year', { year })}</span>
-      <span class="big num expense">{moneyShort(totals.expenses, app.baseCurrency)}</span>
-      <span class="small muted">
-        {t('dashboard.avg', { amount: moneyShort(totals.avgExpenses, app.baseCurrency) })}
-        {#if totals.capital > 0}<br />{t('dashboard.capex', { amount: moneyShort(totals.capital, app.baseCurrency) })}{/if}
-      </span>
-    </div>
-    <div class="card kpi">
-      <span class="muted">{t('dashboard.result_year')}</span>
-      <span class="big num">{signedMoney(totals.result, app.baseCurrency)}</span>
-      <span class="small muted">{t(filtered ? 'dashboard.margin' : 'dashboard.savings_rate', { rate: percent(savingsRate) })}</span>
-    </div>
-    {#if !filtered}
-      <div class="card kpi accent">
-        <span>{t('kpi.net_worth')}</span>
-        <span class="big num">{moneyShort(netWorth, app.baseCurrency)}</span>
-        <span class="small">{t('dashboard.since_start', { amount: signedMoney(netWorth - yearStartWorth, app.baseCurrency) })}</span>
+  <FiltersPanel bind:this={filtersPanel} title="dashboard.filters_dialog" period={String(year)} bind:range={dateRange} note="filter.dashboard_note">
+    {#snippet bar(filtersButton)}
+      <div class="page-head">
+        <h1>{t('dashboard.title')}</h1>
+        <div class="head-tools">
+          {@render filtersButton()}
+          <span class="muted">{t('dashboard.year', { year })}</span>
+        </div>
       </div>
-    {/if}
-  </div>
+    {/snippet}
+  </FiltersPanel>
+
+  {#if loadError}
+    <div class="card empty failed">
+      <div role="alert">
+        <p>{t('common.load_failed')}</p>
+        <p class="error">{loadError}</p>
+      </div>
+      <button class="btn" type="button" onclick={() => (attempt += 1)}>{t('common.retry')}</button>
+    </div>
+  {:else if summaries.length > 0}
+    <div class="kpis" class:filtered>
+      <div class="card kpi">
+        <span class="muted">{t('dashboard.income_year', { year })}</span>
+        <span class="big num income">{moneyShort(totals.income, app.baseCurrency)}</span>
+        <span class="small muted">{t('dashboard.avg', { amount: moneyShort(totals.avgIncome, app.baseCurrency) })}</span>
+      </div>
+      <div class="card kpi">
+        <span class="muted">{t('dashboard.expenses_year', { year })}</span>
+        <span class="big num expense">{moneyShort(totals.expenses, app.baseCurrency)}</span>
+        <span class="small muted">
+          {t('dashboard.avg', { amount: moneyShort(totals.avgExpenses, app.baseCurrency) })}
+          {#if totals.capital > 0}<br />{t('dashboard.capex', { amount: moneyShort(totals.capital, app.baseCurrency) })}{/if}
+        </span>
+      </div>
+      <div class="card kpi">
+        <span class="muted">{t('dashboard.result_year')}</span>
+        <span class="big num">{signedMoney(totals.result, app.baseCurrency)}</span>
+        <span class="small muted">{t(filtered ? 'dashboard.margin' : 'dashboard.savings_rate', { rate: percent(savingsRate) })}</span>
+      </div>
+      {#if !filtered}
+        <div class="card kpi accent">
+          <span>{t('kpi.net_worth')}</span>
+          <span class="big num">{moneyShort(netWorth, app.baseCurrency)}</span>
+          <span class="small">{t('dashboard.since_start', { amount: signedMoney(netWorth - yearStartWorth, app.baseCurrency) })}</span>
+        </div>
+      {/if}
+    </div>
+  {/if}
 
   {#if app.settings.module_properties === '1' && billAlerts.length > 0}
     <section class="card bills" aria-labelledby="dashboard-bills-title">
@@ -165,9 +210,12 @@
     </section>
   {/if}
 
-  {#if active.length === 0}
-    <div class="card empty">{filtered ? t(assetId === 'any' ? 'dashboard.empty_properties' : 'dashboard.empty_property', { year }) : t('dashboard.empty')}</div>
-  {:else}
+  {#if !loadError && summaries.length > 0 && active.length === 0}
+    <div class="card empty failed">
+      <p>{emptyText()}</p>
+      {#if filtered}<button class="btn" type="button" onclick={() => filtersPanel?.clear()}>{t('month.filters_clear')}</button>{/if}
+    </div>
+  {:else if !loadError && summaries.length > 0}
     <div class="row-3">
       <section class="card" class:span-2={!filtered} class:span-3={filtered}>
         <div class="section-head">
@@ -209,7 +257,7 @@
           <span class="muted small">{t('dashboard.share')}</span>
         </div>
         <div class="cats">
-          {#each expenseCategories as category (category.name)}
+          {#each expenseCategories as category (category.id)}
             <div class="cat">
               <span>{category.name}</span>
               <div class="bar-track"><div class="bar-fill" style:width="{(category.total / categoryMax) * 100}%" style:background="var(--expense)"></div></div>
@@ -234,7 +282,7 @@
               </tr>
             </thead>
             <tbody>
-              {#each expenseCategories.slice(0, 10) as category (category.name)}
+              {#each expenseCategories.slice(0, 10) as category (category.id)}
                 {@const values = heatMonths.map((m) => category.months.get(m) ?? 0)}
                 {@const max = Math.max(1, ...values)}
                 <tr>
@@ -301,13 +349,20 @@
 
   .head-tools {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 16px;
     flex-wrap: wrap;
   }
 
-  .head-tools > .muted {
-    line-height: 34px;
+  .failed {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .failed p {
+    margin: 0;
   }
 
   .kpi {

@@ -1,11 +1,12 @@
 <script lang="ts">
   import { api, type Asset } from '$lib/api';
-  import { app } from '$lib/app.svelte';
-  import { t } from '$lib/i18n/index.svelte';
+  import { app, dropMissingProperty } from '$lib/app.svelte';
+  import { errorText, t } from '$lib/i18n/index.svelte';
   import { filterProperties, propertyLabel } from '$lib/properties';
+  import { toast } from '$lib/toast.svelte';
   import Icon from '$lib/components/Icon.svelte';
 
-  let { note, anyPropertyLabel = 'filter.all_properties' }: { note: string; anyPropertyLabel?: string } = $props();
+  let { note }: { note: string } = $props();
 
   let properties = $state<Asset[]>([]);
 
@@ -19,9 +20,10 @@
       (assets) => {
         if (!current) return;
         properties = filterProperties(assets);
+        dropMissingProperty(properties);
       },
-      () => {
-        if (current) properties = [];
+      (e) => {
+        if (current) toast.error(errorText(e));
       },
     );
     return () => {
@@ -49,7 +51,7 @@
         <span>{t('filter.property')}</span>
         <select bind:this={select} bind:value={() => app.assetFilter, (value) => (app.assetFilter = value)}>
           <option value={null}>{t('filter.any')}</option>
-          <option value="any">{t(anyPropertyLabel)}</option>
+          <option value="any">{t('filter.all_properties')}</option>
           {#each properties as property (property.id)}
             <option value={property.id}>{propertyLabel(property)}</option>
           {/each}

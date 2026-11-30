@@ -1,5 +1,5 @@
 import { goto } from '$app/navigation';
-import { api, photoAvatar, type AccountInput, type DailyBackup, type Profile, type PropertyScope, type RecurringRule, type Transaction } from './api';
+import { api, photoAvatar, type AccountInput, type Asset, type DailyBackup, type Profile, type PropertyScope, type RecurringRule, type Transaction } from './api';
 import { currentMonth, today } from './format';
 import { photoBytes } from './photo';
 import { errorText, setLocale, t, type Locale } from './i18n/index.svelte';
@@ -7,8 +7,6 @@ import { clearToasts, toast } from './toast.svelte';
 import { version as appVersion } from '../../package.json';
 
 export type Phase = 'loading' | 'welcome' | 'picker' | 'onboarding' | 'main';
-
-export type DateRange = { from: string; to: string };
 
 export const app = $state({
   phase: 'loading' as Phase,
@@ -46,6 +44,11 @@ export function resetSharedFilters() {
   app.assetFilter = null;
   app.categoryFilter = [];
   app.accountFilter = [];
+}
+
+export function dropMissingProperty(properties: Asset[]) {
+  const known = app.assetFilter === 'any' ? properties.length > 0 : properties.some((p) => p.id === app.assetFilter);
+  if (!known) app.assetFilter = null;
 }
 
 export function showPropertyTransactions(assetId: number, month: string) {

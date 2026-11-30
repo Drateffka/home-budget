@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { api, type Account, type BudgetRow, type Kind, type Line, type PendingOccurrence, type Transaction } from '$lib/api';
-  import { app, matchesProperty, openQuickAdd, propertyFilter, refresh, type DateRange } from '$lib/app.svelte';
+  import { api, type Account, type BudgetRow, type DateRange, type Kind, type Line, type PendingOccurrence, type PropertyScope, type Transaction } from '$lib/api';
+  import { app, matchesProperty, openQuickAdd, propertyFilter, refresh } from '$lib/app.svelte';
   import { tick } from 'svelte';
   import { billNames, dayLabel, money, monthInText, monthLabel, monthShort, moneyShort, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
@@ -71,23 +71,30 @@
     return shown.length === 4 ? api.listAccounts(`${shown}-12`, `${shown}-01`) : api.listAccounts(shown);
   }
 
-  let loaded = { period: '', month: '', wholeYear: false };
+  let loaded = { period: '', month: '', wholeYear: false, asset: null as PropertyScope, version: 0 };
   let returning = false;
+  let loadError = $state('');
+  let searchError = $state('');
+  let attempt = $state(0);
 
   $effect(() => {
     const shown = period;
     const asset = assetId;
-    void app.version;
-    if (returning && shown === loaded.period) {
+    const version = app.version;
+    void attempt;
+    if (returning) {
       returning = false;
-      return;
+      if (shown === loaded.period && asset === loaded.asset && version === loaded.version) {
+        loadError = '';
+        return;
+      }
     }
-    returning = false;
     let current = true;
     Promise.all([api.listTransactions(shown, asset), loadBudget(shown), loadAccounts(shown)])
       .then(([tx, b, a]) => {
         if (!current) return;
-        loaded = { period: shown, month: app.month, wholeYear: app.wholeYear };
+        loaded = { period: shown, month: app.month, wholeYear: app.wholeYear, asset, version };
+        loadError = '';
         transactions = tx;
         budget = b.rows;
         plannedMonths = b.planned_months;
@@ -95,12 +102,14 @@
       })
       .catch((e) => {
         if (!current) return;
-        toast.error(errorText(e));
-        if (loaded.period && loaded.period !== shown) {
-          returning = true;
-          app.month = loaded.month;
-          app.wholeYear = loaded.wholeYear;
+        if (!loaded.period || loaded.period === shown) {
+          loadError = errorText(e);
+          return;
         }
+        toast.error(errorText(e));
+        returning = true;
+        app.month = loaded.month;
+        app.wholeYear = loaded.wholeYear;
       });
     return () => {
       current = false;
@@ -119,6 +128,7 @@
     const text = query;
     const asset = assetId;
     void app.version;
+    void attempt;
     if (!text) {
       results = [];
       resultsQuery = '';
@@ -131,11 +141,12 @@
           if (cancelled) return;
           results = found;
           resultsQuery = text;
+          searchError = '';
         },
         (e) => {
           if (cancelled) return;
           resultsQuery = text;
-          toast.error(errorText(e));
+          searchError = errorText(e);
         },
       );
     }, 200);
@@ -145,7 +156,9 @@
     };
   });
 
-  const source = $derived(showAllYears ? (resultsQuery === query ? results : []) : transactions);
+  const shownError = $derived(showAllYears ? searchError : loadError);
+  const listed = $derived(showAllYears ? (resultsQuery === query ? results : []) : transactions);
+  const source = $derived(shownError ? [] : listed);
   const searchPending = $derived(showAllYears && resultsQuery !== query);
 
   function categoryLabel(tx: Transaction): string {
@@ -194,8 +207,12 @@
     return isPart(tx) ? matchedLines(tx).reduce((sum, l) => sum + l.amount, 0) : tx.amount;
   }
 
+  function matchedBase(tx: Transaction): number {
+    return matchedLines(tx).reduce((sum, l) => sum + (l.base_amount ?? 0), 0);
+  }
+
   function shownBase(tx: Transaction): number {
-    return isPart(tx) ? matchedLines(tx).reduce((sum, l) => sum + (l.base_amount ?? 0), 0) : tx.base_amount;
+    return isPart(tx) ? matchedBase(tx) : tx.base_amount;
   }
 
   function passesFilters(tx: Transaction): boolean {
@@ -268,8 +285,8 @@
     let income = 0;
     let expenses = 0;
     for (const tx of visible) {
-      if (tx.kind === 'income' && tx.sale_asset_id === null) income += shownBase(tx);
-      if (tx.kind === 'expense') expenses += shownBase(tx);
+      if (tx.kind === 'income' && tx.sale_asset_id === null) income += matchedBase(tx);
+      if (tx.kind === 'expense') expenses += matchedBase(tx);
     }
     return { income, expenses };
   });
@@ -422,11 +439,12 @@
 
   <FiltersPanel
     bind:this={filtersPanel}
+    title="month.filters_dialog"
     {period}
     bind:range={dateRange}
     allYears={showAllYears}
-    {usedCategories}
-    {usedAccounts}
+    usedCategories={shownError ? undefined : usedCategories}
+    usedAccounts={shownError ? undefined : usedAccounts}
     kindFilterOn={filter !== 'all'}
     onclear={() => (filter = 'all')}
     note="filter.month_note"
@@ -435,7 +453,7 @@
       <div class="filter-bar">
         <div class="filters" role="group" aria-label={t('month.filter')}>
           {#each filters as f (f.value)}
-            <button class="chip" type="button" aria-pressed={filter === f.value} onclick={() => (filter = f.value)}>{t(f.key)} · {counts[f.value]}</button>
+            <button class="chip" type="button" aria-pressed={filter === f.value} onclick={() => (filter = f.value)}>{t(f.key)}{shownError ? '' : ` · ${counts[f.value]}`}</button>
           {/each}
         </div>
         {@render filtersButton()}
@@ -454,7 +472,15 @@
       {#if showTotals && !searchPending && visible.length > 0}
         <p class="totals num" aria-live="polite">{t('month.visible_totals', { income: signedMoney(visibleTotals.income, app.baseCurrency, 2), expenses: signedMoney(-visibleTotals.expenses, app.baseCurrency, 2) })}</p>
       {/if}
-      {#if searchPending}
+      {#if shownError}
+        <div class="empty fallback">
+          <div role="alert">
+            <p>{t('common.load_failed')}</p>
+            <p class="error">{shownError}</p>
+          </div>
+          <button class="btn" type="button" onclick={() => (attempt += 1)}>{t('common.retry')}</button>
+        </div>
+      {:else if searchPending}
         <div class="empty"></div>
       {:else if query && visible.length === 0 && !showAllYears}
         <div class="empty fallback">
@@ -505,7 +531,7 @@
       {/if}
     </section>
 
-    {#if !showAllYears}
+    {#if !showAllYears && !loadError}
       <aside>
         {#if showBudget}
           <section class="card side">

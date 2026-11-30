@@ -513,6 +513,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-044: Poprawka: lista kategorii dla nieruchomości nazywa się wszędzie „Kategorie wydatków dla nieruchomości”.
   - TST-042: Poprawka: okno dodawania i edycji transakcji mieści się bez przewijania także na małym ekranie; przewija się tylko długa lista pozycji podziału, a błędy widać u góry okna.
   - BBB-098: W Transakcjach nieruchomość wybiera się w panelu „Filtry”; „Wyczyść filtry” usuwa też ten wybór.
+  - BBB-099: Panel ma takie same filtry jak Transakcje: nieruchomość, kategorie, konta i zakres dat. Liczby i wykresy pokazują wybrane dane, a majątek netto jest wtedy ukryty; pasek u góry nadal pokazuje cały budżet.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -574,6 +575,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-044: Fix: the category list for properties is called "Expense categories for properties" everywhere.
   - TST-042: Fix: the dialog for adding and editing a transaction fits a small screen without scrolling; only a long list of split lines scrolls, and errors show at the top of the dialog.
   - BBB-098: In Transactions you choose a property in the "Filters" panel; "Clear filters" clears this choice too.
+  - BBB-099: The dashboard has the same filters as Transactions: property, categories, accounts and a date range. Its figures and charts show the selected data, and net worth is hidden then; the top bar still shows the whole budget.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -1128,3 +1130,9 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - On Transactions the property is a single choice (radio buttons) at the top of the Filters panel. The panel is one component, reused by the dashboard (BBB-099).
 - Property, categories and accounts are shared state and kept as ids only, so a rename shows up at once. Ids that no longer exist are dropped only after all lists have loaded. Opening or switching a profile clears them. "Show transactions" on a property also clears the category and account filters, so they cannot hide what the link promises.
 - The panel always stays inside the window: it opens below its button, or to its left when there is less than 380 px below. This replaces the matching rules of ADR-0023, section 4 (the property filter's own clear button, page-local categories and accounts, the panel's height). Bills keeps its own select with "Wszystkie nieruchomości" / "All properties".
+
+## 2026-11-30 (developer: batch F decisions, BBB-099)
+
+- The dashboard uses the shared Filters panel; its date range is its own and is reset when the year changes. Rust applies one `LineFilter` (property, categories, accounts, dates) to `year_summary` and `category_months`. With any filter on, net worth is neither calculated nor returned. Property categories are folded into one row only without a property or category filter. The missing-bills card follows the property and category filters, not accounts or dates, because it describes the selected month.
+- "Widoczne" on Transactions now sums base amounts rounded per line, like the dashboard and the KPI bar. Before, a whole foreign-currency split was rounded once, so the two could differ by a few hundredths. Day totals and the "≈" amounts in rows still round once per transaction (they are also shown without filters), so they can differ from "Widoczne" by a few hundredths.
+- A chosen category that is archived and has no transactions (for example after a merge) is dropped from the filters; archived categories with transactions stay. Failed loads show an error with "Try again" instead of old data under new filters.

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
-  import { api, type Account, type Asset, type Category, type PropertyScope } from '$lib/api';
-  import { app, propertyFilter, resetSharedFilters, type DateRange } from '$lib/app.svelte';
+  import { api, type Account, type Asset, type Category, type DateRange, type PropertyScope } from '$lib/api';
+  import { app, dropMissingProperty, propertyFilter, resetSharedFilters } from '$lib/app.svelte';
   import { currentMonth, dateLabel } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { filterProperties, propertyLabel } from '$lib/properties';
@@ -10,23 +10,25 @@
 
   let {
     bar,
+    title,
     period,
     range = $bindable(),
-    allYears,
+    allYears = false,
     usedCategories,
     usedAccounts,
-    kindFilterOn,
+    kindFilterOn = false,
     onclear,
     note,
   }: {
     bar: Snippet<[Snippet]>;
+    title: string;
     period: string;
     range: DateRange | null;
-    allYears: boolean;
-    usedCategories: Set<number>;
-    usedAccounts: Set<number>;
-    kindFilterOn: boolean;
-    onclear: () => void;
+    allYears?: boolean;
+    usedCategories?: Set<number>;
+    usedAccounts?: Set<number>;
+    kindFilterOn?: boolean;
+    onclear?: () => void;
     note: string;
   } = $props();
 
@@ -57,7 +59,7 @@
     Promise.all([api.listCategories(), api.listAccounts(currentMonth()), withProperties ? api.listAssets(true) : []]).then(
       ([c, a, assets]) => {
         if (!current) return;
-        categories = c;
+        categories = c.filter((category) => category.scope !== 'property_group' && (!category.archived || category.usage > 0));
         accounts = a;
         properties = filterProperties(assets);
         loaded = true;
@@ -83,9 +85,7 @@
   function dropMissing(withProperties: boolean) {
     app.categoryFilter = existing(app.categoryFilter, categories);
     app.accountFilter = existing(app.accountFilter, accounts);
-    if (!withProperties) return;
-    const known = app.assetFilter === 'any' ? properties.length > 0 : properties.some((p) => p.id === app.assetFilter);
-    if (!known) app.assetFilter = null;
+    if (withProperties) dropMissingProperty(properties);
   }
 
   const periodYear = $derived(Number(period.slice(0, 4)));
@@ -125,8 +125,16 @@
   );
   const accountChoices = $derived(offered(accounts, usedAccounts, app.accountFilter));
 
-  function offered<T extends { id: number; name: string }>(items: T[], used: Set<number>, chosen: number[]): T[] {
-    return items.filter((item) => used.has(item.id) || chosen.includes(item.id)).sort((a, b) => a.name.localeCompare(b.name));
+  type Choice = { id: number; name: string; archived: boolean };
+
+  function offered<T extends Choice>(items: T[], used: Set<number> | undefined, chosen: number[]): T[] {
+    return items
+      .filter((item) => !used || used.has(item.id) || chosen.includes(item.id))
+      .sort((a, b) => (used ? 0 : Number(a.archived) - Number(b.archived)) || a.name.localeCompare(b.name));
+  }
+
+  function choiceLabel(item: Choice, used: Set<number> | undefined): string {
+    return !used && item.archived ? t('filter.archived', { name: item.name }) : item.name;
   }
 
   function toggled(ids: number[], id: number, on: boolean): number[] {
@@ -170,7 +178,7 @@
   export async function clear() {
     resetSharedFilters();
     range = null;
-    onclear();
+    onclear?.();
     if (open) return;
     await tick();
     button?.focus();
@@ -237,7 +245,7 @@
       id="filters-panel"
       role="dialog"
       tabindex="-1"
-      aria-label={t('month.filters_dialog')}
+      aria-label={t(title)}
       bind:this={panel}
       onkeydown={onKeydown}
       style:width="{panelWidth}px"
@@ -246,7 +254,7 @@
       style:max-height="calc(100vh - {panelTop + windowMargin}px)"
     >
       <div class="panel-head">
-        <h2>{t('month.filters_dialog')}</h2>
+        <h2>{t(title)}</h2>
         <button class="btn icon ghost" type="button" aria-label={t('month.filters_close')} title={t('month.filters_close')} onclick={closePanel}><Icon name="close" size={18} stroke={2} /></button>
       </div>
       <div class="panel-body">
@@ -286,7 +294,7 @@
           <fieldset>
             <legend>{t(group.key)}</legend>
             {#each group.items as item (item.id)}
-              <label class="check"><input type="checkbox" checked={app.categoryFilter.includes(item.id)} onchange={(e) => (app.categoryFilter = toggled(app.categoryFilter, item.id, e.currentTarget.checked))} /><span>{item.name}</span></label>
+              <label class="check"><input type="checkbox" checked={app.categoryFilter.includes(item.id)} onchange={(e) => (app.categoryFilter = toggled(app.categoryFilter, item.id, e.currentTarget.checked))} /><span>{choiceLabel(item, usedCategories)}</span></label>
             {/each}
           </fieldset>
         {/each}
@@ -294,7 +302,7 @@
           <fieldset>
             <legend>{t('month.filter_accounts')}</legend>
             {#each accountChoices as item (item.id)}
-              <label class="check"><input type="checkbox" checked={app.accountFilter.includes(item.id)} onchange={(e) => (app.accountFilter = toggled(app.accountFilter, item.id, e.currentTarget.checked))} /><span>{item.name}</span></label>
+              <label class="check"><input type="checkbox" checked={app.accountFilter.includes(item.id)} onchange={(e) => (app.accountFilter = toggled(app.accountFilter, item.id, e.currentTarget.checked))} /><span>{choiceLabel(item, usedAccounts)}</span></label>
             {/each}
           </fieldset>
         {/if}
