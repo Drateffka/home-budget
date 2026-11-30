@@ -258,28 +258,30 @@ fn recurring_rows(conn: &Connection) -> rusqlite::Result<Vec<RecurringRow>> {
 
 #[tauri::command]
 pub fn pending_recurring(state: State<Db>, today: String) -> Res<Vec<PendingRow>> {
-    with_db(&state, |conn| {
-        let mut result = Vec::new();
-        for rule in load_rules(conn)?.iter().filter(|r| !r.auto_confirm) {
-            let (account_name, currency, category_name) = describe(conn, &rule.template)?;
-            let bills = bill_links(conn, &rule.template)?;
-            for date in due_dates(rule, &today) {
-                result.push(PendingRow {
-                    rule_id: rule.id,
-                    date,
-                    kind: rule.template.kind.clone(),
-                    description: rule.template.description.clone(),
-                    amount: rule.template.amount,
-                    currency: currency.clone(),
-                    account_name: account_name.clone(),
-                    category_name: category_name.clone(),
-                    bills: bills.clone(),
-                });
-            }
+    with_db(&state, |conn| pending(conn, &today))
+}
+
+pub(crate) fn pending(conn: &Connection, today: &str) -> rusqlite::Result<Vec<PendingRow>> {
+    let mut result = Vec::new();
+    for rule in load_rules(conn)?.iter().filter(|r| !r.auto_confirm) {
+        let (account_name, currency, category_name) = describe(conn, &rule.template)?;
+        let bills = bill_links(conn, &rule.template)?;
+        for date in due_dates(rule, today) {
+            result.push(PendingRow {
+                rule_id: rule.id,
+                date,
+                kind: rule.template.kind.clone(),
+                description: rule.template.description.clone(),
+                amount: rule.template.amount,
+                currency: currency.clone(),
+                account_name: account_name.clone(),
+                category_name: category_name.clone(),
+                bills: bills.clone(),
+            });
         }
-        result.sort_by(|a, b| a.date.cmp(&b.date));
-        Ok(result)
-    })
+    }
+    result.sort_by(|a, b| a.date.cmp(&b.date));
+    Ok(result)
 }
 
 #[tauri::command]
@@ -385,7 +387,7 @@ fn template_of(conn: &Connection, transaction_id: i64) -> rusqlite::Result<Trans
     )?;
     let mut stmt = conn.prepare("SELECT amount, category_id, asset_id, increases_asset_value FROM transaction_lines WHERE transaction_id = ?1 ORDER BY id")?;
     template.lines = stmt
-        .query_map(params![transaction_id], |r| Ok(LineInput { amount: r.get(0)?, category_id: r.get(1)?, asset_id: r.get(2)?, increases_asset_value: r.get(3)? }))?
+        .query_map(params![transaction_id], |r| Ok(LineInput { id: None, amount: r.get(0)?, category_id: r.get(1)?, asset_id: r.get(2)?, increases_asset_value: r.get(3)? }))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(template)
 }
@@ -415,7 +417,7 @@ fn check_schedule(frequency: &str, interval: i64, start_date: &str, end_date: Op
     Ok(())
 }
 
-fn create(conn: &Connection, transaction_id: i64, frequency: &str, interval: i64, auto_confirm: bool, end_date: Option<String>) -> Res<i64> {
+pub(crate) fn create(conn: &Connection, transaction_id: i64, frequency: &str, interval: i64, auto_confirm: bool, end_date: Option<String>) -> Res<i64> {
     let template = template_of(conn, transaction_id).map_err(err)?;
     let end_date = end_date.filter(|d| !d.is_empty());
     check_schedule(frequency, interval, &template.date, end_date.as_deref())?;
@@ -475,7 +477,7 @@ pub fn update_recurring_rule(state: State<Db>, id: i64, input: RuleInput, today:
     with_conn(&state, |conn| update_rule(conn, id, input, today.as_deref()))
 }
 
-fn update_rule(conn: &mut Connection, id: i64, input: RuleInput, today: Option<&str>) -> Res<CatchUp> {
+pub(crate) fn update_rule(conn: &mut Connection, id: i64, input: RuleInput, today: Option<&str>) -> Res<CatchUp> {
     let old = find_rule(conn, id)?;
     let mut template = input.template;
     if template.kind != old.template.kind {
@@ -554,7 +556,7 @@ mod tests {
         crate::db::seed_categories(&conn, "pl").unwrap();
         let category: i64 = conn.query_row("SELECT id FROM categories WHERE name = 'Rachunki'", [], |r| r.get(0)).unwrap();
         let mut template = rule("monthly", 1, "2026-08-01", None).template;
-        template.lines = vec![LineInput { amount: 100, category_id: Some(category), asset_id: None, increases_asset_value: false }];
+        template.lines = vec![LineInput { id: None, amount: 100, category_id: Some(category), asset_id: None, increases_asset_value: false }];
         conn.execute_batch(
             "INSERT INTO accounts (id, name, type, currency, opening_balance, opening_date) VALUES (1, 'PKO', 'current', 'PLN', 0, '2026-01-01');",
         )
@@ -689,7 +691,7 @@ mod tests {
         )
         .unwrap();
         let mut template = load(&conn).template;
-        let line = |amount, category_id, asset_id| LineInput { amount, category_id: Some(category_id), asset_id: Some(asset_id), increases_asset_value: false };
+        let line = |amount, category_id, asset_id| LineInput { id: None, amount, category_id: Some(category_id), asset_id: Some(asset_id), increases_asset_value: false };
         template.lines = vec![line(60, 91, 7), line(40, 92, 7)];
         let links = bill_links(&conn, &template).unwrap();
         assert_eq!(links, vec![BillLink { schedule_id: 1, asset_name: "Flat".into(), category_name: "Gas".into() }]);
@@ -710,7 +712,7 @@ mod tests {
         )
         .unwrap();
         let mut template = load(&conn).template;
-        template.lines = vec![LineInput { amount: 100, category_id: Some(91), asset_id: Some(7), increases_asset_value: false }];
+        template.lines = vec![LineInput { id: None, amount: 100, category_id: Some(91), asset_id: Some(7), increases_asset_value: false }];
         conn.execute("UPDATE recurring_rules SET template = ?1, auto_confirm = 1", params![serde_json::to_string(&template).unwrap()]).unwrap();
         assert_eq!(recurring_rows(&conn).unwrap()[0].bills.len(), 1);
         conn.execute("UPDATE recurring_rules SET end_date = '2026-08-15'", []).unwrap();

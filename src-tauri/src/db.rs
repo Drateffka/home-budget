@@ -11,6 +11,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0007_property_types.sql"),
     include_str!("../migrations/0008_property_categories.sql"),
     include_str!("../migrations/0009_bill_acknowledgements.sql"),
+    include_str!("../migrations/0010_refunds.sql"),
 ];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[
@@ -141,7 +142,7 @@ pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn seed_defaults(conn: &Connection) -> rusqlite::Result<()> {
+pub(crate) fn seed_defaults(conn: &Connection) -> rusqlite::Result<()> {
     for (key, value) in DEFAULT_SETTINGS {
         conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)", params![key, value])?;
     }

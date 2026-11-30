@@ -1760,7 +1760,7 @@ mod tests {
             to_account_id: None,
             amount: 54000,
             amount_to: None,
-            lines: vec![crate::commands::LineInput { amount: 54000, category_id: Some(category_id), asset_id: Some(asset_id), increases_asset_value: false }],
+            lines: vec![crate::commands::LineInput { id: None, amount: 54000, category_id: Some(category_id), asset_id: Some(asset_id), increases_asset_value: false }],
         };
         conn.execute(
             "INSERT INTO recurring_rules (template, frequency, interval, day, start_date, auto_confirm, last_generated)
@@ -2193,7 +2193,7 @@ mod tests {
             to_account_id: None,
             amount: 50000,
             amount_to: None,
-            lines: vec![crate::commands::LineInput { amount: 50000, category_id: Some(gas), asset_id: Some(flat), increases_asset_value: false }],
+            lines: vec![crate::commands::LineInput { id: None, amount: 50000, category_id: Some(gas), asset_id: Some(flat), increases_asset_value: false }],
         };
         crate::commands::save_transaction(&mut conn, Some(payment), &edited).unwrap();
         let rebuilt = board(&conn, "2026-11", 2, "2026-11-29", None).unwrap();
@@ -2415,7 +2415,6 @@ mod tests {
         let backups = dir.join("backups");
         let mut conn = db::open_profile(&path, Some(&backups)).unwrap();
         let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 9);
         assert_eq!(version, db::schema_version());
         let table: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'bill_acknowledgements'", [], |r| r.get(0)).unwrap();
         assert_eq!(table, 1);
@@ -2441,5 +2440,209 @@ mod tests {
         db::open_profile(&path, Some(&backups)).unwrap();
         assert_eq!(std::fs::read_dir(&backups).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    use crate::refunds::{RefundInput, RefundLineInput, RefundPayoutInput, add_refund, remove_refund};
+
+    fn refund_parts(conn: &mut Connection, transaction_id: i64, date: &str, parts: &[(i64, i64)]) -> Res<i64> {
+        let account_id = conn.query_row("SELECT account_id FROM transactions WHERE id = ?1", params![transaction_id], |r| r.get(0)).unwrap();
+        let input = RefundInput {
+            transaction_id,
+            date: date.into(),
+            lines: parts.iter().map(|(line_id, amount)| RefundLineInput { line_id: *line_id, amount: *amount }).collect(),
+            payouts: vec![RefundPayoutInput { account_id, amount: parts.iter().map(|p| p.1).sum(), received: None }],
+        };
+        add_refund(conn, &input, "2027-12-31")
+    }
+
+    fn refund(conn: &mut Connection, transaction_id: i64, date: &str, amount: i64) -> i64 {
+        let line_id = conn.query_row("SELECT MIN(id) FROM transaction_lines WHERE transaction_id = ?1", params![transaction_id], |r| r.get(0)).unwrap();
+        refund_parts(conn, transaction_id, date, &[(line_id, amount)]).unwrap()
+    }
+
+    #[test]
+    fn a_full_refund_reassigns_the_later_and_paid_ahead_payments() {
+        let mut conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, bill(flat, gas));
+        let today = "2026-12-29";
+        let first = spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
+        let ahead = spend(&conn, "2026-10-25", pln, 1.0, 54000, gas, Some(flat));
+        let last = spend(&conn, "2026-11-12", pln, 1.0, 54000, gas, Some(flat));
+        let shown = |conn: &Connection| {
+            let shown = board(conn, "2026-12", 3, today, None).unwrap();
+            let paid = ["2026-10", "2026-11", "2026-12"].map(|m| payments_of(&shown, id, m).iter().map(|p| p.0).collect::<Vec<_>>());
+            (statuses(&shown, id), paid)
+        };
+        let before = shown(&conn);
+        assert_eq!(before, (vec!["paid", "paid", "paid"], [vec![first], vec![ahead], vec![last]]));
+        assert_eq!(badge(&conn, "2026-12", today), 0);
+
+        let full = refund(&mut conn, first, "2026-12-01", 54000);
+        assert_eq!(shown(&conn), (vec!["late", "paid", "missing"], [vec![ahead], vec![last], vec![]]));
+        assert_eq!(badge(&conn, "2026-12", today), 1);
+        let history_now = history(&conn, flat, gas, today).unwrap();
+        assert_eq!(history_now.iter().map(|p| (p.transaction_id, p.period.as_deref())).collect::<Vec<_>>(), vec![(last, Some("2026-11")), (ahead, Some("2026-10"))]);
+        remove_refund(&mut conn, full).unwrap();
+        assert_eq!(shown(&conn), before);
+
+        let part = refund(&mut conn, first, "2026-12-01", 20000);
+        assert_eq!(shown(&conn), (vec!["unusual", "paid", "missing"], [vec![first, ahead], vec![last], vec![]]));
+        assert_eq!(cell(&board(&conn, "2026-12", 3, today, None).unwrap(), id, "2026-10").paid, Some(88000));
+        remove_refund(&mut conn, part).unwrap();
+        assert_eq!(shown(&conn), before);
+    }
+
+    #[test]
+    fn a_partial_refund_still_pays_until_it_is_unusual_and_each_new_status_brings_the_badge_back() {
+        let mut conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { active_from: "2026-11".into(), ..bill(flat, gas) });
+        let payment = spend(&conn, "2026-11-10", pln, 1.0, 54000, gas, Some(flat));
+        let today = "2026-11-29";
+        let shown = |conn: &Connection| {
+            let shown = board(conn, "2026-11", 1, today, None).unwrap();
+            let found = cell(&shown, id, "2026-11");
+            (found.status, found.paid, badge(conn, "2026-11", today))
+        };
+        let acknowledge_all = |conn: &mut Connection| {
+            let shown = board(conn, "2026-11", 1, today, None).unwrap();
+            acknowledge_listed(conn, &shown);
+        };
+        refund(&mut conn, payment, "2026-11-20", 10800);
+        assert_eq!(shown(&conn), ("paid", Some(43200), 0));
+        refund(&mut conn, payment, "2026-11-21", 1);
+        assert_eq!(shown(&conn), ("unusual", Some(43199), 1));
+        acknowledge_all(&mut conn);
+        assert_eq!(shown(&conn), ("unusual", Some(43199), 0));
+        let rest = refund(&mut conn, payment, "2026-11-22", 43199);
+        assert_eq!(shown(&conn), ("missing", None, 1));
+        acknowledge_all(&mut conn);
+        assert_eq!(shown(&conn), ("missing", None, 0));
+        remove_refund(&mut conn, rest).unwrap();
+        assert_eq!(shown(&conn), ("unusual", Some(43199), 0));
+    }
+
+    #[test]
+    fn an_assignment_by_hand_stops_with_a_full_refund_and_starts_again_without_it() {
+        let mut conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { active_from: "2026-10".into(), ..bill(flat, gas) });
+        let payment = spend(&conn, "2026-10-10", pln, 1.0, 54000, gas, Some(flat));
+        set_payment_period(&conn, id, payment, Some("2026-11")).unwrap();
+        let shown = |conn: &Connection| {
+            let shown = board(conn, "2026-11", 2, "2026-11-29", None).unwrap();
+            (statuses(&shown, id), payments_of(&shown, id, "2026-11"))
+        };
+        assert_eq!(shown(&conn), (vec!["missing", "paid"], vec![(payment, true)]));
+        let full = refund(&mut conn, payment, "2026-11-20", 54000);
+        assert_eq!(shown(&conn), (vec!["missing", "missing"], vec![]));
+        assert_eq!(set_payment_period(&conn, id, payment, Some("2026-10")).unwrap_err(), "bill_payment_invalid");
+        let stored: (i64, String) = conn.query_row("SELECT transaction_id, period FROM bill_payment_overrides", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(stored, (payment, "2026-11".into()));
+        remove_refund(&mut conn, full).unwrap();
+        assert_eq!(shown(&conn), (vec!["missing", "paid"], vec![(payment, true)]));
+        refund(&mut conn, payment, "2026-11-20", 1000);
+        assert_eq!(shown(&conn), (vec!["missing", "paid"], vec![(payment, true)]));
+        set_payment_period(&conn, id, payment, Some("2026-10")).unwrap();
+        assert_eq!(shown(&conn), (vec!["paid", "missing"], vec![]));
+    }
+
+    #[test]
+    fn a_payment_of_several_lines_counts_until_all_of_them_are_refunded() {
+        let mut conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { active_from: "2026-11".into(), ..bill(flat, gas) });
+        let payment = spend(&conn, "2026-11-10", pln, 1.0, 10000, gas, Some(flat));
+        let first = conn.last_insert_rowid();
+        conn.execute("INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id) VALUES (?1, 44000, ?2, ?3)", params![payment, gas, flat]).unwrap();
+        let second = conn.last_insert_rowid();
+        let shown = |conn: &Connection| {
+            let shown = board(conn, "2026-11", 1, "2026-11-29", None).unwrap();
+            (cell(&shown, id, "2026-11").status, cell(&shown, id, "2026-11").paid)
+        };
+        assert_eq!(shown(&conn), ("paid", Some(54000)));
+        refund_parts(&mut conn, payment, "2026-11-20", &[(first, 10000)]).unwrap();
+        assert_eq!(shown(&conn), ("paid", Some(44000)));
+        refund_parts(&mut conn, payment, "2026-11-20", &[(second, 43999)]).unwrap();
+        assert_eq!(shown(&conn), ("unusual", Some(1)));
+        refund_parts(&mut conn, payment, "2026-11-20", &[(second, 1)]).unwrap();
+        assert_eq!(shown(&conn), ("missing", None));
+    }
+
+    #[test]
+    fn averages_trend_and_history_use_net_amounts_and_leave_out_full_refunds() {
+        let mut conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let eur = account(&conn, "EUR");
+        let id = schedule(&conn, BillScheduleInput { expected_amount: None, active_from: "2026-08".into(), ..bill(flat, gas) });
+        let today = "2026-11-12";
+        let august = spend(&conn, "2026-08-05", pln, 1.0, 30000, gas, Some(flat));
+        let september = spend(&conn, "2026-09-05", pln, 1.0, 33000, gas, Some(flat));
+        let october = spend(&conn, "2026-10-05", eur, 4.0, 9000, gas, Some(flat));
+        let shown = |conn: &Connection| {
+            let trend = trend(conn, "2026-11", 4).unwrap();
+            let history = history(conn, flat, gas, today).unwrap();
+            assert_eq!(listed_average(conn, id, "2026-11", today).0, expected_in(conn, id, "2026-11", today));
+            (expected_in(conn, id, "2026-11", today), series(&trend, flat, gas).to_vec(), history.iter().map(|p| (p.transaction_id, p.amount)).collect::<Vec<_>>())
+        };
+        let all = vec![(october, 36000), (september, 33000), (august, 30000)];
+        assert_eq!(shown(&conn), (33000, vec![Some(30000), Some(33000), Some(36000), None], all));
+        let full = refund(&mut conn, september, "2026-11-01", 33000);
+        assert_eq!(shown(&conn), (22000, vec![Some(30000), None, Some(36000), None], vec![(october, 36000), (august, 30000)]));
+        refund(&mut conn, october, "2027-01-15", 1500);
+        assert_eq!(shown(&conn), (20000, vec![Some(30000), None, Some(30000), None], vec![(october, 30000), (august, 30000)]));
+        remove_refund(&mut conn, full).unwrap();
+        assert_eq!(shown(&conn), (31000, vec![Some(30000), Some(33000), Some(30000), None], vec![(october, 30000), (september, 33000), (august, 30000)]));
+    }
+
+    #[test]
+    fn a_refund_follows_its_line_to_the_bill_of_another_property_and_category() {
+        let mut conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let studio = asset(&conn, "Studio", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let heating = category(&conn, "expense", Some("operating"), "Heating");
+        let pln = account(&conn, "PLN");
+        let on_flat = schedule(&conn, BillScheduleInput { active_from: "2026-11".into(), ..bill(flat, gas) });
+        let on_studio = schedule(&conn, BillScheduleInput { active_from: "2026-11".into(), ..bill(studio, gas) });
+        let payment = spend(&conn, "2026-11-10", pln, 1.0, 54000, gas, Some(flat));
+        refund(&mut conn, payment, "2026-11-20", 4000);
+        let shown = |conn: &Connection| {
+            let shown = board(conn, "2026-11", 1, "2026-11-29", None).unwrap();
+            [on_flat, on_studio].map(|id| cell(&shown, id, "2026-11").paid)
+        };
+        assert_eq!(shown(&conn), [Some(50000), None]);
+        let input = crate::commands::TransactionInput {
+            kind: "expense".into(),
+            date: "2026-11-10".into(),
+            description: String::new(),
+            account_id: pln,
+            to_account_id: None,
+            amount: 54000,
+            amount_to: None,
+            lines: vec![crate::commands::LineInput {
+                id: conn.query_row("SELECT id FROM transaction_lines", [], |r| r.get(0)).unwrap(),
+                amount: 54000,
+                category_id: Some(gas),
+                asset_id: Some(studio),
+                increases_asset_value: false,
+            }],
+        };
+        crate::commands::save_transaction(&mut conn, Some(payment), &input).unwrap();
+        assert_eq!(shown(&conn), [None, Some(50000)]);
+        crate::commands::merge(&mut conn, gas, heating).unwrap();
+        assert_eq!(shown(&conn), [None, Some(50000)]);
+        assert_eq!(history(&conn, studio, heating, "2026-11-29").unwrap()[0].amount, 50000);
     }
 }

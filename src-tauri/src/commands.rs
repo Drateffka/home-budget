@@ -1,9 +1,10 @@
 use crate::db;
 use crate::property_categories;
+use crate::refunds::{self, UndoCheck};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use tauri::State;
 
@@ -28,7 +29,7 @@ pub fn err<E: ToString>(error: E) -> String {
 const UNDO_LIMIT: usize = 10;
 
 #[derive(Debug)]
-struct Rows {
+pub(crate) struct Rows {
     table: &'static str,
     columns: Vec<String>,
     values: Vec<Vec<Value>>,
@@ -39,6 +40,7 @@ pub struct Deleted {
     kind: &'static str,
     rows: Vec<Rows>,
     occurrences: Vec<(i64, String, i64)>,
+    check: Option<UndoCheck>,
 }
 
 struct UndoEntry {
@@ -70,7 +72,7 @@ impl UndoLog {
     pub(crate) fn undo(&mut self, conn: &mut Connection, profile: &str, token: u64) -> Res<&'static str> {
         let index = self.position(profile, token)?;
         let result = restore(conn, &self.entries[index].deleted);
-        if !matches!(&result, Err(e) if e == "undo_blocked") {
+        if !matches!(&result, Err(e) if e == "undo_blocked" || e == "refund_undo_conflict") {
             self.entries.remove(index);
         }
         result
@@ -81,8 +83,12 @@ impl UndoLog {
     }
 }
 
-fn rows_of(conn: &Connection, table: &'static str, key: &str, id: i64) -> Res<Rows> {
-    let mut stmt = conn.prepare(&format!("SELECT * FROM {table} WHERE {key} = ?1")).map_err(err)?;
+pub(crate) fn rows_of(conn: &Connection, table: &'static str, key: &str, id: i64) -> Res<Rows> {
+    rows_where(conn, table, &format!("{key} = ?1"), id)
+}
+
+fn rows_where(conn: &Connection, table: &'static str, condition: &str, id: i64) -> Res<Rows> {
+    let mut stmt = conn.prepare(&format!("SELECT * FROM {table} WHERE {condition}")).map_err(err)?;
     let columns: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
     let count = columns.len();
     let values = stmt
@@ -103,6 +109,9 @@ fn undo_error(error: rusqlite::Error) -> String {
 
 fn restore(conn: &mut Connection, deleted: &Deleted) -> Res<&'static str> {
     let tx = conn.transaction().map_err(err)?;
+    if let Some(check) = &deleted.check {
+        check.ensure_restorable(&tx)?;
+    }
     for rows in deleted.rows.iter().filter(|r| r.table == "accounts") {
         let name = rows.columns.iter().position(|c| c == "name").ok_or("undo_expired")?;
         for values in &rows.values {
@@ -131,7 +140,11 @@ fn restore(conn: &mut Connection, deleted: &Deleted) -> Res<&'static str> {
 
 pub(crate) fn deleted_rows(kind: &'static str, table: &'static str, columns: &[&str], values: Vec<Vec<Value>>) -> Deleted {
     let rows = Rows { table, columns: columns.iter().map(|c| c.to_string()).collect(), values };
-    Deleted { kind, rows: vec![rows], occurrences: Vec::new() }
+    deleted(kind, vec![rows], None)
+}
+
+pub(crate) fn deleted(kind: &'static str, rows: Vec<Rows>, check: Option<UndoCheck>) -> Deleted {
+    Deleted { kind, rows, occurrences: Vec::new(), check }
 }
 
 pub(crate) fn delete_with_undo(state: &State<Db>, remove: impl FnOnce(&mut Connection) -> Res<Deleted>) -> Res<u64> {
@@ -406,7 +419,7 @@ pub struct AccountInput {
     notes: String,
 }
 
-fn account_balance(conn: &Connection, id: i64, until: &str) -> rusqlite::Result<i64> {
+pub(crate) fn account_balance(conn: &Connection, id: i64, until: &str) -> rusqlite::Result<i64> {
     conn.query_row(
         "SELECT a.opening_balance + COALESCE((SELECT SUM(delta) FROM account_movements m WHERE m.account_id = a.id AND m.date <= ?2), 0)
          FROM accounts a WHERE a.id = ?1",
@@ -417,6 +430,7 @@ fn account_balance(conn: &Connection, id: i64, until: &str) -> rusqlite::Result<
 
 const ACCOUNT_USES: &str = "(SELECT COUNT(*) FROM transactions WHERE account_id = a.id OR to_account_id = a.id)
      + (SELECT COUNT(*) FROM transaction_lines WHERE to_account_id = a.id)
+     + (SELECT COUNT(*) FROM refund_payouts WHERE account_id = a.id)
      + (SELECT COUNT(*) FROM goals WHERE account_id = a.id)
      + (SELECT COUNT(*) FROM import_profiles WHERE account_id = a.id)
      + (SELECT COUNT(*) FROM import_rules WHERE account_id = a.id)
@@ -427,7 +441,7 @@ pub fn list_accounts(state: State<Db>, month: String, from_month: Option<String>
     with_db(&state, |conn| query_accounts(conn, &month, from_month.as_deref()))
 }
 
-fn query_accounts(conn: &Connection, month: &str, from_month: Option<&str>) -> rusqlite::Result<Vec<Account>> {
+pub(crate) fn query_accounts(conn: &Connection, month: &str, from_month: Option<&str>) -> rusqlite::Result<Vec<Account>> {
     let end = month_end(month);
     let prev_end = month_end(&shift_month(from_month.unwrap_or(month), -1));
     let mut stmt = conn.prepare(&format!(
@@ -503,7 +517,7 @@ fn ensure_account_currency_kept(conn: &Connection, id: i64, currency: &str) -> R
     if changed_in_use { Err("account_currency_locked".into()) } else { Ok(()) }
 }
 
-fn write_account(conn: &Connection, id: Option<i64>, input: &AccountInput) -> Res<i64> {
+pub(crate) fn write_account(conn: &Connection, id: Option<i64>, input: &AccountInput) -> Res<i64> {
     validate_account(input)?;
     ensure_account_name_free(conn, id, &input.name)?;
     if let Some(id) = id {
@@ -563,7 +577,7 @@ pub fn delete_account(state: State<Db>, id: i64) -> Res<u64> {
     delete_with_undo(&state, |conn| remove_account(conn, id))
 }
 
-fn remove_account(conn: &mut Connection, id: i64) -> Res<Deleted> {
+pub(crate) fn remove_account(conn: &mut Connection, id: i64) -> Res<Deleted> {
     let used: i64 = conn
         .query_row(&format!("SELECT {ACCOUNT_USES} FROM accounts a WHERE a.id = ?1"), params![id], |r| r.get(0))
         .optional()
@@ -577,7 +591,7 @@ fn remove_account(conn: &mut Connection, id: i64) -> Res<Deleted> {
     tx.execute("DELETE FROM account_valuations WHERE account_id = ?1", params![id]).map_err(err)?;
     tx.execute("DELETE FROM accounts WHERE id = ?1", params![id]).map_err(err)?;
     tx.commit().map_err(err)?;
-    Ok(Deleted { kind: "account", rows, occurrences: Vec::new() })
+    Ok(deleted("account", rows, None))
 }
 
 #[derive(Serialize)]
@@ -604,7 +618,7 @@ pub fn list_categories(state: State<Db>) -> Res<Vec<Category>> {
     with_db(&state, |conn| query_categories(conn))
 }
 
-fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Category>> {
+pub(crate) fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Category>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.scope, c.archived_at IS NOT NULL,
                 (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id),
@@ -721,7 +735,7 @@ pub(crate) fn remove_category(conn: &mut Connection, id: i64) -> Res<Deleted> {
     }
     let rows = vec![rows_of(conn, "categories", "id", id)?];
     conn.execute("DELETE FROM categories WHERE id = ?1", params![id]).map_err(err)?;
-    Ok(Deleted { kind: "category", rows, occurrences: Vec::new() })
+    Ok(deleted("category", rows, None))
 }
 
 #[tauri::command]
@@ -782,25 +796,31 @@ pub struct TransactionRow {
     amount: i64,
     amount_to: Option<i64>,
     base_amount: i64,
+    refunded: i64,
+    net_base_amount: i64,
     recurring_id: Option<i64>,
     sale_asset_id: Option<i64>,
     lines: Vec<LineRow>,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize)]
 pub struct LineRow {
+    id: i64,
     amount: i64,
     category_id: Option<i64>,
     category_name: Option<String>,
     asset_id: Option<i64>,
     asset_name: Option<String>,
     increases_asset_value: bool,
-    #[serde(default)]
     base_amount: i64,
+    refunded: i64,
+    net_base_amount: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct LineInput {
+    #[serde(default, skip_serializing)]
+    pub id: Option<i64>,
     pub amount: i64,
     pub category_id: Option<i64>,
     pub asset_id: Option<i64>,
@@ -830,57 +850,94 @@ pub fn search_transactions(state: State<Db>, query: String, limit: usize, asset_
     with_db(&state, |conn| find_transactions(conn, &query, limit, asset_id))
 }
 
-fn properties_on(conn: &Connection) -> rusqlite::Result<bool> {
+#[tauri::command]
+pub fn get_transaction(state: State<Db>, id: i64) -> Res<TransactionRow> {
+    with_conn(&state, |conn| single_transaction(conn, id))
+}
+
+pub(crate) fn single_transaction(conn: &Connection, id: i64) -> Res<TransactionRow> {
+    select_transactions(conn, None, None, Some(id)).map_err(err)?.pop().ok_or_else(|| "not_found".into())
+}
+
+pub(crate) struct SearchText {
+    needle: String,
+    compact: String,
+    number: Option<i64>,
+}
+
+impl SearchText {
+    pub(crate) fn new(query: &str) -> Option<SearchText> {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return None;
+        }
+        let compact: String = needle.chars().filter(|c| !c.is_whitespace()).collect();
+        let number = compact.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| (v * 100.0).round() as i64);
+        Some(SearchText { needle, compact, number })
+    }
+
+    pub(crate) fn matches(&self, amounts: &[i64], texts: &[&str]) -> bool {
+        if self.number.is_some_and(|n| amounts.contains(&n)) {
+            return true;
+        }
+        let mut haystack: Vec<String> = texts.iter().map(|text| text.to_string()).collect();
+        for amount in amounts {
+            let text = format!("{}.{:02}", amount / 100, amount % 100);
+            haystack.push(text.replace('.', ","));
+            haystack.push(text);
+        }
+        let haystack = haystack.join("\n").to_lowercase();
+        haystack.contains(&self.needle) || (self.number.is_some() && haystack.contains(&self.compact))
+    }
+}
+
+pub(crate) fn properties_on(conn: &Connection) -> rusqlite::Result<bool> {
     Ok(read_settings(conn)?.get("module_properties").is_some_and(|v| v == "1"))
 }
 
-fn find_transactions(conn: &Connection, query: &str, limit: usize, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
-    let needle = query.trim().to_lowercase();
-    if needle.is_empty() {
-        return Ok(Vec::new());
-    }
-    let compact: String = needle.chars().filter(|c| !c.is_whitespace()).collect();
-    let number = compact.replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| (v * 100.0).round() as i64);
+pub(crate) fn find_transactions(conn: &Connection, query: &str, limit: usize, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
+    let Some(search) = SearchText::new(query) else { return Ok(Vec::new()) };
     let with_assets = properties_on(conn)?;
     let mut found = read_transactions(conn, None, asset_id)?;
-    found.retain(|row| transaction_matches(row, &needle, &compact, number, with_assets));
+    found.retain(|row| transaction_matches(row, &search, with_assets));
     found.truncate(limit);
     Ok(found)
 }
 
-fn transaction_matches(row: &TransactionRow, needle: &str, compact: &str, number: Option<i64>, with_assets: bool) -> bool {
+fn transaction_matches(row: &TransactionRow, search: &SearchText, with_assets: bool) -> bool {
     let amounts: Vec<i64> = std::iter::once(row.amount).chain(row.amount_to).collect();
-    if number.is_some_and(|n| amounts.contains(&n)) {
-        return true;
-    }
-    let mut haystack = vec![row.description.clone(), row.account_name.clone(), row.to_account_name.clone().unwrap_or_default()];
-    haystack.extend(row.lines.iter().filter_map(|l| l.category_name.clone()));
+    let mut texts = vec![row.description.as_str(), row.account_name.as_str(), row.to_account_name.as_deref().unwrap_or_default()];
+    texts.extend(row.lines.iter().filter_map(|l| l.category_name.as_deref()));
     if with_assets {
-        haystack.extend(row.lines.iter().filter_map(|l| l.asset_name.clone()));
+        texts.extend(row.lines.iter().filter_map(|l| l.asset_name.as_deref()));
     }
-    for amount in amounts {
-        let text = format!("{}.{:02}", amount / 100, amount % 100);
-        haystack.push(text.replace('.', ","));
-        haystack.push(text);
-    }
-    let haystack = haystack.join("
-").to_lowercase();
-    haystack.contains(needle) || (number.is_some() && haystack.contains(compact))
+    search.matches(&amounts, &texts)
 }
 
-fn read_transactions(conn: &Connection, period: Option<&str>, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
+pub(crate) const LINE_REFUNDED: &str = "COALESCE((SELECT SUM(r.amount) FROM refund_lines r WHERE r.line_id = l.id), 0)";
+
+pub(crate) fn read_transactions(conn: &Connection, period: Option<&str>, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
+    select_transactions(conn, period, asset_id, None)
+}
+
+fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
     let mut stmt = conn.prepare(
         "SELECT t.id, t.kind, t.date, t.description, t.account_id, a.name, a.currency, t.to_account_id, b.name, b.currency,
                 t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER), t.recurring_id,
-                (SELECT s.id FROM assets s WHERE s.sale_transaction_id = t.id)
-         FROM transactions t
+                (SELECT s.id FROM assets s WHERE s.sale_transaction_id = t.id), t.refunded,
+                CAST(ROUND((t.amount - t.refunded) * t.rate_to_base) AS INTEGER)
+         FROM (SELECT x.*, COALESCE((SELECT SUM(l.amount) FROM refunds r JOIN refund_lines l ON l.refund_id = r.id WHERE r.transaction_id = x.id), 0) AS refunded
+               FROM transactions x) t
          JOIN accounts a ON a.id = t.account_id
          LEFT JOIN accounts b ON b.id = t.to_account_id
          WHERE (?1 IS NULL OR substr(t.date, 1, length(?1)) = ?1)
-           AND (?2 IS NULL OR EXISTS (SELECT 1 FROM line_values v WHERE v.transaction_id = t.id AND (v.asset_id = ?2 OR (?2 = 0 AND v.asset_id IS NOT NULL))))
+           AND (?2 IS NULL OR (t.kind IN ('income', 'expense') AND EXISTS (
+                SELECT 1 FROM transaction_lines l WHERE l.transaction_id = t.id AND l.to_account_id IS NULL
+                  AND (l.asset_id = ?2 OR (?2 = 0 AND l.asset_id IS NOT NULL)))))
+           AND (?3 IS NULL OR t.id = ?3)
          ORDER BY t.date DESC, t.id DESC",
     )?;
-    let rows = stmt.query_map(params![period, asset_id], |r| {
+    let rows = stmt.query_map(params![period, asset_id, id], |r| {
         Ok(TransactionRow {
             id: r.get(0)?,
             kind: r.get(1)?,
@@ -897,28 +954,34 @@ fn read_transactions(conn: &Connection, period: Option<&str>, asset_id: Option<i
             base_amount: r.get(12)?,
             recurring_id: r.get(13)?,
             sale_asset_id: r.get(14)?,
+            refunded: r.get(15)?,
+            net_base_amount: r.get(16)?,
             lines: Vec::new(),
         })
     })?;
     let mut list: Vec<TransactionRow> = rows.collect::<rusqlite::Result<_>>()?;
-    let mut line_stmt = conn.prepare(
-        "SELECT l.amount, l.category_id, c.name, l.asset_id, s.name, l.increases_asset_value, CAST(ROUND(l.amount * t.rate_to_base) AS INTEGER)
+    let mut line_stmt = conn.prepare(&format!(
+        "SELECT l.id, l.amount, l.category_id, c.name, l.asset_id, s.name, l.increases_asset_value, CAST(ROUND(l.amount * t.rate_to_base) AS INTEGER),
+                {LINE_REFUNDED}, CAST(ROUND((l.amount - {LINE_REFUNDED}) * t.rate_to_base) AS INTEGER)
          FROM transaction_lines l
          JOIN transactions t ON t.id = l.transaction_id
          LEFT JOIN categories c ON c.id = l.category_id
-         LEFT JOIN assets s ON s.id = l.asset_id WHERE l.transaction_id = ?1 ORDER BY l.id",
-    )?;
+         LEFT JOIN assets s ON s.id = l.asset_id WHERE l.transaction_id = ?1 ORDER BY l.id"
+    ))?;
     for row in list.iter_mut() {
         row.lines = line_stmt
             .query_map(params![row.id], |r| {
                 Ok(LineRow {
-                    amount: r.get(0)?,
-                    category_id: r.get(1)?,
-                    category_name: r.get(2)?,
-                    asset_id: r.get(3)?,
-                    asset_name: r.get(4)?,
-                    increases_asset_value: r.get(5)?,
-                    base_amount: r.get(6)?,
+                    id: r.get(0)?,
+                    amount: r.get(1)?,
+                    category_id: r.get(2)?,
+                    category_name: r.get(3)?,
+                    asset_id: r.get(4)?,
+                    asset_name: r.get(5)?,
+                    increases_asset_value: r.get(6)?,
+                    base_amount: r.get(7)?,
+                    refunded: r.get(8)?,
+                    net_base_amount: r.get(9)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -977,10 +1040,49 @@ pub(crate) fn validate_transaction(conn: &Connection, input: &TransactionInput) 
     }
 }
 
+fn line_ids(conn: &Connection, transaction_id: i64) -> Res<Vec<i64>> {
+    conn.prepare("SELECT id FROM transaction_lines WHERE transaction_id = ?1 ORDER BY id")
+        .and_then(|mut stmt| stmt.query_map(params![transaction_id], |r| r.get(0))?.collect())
+        .map_err(err)
+}
+
+fn ensure_line_ids(conn: &Connection, id: Option<i64>, input: &TransactionInput) -> Res<()> {
+    let saved = match id {
+        Some(id) => line_ids(conn, id)?,
+        None => Vec::new(),
+    };
+    let mut used = HashSet::new();
+    for line_id in input.lines.iter().filter_map(|l| l.id) {
+        if !saved.contains(&line_id) {
+            return Err("unknown_line".into());
+        }
+        if !used.insert(line_id) {
+            return Err("duplicate_line".into());
+        }
+    }
+    Ok(())
+}
+
+fn ensure_edit_allowed(conn: &Connection, id: Option<i64>, input: &TransactionInput) -> Res<()> {
+    ensure_line_ids(conn, id, input)?;
+    match id {
+        Some(id) => refunds::ensure_refunds_kept(conn, id, input),
+        None => Ok(()),
+    }
+}
+
 pub fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
-    let (currency, amount_to) = validate_transaction(conn, input)?;
+    let tx = conn.transaction().map_err(err)?;
+    ensure_edit_allowed(&tx, id, input)?;
+    let id = store_transaction(&tx, id, input)?;
+    tx.commit().map_err(err)?;
+    Ok(id)
+}
+
+fn store_transaction(tx: &Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
+    let (currency, amount_to) = validate_transaction(tx, input)?;
     let kept_rate: Option<f64> = match id {
-        Some(id) => conn
+        Some(id) => tx
             .query_row(
                 "SELECT rate_to_base FROM transactions WHERE id = ?1 AND date = ?2 AND account_id = ?3",
                 params![id, input.date, input.account_id],
@@ -992,19 +1094,17 @@ pub fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &Transac
     };
     let rate = match kept_rate {
         Some(rate) => rate,
-        None => db::rate_to_base(conn, &currency, &input.date).map_err(err)?.ok_or("missing_rate")?,
+        None => db::rate_to_base(tx, &currency, &input.date).map_err(err)?.ok_or("missing_rate")?,
     };
-    let tx = conn.transaction().map_err(err)?;
     let to_account = if input.kind == "transfer" { input.to_account_id } else { None };
     let id = match id {
         Some(id) => {
             tx.execute(
                 "UPDATE transactions SET kind = ?2, date = ?3, description = ?4, account_id = ?5, to_account_id = ?6,
-                        amount = ?7, amount_to = ?8, rate_to_base = ?9, updated_at = datetime('now') WHERE id = ?1",
+                        amount = ?7, amount_to = ?8, rate_to_base = ?9, updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now') WHERE id = ?1",
                 params![id, input.kind, input.date, input.description.trim(), input.account_id, to_account, input.amount, amount_to, rate],
             )
             .map_err(err)?;
-            tx.execute("DELETE FROM transaction_lines WHERE transaction_id = ?1", params![id]).map_err(err)?;
             id
         }
         None => {
@@ -1017,17 +1117,30 @@ pub fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &Transac
             tx.last_insert_rowid()
         }
     };
-    if input.kind != "transfer" {
-        for line in &input.lines {
-            tx.execute(
-                "INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id, increases_asset_value) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![id, line.amount, line.category_id, line.asset_id, line.increases_asset_value],
-            )
-            .map_err(err)?;
-        }
-    }
-    tx.commit().map_err(err)?;
+    let lines: &[LineInput] = if input.kind == "transfer" { &[] } else { &input.lines };
+    store_lines(tx, id, lines)?;
     Ok(id)
+}
+
+fn store_lines(tx: &Connection, transaction_id: i64, lines: &[LineInput]) -> Res<()> {
+    let kept: HashSet<i64> = lines.iter().filter_map(|l| l.id).collect();
+    for removed in line_ids(tx, transaction_id)?.into_iter().filter(|id| !kept.contains(id)) {
+        tx.execute("DELETE FROM transaction_lines WHERE id = ?1", params![removed]).map_err(err)?;
+    }
+    for line in lines {
+        match line.id {
+            Some(line_id) => tx.execute(
+                "UPDATE transaction_lines SET amount = ?3, category_id = ?4, asset_id = ?5, increases_asset_value = ?6 WHERE id = ?1 AND transaction_id = ?2",
+                params![line_id, transaction_id, line.amount, line.category_id, line.asset_id, line.increases_asset_value],
+            ),
+            None => tx.execute(
+                "INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id, increases_asset_value) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![transaction_id, line.amount, line.category_id, line.asset_id, line.increases_asset_value],
+            ),
+        }
+        .map_err(err)?;
+    }
+    Ok(())
 }
 
 fn ensure_assets_assignable(conn: &Connection, id: Option<i64>, input: &TransactionInput) -> Res<()> {
@@ -1119,14 +1232,18 @@ pub(crate) fn ensure_category_scopes(conn: &Connection, input: &TransactionInput
 }
 
 pub fn save_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
+    let tx = conn.transaction().map_err(err)?;
     if let Some(id) = id {
-        ensure_not_sale(conn, id)?;
+        ensure_not_sale(&tx, id)?;
     }
-    ensure_assets_assignable(conn, id, input)?;
-    ensure_value_increases_allowed(conn, input)?;
-    validate_transaction(conn, input)?;
-    ensure_category_scopes(conn, input)?;
-    write_transaction(conn, id, input)
+    ensure_edit_allowed(&tx, id, input)?;
+    ensure_assets_assignable(&tx, id, input)?;
+    ensure_value_increases_allowed(&tx, input)?;
+    validate_transaction(&tx, input)?;
+    ensure_category_scopes(&tx, input)?;
+    let id = store_transaction(&tx, id, input)?;
+    tx.commit().map_err(err)?;
+    Ok(id)
 }
 
 #[tauri::command]
@@ -1152,6 +1269,9 @@ pub(crate) fn remove_transaction(conn: &mut Connection, id: i64) -> Res<Deleted>
         rows_of(&tx, "transaction_lines", "transaction_id", id)?,
         rows_of(&tx, "transaction_tags", "transaction_id", id)?,
         rows_of(&tx, "bill_payment_overrides", "transaction_id", id)?,
+        rows_of(&tx, "refunds", "transaction_id", id)?,
+        rows_where(&tx, "refund_lines", "refund_id IN (SELECT id FROM refunds WHERE transaction_id = ?1)", id)?,
+        rows_where(&tx, "refund_payouts", "refund_id IN (SELECT id FROM refunds WHERE transaction_id = ?1)", id)?,
     ];
     if rows[0].values.is_empty() {
         return Err("not_found".into());
@@ -1160,9 +1280,11 @@ pub(crate) fn remove_transaction(conn: &mut Connection, id: i64) -> Res<Deleted>
         .prepare("SELECT rule_id, date, transaction_id FROM recurring_occurrences WHERE transaction_id = ?1")
         .and_then(|mut stmt| stmt.query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>())
         .map_err(err)?;
+    let check = refunds::check_for_deleted_purchase(&tx, id)?;
+    tx.execute("DELETE FROM refunds WHERE transaction_id = ?1", params![id]).map_err(err)?;
     tx.execute("DELETE FROM transactions WHERE id = ?1", params![id]).map_err(err)?;
     tx.commit().map_err(err)?;
-    Ok(Deleted { kind: "transaction", rows, occurrences })
+    Ok(Deleted { kind: "transaction", rows, occurrences, check })
 }
 
 #[derive(Serialize)]
@@ -1180,7 +1302,7 @@ pub fn suggest(state: State<Db>, prefix: String) -> Res<Vec<Suggestion>> {
     with_db(&state, |conn| suggestions(conn, &prefix))
 }
 
-fn suggestions(conn: &Connection, prefix: &str) -> rusqlite::Result<Vec<Suggestion>> {
+pub(crate) fn suggestions(conn: &Connection, prefix: &str) -> rusqlite::Result<Vec<Suggestion>> {
     let mut stmt = conn.prepare(
         "SELECT t.description, t.kind,
                 (SELECT category_id FROM transaction_lines WHERE transaction_id = t.id ORDER BY id LIMIT 1),
@@ -1354,7 +1476,7 @@ fn period_summary(conn: &Connection, label: &str, flow: Flow, end: &str, previou
     })
 }
 
-fn summary(conn: &Connection, month: &str) -> rusqlite::Result<MonthSummary> {
+pub(crate) fn summary(conn: &Connection, month: &str) -> rusqlite::Result<MonthSummary> {
     let flow = month_flow(conn, month, &LineFilter::default())?;
     period_summary(conn, month, flow, &month_end(month), &month_end(&shift_month(month, -1)))
 }
@@ -1363,7 +1485,7 @@ fn year_months(year: i32) -> impl Iterator<Item = String> {
     (1..=12).map(move |m| format!("{year:04}-{m:02}"))
 }
 
-fn year_summary_total(conn: &Connection, year: i32) -> rusqlite::Result<MonthSummary> {
+pub(crate) fn year_summary_total(conn: &Connection, year: i32) -> rusqlite::Result<MonthSummary> {
     let mut total = Flow::default();
     for month in year_months(year) {
         let flow = month_flow(conn, &month, &LineFilter::default())?;
@@ -1395,7 +1517,7 @@ pub fn year_summary(state: State<Db>, year: i32, filter: LineFilter) -> Res<Vec<
     with_db(&state, |conn| query_year_months(conn, year, &filter))
 }
 
-fn query_year_months(conn: &Connection, year: i32, filter: &LineFilter) -> rusqlite::Result<Vec<YearMonth>> {
+pub(crate) fn query_year_months(conn: &Connection, year: i32, filter: &LineFilter) -> rusqlite::Result<Vec<YearMonth>> {
     year_months(year)
         .map(|month| {
             let flow = month_flow(conn, &month, filter)?;
@@ -1437,7 +1559,7 @@ pub fn category_months(state: State<Db>, from_month: String, to_month: String, f
     with_db(&state, |conn| query_category_months(conn, &from_month, &to_month, &filter))
 }
 
-fn query_category_months(conn: &Connection, from_month: &str, to_month: &str, filter: &LineFilter) -> rusqlite::Result<Vec<CategoryMonth>> {
+pub(crate) fn query_category_months(conn: &Connection, from_month: &str, to_month: &str, filter: &LineFilter) -> rusqlite::Result<Vec<CategoryMonth>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT c.id, c.name, c.kind, f.month, SUM(f.base_amount)
          FROM (SELECT v.* FROM {FILTERED_LINES} AND v.month BETWEEN :from_month AND :to_month) f
@@ -1478,7 +1600,7 @@ pub fn budget(state: State<Db>, month: String) -> Res<Vec<BudgetRow>> {
     with_db(&state, |conn| budget_rows(conn, &month))
 }
 
-fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Vec<BudgetRow>> {
+pub(crate) fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Vec<BudgetRow>> {
     let previous = shift_month(month, -1);
     let six_ago = shift_month(month, -6);
     let with_properties = properties_on(conn)?;
@@ -1526,7 +1648,7 @@ pub fn year_budget(state: State<Db>, year: i32) -> Res<YearBudget> {
     with_db(&state, |conn| year_budget_rows(conn, year))
 }
 
-fn year_budget_rows(conn: &Connection, year: i32) -> rusqlite::Result<YearBudget> {
+pub(crate) fn year_budget_rows(conn: &Connection, year: i32) -> rusqlite::Result<YearBudget> {
     let mut rows: Vec<BudgetRow> = Vec::new();
     let mut planned_months = 0;
     for month in year_months(year) {
@@ -1618,7 +1740,7 @@ mod tests {
     }
 
     fn add(conn: &mut Connection, kind: &str, date: &str, account: i64, to: Option<i64>, amount: i64, amount_to: Option<i64>, cat: Option<i64>) -> Res<i64> {
-        let lines = cat.map(|c| vec![LineInput { amount, category_id: Some(c), asset_id: None, increases_asset_value: false }]).unwrap_or_default();
+        let lines = cat.map(|c| vec![LineInput { id: None, amount, category_id: Some(c), asset_id: None, increases_asset_value: false }]).unwrap_or_default();
         let input = TransactionInput {
             kind: kind.into(),
             date: date.into(),
@@ -1701,7 +1823,7 @@ mod tests {
             to_account_id: None,
             amount: 100,
             amount_to: None,
-            lines: vec![LineInput { amount: 100, category_id: Some(category_id), asset_id: None, increases_asset_value: false }],
+            lines: vec![LineInput { id: None, amount: 100, category_id: Some(category_id), asset_id: None, increases_asset_value: false }],
         };
         conn.execute(
             "INSERT INTO recurring_rules (template, frequency, interval, day, start_date, auto_confirm, last_generated)
@@ -1795,7 +1917,7 @@ mod tests {
             to_account_id: None,
             amount: 1000,
             amount_to: None,
-            lines: vec![LineInput { amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
+            lines: vec![LineInput { id: None, amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
         }
     }
 
@@ -2013,7 +2135,7 @@ mod tests {
             to_account_id: None,
             amount,
             amount_to: None,
-            lines: vec![LineInput { amount, category_id: Some(cat), asset_id: None, increases_asset_value: false }],
+            lines: vec![LineInput { id: None, amount, category_id: Some(cat), asset_id: None, increases_asset_value: false }],
         };
         write_transaction(conn, None, &input).unwrap()
     }
@@ -2082,8 +2204,8 @@ mod tests {
             amount: 3000,
             amount_to: None,
             lines: vec![
-                LineInput { amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false },
-                LineInput { amount: 2000, category_id: Some(health), asset_id: None, increases_asset_value: false },
+                LineInput { id: None, amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false },
+                LineInput { id: None, amount: 2000, category_id: Some(health), asset_id: None, increases_asset_value: false },
             ],
         };
         let id = write_transaction(&mut conn, None, &input).unwrap();
@@ -2225,10 +2347,10 @@ mod tests {
         let mut log = UndoLog::default();
         let first = log.push("anna", remove_account(&mut conn, 2).unwrap());
         for _ in 0..UNDO_LIMIT {
-            log.push("anna", Deleted { kind: "category", rows: Vec::new(), occurrences: Vec::new() });
+            log.push("anna", deleted("category", Vec::new(), None));
         }
         assert_eq!(log.position("anna", first).unwrap_err(), "undo_expired");
-        let last = log.push("anna", Deleted { kind: "category", rows: Vec::new(), occurrences: Vec::new() });
+        let last = log.push("anna", deleted("category", Vec::new(), None));
         log.clear();
         assert_eq!(log.position("anna", last).unwrap_err(), "undo_expired");
     }
@@ -2250,7 +2372,7 @@ mod tests {
             amount_to: None,
             lines: lines
                 .into_iter()
-                .map(|(amount, asset_id)| LineInput { amount, category_id: Some(on_property(food, asset_id)), asset_id, increases_asset_value: false })
+                .map(|(amount, asset_id)| LineInput { id: None, amount, category_id: Some(on_property(food, asset_id)), asset_id, increases_asset_value: false })
                 .collect(),
         }
     }
@@ -2328,7 +2450,7 @@ mod tests {
             to_account_id: Some(3),
             amount: 500,
             amount_to: None,
-            lines: vec![LineInput { amount: 500, category_id: None, asset_id: Some(2), increases_asset_value: true }],
+            lines: vec![LineInput { id: None, amount: 500, category_id: None, asset_id: Some(2), increases_asset_value: true }],
         };
         let id = save_transaction(&mut conn, None, &input).unwrap();
         assert!(line_assets(&conn, id).is_empty());
@@ -2371,7 +2493,7 @@ mod tests {
             &TransactionInput {
                 kind: "income".into(),
                 description: "Tenant".into(),
-                lines: vec![LineInput { amount: 200000, category_id: Some(salary), asset_id: Some(1), increases_asset_value: false }],
+                lines: vec![LineInput { id: None, amount: 200000, category_id: Some(salary), asset_id: Some(1), increases_asset_value: false }],
                 amount: 200000,
                 ..asset_expense(food, "", vec![(200000, None)])
             },
@@ -2514,7 +2636,7 @@ mod tests {
             to_account_id: None,
             amount: 1000,
             amount_to: None,
-            lines: vec![LineInput { amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
+            lines: vec![LineInput { id: None, amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
         };
         write_transaction(&mut conn, None, &input).unwrap();
         let sale = crate::assets::DisposalInput { disposal: "sold".into(), date: "2026-02-20".into(), price: Some(50000), account_id: Some(1), note: String::new() };
@@ -2575,7 +2697,7 @@ mod tests {
             to_account_id: None,
             amount: 5000,
             amount_to: None,
-            lines: vec![LineInput { amount: 5000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
+            lines: vec![LineInput { id: None, amount: 5000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
         };
         assert_eq!(save_transaction(&mut conn, None, &input).unwrap_err(), "missing_rate");
         set_rate_for(&conn, "VND", "2026-11-01", 0.00016);
@@ -2629,7 +2751,7 @@ mod tests {
             amount_to: None,
             lines: lines
                 .into_iter()
-                .map(|(amount, category, asset_id, increases)| LineInput { amount, category_id: Some(category), asset_id, increases_asset_value: increases })
+                .map(|(amount, category, asset_id, increases)| LineInput { id: None, amount, category_id: Some(category), asset_id, increases_asset_value: increases })
                 .collect(),
         }
     }
@@ -2845,7 +2967,7 @@ mod tests {
     }
 
     fn line(amount: i64, category_id: i64, asset_id: Option<i64>) -> LineInput {
-        LineInput { amount, category_id: Some(category_id), asset_id, increases_asset_value: false }
+        LineInput { id: None, amount, category_id: Some(category_id), asset_id, increases_asset_value: false }
     }
 
     fn record(conn: &mut Connection, kind: &str, date: &str, account_id: i64, lines: Vec<LineInput>) -> i64 {
@@ -2932,7 +3054,7 @@ mod tests {
             rows.iter()
                 .filter(|tx| tx.kind == kind && tx.sale_asset_id.is_none())
                 .flat_map(|tx| tx.lines.iter().filter(|l| line_matches(filter, l)))
-                .map(|l| l.base_amount)
+                .map(|l| l.net_base_amount)
                 .sum()
         };
         (total("income"), total("expense"))
@@ -2943,7 +3065,7 @@ mod tests {
         let rows = visible_rows(conn, filter);
         let shown_base = |tx: &TransactionRow| {
             let matched: Vec<&LineRow> = tx.lines.iter().filter(|l| line_matches(filter, l)).collect();
-            if by_lines && matched.len() < tx.lines.len() { matched.iter().map(|l| l.base_amount).sum() } else { tx.base_amount }
+            if by_lines && matched.len() < tx.lines.len() { matched.iter().map(|l| l.net_base_amount).sum() } else { tx.net_base_amount }
         };
         let total = |kind: &str| rows.iter().filter(|tx| tx.kind == kind && tx.sale_asset_id.is_none()).map(&shown_base).sum();
         (total("income"), total("expense"))
@@ -3061,9 +3183,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn filtered_dashboard_totals_agree_with_the_visible_totals_of_transactions() {
-        let FilterData { conn, food, health, salary, property_food } = filter_data();
+    fn assert_dashboard_agrees_with_transactions(data: &FilterData) {
+        let FilterData { conn, food, health, salary, property_food } = data;
+        let (food, health, salary, property_food) = (*food, *health, *salary, *property_food);
         let ranges = [(None, None), (Some("2026-02-10"), Some("2026-04-15")), (Some("2026-04-16"), None), (None, Some("2026-04-15"))];
         let mut compared = 0;
         for asset_id in [None, Some(ANY_PROPERTY), Some(1), Some(3)] {
@@ -3077,10 +3199,10 @@ mod tests {
                             from: from.map(str::to_string),
                             to: to.map(str::to_string),
                         };
-                        let dashboard = year_totals(&conn, &filter);
+                        let dashboard = year_totals(conn, &filter);
                         let label = format!("{asset_id:?} {category_ids:?} {account_ids:?} {from:?} {to:?}");
-                        assert_eq!(dashboard, visible_totals(&conn, &filter), "{label}");
-                        assert_eq!(dashboard, category_totals(&conn, &filter), "{label}");
+                        assert_eq!(dashboard, visible_totals(conn, &filter), "{label}");
+                        assert_eq!(dashboard, category_totals(conn, &filter), "{label}");
                         compared += 1;
                     }
                 }
@@ -3100,5 +3222,76 @@ mod tests {
         assert_eq!(year_totals(&conn, &food_day), (0, 3 * 430));
         assert_eq!(visible_totals(&conn, &food_day), (0, 3 * 430));
         assert_eq!(shown_base_totals(&conn, &food_day), (0, 1289));
+    }
+
+    fn add_filter_refund(conn: &mut Connection, date: &str, purchase: (&str, i64), line: usize, amount: i64, payout: (i64, Option<i64>)) -> i64 {
+        let (purchase_date, account_id) = purchase;
+        let line_id: i64 = conn
+            .query_row(
+                "SELECT l.id FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
+                 WHERE t.date = ?1 AND t.account_id = ?2 AND t.kind = 'expense' ORDER BY l.id LIMIT 1 OFFSET ?3",
+                params![purchase_date, account_id, line as i64],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let transaction_id = conn.query_row("SELECT transaction_id FROM transaction_lines WHERE id = ?1", params![line_id], |r| r.get(0)).unwrap();
+        let input = refunds::RefundInput {
+            transaction_id,
+            date: date.into(),
+            lines: vec![refunds::RefundLineInput { line_id, amount }],
+            payouts: vec![refunds::RefundPayoutInput { account_id: payout.0, amount, received: payout.1 }],
+        };
+        refunds::add_refund(conn, &input, "2027-12-31").unwrap()
+    }
+
+    #[test]
+    fn filtered_dashboard_totals_agree_with_the_visible_totals_of_transactions() {
+        let mut data = filter_data();
+        let all = LineFilter::default();
+        assert_eq!(year_totals(&data.conn, &all), (205000 + 2849, 100 + 1300 + 7000 + 900 + 2613));
+        assert_dashboard_agrees_with_transactions(&data);
+
+        let conn = &mut data.conn;
+        let added = [
+            add_filter_refund(conn, "2026-01-01", ("2026-01-01", 1), 0, 100, (1, None)),
+            add_filter_refund(conn, "2026-05-20", ("2026-02-10", 1), 1, 400, (2, Some(90))),
+            add_filter_refund(conn, "2027-01-10", ("2026-02-10", 1), 2, 100, (3, None)),
+            add_filter_refund(conn, "2026-04-15", ("2026-04-15", 2), 0, 33, (2, None)),
+            add_filter_refund(conn, "2026-04-20", ("2026-04-15", 2), 1, 101, (1, Some(440))),
+            add_filter_refund(conn, "2026-06-10", ("2026-04-16", 2), 0, 41, (3, Some(170))),
+            add_filter_refund(conn, "2027-02-01", ("2026-12-31", 1), 0, 900, (1, None)),
+            add_filter_refund(conn, "2026-03-03", ("2025-12-31", 1), 0, 1000, (1, None)),
+        ];
+        let net = |filter: &LineFilter| year_totals(&data.conn, filter);
+        assert_eq!(net(&all), (205000 + 2849, 800 + 7000 + (289 + 430) + (255 + 438 + 455)));
+        assert_eq!(net(&by_property(1)), (200000, 200));
+        assert_eq!(net(&by_property(3)), (1433, 255));
+        assert_eq!(net(&LineFilter { category_ids: vec![data.health], ..all.clone() }), (0, 438));
+        assert_eq!(net(&LineFilter { account_ids: vec![3], ..all.clone() }), (0, 0));
+        assert_eq!(net(&LineFilter { account_ids: vec![2], ..all.clone() }), (2849, 719 + 1148));
+        assert_eq!(net(&LineFilter { from: Some("2026-03-02".into()), to: Some("2026-04-15".into()), ..all.clone() }), (0, 719));
+        assert_eq!(net(&LineFilter { from: Some("2026-05-06".into()), to: Some("2026-12-30".into()), ..all.clone() }), (0, 0));
+        assert_dashboard_agrees_with_transactions(&data);
+
+        for id in added {
+            refunds::remove_refund(&mut data.conn, id).unwrap();
+        }
+        assert_eq!(year_totals(&data.conn, &all), (205000 + 2849, 100 + 1300 + 7000 + 900 + 2613));
+    }
+
+    #[test]
+    fn the_example_of_the_refunds_decision_holds() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        record(&mut conn, "expense", "2026-03-10", 1, vec![line(10000, food, None)]);
+        add_filter_refund(&mut conn, "2026-05-05", ("2026-03-10", 1), 0, 4000, (2, Some(900)));
+        let month = |from: &str, to: &str| LineFilter { from: Some(from.into()), to: Some(to.into()), ..LineFilter::default() };
+        let account = |id: i64| LineFilter { account_ids: vec![id], ..LineFilter::default() };
+        for (filter, rows, expenses) in [(month("2026-03-01", "2026-03-31"), 1, 6000), (month("2026-05-01", "2026-05-31"), 0, 0), (account(1), 1, 6000), (account(2), 0, 0)] {
+            assert_eq!(visible_rows(&conn, &filter).len(), rows);
+            assert_eq!((year_totals(&conn, &filter), visible_totals(&conn, &filter), category_totals(&conn, &filter)), ((0, expenses), (0, expenses), (0, expenses)));
+        }
+        assert_eq!(refunds::find_refunds(&conn, Some("2026-05"), None, None, None).unwrap().len(), 1);
+        assert!(refunds::find_refunds(&conn, Some("2026-03"), None, None, None).unwrap().is_empty());
     }
 }

@@ -45,7 +45,7 @@ pub struct AssetInput {
     property_type_id: Option<i64>,
 }
 
-fn query_assets(conn: &Connection, include_archived: bool) -> rusqlite::Result<Vec<Asset>> {
+pub(crate) fn query_assets(conn: &Connection, include_archived: bool) -> rusqlite::Result<Vec<Asset>> {
     let mut stmt = conn.prepare(
         "SELECT a.id, a.kind, a.role, a.name, a.purchase_date, a.purchase_price, a.currency, a.notes, a.archived_at IS NOT NULL,
                 a.disposal, CASE WHEN a.disposal IS NOT NULL THEN substr(a.archived_at, 1, 10) END, a.sale_price, a.sale_account_id,
@@ -116,13 +116,14 @@ pub fn asset_value(conn: &Connection, asset_id: i64, date: &str) -> rusqlite::Re
         (entered, purchase) => entered.or(purchase),
     };
     let after = manual.as_ref().map_or("", |(manual_date, _)| manual_date.as_str());
-    let increments: Vec<Valuation> = capitalised(conn, asset_id, date)?.into_iter().filter(|v| v.date.as_str() >= after).collect();
-    let added: i64 = increments.iter().map(|v| v.value).sum();
-    let last_added = increments.iter().map(|v| v.date.clone()).max();
-    Ok(match (manual, last_added) {
-        (Some((manual_date, value)), last_added) => Some((value + added, last_added.unwrap_or(manual_date))),
-        (None, Some(last_added)) => Some((added, last_added)),
-        (None, None) => None,
+    let changes: Vec<ValueChange> = value_changes(conn, asset_id, date)?.into_iter().filter(|change| change.counts_after(after)).collect();
+    let added: i64 = changes.iter().map(|change| change.row.value).sum();
+    let outlays_left: i64 = changes.iter().map(|change| change.outlays).sum();
+    let last_change = changes.iter().map(|change| change.row.date.clone()).max();
+    Ok(match (manual, last_change) {
+        (Some((manual_date, value)), last_change) => Some((value + added, last_change.unwrap_or(manual_date))),
+        (None, Some(last_change)) if outlays_left > 0 => Some((added, last_change)),
+        (None, _) => None,
     })
 }
 
@@ -135,10 +136,23 @@ pub struct Valuation {
     transaction_id: Option<i64>,
     description: Option<String>,
     category: Option<String>,
+    refund_id: Option<i64>,
+}
+
+struct ValueChange {
+    outlay_date: String,
+    outlays: i64,
+    row: Valuation,
+}
+
+impl ValueChange {
+    fn counts_after(&self, valuation_date: &str) -> bool {
+        self.outlay_date.as_str() >= valuation_date
+    }
 }
 
 fn stored(date: String, value: i64, source: String) -> Valuation {
-    Valuation { date, value, source, line_id: None, transaction_id: None, description: None, category: None }
+    Valuation { date, value, source, line_id: None, transaction_id: None, description: None, category: None, refund_id: None }
 }
 
 fn in_asset_currency(conn: &Connection, line: (i64, f64, &str), asset_currency: &str, date: &str) -> rusqlite::Result<Option<i64>> {
@@ -150,12 +164,14 @@ fn in_asset_currency(conn: &Connection, line: (i64, f64, &str), asset_currency: 
     Ok(rate.map(|rate| (amount as f64 * rate_to_base / rate).round() as i64))
 }
 
-fn capitalised(conn: &Connection, asset_id: i64, until: &str) -> rusqlite::Result<Vec<Valuation>> {
+fn value_changes(conn: &Connection, asset_id: i64, until: &str) -> rusqlite::Result<Vec<ValueChange>> {
     let mut stmt = conn.prepare(
         "SELECT date, value FROM asset_valuations WHERE asset_id = ?1 AND source = 'capitalised' AND date <= ?2 ORDER BY date, value",
     )?;
-    let mut found: Vec<Valuation> = stmt
-        .query_map(params![asset_id, until], |r| Ok(stored(r.get(0)?, r.get(1)?, "capitalised".into())))?
+    let mut found: Vec<ValueChange> = stmt
+        .query_map(params![asset_id, until], |r| {
+            Ok(ValueChange { outlay_date: r.get(0)?, outlays: 1, row: stored(r.get(0)?, r.get(1)?, "capitalised".into()) })
+        })?
         .collect::<rusqlite::Result<_>>()?;
     let mut stmt = conn.prepare(
         "SELECT l.id, t.id, t.date, t.description, c.name, l.amount, t.rate_to_base, acc.currency, a.currency
@@ -174,27 +190,43 @@ fn capitalised(conn: &Connection, asset_id: i64, until: &str) -> rusqlite::Resul
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
+    let mut refund_stmt = conn.prepare(
+        "SELECT r.id, r.date, x.amount FROM refund_lines x JOIN refunds r ON r.id = x.refund_id
+         WHERE x.line_id = ?1 AND r.date <= ?2 ORDER BY r.date, r.id",
+    )?;
     for (line_id, transaction_id, date, description, category, amount, rate, account_currency, asset_currency) in lines {
-        if let Some(value) = in_asset_currency(conn, (amount, rate, &account_currency), &asset_currency, &date)? {
-            found.push(Valuation {
-                date,
-                value,
-                source: "capitalised".into(),
-                line_id: Some(line_id),
-                transaction_id: Some(transaction_id),
-                description: Some(description),
-                category: Some(category),
-            });
+        let value_of = |amount: i64| in_asset_currency(conn, (amount, rate, &account_currency), &asset_currency, &date);
+        let row = |date: String, value: i64, source: &str, refund_id: Option<i64>| Valuation {
+            date,
+            value,
+            source: source.into(),
+            line_id: Some(line_id),
+            transaction_id: Some(transaction_id),
+            description: Some(description.clone()),
+            category: Some(category.clone()),
+            refund_id,
+        };
+        let Some(mut value) = value_of(amount)? else { continue };
+        let mut left = amount;
+        found.push(ValueChange { outlay_date: date.clone(), outlays: 1, row: row(date.clone(), value, "capitalised", None) });
+        let refunds: Vec<(i64, String, i64)> =
+            refund_stmt.query_map(params![line_id, until], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        for (refund_id, refund_date, refunded) in refunds {
+            left -= refunded;
+            let Some(value_left) = value_of(left)? else { continue };
+            let outlays = if left == 0 { -1 } else { 0 };
+            found.push(ValueChange { outlay_date: date.clone(), outlays, row: row(refund_date, value_left - value, "refund", Some(refund_id)) });
+            value = value_left;
         }
     }
     Ok(found)
 }
 
 fn is_full_value(source: &str) -> bool {
-    source != "capitalised"
+    source != "capitalised" && source != "refund"
 }
 
-fn query_valuations(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<Valuation>> {
+pub(crate) fn query_valuations(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<Valuation>> {
     let mut stmt = conn.prepare("SELECT date, value FROM asset_valuations WHERE asset_id = ?1 AND source = 'manual'")?;
     let mut rows: Vec<Valuation> = stmt
         .query_map(params![asset_id], |r| Ok(stored(r.get(0)?, r.get(1)?, "manual".into())))?
@@ -202,12 +234,13 @@ fn query_valuations(conn: &Connection, asset_id: i64) -> rusqlite::Result<Vec<Va
     if let Some((date, value)) = purchase_valuation(conn, asset_id)? {
         rows.push(stored(date, value, "purchase".into()));
     }
-    rows.extend(capitalised(conn, asset_id, LAST_DATE)?);
+    rows.extend(value_changes(conn, asset_id, LAST_DATE)?.into_iter().map(|change| change.row));
     rows.sort_by(|a, b| {
         b.date
             .cmp(&a.date)
             .then_with(|| is_full_value(&a.source).cmp(&is_full_value(&b.source)))
             .then_with(|| b.line_id.cmp(&a.line_id))
+            .then_with(|| b.refund_id.cmp(&a.refund_id))
             .then_with(|| b.value.cmp(&a.value))
     });
     Ok(rows)
@@ -561,7 +594,7 @@ pub struct PropertyMonth {
     totals: PropertyMonthTotals,
 }
 
-fn query_property_month(conn: &Connection, month: &str) -> rusqlite::Result<PropertyMonth> {
+pub(crate) fn query_property_month(conn: &Connection, month: &str) -> rusqlite::Result<PropertyMonth> {
     let mut stmt = conn.prepare(
         "SELECT a.id, a.role,
             COALESCE(SUM(CASE WHEN v.category_kind = 'income' THEN v.base_amount END), 0),
@@ -662,7 +695,7 @@ fn average(total: i64) -> i64 {
     (total as f64 / DETAIL_MONTHS as f64).round() as i64
 }
 
-fn query_property_detail(conn: &Connection, asset_id: i64, month: &str) -> Res<PropertyDetail> {
+pub(crate) fn query_property_detail(conn: &Connection, asset_id: i64, month: &str) -> Res<PropertyDetail> {
     ensure_asset(conn, asset_id)?;
     let currency: String = conn.query_row("SELECT currency FROM assets WHERE id = ?1", params![asset_id], |r| r.get(0)).map_err(err)?;
     let months: Vec<String> = (0..DETAIL_MONTHS).map(|i| crate::commands::shift_month(month, i - DETAIL_MONTHS + 1)).collect();
@@ -1254,7 +1287,7 @@ mod tests {
     }
 
     fn line(amount: i64, category: i64, asset: Option<i64>, flag: bool) -> LineInput {
-        LineInput { amount, category_id: Some(category), asset_id: asset, increases_asset_value: flag }
+        LineInput { id: None, amount, category_id: Some(category), asset_id: asset, increases_asset_value: flag }
     }
 
     fn spend(kind: &str, date: &str, account: i64, lines: Vec<LineInput>) -> TransactionInput {
@@ -1725,5 +1758,197 @@ mod tests {
         write_valuation(&mut conn, c.rental, None, "2026-03-15", 64000000, TODAY).unwrap();
         assert_eq!(asset_value(&conn, c.rental, "2026-03-15").unwrap(), Some((65850000, "2026-03-15".into())));
         assert_eq!(values(&conn, c.rental).iter().filter(|v| v.0 == "2026-03-15").count(), 2);
+    }
+
+    use crate::refunds::{RefundInput, RefundLineInput, RefundPayoutInput, add_refund, remove_refund};
+
+    fn refund(conn: &mut Connection, transaction_id: i64, date: &str, amount: i64, account_id: i64) -> i64 {
+        let line_id = conn.query_row("SELECT MIN(id) FROM transaction_lines WHERE transaction_id = ?1", params![transaction_id], |r| r.get(0)).unwrap();
+        let input = RefundInput {
+            transaction_id,
+            date: date.into(),
+            lines: vec![RefundLineInput { line_id, amount }],
+            payouts: vec![RefundPayoutInput { account_id, amount, received: None }],
+        };
+        add_refund(conn, &input, TODAY).unwrap()
+    }
+
+    fn outlay(conn: &mut Connection, c: &Capex, date: &str, amount: i64) -> i64 {
+        save_transaction(conn, None, &spend("expense", date, c.pln, vec![line(amount, c.repair, Some(c.rental), true)])).unwrap()
+    }
+
+    fn value_on(conn: &Connection, asset_id: i64, date: &str) -> Option<(i64, String)> {
+        asset_value(conn, asset_id, date).unwrap()
+    }
+
+    fn valued(value: i64, date: &str) -> Option<(i64, String)> {
+        Some((value, date.into()))
+    }
+
+    #[test]
+    fn refunds_lower_the_value_from_their_own_dates_so_net_worth_does_not_dip() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        write_valuation(&mut conn, c.rental, None, "2026-01-01", 50000000, TODAY).unwrap();
+        let roof = outlay(&mut conn, &c, "2026-02-10", 1000000);
+        refund(&mut conn, roof, "2026-05-06", 600000, c.pln);
+        refund(&mut conn, roof, "2026-04-05", 400000, c.pln);
+        for (date, value, value_date) in [
+            ("2026-02-09", 50000000, "2026-01-01"),
+            ("2026-02-10", 51000000, "2026-02-10"),
+            ("2026-04-04", 51000000, "2026-02-10"),
+            ("2026-04-05", 50600000, "2026-04-05"),
+            ("2026-05-05", 50600000, "2026-04-05"),
+            ("2026-05-06", 50000000, "2026-05-06"),
+            ("2026-12-31", 50000000, "2026-05-06"),
+        ] {
+            assert_eq!(value_on(&conn, c.rental, date), valued(value, value_date), "{date}");
+            assert_eq!(crate::commands::net_worth(&conn, date).unwrap(), (50000000, false), "{date}");
+        }
+        let listed = query_assets(&conn, false).unwrap().into_iter().find(|a| a.id == c.rental).unwrap();
+        assert_eq!((listed.value, listed.value_date.as_deref()), (Some(50000000), Some("2026-05-06")));
+        let detail = query_property_detail(&conn, c.rental, "2026-04").unwrap();
+        assert_eq!((detail.value, detail.value_date.as_deref(), detail.totals.capex, detail.capex_lines.len()), (Some(50600000), Some("2026-04-05"), 0, 0));
+    }
+
+    #[test]
+    fn a_refund_counts_only_while_its_outlay_is_still_added() {
+        let with_valuation = |date: &str| {
+            let mut conn = setup();
+            let c = capex_setup(&conn);
+            write_valuation(&mut conn, c.rental, None, "2026-01-01", 50000000, TODAY).unwrap();
+            let roof = outlay(&mut conn, &c, "2026-02-10", 1000000);
+            refund(&mut conn, roof, "2026-04-05", 1000000, c.pln);
+            write_valuation(&mut conn, c.rental, None, date, 52000000, TODAY).unwrap();
+            let shown = ["2026-02-10", "2026-04-04", "2026-04-05", "2026-12-31"].map(|day| value_on(&conn, c.rental, day).unwrap());
+            let worth = ["2026-04-04", "2026-04-05"].map(|day| crate::commands::net_worth(&conn, day).unwrap().0);
+            (shown.map(|(value, day)| format!("{} {day}", value / 10000)), worth)
+        };
+        let between = with_valuation("2026-03-01");
+        assert_eq!(between, (["5100 2026-02-10", "5200 2026-03-01", "5200 2026-03-01", "5200 2026-03-01"].map(String::from), [51000000, 52000000]));
+        let after = with_valuation("2026-05-01");
+        assert_eq!(after, (["5100 2026-02-10", "5100 2026-02-10", "5000 2026-04-05", "5200 2026-05-01"].map(String::from), [50000000, 50000000]));
+        let before = with_valuation("2026-02-09");
+        assert_eq!(before, (["5300 2026-02-10", "5300 2026-02-10", "5200 2026-04-05", "5200 2026-04-05"].map(String::from), [52000000, 52000000]));
+        assert_eq!(with_valuation("2026-02-10"), before);
+        let on_the_refund_date = with_valuation("2026-04-05");
+        assert_eq!(on_the_refund_date, (["5100 2026-02-10", "5100 2026-02-10", "5200 2026-04-05", "5200 2026-04-05"].map(String::from), [50000000, 52000000]));
+    }
+
+    #[test]
+    fn without_a_base_a_property_has_a_value_only_while_an_outlay_is_left() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        let first = outlay(&mut conn, &c, "2026-02-10", 1000);
+        let second = outlay(&mut conn, &c, "2026-02-12", 500);
+        refund(&mut conn, first, "2026-03-01", 400, c.pln);
+        assert_eq!(value_on(&conn, c.rental, "2026-03-01"), valued(1100, "2026-03-01"));
+        refund(&mut conn, first, "2026-03-05", 600, c.pln);
+        assert_eq!(value_on(&conn, c.rental, "2026-03-05"), valued(500, "2026-03-05"));
+        let last = refund(&mut conn, second, "2026-04-01", 500, c.pln);
+        assert_eq!(value_on(&conn, c.rental, "2026-03-31"), valued(500, "2026-03-05"));
+        assert_eq!(value_on(&conn, c.rental, "2026-04-01"), None);
+        assert_eq!(crate::commands::net_worth(&conn, "2026-04-01").unwrap().0, 0);
+        assert_eq!(query_assets(&conn, false).unwrap().iter().find(|a| a.id == c.rental).unwrap().value, None);
+        outlay(&mut conn, &c, "2026-05-01", 700);
+        assert_eq!(value_on(&conn, c.rental, "2026-04-30"), None);
+        assert_eq!(value_on(&conn, c.rental, "2026-05-01"), valued(700, "2026-05-01"));
+        remove_refund(&mut conn, last).unwrap();
+        assert_eq!(value_on(&conn, c.rental, "2026-04-30"), valued(500, "2026-03-05"));
+
+        let same_day = save_transaction(&mut conn, None, &spend("expense", "2026-06-01", c.pln, vec![line(900, c.repair, Some(c.home), true)])).unwrap();
+        refund(&mut conn, same_day, "2026-06-01", 900, c.pln);
+        assert_eq!(value_on(&conn, c.home, "2026-06-01"), None);
+    }
+
+    #[test]
+    fn a_base_of_zero_is_still_a_value_after_a_full_refund() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        write_asset(&conn, Some(c.rental), &bought("Flat", Some("2026-02-10"), Some(0))).unwrap();
+        write_valuation(&mut conn, c.home, None, "2026-02-01", 0, TODAY).unwrap();
+        for asset_id in [c.rental, c.home] {
+            let roof = save_transaction(&mut conn, None, &spend("expense", "2026-02-10", c.pln, vec![line(1000, c.repair, Some(asset_id), true)])).unwrap();
+            assert_eq!(value_on(&conn, asset_id, "2026-02-10"), valued(1000, "2026-02-10"));
+            refund(&mut conn, roof, "2026-03-01", 1000, c.pln);
+            assert_eq!(value_on(&conn, asset_id, "2026-03-01"), valued(0, "2026-03-01"));
+        }
+    }
+
+    #[test]
+    fn foreign_currency_refund_steps_add_up_to_exactly_what_the_outlay_added() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        conn.execute_batch("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-01-01', 4.2537), ('EUR', '2026-03-01', 5.0);").unwrap();
+        let villa = write_asset(&conn, None, &AssetInput { currency: "EUR".into(), ..flat("Villa") }).unwrap();
+        let pool = save_transaction(&mut conn, None, &spend("expense", "2026-02-10", c.pln, vec![line(10001, c.repair, Some(villa), true)])).unwrap();
+        refund(&mut conn, pool, "2026-06-01", 3335, c.pln);
+        refund(&mut conn, pool, "2026-04-01", 3333, c.pln);
+        refund(&mut conn, pool, "2026-04-01", 3333, c.pln);
+        let steps: Vec<(String, i64)> = query_valuations(&conn, villa).unwrap().into_iter().map(|v| (v.date, v.value)).collect();
+        let expected = [("2026-06-01", -784), ("2026-04-01", -784), ("2026-04-01", -783), ("2026-02-10", 2351)];
+        assert_eq!(steps, expected.map(|(date, value)| (date.to_string(), value)));
+        assert_eq!(["2026-03-31", "2026-04-01", "2026-06-01"].map(|date| value_on(&conn, villa, date).map(|v| v.0)), [Some(2351), Some(784), None]);
+
+        let tiny = save_transaction(&mut conn, None, &spend("expense", "2026-02-20", c.pln, vec![line(101, c.repair, Some(villa), true)])).unwrap();
+        refund(&mut conn, tiny, "2026-07-01", 100, c.pln);
+        assert_eq!(value_on(&conn, villa, "2026-07-01"), valued(0, "2026-07-01"));
+        refund(&mut conn, tiny, "2026-07-02", 1, c.pln);
+        assert_eq!(value_on(&conn, villa, "2026-07-02"), None);
+    }
+
+    #[test]
+    fn the_history_keeps_the_full_outlay_and_lists_each_refund_as_a_negative_row() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        write_valuation(&mut conn, c.rental, None, "2026-04-05", 50000000, TODAY).unwrap();
+        let roof = outlay(&mut conn, &c, "2026-04-05", 1000);
+        let first = refund(&mut conn, roof, "2026-04-05", 300, c.pln);
+        let second = refund(&mut conn, roof, "2026-04-05", 200, c.pln);
+        let third = refund(&mut conn, roof, "2026-06-01", 500, c.pln);
+        let history = |conn: &Connection| query_valuations(conn, c.rental).unwrap().into_iter().map(|v| (v.date, v.value, v.source, v.refund_id)).collect::<Vec<_>>();
+        let row = |date: &str, value: i64, source: &str, refund_id: Option<i64>| (date.to_string(), value, source.to_string(), refund_id);
+        let manual = row("2026-04-05", 50000000, "manual", None);
+        assert_eq!(
+            history(&conn),
+            vec![
+                row("2026-06-01", -500, "refund", Some(third)),
+                row("2026-04-05", -200, "refund", Some(second)),
+                row("2026-04-05", -300, "refund", Some(first)),
+                row("2026-04-05", 1000, "capitalised", None),
+                manual.clone(),
+            ]
+        );
+        let shown = &query_valuations(&conn, c.rental).unwrap()[0];
+        assert_eq!((shown.transaction_id, shown.description.as_deref(), shown.category.as_deref()), (Some(roof), Some("Bathroom"), Some("Renovation")));
+        assert_eq!(remove_valuation(&mut conn, c.rental, "2026-06-01").unwrap_err(), "not_found");
+        assert_eq!(write_valuation(&mut conn, c.rental, Some("2026-06-01"), "2026-06-02", 1, TODAY).unwrap_err(), "not_found");
+
+        for (off, on) in [
+            ("UPDATE transaction_lines SET increases_asset_value = 0", "UPDATE transaction_lines SET increases_asset_value = 1"),
+            ("UPDATE categories SET expense_class = 'operating' WHERE name = 'Renovation'", "UPDATE categories SET expense_class = 'capital' WHERE name = 'Renovation'"),
+            ("UPDATE assets SET role = 'vehicle'", "UPDATE assets SET role = 'rental'"),
+        ] {
+            conn.execute(off, []).unwrap();
+            assert_eq!(history(&conn), vec![manual.clone()], "{off}");
+            assert_eq!(value_on(&conn, c.rental, "2026-12-31"), valued(50000000, "2026-04-05"), "{off}");
+            conn.execute(on, []).unwrap();
+            assert_eq!(history(&conn).len(), 5, "{on}");
+        }
+    }
+
+    #[test]
+    fn an_outlay_on_a_sold_property_can_be_refunded_to_the_account_only() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        write_valuation(&mut conn, c.rental, None, "2026-01-01", 50000000, TODAY).unwrap();
+        let roof = outlay(&mut conn, &c, "2026-02-10", 1000);
+        let sale = DisposalInput { disposal: "sold".into(), date: "2026-03-01".into(), price: Some(60000000), account_id: Some(c.pln), note: String::new() };
+        dispose_asset(&mut conn, c.rental, &sale, TODAY).unwrap();
+        refund(&mut conn, roof, "2026-04-01", 1000, c.pln);
+        assert_eq!(["2026-03-31", "2026-04-01"].map(|date| crate::commands::net_worth(&conn, date).unwrap().0), [59999000, 60000000]);
+        undo_disposal(&mut conn, c.rental).unwrap();
+        assert_eq!(crate::commands::net_worth(&conn, "2026-04-01").unwrap().0, 50000000);
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM refund_lines", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
     }
 }

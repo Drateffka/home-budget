@@ -144,11 +144,12 @@ export interface DisposalInput {
 export interface Valuation {
   date: string;
   value: number;
-  source: 'manual' | 'purchase' | 'capitalised';
+  source: 'manual' | 'purchase' | 'capitalised' | 'refund';
   line_id: number | null;
   transaction_id: number | null;
   description: string | null;
   category: string | null;
+  refund_id: number | null;
 }
 
 export interface PropertyMonthRow {
@@ -346,6 +347,7 @@ export interface Category {
 }
 
 export interface Line {
+  id?: number;
   amount: number;
   category_id: number | null;
   category_name?: string | null;
@@ -353,6 +355,8 @@ export interface Line {
   asset_name?: string | null;
   increases_asset_value?: boolean;
   base_amount?: number;
+  refunded?: number;
+  net_base_amount?: number;
 }
 
 export interface Transaction {
@@ -369,6 +373,8 @@ export interface Transaction {
   amount: number;
   amount_to: number | null;
   base_amount: number;
+  refunded: number;
+  net_base_amount: number;
   recurring_id: number | null;
   sale_asset_id: number | null;
   lines: Line[];
@@ -383,6 +389,44 @@ export interface TransactionInput {
   amount: number;
   amount_to: number | null;
   lines: Line[];
+}
+
+export interface RefundInput {
+  transaction_id: number;
+  date: string;
+  lines: { line_id: number; amount: number }[];
+  payouts: { account_id: number; amount: number; received: number | null }[];
+}
+
+export interface RefundLine {
+  line_id: number;
+  category_id: number | null;
+  category_name: string | null;
+  asset_id: number | null;
+  asset_name: string | null;
+  amount: number;
+}
+
+export interface RefundPayout {
+  account_id: number;
+  account_name: string;
+  currency: string;
+  amount: number;
+  received: number;
+}
+
+export interface Refund {
+  id: number;
+  transaction_id: number;
+  date: string;
+  amount: number;
+  currency: string;
+  description: string;
+  purchase_date: string;
+  purchase_amount: number;
+  purchase_refunded: number;
+  lines: RefundLine[];
+  payouts: RefundPayout[];
 }
 
 export interface Suggestion {
@@ -567,10 +611,16 @@ export const api = {
   listTransactions: (period: string, scope: PropertyScope = null) => invoke<Transaction[]>('list_transactions', { month: period, assetId: scopeParam(scope) }),
   searchTransactions: (query: string, limit: number, scope: PropertyScope = null) =>
     invoke<Transaction[]>('search_transactions', { query, limit, assetId: scopeParam(scope) }),
+  getTransaction: (id: number) => invoke<Transaction>('get_transaction', { id }),
   createTransaction: (input: TransactionInput) => invoke<number>('create_transaction', { input }),
   updateTransaction: (id: number, input: TransactionInput) => invoke<number>('update_transaction', { id, input }),
   deleteTransaction: (id: number) => invoke<number>('delete_transaction', { id }),
   undoDelete: (token: number) => invoke<string>('undo_delete', { token }),
+  createRefund: (input: RefundInput, today: string) => invoke<number>('create_refund', { input, today }),
+  deleteRefund: (id: number) => invoke<number>('delete_refund', { id }),
+  listRefunds: (period: string | null, query: string | null, scope: PropertyScope = null, limit: number | null = null) =>
+    invoke<Refund[]>('list_refunds', { period, query, assetId: scopeParam(scope), limit }),
+  purchaseRefunds: (transactionId: number) => invoke<Refund[]>('purchase_refunds', { transactionId }),
   suggest: (prefix: string) => invoke<Suggestion[]>('suggest', { prefix }),
   monthSummary: (month: string) => invoke<MonthSummary>('month_summary', { month }),
   yearTotal: (year: number) => invoke<MonthSummary>('year_total', { year }),

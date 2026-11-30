@@ -1,4 +1,4 @@
-use crate::commands::{Db, Res, err, read_settings, with_conn, with_db};
+use crate::commands::{Db, LINE_REFUNDED, Res, err, read_settings, with_conn, with_db};
 use crate::db;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -222,26 +222,36 @@ fn csv_amount(minor: Option<i64>) -> String {
     }
 }
 
-fn transactions_csv(conn: &Connection, year: Option<i32>) -> rusqlite::Result<String> {
+pub(crate) fn transactions_csv(conn: &Connection, year: Option<i32>) -> rusqlite::Result<String> {
     let polish = read_settings(conn)?.get("locale").map(String::as_str) != Some("en");
     let header = if polish {
-        ["Data", "Rodzaj", "Opis", "Konto", "Konto docelowe", "Kategoria", "Kwota", "Waluta", "Kwota docelowa", "Waluta docelowa", "Kwota w walucie głównej"]
+        ["Data", "Rodzaj", "Opis", "Konto", "Konto docelowe", "Kategoria", "Kwota", "Waluta", "Kwota docelowa", "Waluta docelowa", "Kwota w walucie głównej", "Zwrócono", "Kwota po zwrotach w walucie głównej"]
     } else {
-        ["Date", "Kind", "Description", "Account", "Target account", "Category", "Amount", "Currency", "Target amount", "Target currency", "Amount in base currency"]
+        ["Date", "Kind", "Description", "Account", "Target account", "Category", "Amount", "Currency", "Target amount", "Target currency", "Amount in base currency", "Refunded", "Amount after refunds in base currency"]
     };
     let filter = year.map(|y| y.to_string()).unwrap_or_default();
-    let mut stmt = conn.prepare(
-        "SELECT t.date, t.kind, t.description, a.name, b.name,
+    let mut stmt = conn.prepare(&format!(
+        "SELECT t.date AS date, t.kind, t.description, a.name, b.name,
                 COALESCE(c.name, ''), COALESCE(l.amount, t.amount), a.currency, t.amount_to, b.currency,
-                CAST(ROUND(COALESCE(l.amount, t.amount) * t.rate_to_base) AS INTEGER)
+                CAST(ROUND(COALESCE(l.amount, t.amount) * t.rate_to_base) AS INTEGER),
+                NULLIF({LINE_REFUNDED}, 0),
+                CAST(ROUND((COALESCE(l.amount, t.amount) - {LINE_REFUNDED}) * t.rate_to_base) AS INTEGER),
+                0 AS is_refund, t.id AS row_id, l.id AS part_id
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id
          LEFT JOIN accounts b ON b.id = t.to_account_id
          LEFT JOIN transaction_lines l ON l.transaction_id = t.id
          LEFT JOIN categories c ON c.id = l.category_id
          WHERE ?1 = '' OR substr(t.date, 1, 4) = ?1
-         ORDER BY t.date, t.id, l.id",
-    )?;
+         UNION ALL
+         SELECT r.date, 'refund', t.description, a.name, NULL, '', p.received, a.currency, NULL, NULL, NULL, NULL, NULL, 1, r.id, a.id
+         FROM refund_payouts p
+         JOIN refunds r ON r.id = p.refund_id
+         JOIN transactions t ON t.id = r.transaction_id
+         JOIN accounts a ON a.id = p.account_id
+         WHERE ?1 = '' OR substr(r.date, 1, 4) = ?1
+         ORDER BY date, is_refund, row_id, part_id"
+    ))?;
     let mut out = String::from("\u{feff}");
     out.push_str(&header.map(csv_field).join(CSV_SEPARATOR));
     out.push_str("\r\n");
@@ -260,7 +270,9 @@ fn transactions_csv(conn: &Connection, year: Option<i32>) -> rusqlite::Result<St
             r.get::<_, String>(7)?,
             csv_amount(r.get::<_, Option<i64>>(8)?),
             r.get::<_, Option<String>>(9)?.unwrap_or_default(),
-            csv_amount(Some(sign * r.get::<_, i64>(10)?)),
+            csv_amount(r.get::<_, Option<i64>>(10)?.map(|base| sign * base)),
+            csv_amount(r.get::<_, Option<i64>>(11)?),
+            csv_amount(r.get::<_, Option<i64>>(12)?.map(|net| sign * net)),
         ];
         out.push_str(&fields.iter().map(|f| csv_field(f)).collect::<Vec<_>>().join(CSV_SEPARATOR));
         out.push_str("\r\n");
@@ -407,10 +419,10 @@ mod tests {
         let lines: Vec<&str> = body.split("\r\n").collect();
         assert_eq!(
             lines[0],
-            "Data,Rodzaj,Opis,Konto,Konto docelowe,Kategoria,Kwota,Waluta,Kwota docelowa,Waluta docelowa,Kwota w walucie głównej"
+            "Data,Rodzaj,Opis,Konto,Konto docelowe,Kategoria,Kwota,Waluta,Kwota docelowa,Waluta docelowa,Kwota w walucie głównej,Zwrócono,Kwota po zwrotach w walucie głównej"
         );
-        assert_eq!(lines[1], "2025-01-05,income,Zwrot,PKO,,,0.05,PLN,,,0.05");
-        assert_eq!(lines[2], "2026-11-02,expense,\"Żabka \"\"duża\"\", róg\nul. Łąkowa\",PKO,,\"Jedzenie, napoje\",-1234.56,PLN,,,-1234.56");
+        assert_eq!(lines[1], "2025-01-05,income,Zwrot,PKO,,,0.05,PLN,,,0.05,,0.05");
+        assert_eq!(lines[2], "2026-11-02,expense,\"Żabka \"\"duża\"\", róg\nul. Łąkowa\",PKO,,\"Jedzenie, napoje\",-1234.56,PLN,,,-1234.56,,-1234.56");
         assert_eq!(lines[3], "");
         assert!(!polish.contains(';'));
         conn.execute("UPDATE settings SET value = 'en' WHERE key = 'locale'", []).unwrap();
@@ -418,7 +430,7 @@ mod tests {
         let lines: Vec<&str> = english.strip_prefix('\u{feff}').unwrap().split("\r\n").collect();
         assert!(lines[0].starts_with("Date,Kind,Description,"));
         assert_eq!(lines.len(), 3);
-        assert!(lines[1].ends_with(",-1234.56,PLN,,,-1234.56"));
+        assert!(lines[1].ends_with(",-1234.56,PLN,,,-1234.56,,-1234.56"));
         drop(conn);
         fs::remove_dir_all(root).unwrap();
     }
@@ -522,5 +534,52 @@ mod tests {
         assert_eq!(backup_files(&dir).len(), 2);
         drop(conn);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn transactions_csv_lists_refunds_and_its_net_column_adds_up_to_the_expenses_of_the_app() {
+        use crate::refunds::{RefundInput, RefundLineInput, RefundPayoutInput, add_refund};
+        let mut conn = db::open(Path::new(":memory:")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, type, currency, opening_date) VALUES (1, 'PKO', 'current', 'PLN', '2025-01-01'), (2, 'Euro', 'current', 'EUR', '2025-01-01');
+             INSERT INTO categories (id, kind, expense_class, name) VALUES (1, 'expense', 'operating', 'Food'), (2, 'expense', 'capital', 'Boots'), (3, 'income', NULL, 'Pay');
+             INSERT INTO transactions (id, kind, date, description, account_id, to_account_id, amount, amount_to, rate_to_base) VALUES
+                (1, 'expense', '2025-12-10', 'Buty, zimowe', 1, NULL, 15000, NULL, 1.0), (2, 'expense', '2026-04-15', '', 2, NULL, 101, NULL, 4.2537),
+                (3, 'income', '2026-06-01', '', 1, NULL, 900, NULL, 1.0), (4, 'transfer', '2026-06-02', '', 1, 2, 500, 110, 1.0);
+             INSERT INTO transaction_lines (id, transaction_id, amount, category_id) VALUES (1, 1, 10000, 1), (2, 1, 5000, 2), (3, 2, 101, 1), (4, 3, 900, 3);",
+        )
+        .unwrap();
+        let mut refund = |transaction_id: i64, date: &str, line_id: i64, amount: i64, payouts: &[(i64, i64, Option<i64>)]| {
+            let payouts = payouts.iter().map(|p| RefundPayoutInput { account_id: p.0, amount: p.1, received: p.2 }).collect();
+            add_refund(&mut conn, &RefundInput { transaction_id, date: date.into(), lines: vec![RefundLineInput { line_id, amount }], payouts }, "2026-11-30").unwrap();
+        };
+        refund(1, "2026-02-01", 2, 5000, &[(1, 5000, None)]);
+        refund(1, "2026-01-05", 1, 4000, &[(2, 1000, Some(230)), (1, 3000, None)]);
+        refund(2, "2026-06-01", 3, 33, &[(2, 33, None)]);
+        let body = |year: Option<i32>| transactions_csv(&conn, year).unwrap().lines().skip(1).map(String::from).collect::<Vec<_>>();
+        let expected = [
+            "2025-12-10,expense,\"Buty, zimowe\",PKO,,Food,-100.00,PLN,,,-100.00,40.00,-60.00",
+            "2025-12-10,expense,\"Buty, zimowe\",PKO,,Boots,-50.00,PLN,,,-50.00,50.00,0.00",
+            "2026-01-05,refund,\"Buty, zimowe\",PKO,,,30.00,PLN,,,,,",
+            "2026-01-05,refund,\"Buty, zimowe\",Euro,,,2.30,EUR,,,,,",
+            "2026-02-01,refund,\"Buty, zimowe\",PKO,,,50.00,PLN,,,,,",
+            "2026-04-15,expense,,Euro,,Food,-1.01,EUR,,,-4.30,0.33,-2.89",
+            "2026-06-01,income,,PKO,,Pay,9.00,PLN,,,9.00,,9.00",
+            "2026-06-01,refund,,Euro,,,0.33,EUR,,,,,",
+            "2026-06-02,transfer,,PKO,Euro,,5.00,PLN,1.10,EUR,5.00,,5.00",
+        ];
+        assert_eq!(body(None), expected);
+        assert_eq!(body(Some(2025)), expected[..2]);
+        assert_eq!(body(Some(2026)), expected[2..]);
+        for (year, expenses) in [(2025, 6000), (2026, 289)] {
+            let net: f64 = body(Some(year)).iter().filter(|row| row.contains(",expense,")).map(|row| row.rsplit(',').next().unwrap().parse::<f64>().unwrap()).sum();
+            let app = serde_json::to_value(crate::commands::year_summary_total(&conn, year).unwrap()).unwrap();
+            let shown = app["operating_expenses"].as_i64().unwrap() + app["capital_expenses"].as_i64().unwrap();
+            assert_eq!(((-net * 100.0).round() as i64, shown), (expenses, expenses));
+        }
+        assert_eq!(crate::commands::account_balance(&conn, 1, "2026-12-31").unwrap(), -10000 - 5000 + 3000 + 5000 + 900 - 500);
+        assert_eq!(crate::commands::account_balance(&conn, 2, "2026-12-31").unwrap(), 230 - 101 + 33 + 110);
+        conn.execute("UPDATE settings SET value = 'en' WHERE key = 'locale'", []).unwrap();
+        assert!(transactions_csv(&conn, None).unwrap().lines().next().unwrap().ends_with(",Amount in base currency,Refunded,Amount after refunds in base currency"));
     }
 }

@@ -8,6 +8,7 @@ mod profiles;
 mod property_categories;
 mod property_types;
 mod recurring;
+mod refunds;
 
 use commands::Db;
 use std::sync::Mutex;
@@ -125,10 +126,15 @@ pub fn run() {
             commands::merge_category,
             commands::list_transactions,
             commands::search_transactions,
+            commands::get_transaction,
             commands::create_transaction,
             commands::update_transaction,
             commands::delete_transaction,
             commands::undo_delete,
+            refunds::create_refund,
+            refunds::delete_refund,
+            refunds::list_refunds,
+            refunds::purchase_refunds,
             commands::suggest,
             commands::month_summary,
             commands::year_total,

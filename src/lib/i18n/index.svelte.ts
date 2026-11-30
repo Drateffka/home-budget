@@ -1,5 +1,6 @@
 import pl from './pl.json';
 import en from './en.json';
+import { dateLabel, money } from '../format';
 
 const dictionaries: Record<string, Record<string, string>> = { pl, en };
 
@@ -42,6 +43,13 @@ export function errorText(error: unknown): string {
     return backup ? t('error.migration_failed', { backup, detail }) : t('error.migration_failed_no_backup', { detail });
   }
   if (code.startsWith('migration_backup_failed|')) return t('error.migration_backup_failed', { detail: code.slice('migration_backup_failed|'.length) });
+  const [name, ...values] = code.split('|');
+  if (['refunded_line_removed', 'amount_below_refund', 'refund_above_left'].includes(name)) {
+    const [amount, currency, ...category] = values;
+    return t(`error.${name}`, { amount: money(Number(amount), currency), category: category.join('|') });
+  }
+  if (name === 'date_after_refund') return t('error.date_after_refund', { date: dateLabel(values[0]) });
+  if (name === 'refund_currency_locked') return t('error.refund_currency_locked', { currency: values[0] });
   const key = `error.${code}`;
   return dictionaries[current][key] ? t(key) : t('error.generic', { error: code });
 }

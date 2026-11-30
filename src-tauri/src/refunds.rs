@@ -1,0 +1,442 @@
+use crate::assets::valid_date;
+use crate::commands::{Db, Deleted, LINE_REFUNDED, Res, SearchText, TransactionInput, delete_with_undo, deleted, err, properties_on, rows_of, with_conn, with_db};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use tauri::State;
+
+const MAX_ACCOUNTS: usize = 4;
+
+#[derive(Deserialize, Clone)]
+pub struct RefundInput {
+    pub transaction_id: i64,
+    pub date: String,
+    pub lines: Vec<RefundLineInput>,
+    pub payouts: Vec<RefundPayoutInput>,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct RefundLineInput {
+    pub line_id: i64,
+    pub amount: i64,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct RefundPayoutInput {
+    pub account_id: i64,
+    pub amount: i64,
+    pub received: Option<i64>,
+}
+
+struct Purchase {
+    kind: String,
+    date: String,
+    currency: String,
+}
+
+struct PurchaseLine {
+    id: i64,
+    amount: i64,
+    refunded: i64,
+    category: String,
+}
+
+fn purchase(conn: &Connection, id: i64) -> Res<Option<Purchase>> {
+    conn.query_row(
+        "SELECT t.kind, t.date, a.currency FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?1",
+        params![id],
+        |r| Ok(Purchase { kind: r.get(0)?, date: r.get(1)?, currency: r.get(2)? }),
+    )
+    .optional()
+    .map_err(err)
+}
+
+fn refundable_lines(conn: &Connection, transaction_id: i64) -> Res<Vec<PurchaseLine>> {
+    conn.prepare(&format!(
+        "SELECT l.id, l.amount, {LINE_REFUNDED}, COALESCE(c.name, '')
+         FROM transaction_lines l LEFT JOIN categories c ON c.id = l.category_id
+         WHERE l.transaction_id = ?1 AND l.to_account_id IS NULL ORDER BY l.id"
+    ))
+    .and_then(|mut stmt| {
+        stmt.query_map(params![transaction_id], |r| Ok(PurchaseLine { id: r.get(0)?, amount: r.get(1)?, refunded: r.get(2)?, category: r.get(3)? }))?
+            .collect()
+    })
+    .map_err(err)
+}
+
+fn account_currency(conn: &Connection, account_id: i64) -> Res<Option<String>> {
+    conn.query_row("SELECT currency FROM accounts WHERE id = ?1", params![account_id], |r| r.get(0)).optional().map_err(err)
+}
+
+fn check_lines(conn: &Connection, input: &RefundInput, currency: &str) -> Res<i64> {
+    let saved = refundable_lines(conn, input.transaction_id)?;
+    if saved.iter().all(|line| line.refunded >= line.amount) {
+        return Err("refund_nothing_left".into());
+    }
+    let mut used = HashSet::new();
+    let mut total = 0;
+    for line in &input.lines {
+        let found = saved.iter().find(|s| s.id == line.line_id).filter(|_| used.insert(line.line_id)).ok_or("refund_line_invalid")?;
+        if line.amount < 0 {
+            return Err("refund_amount_negative".into());
+        }
+        let left = found.amount - found.refunded;
+        if line.amount > left {
+            return Err(format!("refund_above_left|{left}|{currency}|{}", found.category));
+        }
+        total += line.amount;
+    }
+    if total == 0 { Err("refund_amount_required".into()) } else { Ok(total) }
+}
+
+fn received_amount(conn: &Connection, payout: &RefundPayoutInput, currency: &str) -> Res<i64> {
+    let (account_currency, archived): (String, bool) = conn
+        .query_row("SELECT currency, archived_at IS NOT NULL FROM accounts WHERE id = ?1", params![payout.account_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()
+        .map_err(err)?
+        .ok_or("account_required")?;
+    if archived {
+        return Err("account_archived".into());
+    }
+    if payout.amount <= 0 {
+        return Err("refund_payout_required".into());
+    }
+    if account_currency == currency {
+        return Ok(payout.amount);
+    }
+    payout.received.filter(|received| *received > 0).ok_or_else(|| "refund_received_required".into())
+}
+
+fn check_payouts(conn: &Connection, payouts: &[RefundPayoutInput], currency: &str, total: i64) -> Res<Vec<i64>> {
+    if payouts.is_empty() {
+        return Err("account_required".into());
+    }
+    if payouts.len() > MAX_ACCOUNTS {
+        return Err("refund_too_many_accounts".into());
+    }
+    let accounts: HashSet<i64> = payouts.iter().map(|p| p.account_id).collect();
+    if accounts.len() < payouts.len() {
+        return Err("refund_account_repeated".into());
+    }
+    let received = payouts.iter().map(|payout| received_amount(conn, payout, currency)).collect::<Res<Vec<i64>>>()?;
+    if payouts.iter().try_fold(0i64, |sum, p| sum.checked_add(p.amount)) != Some(total) {
+        return Err("refund_sum_mismatch".into());
+    }
+    Ok(received)
+}
+
+pub(crate) fn add_refund(conn: &mut Connection, input: &RefundInput, today: &str) -> Res<i64> {
+    let tx = conn.transaction().map_err(err)?;
+    let purchase = purchase(&tx, input.transaction_id)?.ok_or("not_found")?;
+    if purchase.kind != "expense" {
+        return Err("refund_only_expenses".into());
+    }
+    if purchase.date.as_str() > today {
+        return Err("refund_purchase_in_future".into());
+    }
+    if !valid_date(&input.date) {
+        return Err("invalid_date".into());
+    }
+    if input.date < purchase.date {
+        return Err("refund_before_purchase".into());
+    }
+    if input.date.as_str() > today {
+        return Err("refund_in_future".into());
+    }
+    let total = check_lines(&tx, input, &purchase.currency)?;
+    let received = check_payouts(&tx, &input.payouts, &purchase.currency, total)?;
+    tx.execute("INSERT INTO refunds (transaction_id, date) VALUES (?1, ?2)", params![input.transaction_id, input.date]).map_err(err)?;
+    let id = tx.last_insert_rowid();
+    for line in input.lines.iter().filter(|line| line.amount > 0) {
+        tx.execute("INSERT INTO refund_lines (refund_id, line_id, amount) VALUES (?1, ?2, ?3)", params![id, line.line_id, line.amount]).map_err(err)?;
+    }
+    for (payout, received) in input.payouts.iter().zip(received) {
+        tx.execute(
+            "INSERT INTO refund_payouts (refund_id, account_id, amount, received) VALUES (?1, ?2, ?3, ?4)",
+            params![id, payout.account_id, payout.amount, received],
+        )
+        .map_err(err)?;
+    }
+    tx.commit().map_err(err)?;
+    Ok(id)
+}
+
+pub(crate) fn ensure_refunds_kept(conn: &Connection, transaction_id: i64, input: &TransactionInput) -> Res<()> {
+    let earliest: Option<String> =
+        conn.query_row("SELECT MIN(date) FROM refunds WHERE transaction_id = ?1", params![transaction_id], |r| r.get(0)).map_err(err)?;
+    let Some(earliest) = earliest else { return Ok(()) };
+    if input.kind != "expense" {
+        return Err("refund_kind_locked".into());
+    }
+    let currency = purchase(conn, transaction_id)?.ok_or("not_found")?.currency;
+    if account_currency(conn, input.account_id)?.is_some_and(|chosen| chosen != currency) {
+        return Err(format!("refund_currency_locked|{currency}"));
+    }
+    if input.date > earliest {
+        return Err(format!("date_after_refund|{earliest}"));
+    }
+    for saved in refundable_lines(conn, transaction_id)?.iter().filter(|line| line.refunded > 0) {
+        let limit = format!("{}|{currency}|{}", saved.refunded, saved.category);
+        match input.lines.iter().find(|line| line.id == Some(saved.id)) {
+            None => return Err(format!("refunded_line_removed|{limit}")),
+            Some(line) if line.amount < saved.refunded => return Err(format!("amount_below_refund|{limit}")),
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug)]
+struct RemovedRefund {
+    transaction_id: i64,
+    created_at: String,
+    updated_at: String,
+    date: String,
+    lines: Vec<(i64, i64)>,
+}
+
+#[derive(Debug)]
+pub struct UndoCheck {
+    currencies: Vec<(i64, String)>,
+    refund: Option<RemovedRefund>,
+}
+
+impl UndoCheck {
+    pub(crate) fn ensure_restorable(&self, conn: &Connection) -> Res<()> {
+        if let Some(refund) = &self.refund {
+            refund.ensure_purchase_unchanged(conn)?;
+            refund.ensure_lines_exist(conn)?;
+        }
+        for (account_id, currency) in &self.currencies {
+            if account_currency(conn, *account_id)?.ok_or("undo_blocked")? != *currency {
+                return Err("refund_undo_conflict".into());
+            }
+        }
+        match &self.refund {
+            Some(refund) => refund.ensure_still_fits(conn),
+            None => Ok(()),
+        }
+    }
+}
+
+impl RemovedRefund {
+    fn ensure_purchase_unchanged(&self, conn: &Connection) -> Res<()> {
+        let (kind, created_at, updated_at): (String, String, String) = conn
+            .query_row("SELECT kind, created_at, updated_at FROM transactions WHERE id = ?1", params![self.transaction_id], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .optional()
+            .map_err(err)?
+            .ok_or("undo_blocked")?;
+        if created_at != self.created_at {
+            return Err("undo_blocked".into());
+        }
+        if updated_at != self.updated_at || kind != "expense" {
+            return Err("refund_undo_conflict".into());
+        }
+        Ok(())
+    }
+
+    fn ensure_lines_exist(&self, conn: &Connection) -> Res<()> {
+        let lines = refundable_lines(conn, self.transaction_id)?;
+        if self.lines.iter().all(|(line_id, _)| lines.iter().any(|line| line.id == *line_id)) { Ok(()) } else { Err("undo_blocked".into()) }
+    }
+
+    fn ensure_still_fits(&self, conn: &Connection) -> Res<()> {
+        let purchase = purchase(conn, self.transaction_id)?.ok_or("undo_blocked")?;
+        let lines = refundable_lines(conn, self.transaction_id)?;
+        let within_amounts = self.lines.iter().all(|(line_id, amount)| lines.iter().any(|line| line.id == *line_id && line.refunded + amount <= line.amount));
+        if purchase.date <= self.date && within_amounts { Ok(()) } else { Err("refund_undo_conflict".into()) }
+    }
+}
+
+fn used_currencies(conn: &Connection, transaction_id: i64, refund_id: Option<i64>) -> Res<Vec<(i64, String)>> {
+    conn.prepare(
+        "SELECT id, currency FROM accounts
+         WHERE id = (SELECT account_id FROM transactions WHERE id = ?1)
+            OR id IN (SELECT p.account_id FROM refund_payouts p JOIN refunds r ON r.id = p.refund_id
+                      WHERE r.transaction_id = ?1 AND (?2 IS NULL OR r.id = ?2))
+         ORDER BY id",
+    )
+    .and_then(|mut stmt| stmt.query_map(params![transaction_id, refund_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+    .map_err(err)
+}
+
+pub(crate) fn check_for_deleted_purchase(conn: &Connection, transaction_id: i64) -> Res<Option<UndoCheck>> {
+    let refunded: bool =
+        conn.query_row("SELECT EXISTS (SELECT 1 FROM refunds WHERE transaction_id = ?1)", params![transaction_id], |r| r.get(0)).map_err(err)?;
+    if !refunded {
+        return Ok(None);
+    }
+    Ok(Some(UndoCheck { currencies: used_currencies(conn, transaction_id, None)?, refund: None }))
+}
+
+pub(crate) fn remove_refund(conn: &mut Connection, id: i64) -> Res<Deleted> {
+    let tx = conn.transaction().map_err(err)?;
+    let mut refund = tx
+        .query_row(
+            "SELECT t.id, t.created_at, t.updated_at, r.date FROM refunds r JOIN transactions t ON t.id = r.transaction_id WHERE r.id = ?1",
+            params![id],
+            |r| Ok(RemovedRefund { transaction_id: r.get(0)?, created_at: r.get(1)?, updated_at: r.get(2)?, date: r.get(3)?, lines: Vec::new() }),
+        )
+        .optional()
+        .map_err(err)?
+        .ok_or("not_found")?;
+    refund.lines = tx
+        .prepare("SELECT line_id, amount FROM refund_lines WHERE refund_id = ?1")
+        .and_then(|mut stmt| stmt.query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(err)?;
+    let check = UndoCheck { currencies: used_currencies(&tx, refund.transaction_id, Some(id))?, refund: Some(refund) };
+    let rows = vec![rows_of(&tx, "refunds", "id", id)?, rows_of(&tx, "refund_lines", "refund_id", id)?, rows_of(&tx, "refund_payouts", "refund_id", id)?];
+    tx.execute("DELETE FROM refunds WHERE id = ?1", params![id]).map_err(err)?;
+    tx.commit().map_err(err)?;
+    Ok(deleted("refund", rows, Some(check)))
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct RefundLine {
+    line_id: i64,
+    category_id: Option<i64>,
+    category_name: Option<String>,
+    asset_id: Option<i64>,
+    asset_name: Option<String>,
+    amount: i64,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct RefundPayout {
+    account_id: i64,
+    account_name: String,
+    currency: String,
+    amount: i64,
+    received: i64,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct RefundRow {
+    pub(crate) id: i64,
+    transaction_id: i64,
+    date: String,
+    amount: i64,
+    currency: String,
+    description: String,
+    purchase_date: String,
+    purchase_amount: i64,
+    purchase_refunded: i64,
+    lines: Vec<RefundLine>,
+    payouts: Vec<RefundPayout>,
+}
+
+fn read_refunds(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, transaction_id: Option<i64>) -> rusqlite::Result<Vec<RefundRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT r.id, r.transaction_id, r.date, (SELECT SUM(amount) FROM refund_lines WHERE refund_id = r.id), a.currency, t.description, t.date, t.amount,
+                (SELECT SUM(l.amount) FROM refunds o JOIN refund_lines l ON l.refund_id = o.id WHERE o.transaction_id = t.id)
+         FROM refunds r
+         JOIN transactions t ON t.id = r.transaction_id
+         JOIN accounts a ON a.id = t.account_id
+         WHERE (?1 IS NULL OR substr(r.date, 1, length(?1)) = ?1)
+           AND (?2 IS NULL OR EXISTS (
+                SELECT 1 FROM refund_lines x JOIN transaction_lines l ON l.id = x.line_id
+                WHERE x.refund_id = r.id AND (l.asset_id = ?2 OR (?2 = 0 AND l.asset_id IS NOT NULL))))
+           AND (?3 IS NULL OR r.transaction_id = ?3)
+         ORDER BY r.date DESC, r.id DESC",
+    )?;
+    let mut refunds: Vec<RefundRow> = stmt
+        .query_map(params![period, asset_id, transaction_id], |r| {
+            Ok(RefundRow {
+                id: r.get(0)?,
+                transaction_id: r.get(1)?,
+                date: r.get(2)?,
+                amount: r.get(3)?,
+                currency: r.get(4)?,
+                description: r.get(5)?,
+                purchase_date: r.get(6)?,
+                purchase_amount: r.get(7)?,
+                purchase_refunded: r.get(8)?,
+                lines: Vec::new(),
+                payouts: Vec::new(),
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut lines = conn.prepare(
+        "SELECT l.id, l.category_id, c.name, l.asset_id, s.name, x.amount
+         FROM refund_lines x
+         JOIN transaction_lines l ON l.id = x.line_id
+         LEFT JOIN categories c ON c.id = l.category_id
+         LEFT JOIN assets s ON s.id = l.asset_id
+         WHERE x.refund_id = ?1 ORDER BY l.id",
+    )?;
+    let mut payouts = conn.prepare(
+        "SELECT a.id, a.name, a.currency, p.amount, p.received FROM refund_payouts p JOIN accounts a ON a.id = p.account_id
+         WHERE p.refund_id = ?1 ORDER BY a.id",
+    )?;
+    for refund in refunds.iter_mut() {
+        refund.lines = lines
+            .query_map(params![refund.id], |r| {
+                Ok(RefundLine {
+                    line_id: r.get(0)?,
+                    category_id: r.get(1)?,
+                    category_name: r.get(2)?,
+                    asset_id: r.get(3)?,
+                    asset_name: r.get(4)?,
+                    amount: r.get(5)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        refund.payouts = payouts
+            .query_map(params![refund.id], |r| {
+                Ok(RefundPayout { account_id: r.get(0)?, account_name: r.get(1)?, currency: r.get(2)?, amount: r.get(3)?, received: r.get(4)? })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+    }
+    Ok(refunds)
+}
+
+fn refund_matches(refund: &RefundRow, search: &SearchText, with_assets: bool) -> bool {
+    let mut amounts = vec![refund.amount];
+    amounts.extend(refund.payouts.iter().flat_map(|p| [p.amount, p.received]));
+    let mut texts = vec![refund.description.as_str()];
+    texts.extend(refund.payouts.iter().map(|p| p.account_name.as_str()));
+    texts.extend(refund.lines.iter().filter_map(|l| l.category_name.as_deref()));
+    if with_assets {
+        texts.extend(refund.lines.iter().filter_map(|l| l.asset_name.as_deref()));
+    }
+    search.matches(&amounts, &texts)
+}
+
+pub(crate) fn find_refunds(conn: &Connection, period: Option<&str>, query: Option<&str>, asset_id: Option<i64>, limit: Option<usize>) -> rusqlite::Result<Vec<RefundRow>> {
+    let mut found = read_refunds(conn, period, asset_id, None)?;
+    if let Some(query) = query {
+        let Some(search) = SearchText::new(query) else { return Ok(Vec::new()) };
+        let with_assets = properties_on(conn)?;
+        found.retain(|refund| refund_matches(refund, &search, with_assets));
+    }
+    found.truncate(limit.unwrap_or(usize::MAX));
+    Ok(found)
+}
+
+#[tauri::command]
+pub fn create_refund(state: State<Db>, input: RefundInput, today: String) -> Res<i64> {
+    with_conn(&state, |conn| add_refund(conn, &input, &today))
+}
+
+#[tauri::command]
+pub fn delete_refund(state: State<Db>, id: i64) -> Res<u64> {
+    delete_with_undo(&state, |conn| remove_refund(conn, id))
+}
+
+#[tauri::command]
+pub fn list_refunds(state: State<Db>, period: Option<String>, query: Option<String>, asset_id: Option<i64>, limit: Option<usize>) -> Res<Vec<RefundRow>> {
+    with_db(&state, |conn| find_refunds(conn, period.as_deref(), query.as_deref(), asset_id, limit))
+}
+
+#[tauri::command]
+pub fn purchase_refunds(state: State<Db>, transaction_id: i64) -> Res<Vec<RefundRow>> {
+    with_db(&state, |conn| read_refunds(conn, None, None, Some(transaction_id)))
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod upgrade_tests;
