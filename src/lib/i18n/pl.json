@@ -669,7 +669,7 @@
   "filter.property": "Nieruchomość",
   "filter.all_properties": "Wszystkie nieruchomości",
   "filter.only_properties": "Tylko nieruchomości",
-  "filter.any": "dowolna",
+  "filter.any": "Dowolna",
   "filter.archived": "{name} (w archiwum)",
   "filter.all_properties_name": "koszty i przychody nieruchomości",
   "filter.clear": "Wyczyść filtr nieruchomości",

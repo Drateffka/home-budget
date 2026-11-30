@@ -519,6 +519,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-046: Poprawka: nie można zmienić waluty konta, które jest już używane (np. ma transakcje), żeby zapisane kwoty nie zmieniły znaczenia.
   - BBB-104: Mapa wydatków na panelu zajmuje całą szerokość, a lista wydatków według kategorii jest nad nią.
   - BBB-101: Zwroty: zapisany wydatek można zwrócić w całości lub w części, na jedno lub kilka kont. Wydatek maleje w miesiącu zakupu, pieniądze wracają na konta w dniu zwrotu, a zwrot nie liczy się jako przychód. Przed aktualizacją bazy powstaje kopia zapasowa.
+  - TST-048: Poprawka: opcja „Dowolna” w filtrze nieruchomości zaczyna się wielką literą.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -586,6 +587,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - TST-046: Fix: the currency of an account in use (for example, one with transactions) can't be changed, so saved amounts keep their meaning.
   - BBB-104: The spending map on the dashboard takes the full width, with the list of expenses by category above it.
   - BBB-101: Refunds: you can refund all or part of a saved expense to one or more accounts. The expense drops in the month of the purchase, the money returns to the accounts on the refund date, and a refund never counts as income. A backup is made before the database upgrade.
+  - TST-048: Fix: the "Any" option in the property filter starts with a capital letter.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -1230,3 +1232,11 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Accepted as is: 18 specs of the full suite last ran on the build before 4e1f153. That commit changes only the spacing in the account dialog and the position of its currency note.
 - Not tickets, for the owner to judge in the manual test: the height of the top bar for a moment after a month change (the "ResizeObserver loop" message); a click outside the refund form closes it without a question. The reason for a disabled kind stays a tooltip.
 - Upgrade checks on a copy: opening the real database read-only with SQLite updates the time of its `budget.db-shm` helper file. `budget.db` and `budget.db-wal` did not change. From now on the files are copied first (the app closed) and SQLite opens only the copy.
+
+## 2026-11-30 (tester: owner's fourth manual test)
+
+- No new features. Reopened: BBB-101 (layout, one line per refund, automatic sum) and TST-032 (toasts on the right). New: TST-047 (a currency cannot be removed from the rates panel) and TST-048 ("Dowolna"). All of them are batch H. Phases 4 and 5 -> In progress.
+- Owner decision, BBB-101: a refund covers at most one line. This replaces "in a split, an amount is given per line" (ADR-0024); the other confirmed refund rules stay.
+- The details under "Tester's defaults" in the backlog are the tester's, not the owner's.
+- Accepted by the owner: the other refund items (including closing the form with a click outside), the dashboard filters and maps, large amounts in the cards, the currency lock, the orange buttons in dialogs, bill cells and bill problems, Quick add without scrolling, and the top bar on a month change.
+- E2E for batch H: related specs only, once. The full slim suite ran today after batch G.

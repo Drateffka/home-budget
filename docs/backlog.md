@@ -27,8 +27,8 @@
 | 1 | 0.0.1 | Foundation | Done |
 | 2 | 0.0.2 | Everyday use | Done |
 | 3 | 0.0.3 | Stabilisation and distribution | Done |
-| 4 | 0.1.0 | Assets and properties | In test |
-| 5 | 0.2.0 | Bills control | In test |
+| 4 | 0.1.0 | Assets and properties | In progress |
+| 5 | 0.2.0 | Bills control | In progress |
 | 9 | 0.3.0 | Imports (bank CSV, old Excel) | To do |
 | 6 | 0.4.0 | Vehicles | To do |
 | 7 | 0.5.0 | Loans, leasing and net worth | To do |
@@ -127,7 +127,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-098 | Property filter inside the Filters panel | S | Owner manual test 2026-11-30 (round 3). On Transactions the property filter moves from its own select into the "Filtry" / "Filters" panel, with the same chips and clearing as the other filters ("Clear filters" now clears it too). "Wszystkie nieruchomości" / "All properties" becomes "Tylko nieruchomości" / "Properties only". The meaning of the states does not change (BBB-094). The Bills page keeps its own property select | Done |
 | BBB-099 | Filters on the dashboard | L | Owner manual test 2026-11-30 (round 3). and decision of the same day. The dashboard gets the same Filters panel as Transactions (property, expense, property and income categories, accounts, date range within the year) and all its figures, charts and heat maps follow the filters, with split lines counted by the matching part. With any filter on, the net worth card and chart disappear, and the margin replaces the savings rate, as with the property filter today. Categories, accounts and property are shared between the dashboard and Transactions; the date range is separate on each. Sums are calculated in Rust. The KPI bar stays unfiltered | Done |
 | BBB-100 | Income heat map on the dashboard | S | Owner manual test 2026-11-30 (round 3). A category x month heat map of income for all income categories, like the one for expenses; it follows the dashboard filters | Done |
-| BBB-101 | Refunds | L | Owner manual test 2026-11-30 (round 3). A saved expense opened for editing (never the form for a new one) has a large green "Zwrot" / "Refund" banner button above the description. It opens a separate dialog: refund all or part, to the same account or other accounts (one or more). The refunded part is a cancellation: it is not counted as an expense, and the refund is never income. Design note (ADR-0024) reviewed by the tester before coding; migration with a backup before it and an upgrade test; Rust tests for every place that sums expenses | Done |
+| BBB-101 | Refunds | L | Owner manual test 2026-11-30 (round 3). A saved expense opened for editing (never the form for a new one) has a large green "Zwrot" / "Refund" banner button above the description. It opens a separate dialog: refund all or part, to the same account or other accounts (one or more). The refunded part is a cancellation: it is not counted as an expense, and the refund is never income. Design note (ADR-0024) reviewed by the tester before coding; migration with a backup before it and an upgrade test; Rust tests for every place that sums expenses. **Reopened 2026-11-30 (owner, round 4):** one line per refund, and a new layout; see "BBB-101, round 4" below. Where the two differ, the round 4 text wins | In progress |
 | BBB-104 | Spending map at full width | S | Owner decision 2026-11-30. On the dashboard the spending map takes the full width, like the income map, and the list of expenses by category is a separate full-width card above it. At 1280x650 all 12 months are visible without sideways scrolling. In narrower windows the map can still scroll inside its card, with the name column in view | Done |
 ## Phase 5: Bills control, v0.2.0
 
@@ -231,7 +231,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | 0.1.0 | Done |
 | TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | 0.1.0 | Done |
 | TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | 0.1.0 | Done |
-| TST-032 | A toast moves above a confirmation dialog and never disappears | 0.0.3 | 0.1.0 | Done |
+| TST-032 | A toast moves above a confirmation dialog and never disappears | 0.0.3 | | In progress |
 | TST-033 | Capital expense on the day of a valuation does not increase the value | 0.0.3 | 0.1.0 | Done |
 | TST-034 | Bill trend sums payments by transaction date, not by assigned period | 0.0.3 | 0.1.0 | Done |
 | TST-035 | Bill trend gives one property different colours in different bills | 0.0.3 | 0.1.0 | Done |
@@ -246,6 +246,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-044 | "Kategorie nieruchomości" is ambiguous | 0.0.3 | 0.1.0 | Done |
 | TST-045 | Large amounts do not fit in the dashboard cards in a narrow window | 0.0.3 | 0.1.0 | Done |
 | TST-046 | The currency of an account in use can be changed | 0.0.3 | 0.1.0 | Done |
+| TST-047 | A currency added to the rates panel cannot be removed | 0.0.3 | | To do |
+| TST-048 | The property filter option "dowolna" starts with a small letter | 0.0.3 | | In test |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -566,6 +568,43 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** edit an account that has transactions and change its currency.
 - **Expected:** the currency of an account in use (the same `ACCOUNT_USES` check that hides Delete) cannot be changed. The field is disabled with a short reason, and Rust refuses the change with its own error (PL and EN). All other fields can still be edited. Accounts not in use work as today. This one lock also covers accounts used by refunds (BBB-101).
 - **Actual:** the change is saved without any check. The stored amounts do not change, so they now mean another currency, while old transactions keep their old rate.
+
+### TST-047 (P2, BBB-082)
+
+- **Found by:** owner, manual test 2026-11-30 (round 4). Cause from reading the code, not reproduced: the Delete icon is shown only for unused custom currencies. An NBP currency added with "+ Waluta" has no icon and disappears only when the page is opened again.
+- **Steps:** Konta i kursy, rates panel, "+ Waluta", choose for example USD, which no account uses.
+- **Expected:** a row that was added by hand and whose currency no active account uses can be removed from the panel right away, without a question. Afterwards the currency is in "+ Waluta" again. For an NBP currency only the row is removed; saved rates stay. Custom currencies work as today (a question, then delete). Currencies of active accounts cannot be removed.
+- **Actual:** there is no way to remove the row.
+
+### TST-048 (P4, BBB-098)
+
+- **Found by:** owner, manual test 2026-11-30 (round 4).
+- **Expected:** "Dowolna" in PL; EN also starts with a capital letter. The text is also used by the property filter on Bills.
+- **Actual:** "dowolna".
+
+### TST-032, round 4
+
+- **Owner:** the toasts should be on the right, not on the left. The left side was the developer's choice in batch E, accepted by the tester; the owner did not ask for it.
+- **Expected:** toasts are in the bottom right corner. They still stay above dialogs, do not move between layers and disappear after 4 seconds.
+- **With a dialog open (tester's default):** toasts stay on the right, but high enough not to cover the dialog's footer buttons, its Close button or its error. They may cover fields for up to 4 seconds, so clicks go through a toast everywhere except on its own buttons.
+
+### BBB-101, round 4
+
+Owner's remarks:
+
+- **One line per refund.** A refund never covers several lines. This replaces the rule "an amount is given per line". Several refunds of one purchase are still allowed.
+- **Sum:** the refund sum is the total of the account amounts. The user never has to add them up.
+- **Columns:** left = data of the purchase, read-only; right = data of the refund, editable. The left side has separate read-only text fields (not values joined with "·") and the refund sum, also read-only. The name is shown once. The headings "Zakup" and "Pozycje" are removed.
+- **Accounts:** "Konta" directly above "Konto" is one heading too many; only "Konto" stays.
+- **Edit form:** the "Zwrot" button lines up with the first row of the right column, so the next rows line up as in the add form. Only if that is impossible, the button takes the full width.
+
+Tester's defaults (the owner can change them):
+
+- **Split purchase:** the right column has one required list, "Kategoria do zwrotu", with the lines that still have something left. It is chosen automatically when only one such line is left; otherwise nothing is chosen at first. A purchase without a split has no list. A whole split is refunded with one refund per line.
+- **Left fields:** name, purchase date, purchase amount, category and property (only without a split, and property only when it is set and the module is on), what is left to refund (of the chosen line) and the refund sum.
+- **Amounts:** with one account the amount starts as everything that is left and can be edited. A new account starts empty. A sum above what is left gives an error. "Całość" and "Do przypisania" are removed, because they are no longer needed.
+- **Details:** the same two columns, all read-only, with the category (and property) of the refund on the right for a split.
+- **Backend:** a request has one line, and its refund amount is the sum of the payouts. Migration 0010 and its tables do not change, because the owner's test profile is already at version 10.
 
 ## Open questions for the owner
 

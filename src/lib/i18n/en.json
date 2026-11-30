@@ -669,7 +669,7 @@
   "filter.property": "Property",
   "filter.all_properties": "All properties",
   "filter.only_properties": "Properties only",
-  "filter.any": "any",
+  "filter.any": "Any",
   "filter.archived": "{name} (archived)",
   "filter.all_properties_name": "property costs and income",
   "filter.clear": "Clear property filter",
