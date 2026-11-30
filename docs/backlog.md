@@ -29,13 +29,13 @@
 | 3 | 0.0.3 | Stabilisation and distribution | Done |
 | 4 | 0.1.0 | Assets and properties | In progress |
 | 5 | 0.2.0 | Bills control | In progress |
-| 6 | 0.3.0 | Vehicles | To do |
-| 7 | 0.4.0 | Loans, leasing and net worth | To do |
-| 8 | 0.5.0 | Goals and reporting | To do |
-| 9 | 0.6.0 | Imports (bank CSV, old Excel) | To do |
+| 9 | 0.3.0 | Imports (bank CSV, old Excel) | To do |
+| 6 | 0.4.0 | Vehicles | To do |
+| 7 | 0.5.0 | Loans, leasing and net worth | To do |
+| 8 | 0.6.0 | Goals and reporting | To do |
 | 10 | 1.0.0 | Release | To do |
 
-The order puts the client's needs (properties, bills, vehicles) before the nice-to-haves. Imports wait for the owner's sample bank files.
+The rows are in the order of work. Owner decision 2026-11-30: imports (phase 9) come right after the current round (phases 4 and 5), because the bank import analysis is ready. The phases keep their numbers, because older documents refer to them; only the order and the planned versions changed. After that, vehicles come before the nice-to-haves.
 
 ## Phase 0: Analysis and design (Done)
 
@@ -128,6 +128,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-099 | Filters on the dashboard | L | Owner manual test 2026-11-30 (round 3). and decision of the same day. The dashboard gets the same Filters panel as Transactions (property, expense, property and income categories, accounts, date range within the year) and all its figures, charts and heat maps follow the filters, with split lines counted by the matching part. With any filter on, the net worth card and chart disappear, and the margin replaces the savings rate, as with the property filter today. Categories, accounts and property are shared between the dashboard and Transactions; the date range is separate on each. Sums are calculated in Rust. The KPI bar stays unfiltered | Done |
 | BBB-100 | Income heat map on the dashboard | S | Owner manual test 2026-11-30 (round 3). A category x month heat map of income for all income categories, like the one for expenses; it follows the dashboard filters | Done |
 | BBB-101 | Refunds | L | Owner manual test 2026-11-30 (round 3). A saved expense opened for editing (never the form for a new one) has a large green "Zwrot" / "Refund" banner button above the description. It opens a separate dialog: refund all or part, to the same account or other accounts (one or more). The refunded part is a cancellation: it is not counted as an expense, and the refund is never income. Design note (ADR-0024) reviewed by the tester before coding; migration with a backup before it and an upgrade test; Rust tests for every place that sums expenses | In progress |
+| BBB-104 | Spending map at full width | S | Owner decision 2026-11-30. On the dashboard the spending map takes the full width, like the income map, and the list of expenses by category is a separate full-width card above it. At 1280x650 all 12 months are visible without sideways scrolling. In narrower windows the map can still scroll inside its card, with the name column in view | To do |
 ## Phase 5: Bills control, v0.2.0
 
 | Key | Title | Size | Done when | Status |
@@ -141,7 +142,19 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-091 | Bills board: payment history per bill and property | M | Reopened 2026-11-30 (owner): the whole row must be clickable. A click anywhere outside a status cell or a link (first column, expected amount, months without a due date) opens the payment history; a status cell opens its period. Keyboard access stays on the existing buttons. Owner manual test 2026-11-29 (round 2). Clicking a bill row (bill x property) opens the list of all past payments of that bill (date, amount, assigned period, link to the transaction). Clicking a status cell opens the details of that one period as now; the whole cell is clickable, not only the icon | Done |
 | BBB-095 | Month view: filter by category, account and dates | M | Owner manual test 2026-11-29 (round 2). Besides the kind filter, the month view (later Transactions) can be filtered by expense categories, income categories, accounts and a date range chosen with a slider within the shown period; filters combine, show what is active and can be cleared at once | Done |
 | BBB-096 | Transactions view: month picker, whole year and search fallback | L | Owner manual test 2026-11-29 (round 2). and decision of the same day. (a) Clicking the month name opens a month picker: a 4x3 grid of months with a year switch at the top, months only. (b) Under the grid a "Cały rok" / "Whole year" button. (c) The whole-year view lists the year's transactions, the KPI bar shows the year (sums), the side panel shows summed budgets (hidden when the year has no budget) and account balances for the year; transactions can be added as usual. (d) The "This month / All months" switch is removed; when a search finds nothing in the shown month the view says so ("Brak takich transakcji w okresie ...") with a link that searches the whole year; when the year finds nothing too, a link searches all years (results list without KPI and budget, like today's All months). (e) The tab is renamed "Transakcje" / "Transactions". Other pages keep using a single month | Done |
-## Phase 6: Vehicles, v0.3.0
+## Phase 9: Imports, v0.3.0
+
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-059 | Bank CSV formats analysis | S | Formats of the supported banks (Erste, Alior, Pekao) documented with invented examples and a list of what is not confirmed; requirements and ADR-0025 written (analysis/bank-csv-formats.md) | In test |
+| BBB-060 | Bank import: files and accounts | L | Bank list (Erste, Alior, Pekao), parsers for CSV and Erste ZIP with a check of the chosen bank, no column mapping; account numbers linked to accounts, also for accounts without files; a question about Alior rows without an account; opening date rule; migration (spec: Bank import; ADR-0025). Released only together with BBB-102 and BBB-103 | To do |
+| BBB-102 | Bank import: review, save and undo | L | After BBB-060 and BBB-101: review with red rows and a blocked button; category, transfer, refund or skip, also for many rows; save in one database transaction; summary; imported mark and original bank data; Undo of the latest import (spec: Bank import; ADR-0025). Released only together with BBB-060 and BBB-103 | To do |
+| BBB-103 | Bank import: repeated rows and transfers | L | After BBB-102: rows already imported are hidden using the original bank data and the number of rows; "Show hidden" for skipped and deleted ones; possible duplicates marked yellow; both sides of a transfer joined, also across imports (spec: Bank import; ADR-0025). Released only together with BBB-060 and BBB-102 | To do |
+| BBB-088 | Credit card account type | S | Owner decision 2026-11-29: account type "Karta kredytowa" / "Credit card" (`credit_card`) in the account form, onboarding and Accounts (own group); works like a current account, no "repay card" action (spec: Accounts) | To do |
+| BBB-061 | Import rules | M | "Description contains X" (optional account) -> category, asset, tags; case- and diacritic-insensitive; checks counterparty and title; applied in the bank import review (after BBB-102), offered after a manual choice there with a suggested fragment without changing numbers; managed in Settings (finance part); "Suggest rules from history" proposes rules from the profile's transactions (spec: Import rules (BBB-061)) | To do |
+| BBB-062 | Import of the old Excel file (temporary) | L | Template-layout `.xlsx` imports into a new profile: all accounts (incl. BO), categories, transactions, transfers, plans; NBP rates by date; nothing converted or archived; plain-text report of skipped rows, warnings and a balance check; isolated code, retired after the owner's and the client's migration (ADR-0021, spec: Excel import (BBB-062, temporary)) | To do |
+
+## Phase 6: Vehicles, v0.4.0
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
@@ -151,7 +164,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-046 | Vehicle reminders | M | Insurance, inspection, oil service, tyres by date and/or mileage; overdue and upcoming shown on the dashboard | To do |
 | BBB-047 | Vehicle comparison | S | Two or more vehicles side by side: monthly cost, cost per km, consumption | To do |
 
-## Phase 7: Loans, leasing and net worth, v0.4.0
+## Phase 7: Loans, leasing and net worth, v0.5.0
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
@@ -163,7 +176,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-053 | Investment account valuations | S | Market value updates for brokerage/IKE accounts; contributions vs unrealised gain | To do |
 | BBB-070 | Valuation history and capital gains/losses | M | Extends BBB-033 and BBB-053. Any asset (property, vehicle, gold, other) and any investment account (e.g. total value of shares) can get a value on a chosen date; value-over-time chart; unrealised gain/loss = latest value - cost basis (purchase price + capital outlays, or contributions for investment accounts); realised gain/loss when an asset is sold (sale price recorded); totals on the net worth panel | To do |
 
-## Phase 8: Goals and reporting, v0.5.0
+## Phase 8: Goals and reporting, v0.6.0
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
@@ -172,16 +185,6 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-056 | Tags | S | Free tags on transactions (e.g. "holiday 2027"), filter and totals by tag | To do |
 | BBB-057 | Reports | M | Year over year, category drill-down (click a chart to see transactions), custom date range | To do |
 | BBB-058 | Forecast | M | Expected balance for the coming months from recurring transactions and bill schedules (open question 5) | To do |
-
-## Phase 9: Imports, v0.6.0
-
-| Key | Title | Size | Done when | Status |
-|---|---|---|---|---|
-| BBB-059 | Bank CSV formats analysis | S | The owner's sample files analysed; one import profile per bank documented | To do |
-| BBB-060 | CSV import wizard | L | File, column mapping (saved profile), preview, duplicates detection, import as a batch that can be undone | To do |
-| BBB-088 | Credit card account type | S | Owner decision 2026-11-29: account type "Karta kredytowa" / "Credit card" (`credit_card`) in the account form, onboarding and Accounts (own group); works like a current account, no "repay card" action (spec: Accounts) | To do |
-| BBB-061 | Import rules | M | "Description contains X" (optional account) -> category, asset, tags; case- and diacritic-insensitive; applied in the CSV preview, offered after a manual change there; managed in Settings (finance part); "Suggest rules from history" proposes rules from the profile's transactions (spec: Import rules (BBB-061)) | To do |
-| BBB-062 | Import of the old Excel file (temporary) | L | Template-layout `.xlsx` imports into a new profile: all accounts (incl. BO), categories, transactions, transfers, plans; NBP rates by date; nothing converted or archived; plain-text report of skipped rows, warnings and a balance check; isolated code, retired after the owner's and the client's migration (ADR-0021, spec: Excel import (BBB-062, temporary)) | To do |
 
 ## Phase 10: Release, v1.0.0
 
@@ -569,7 +572,6 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 Questions that block a ticket while the owner is away. The ticket waits; the rest goes on.
 
 - BBB-101, does not block (built with the proposed answer, can be changed): a property is worth 500 000 and an outlay of 10 000 is added to the value. Later the owner enters a new valuation of 520 000, and after that the 10 000 is refunded. Should the value stay 520 000 (proposed: a valuation replaces everything before it) or drop to 510 000?
-- Dashboard, not a ticket, does not block: at 1280 px the spending map shows about seven months and the rest needs sideways scrolling. Should it take the full width, like the income map?
 
 ## Ideas (not planned yet)
 

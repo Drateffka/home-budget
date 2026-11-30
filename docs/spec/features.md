@@ -439,28 +439,93 @@ Acceptance criteria:
 - [ ] With exactly one vehicle, fuel lines default to it.
 - [ ] The remaining leasing obligation is included in net worth as a liability.
 
-### CSV import
+### Bank import (BBB-060, BBB-102, BBB-103)
 
-Wizard in 3 steps:
+Owner decisions 2026-11-30. File formats: [analysis/bank-csv-formats.md](../analysis/bank-csv-formats.md). Decision: [ADR-0025](../decisions/ADR-0025-bank-import.md), which also marks what the owner confirmed and what the analyst proposed. The three tickets are released together; the Import view offers the bank import only when all three are ready.
 
-1. choose file and account,
-2. map columns (date, description, amount, separator, encoding, date format),
-3. preview with auto-assigned categories (and assets, when the Properties or Vehicles module is on) and flagged duplicates.
+**Files (BBB-060)**
+
+- **Choice:** the Import view has "Importuj z banku" / "Import from bank". The user chooses Erste, Alior or Pekao and one or more files of that bank: `.csv`, and for Erste also `.zip`. A short hint says: "Eksportuj ostatnie 30 dni. Okresy mogą się nakładać, powtórzone transakcje zostaną ukryte." / "Export the last 30 days. Periods can overlap, repeated transactions will be hidden." For Erste it adds that periods without an overlap can miss late card payments.
+- **Check:** every file must match the structure of the chosen bank. If it looks like another supported bank, the message names that bank. One wrong file stops the import before the next step, and the message names the file and, for a bad row, its line number. Rows are never dropped silently.
+- **Reading:** UTF-8 (with or without BOM), otherwise Windows-1250; LF or CRLF. Amounts can have a decimal comma or dot and a space, a non-breaking space or a dot between thousands. Column names are compared without case and diacritics. Erste uses CSV quoting. Alior and Pekao use quoting only if every row then has the right number of columns; otherwise quotes are ordinary characters. A file without transactions is valid.
+- **ZIP:** only `.csv` files inside are read, in memory, and nothing is unpacked to disk. A damaged or password-protected ZIP, one without CSV files, and more than 20 MB of unpacked data in total give separate messages.
+- **Common row:** every parser returns the bank, own account number (or none), candidate own accounts, booking date, transaction date, signed amount and currency, counterparty, counterparty's number, title, reference and the original fields. Account numbers are compared without spaces, `'` and the `PL` prefix.
+  - **Erste:** the own account and currency come from the first line.
+  - **Alior:** the amount is "Kwota w walucie rachunku". The own account depends on the sign. A row without numbers has the full account numbers from "Produkty" as candidates; masked cards are ignored. The counterparty is the recipient for a negative amount and the sender for a positive one.
+  - **Pekao:** the transaction date is "Data waluty" and the own account depends on the sign.
+- Rows with amount 0 are not imported; the summary shows their number.
+
+**Accounts (BBB-060)**
+
+- **Linking:** the accounts step appears when a file has an own account number that is not known yet. For each one, the user chooses an active account in the same currency or "Nie importuj" / "Do not import". The choice is remembered. Rows of accounts that are not imported are not shown or stored; the summary shows their number. An account not yet in the app has to be added in Accounts first.
+- **Account form:** the optional field "Numer rachunku" / "Account number" lets the user add, change or remove the number, also for accounts without files. A Polish number must have 26 digits and a valid checksum; other IBANs need a valid IBAN checksum. A number already linked to another account is refused, and the message names that account. An account set to "Do not import" can be linked later in this form. Elsewhere the app shows only the last 4 digits.
+- **Alior rows without an account:** with one account in "Produkty", that account is used. With several, the user chooses once per group of files with the same accounts. Only linked accounts from "Produkty" can be chosen. The last choice for the same group is prefilled, and the account can be changed in each row.
+- A row in a currency other than its account's is red, shows the reason and can only be skipped.
+- Rows dated before the account's `opening_date` are not imported; rows on that day are. The summary shows their number per account. **The import never asks for a balance and never changes the opening balance.**
+
+**Review (BBB-102)**
+
+- **List:** all new rows from all files, newest first, with the transaction date, editable description, account, amount and decision. The original title, counterparty and booking date can be expanded. The description is "counterparty - title", or only the title if it already contains the counterparty, or whichever is not empty.
+- **Red:** a row without a complete decision. It also has an icon and the text "Do uzupełnienia" / "Needs a decision", so color is not the only sign. The button "Importuj" / "Import" stays disabled until no row needs a decision and shows how many are left. "Tylko do uzupełnienia" / "Only rows that need a decision" filters the list.
+- **Decisions:**
+  - **Category:** an expense category for a negative amount, an income category for a positive one. If the category needs a property (ADR-0022), the row stays red until a property is chosen. Splits are made after the import.
+  - **Transfer:** another account of the app, for example cash for an ATM withdrawal. Between currencies, the user must also enter the amount on the other account unless the bank row of the other side gives it. An account whose `opening_date` is later than the transfer cannot be chosen.
+  - **Refund of a purchase:** only for a positive amount, using the rules of ADR-0024. The user chooses an expense in the same currency that is not later than the refund and has enough left to refund, saved in the app or new in this import. For a split, the user enters an amount per line. A purchase on the same account with the same text from the last 90 days is suggested, but never chosen automatically. If the purchase is not in the app, the user chooses an income category or skips the row.
+  - **Skip** / "Pomiń".
+- **Many rows:** the user can select rows and set a category, a property or Skip for all of them, but only for rows where that choice is allowed. After choosing a category, the user can apply it to undecided rows with the same fragment (see Import rules) and the same sign.
+- **Rules** (BBB-061) fill in categories before the review. They never replace a user's choice, a transfer or a refund.
+- The review is not saved. Leaving it asks for confirmation.
+- **Saving:** Rust checks all decisions again and saves everything in one database transaction. If the data has changed since the review (for example, an account was archived), nothing is saved and the message names the row. Missing exchange rates are fetched first; a rate that is still missing stops the save with `missing_rate`. If nothing is new, the app says so and saves nothing.
+- **Summary:** numbers of imported, linked, skipped, repeated, zero-amount, too old and not imported (by account) rows.
+- **Mark:** an imported transaction has an icon with the tooltip "Zaimportowano z banku" / "Imported from bank" on the list. Its details show the bank, import date and original bank data. The mark stays after edits. A manual transaction linked to a bank row does not get the icon, but its details show the bank data.
+- **Undo:** the Import view lists imports (date, bank, files, number of created transactions). Only the latest one can be undone, after a confirmation that says edits to its transactions will be lost too.
+  - Undo removes the transactions and refunds it created, its links and its stored rows, so the same files can be imported again. Linked transactions that existed before stay unchanged. Account numbers and rules also stay.
+  - If a refund that is not part of this import uses one of its purchases, nothing is undone and the message names the purchase.
+  - A recurring occurrence confirmed by the import stays handled and does not return to "To confirm". The confirmation says so.
+
+**Repeated rows and transfers (BBB-103)**
+
+- **What is compared:** the original bank data, never the transaction in the app. Text ignores case and extra spaces, but keeps diacritics. All comparisons include the bank and signed amount.
+  - **Erste:** account, both dates, currency, title, counterparty and its number. The balance and row number are not used.
+  - **Alior:** both dates, both amounts and currencies, sender, recipient, details and both numbers. The account must also match; a row without a number can match rows of any linked account in its "Produkty".
+  - **Pekao:** account and reference number. Without a reference, all original columns.
+- **Number of rows:** each stored row can match only one row of a file. With one row stored and two identical rows in the file, one row is new. Skipped rows and rows of deleted transactions count as stored.
+- **Several files:** files are compared one after another, those with the fewest own accounts first. Each file is compared with the stored rows and the rows accepted from earlier files, so overlapping files in one import do not create duplicates.
+- **Hidden rows:** matched rows are not shown. "Pokaż ukryte" / "Show hidden" (off by default) shows only rows from the chosen files that were skipped earlier or whose transaction or refund was deleted. The user can restore them; a restored row is updated, not added again. Rows that still have a transaction or refund are never shown.
+- **Possible duplicate (yellow):** an active transaction on the same account, with the same direction and amount and a date at most 3 days away. It can be manual, recurring, waiting in "To confirm", or imported earlier, but not if it is already matched to a row in these files. A refund already in the app is checked the same way. The row has an icon and the text "Możliwy duplikat" / "Possible duplicate".
+  - The user chooses "To ta sama" / "Same transaction" or "Dodaj jako nową" / "Add as new". With exactly one match, "Same transaction" is preselected; with several, the row needs a decision. One transaction can be chosen for only one row, except for the two sides of a transfer.
+  - "Same transaction" links the row and changes nothing in the transaction. For an occurrence in "To confirm", it creates the transaction from its template with the bank's date and account, and records the occurrence as created. If the template's amount differs from the bank's, it is not a match. "Add as new" does not touch the occurrence.
+  - If the match was imported earlier, its stored row stays and the new one is linked as well.
+- **Transfer in the same import:** when the counterparty's number belongs to another account in the app, the row becomes a transfer. It is paired with a row of that account with the opposite sign, at most 3 days away by transaction date. In the same currency the amounts must be equal; between currencies the titles must be the same. If either row has a counterparty number, it must point to the other account, and at least one row must have one. One match is paired and shown as one row; several need the user's choice. The date is the outgoing row's date, and each side keeps its own amount.
+- **Transfer from an earlier import:** a new row is linked to a transfer created by an import when that side has no bank row yet, the account and that side's amount match, and the date is at most 5 days away. A counterparty number on either row must confirm the pair. One match is linked automatically and counted in the summary; several need the user's choice. A manual transfer is always a possible duplicate. If only the amount differs between currencies, the row is also yellow. "Same transaction" keeps the saved amount, and the review shows the difference.
+- **Transfer without a second side:** it is saved as one transfer, and its other side stays free for a later import.
 
 Acceptance criteria:
 
-- [ ] Mapping remembered per bank or account.
-- [ ] Rules: "description contains X" (optionally per account) -> category Y, asset Z, tags. Rules can be created from the preview. Details: "Import rules (BBB-061)" below.
-- [ ] Duplicate detection (date + amount + description + account), skipped by default.
+- [ ] Invented files of all three banks (and an Erste ZIP) give the right accounts, signs, dates, amounts and currencies. A wrong bank, a broken row and a bad ZIP each give a clear message, and nothing is saved.
+- [ ] An Alior file with one account needs no question about card rows. One with two accounts does, including when one of them is not imported or masked cards are listed.
+- [ ] Importing the same file twice shows no rows the second time, even after the description, date, category or account of a transaction was changed.
+- [ ] Two overlapping files, imported together or one after the other, give the same transactions.
+- [ ] With one row stored and two identical rows in the file, exactly one is new. A payment and its refund with the same text and date both stay.
+- [ ] A late card payment dated inside an already imported period is shown.
+- [ ] The button stays disabled while any row needs a decision, including a missing property, a missing transfer amount or several possible duplicates.
+- [ ] A skipped row and a row of a deleted transaction stay hidden, and can be restored with "Show hidden". Undo of the deletion in the app restores the link to the bank row.
+- [ ] A manual transaction, a "To confirm" occurrence and an earlier import whose row changed at the bank are yellow and never hidden automatically. "Same transaction" creates no duplicate, also when the recurring rule runs later.
+- [ ] A transfer whose sides arrive in two imports is saved once, in either order. This includes a credit card repayment where the card row has no account number, and an exchange between currencies.
+- [ ] A refund of a purchase (saved or from the same import) lowers the expense and creates no income.
+- [ ] Rows before `opening_date` do not change the balance; a row on that day does.
+- [ ] A failed save changes nothing. Undo of the latest import restores the balances from before it, keeps linked older transactions, and allows the same files to be imported again. An earlier import cannot be undone first.
+- [ ] 2000 rows reach the review in under 3 seconds.
 
 ### Import rules (BBB-061)
 
-Owner decisions 2026-11-29.
+Owner decisions 2026-11-29. Changed on 2026-11-30 because of the bank formats ([analysis/bank-csv-formats.md](../analysis/bank-csv-formats.md)): the matched text, the suggested fragment and the prompt.
 
 - **Rule:** "description contains X" -> category Y, with an optional account (the rule applies only to rows of that account), an optional asset (property or vehicle, only when the module is on) and optional tags (when tags exist). Matching ignores letter case, Polish diacritics, leading and trailing spaces and repeated spaces ("ZABKA  " matches "żabka"). Only `contains` is offered; `match_type = regex` stays unused.
 - **Order:** when several rules match, the one with an account wins over one without, then the longer pattern, then the newer rule. One rule per row; no chaining.
-- **Where rules apply:** the CSV import preview (BBB-060) fills category, asset and tags from the winning rule; the row shows which rule was used and the user can change it. Rules do not act in Quick add (it keeps its own suggestion from the last transaction, BBB-034).
-- **Offered after a manual choice:** when the user changes the category of a row in the CSV preview, a small prompt asks "Zawsze przypisuj „<opis>” do <kategoria>?" / "Always assign "<description>" to <category>?" with the pattern prefilled (the normalised description, editable), "tylko dla konta <konto>" / "only for account <account>" (off by default) and the buttons "Utwórz regułę" / "Create rule" and "Nie teraz" / "Not now". The rule is applied at once to the other rows of the preview that match it and are not changed by hand.
+- **Where rules apply:** the bank import review (BBB-102). A rule checks the bank's original **counterparty and title together** ("counterparty title"), not the edited description. It fills in category, asset and tags only if the category fits the sign of the row. It never replaces a transfer, a refund, a possible duplicate or a user's choice. The row shows which rule was used, and the user can change it. Rules do not act in Quick add (it keeps its own suggestion from the last transaction, BBB-034).
+- **Offered after a manual choice:** after the user chooses a category in the review, one small prompt has an editable text fragment and shows how many undecided rows with the same sign contain it. "Zastosuj do podobnych" / "Apply to similar rows" sets the category (and property) for them. The checkbox "Zapamiętaj jako regułę" / "Save as a rule" (off by default) also saves a rule and shows "tylko dla konta <konto>" / "only for account <account>" (off by default). "Nie teraz" / "Not now" closes the prompt. If no similar rows exist, the button is "Utwórz regułę" / "Create rule". Creating the rule is part of BBB-061; applying to similar rows is part of BBB-102. A rule is saved at once and stays even if the import is cancelled or undone.
+- **Suggested fragment:** the counterparty, or the title if the counterparty is empty. Known bank phrases at the start are removed (such as "DOP. MC <card> PŁATNOŚĆ KARTĄ <amount> <currency>" or "Zakup BLIK"). Then the first part without digits and with at least 3 letters is used, for example "auchan" from "AUCHAN 123 MIASTO PL". The fragment must occur in the matched text, so parts are never joined across removed text. If there is no such part, the field is empty and the user must type at least 3 letters.
 - **Management:** Settings, finance part (BBB-081), "Reguły importu" / "Import rules": list with pattern, account, category, asset, tags; add, edit, delete (confirmation dialog, no undo). Empty state explains what rules are for and offers "Zaproponuj reguły z historii" / "Suggest rules from history".
 - **Rules from history (P4):** "Suggest rules from history" reads all income and expense lines of the profile, groups them by normalised description and proposes a rule for every description with at least 3 lines whose most used category covers at least 80% of them. When the dominant category differs between accounts, it proposes one rule per account instead. Descriptions that already have a rule are skipped. The proposals are shown as a checklist (description, category, account, number of lines; all ticked) with "Utwórz zaznaczone" / "Create selected". Available at any time; the Excel import report links to it.
 - **Categories and accounts:** merging a category moves its rules to the target; a category or account used by a rule cannot be deleted (it is "in use", like other references) and the message names the rules; rules pointing to an archived category or account are kept, marked in the list and not applied.
@@ -469,6 +534,8 @@ Acceptance criteria:
 
 - [ ] A rule with an account wins over a rule without one; with equal scope the longer pattern wins.
 - [ ] "żabka", "Zabka" and "ZABKA " are matched by the pattern "zabka".
+- [ ] Two purchases in the same shop with different shop numbers, or with different `ref:` values, get the same suggested fragment, and a rule with it matches both.
+- [ ] A rule with an expense category does not fill in a positive row.
 - [ ] When the most used category of a description differs between accounts, one rule per account is proposed.
 
 ### Excel import (BBB-062, temporary)
@@ -590,14 +657,14 @@ Milestone 4 (v0.1.0), in progress:
 
 Pending:
 
-- [ ] CSV import from banks (on hold until the owner provides sample bank formats).
+- [ ] Bank import (Erste, Alior, Pekao); requirements written 2026-11-30 (BBB-060, BBB-102, BBB-103, ADR-0025).
 - [ ] Properties, Vehicles and Goals modules UI; leasing contracts UI; bill schedules.
 - [ ] Excel import (disabled, tooltip "Do dorobienia" / "Coming soon"); requirements written 2026-11-29 (BBB-062, temporary).
 
 ## Open questions
 
 1. Bill-schedule granularity: is monthly/bimonthly/quarterly/yearly with a due day enough, or are meter readings and settlement periods (e.g. yearly gas settlement) needed? Default for now (BBB-039): the four frequencies with a due day, no meter readings or settlement periods; a yearly settlement is an ordinary expense line. Revisit when the owner asks.
-2. Which banks will CSV files come from (formats)? The owner will provide samples before the CSV import milestone.
+2. Answered 2026-11-30: the app supports Erste, Alior and Pekao ([analysis/bank-csv-formats.md](../analysis/bank-csv-formats.md)).
 3. Subcategories: one level or any depth? Proposal: one level.
 4. Should budgets also work per subcategory or per asset?
 5. Is a calendar view or a balance forecast (future recurring transactions) needed?

@@ -1177,8 +1177,25 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - ADR-0024 is updated with the tester's review: no value instead of 0 without a base, the date of the value, a simpler check before Undo (the purchase's `created_at` and `updated_at`, and the currencies of the accounts), a way from the purchase to its refunds, and what happens after saving. The account currency rule is now TST-046.
 - `updated_at` gets milliseconds when a transaction is edited, because with seconds two edits in the same second look the same.
 
+## 2026-11-30 (analyst: bank import, BBB-059, BBB-060, BBB-102 and BBB-103)
+
+- The formats of the supported banks (Erste, Alior, Pekao) are described in docs/analysis/bank-csv-formats.md, with invented examples and a list of what is not confirmed.
+- Documents in the repository have only the general formats and rules. Bank files are never added to the repository, and tests use invented files.
+- The app supports Erste, Alior and Pekao, and reads Erste's ZIP directly. Decided: a bank list, CSV data only; account numbers linked to accounts; a mark on imported transactions; rows that were already imported are not shown; undecided rows are red and block the import; one import can cover several accounts.
+- Decided: the date is the transaction date. For Alior rows without an account, the app asks once per import and the account can be changed in each row. Skipped rows and rows of deleted transactions stay hidden, with "Show hidden" to restore them. A refund without a purchase in the app gets an income category or is skipped. The import does not ask for a balance.
+- Proposed by the analyst (marked [A] in ADR-0025): a stored copy of the bank rows and a comparison of the number of rows, yellow possible duplicates, transfers joined across imports, refunds linked to purchases, Undo of the latest import only. Because no balance is entered, rows before the account's opening date are not imported and rows on that day are, which matches how balances are calculated today.
+- Column mapping and `import_profiles` are dropped. BBB-060 is split into BBB-060, BBB-102 and BBB-103, which are released together. BBB-061 now checks counterparty and title, and suggests a fragment without changing numbers.
+- Erste exports by transaction date and only booked rows seem to be included. The app therefore asks for the last 30 days each time, and the date of the last import is never used to skip rows.
+
 ## 2026-11-30 (developer: refunds backend, BBB-101)
 
 - The refunds backend is built as described in ADR-0024. The view `line_values` joins refunds grouped by line, because looking them up line by line made the dashboard queries 1.8 to 2.5 times slower. Now they are at most 1.13 times slower than before refunds.
 - Tester's decisions: the two cases of reused ids in Undo stay as known limits (ADR-0024, section 8). If an edit removed a refunded line after its refund was deleted, Undo gives `refund_undo_conflict`. Two migration backups in the same second get the same name; the second upgrade attempt stops before anything changes, and a later retry works. No ticket.
 - Existing limits on 36 000 invented transactions, not part of this round and without a ticket: the unfiltered dashboard takes about 5 s (net worth is calculated 24 times; a rough time from separate runs), and `budget` takes about 0.55 s.
+
+## 2026-11-30 (tester: owner's answers and the order of phases)
+
+- Owner: imports (phase 9) come right after the current round. The phases keep their numbers; the order is now 9, 6, 7, 8, 10, and the planned versions are 0.3.0 (imports), 0.4.0 (vehicles), 0.5.0 (loans) and 0.6.0 (goals). No import ticket starts before the current release is approved.
+- Owner: the general version of the bank import documents can be committed after the tester's check. This is not an approval to push. The tester read the new and changed text about the bank import; it has only the general formats and rules, with examples marked as invented.
+- Owner: the spending map takes the full width (BBB-104, batch G).
+- The owner's answer about the property value after a newer valuation (BBB-101) was not clear, so the question stays open. The built rule (the valuation stays) does not change until then.

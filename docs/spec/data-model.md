@@ -146,7 +146,7 @@ Investment accounts get market-value updates in `account_valuations(account_id, 
 | amount_to | INTEGER NULL | transfer only: amount in the `to_account_id` currency (= amount for the same currency) |
 | rate_to_base | REAL | rate of the `account_id` currency to base on `date`; captured on create and recaptured on edit only when `date` or `account_id` changes (ADR-0003) |
 | recurring_id | INTEGER NULL FK -> recurring_rules | |
-| import_batch_id | INTEGER NULL | to undo an import |
+| import_batch_id | INTEGER NULL | the bank import that created the transaction (`import_batches.id`), for the mark and Undo. Not set for existing transactions that were only linked |
 | created_at, updated_at | TEXT | |
 
 ### transaction_lines (ADR-0007)
@@ -300,15 +300,57 @@ Catch-up (TST-025): the transaction saved by Quick add is the first occurrence (
 
 `id PK, pattern TEXT, match_type TEXT (contains/regex), account_id NULL FK, category_id FK, asset_id NULL FK, tag_ids TEXT NULL, priority INTEGER`
 
-BBB-061 (2026-11-29): only `contains` is used. `pattern` is stored normalised (lowercase, Polish diacritics folded, trimmed, single spaces) and compared with the description normalised the same way. Order of rules: `account_id` set first, then longer `pattern`, then higher `id`; `priority` stays unused.
+BBB-061 (2026-11-29): only `contains` is used. `pattern` is stored normalised (lowercase, Polish diacritics folded, trimmed, single spaces) and compared with the bank's counterparty and title joined with a space and normalised the same way (2026-11-30). Order of rules: `account_id` set first, then longer `pattern`, then higher `id`; `priority` stays unused.
 
 ### Excel import report (BBB-062, temporary)
 
 The last import report is kept as text in `settings` (key `excel_import_report`) of the profile created by the import, so the Import view can show it again. It goes away with the importer (ADR-0021).
 
-### import_profiles
+### bank_accounts, import_batches, import_rows (BBB-060, BBB-102, BBB-103, ADR-0025)
 
-`id PK, name, account_id FK, delimiter, encoding, date_format, column_map TEXT (JSON)`
+Added by the next free migration. It also drops the unused, empty `import_profiles` table, and `ACCOUNT_USES` no longer counts it. `transactions.import_batch_id` already exists and is empty; it has no foreign key, so Rust checks it.
+
+**bank_accounts**
+
+| column | type | notes |
+|---|---|---|
+| number | TEXT PK | without spaces, `'` or the `PL` prefix: 26 digits for a Polish account; other IBANs keep the country code |
+| account_id | INTEGER NULL UNIQUE FK -> accounts, ON DELETE CASCADE | NULL = "Do not import" |
+
+**import_batches**
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK AUTOINCREMENT | an id is never used again; the highest id is the latest import |
+| bank | TEXT | `erste` / `alior` / `pekao` |
+| files | TEXT (JSON) | file names; any sequence of 8 or more digits keeps only its last 4 |
+| created_at | TEXT | |
+
+**import_rows:** one row for each original bank row that was imported, linked or skipped. Rows waiting for a decision are never stored.
+
+| column | type | notes |
+|---|---|---|
+| id | INTEGER PK | |
+| batch_id | INTEGER FK -> import_batches | the import that stored the row, or the one that restored it |
+| bank | TEXT | |
+| account_id | INTEGER FK -> accounts | the account when the row was imported; later edits of the transaction do not change it. Counts as a use in `ACCOUNT_USES` |
+| row_key | TEXT | the bank's data that is compared, without the account (spec: Repeated rows and transfers). **Not unique:** identical rows are stored separately |
+| booking_date, transaction_date | TEXT | `YYYY-MM-DD` |
+| amount, currency | INTEGER, TEXT | signed amount in minor units, in the account currency |
+| counterparty, counterparty_number, title | TEXT | original text; can be empty |
+| raw | TEXT (JSON) | original fields, shown in the transaction details |
+| status | TEXT | `created`, `linked`, `refund` or `skipped` |
+| transaction_id | INTEGER NULL FK -> transactions, ON DELETE SET NULL | for `created` and `linked`; both sides of a transfer point to the same transaction |
+| refund_id | INTEGER NULL FK -> refunds, ON DELETE SET NULL | for `refund`, and for `linked` when the row is a refund already in the app |
+
+Indexes: `(account_id, row_key)`, `batch_id`, `transaction_id`, `refund_id`.
+
+- A `created`, `linked` or `refund` row with both ids NULL belongs to a deleted transaction or refund. It stays stored, so it stays hidden. Because SQLite can reuse ids, the links are cleared by the foreign key, and Undo of the deletion must restore exactly the same links (transactions and refunds).
+- Restoring a hidden row changes its `batch_id`, `status` and ids. Undoing that import removes the row, so it is new in the next import. The earlier import no longer owns that row.
+- Undo is allowed only for the highest `import_batches.id`. It checks for refunds first, then removes the batch's refunds, transactions, rows and the batch itself in one database transaction. Transactions created by other imports or by hand are not changed.
+- A transfer side is free when no `import_rows` row has both its `transaction_id` and the account of that side.
+- A property category merge, edit or split does not change `import_rows`.
+- The last account chosen for Alior rows without a number is kept in `settings` (key `alior_row_accounts`): JSON with the sorted account numbers as the key and the account id as the value. An account that is no longer available is ignored.
 
 ### profile_photo (BBB-073, migration 0003)
 
@@ -370,7 +412,12 @@ erDiagram
     transactions ||--o{ transaction_tags : ""
     tags ||--o{ transaction_tags : ""
     recurring_rules ||--o{ transactions : "generates"
-    accounts ||--o{ import_profiles : ""
+    accounts ||--o| bank_accounts : "number"
+    accounts ||--o{ import_rows : "bank rows"
+    import_batches ||--o{ import_rows : ""
+    import_batches ||--o{ transactions : "creates"
+    transactions |o--o{ import_rows : "bank data"
+    refunds |o--o{ import_rows : "bank data"
     assets ||--o{ leasing_contracts : "leased vehicle"
     recurring_rules ||--o| leasing_contracts : "instalments"
     assets ||--o{ vehicle_reminders : "reminders"
