@@ -1107,3 +1107,44 @@ Collected for the owner's own test after phases 0-3 (report at the end of the it
   - **TST-047, TST-048:** USD added to the rates panel can be removed and is in "+ Waluta" again; EUR, used by an active account, has no remove button. "Dowolna" is the chosen option in Filters.
 - Screenshots of the first build at both sizes: both edit forms, both refund forms, the details, toasts and the rates panel. Of the final build: only the split refund form at 960x640.
 - Not checked by the tester: the toast matrix, loading and failed loads (the developer measured them), the CSV export toast, "Dowolna" on Bills, custom and archived currencies in the rates panel, choices with a line number, older refunds with several lines, the dark theme, physical window sizes, screen readers. The upgrade check was not repeated, because the migrations have not changed since batch G.
+
+### 2026-11-30, release 0.1.0: final checks at 25db861 (test writer)
+
+- One `npm run build:e2e` at 25db861 (CARGO_BUILD_JOBS=2, 1 min 32 s Rust compile, 2.20 GB free before it), debug exe of 22:16:16. It is newer than the sources, the version files and both version history files, and did not change during the checks (same time and hash). No release installer was built. Since 0b744cd, nothing changed in `src`, `src-tauri/src`, the migrations or the tests.
+- `npm run check` 0/0 (885 keys), `cargo test` 290/290 (CARGO_BUILD_JOBS=2).
+- Full suite, once: 24 specs, one per command, **100/100 on the first run**, no low-memory stops and no changes to the specs. Time and free memory before each run:
+
+| Spec | Result | Time | Free memory |
+|---|---|---|---|
+| asset-field | 7/7 | 45.7 s | 2.83 GB |
+| bill-schedules | 3/3 | 18.2 s | 2.73 GB |
+| bill-trends | 1/1 | 6.4 s | 2.75 GB |
+| bills-board | 6/6 | 30.4 s | 2.72 GB |
+| capex-value | 3/3 | 17.3 s | 2.82 GB |
+| dashboard-filters | 2/2 | 11.6 s | 2.82 GB |
+| data | 4/4 | 18.8 s | 2.84 GB |
+| layout | 8/8 | 1.2 min | 2.82 GB |
+| onboarding | 3/3 | 8.4 s | 2.88 GB |
+| profiles | 7/7 | 34.9 s | 2.84 GB |
+| properties | 5/5 | 23.5 s | 2.83 GB |
+| property-categories | 4/4 | 16.1 s | 2.84 GB |
+| property-detail | 4/4 | 17.7 s | 2.82 GB |
+| property-disposal | 5/5 | 21.1 s | 2.84 GB |
+| property-filter | 3/3 | 12.0 s | 2.82 GB |
+| property-month | 3/3 | 11.7 s | 2.82 GB |
+| recurring-bills | 2/2 | 7.2 s | 2.83 GB |
+| recurring | 3/3 | 13.4 s | 2.82 GB |
+| refunds | 1/1 | 6.0 s | 2.81 GB |
+| search | 1/1 | 10.0 s | 2.85 GB |
+| smoke | 3/3 | 9.0 s | 2.83 GB |
+| transactions-periods | 3/3 | 16.6 s | 2.82 GB |
+| transactions | 11/11 | 37.4 s | 2.83 GB |
+| undo | 8/8 | 56.1 s | 2.82 GB |
+
+- **Version and release notes in the app** (real app, temporary data, Polish and English): the sidebar shows 0.1.0. "Co nowego" / "What's new" matches the 0.1.0 entry of its file exactly, as read by a separate parser: the title, 3 headings, 30 items and 16 nested items, in the same order, and no other text. At 1280x650 and 960x640, the mouse wheel reaches the last item, nothing is cut off sideways, and the dialog and its close button are inside the window. The button was uncovered at the top and at the end, and it closed the dialog. Screenshots at 960x640 of the top and the end in both languages were looked at.
+- **Polish and English notes:** the same structure, order and numbers. No difference in meaning was noticed. The names in quotes were compared with the app's texts and the CSV headers:
+  - In Polish, "+ Waluta" is called a button ("przyciskiem"), but in the app it is a list. The name is right, and the English notes do not say what it is. Reported, not changed.
+  - "nie dotyczy" / "not applicable" is written with a small letter in the notes. In the app, the status is "Nie dotyczy" / "Not applicable", and the action is "Nie dotyczy w tym okresie" / "Not applicable this period".
+  - "Miesiąc" / "Month" is the old name of the Transactions tab.
+- No failed attempts.
+- Not checked: the installer, installing or updating over 0.0.3, the dot after a real update from 0.0.3 (HELP-01 checks it with a removed setting), whether every sentence in the notes matches how the app works, names that are not in quotes (only some terms were compared), the dark theme, physical window sizes, screen readers and macOS. The temporary spec, its results and its data folders are deleted.
