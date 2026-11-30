@@ -1169,3 +1169,8 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Accepted as proposed: at most 4 accounts per refund; fully refunded payments are left out of the bill's history and trend; the two new CSV columns and the `refund` rows.
 - Changes asked for: no value (instead of 0) when a property has no valuation or purchase price and all its outlays are fully refunded; a simpler check before a refund is restored by Undo (the purchase's `created_at` and `updated_at`, the amounts and the currencies of the receiving accounts); a way from the purchase to its earlier refunds.
 - New TST-046 (P2): the currency of an account in use can be changed. It goes into batch G as one general lock, instead of a separate lock for accounts with refunds.
+
+## 2026-11-30 (developer: ADR-0024 accepted with the review changes)
+
+- ADR-0024 is updated with the tester's review: no value instead of 0 without a base, the date of the value, a simpler check before Undo (the purchase's `created_at` and `updated_at`, and the currencies of the accounts), a way from the purchase to its refunds, and what happens after saving. The account currency rule is now TST-046.
+- `updated_at` gets milliseconds when a transaction is edited, because with seconds two edits in the same second look the same.

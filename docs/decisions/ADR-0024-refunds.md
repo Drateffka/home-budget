@@ -1,14 +1,14 @@
 # ADR-0024: Refunds
 
 - **Date:** 2026-11-30
-- **Status:** Proposed (waiting for the tester's review; no refund code before it)
+- **Status:** Accepted (2026-11-30, reviewed by the tester, with the review changes included). The owner confirmed only the rules marked [O]
 - **Backlog:** BBB-101
 
 Every rule below has a mark:
 
 - **[O]** confirmed by the owner, fixed.
-- **[T]** the tester's default, not the owner's decision. Changes to it are listed in "Where a default does not hold".
-- **[D]** proposed by the developer in this ADR.
+- **[T]** the tester's default or decision, not the owner's.
+- **[D]** proposed by the developer and accepted in the tester's review, not decided by the owner.
 
 ## Context
 
@@ -65,7 +65,7 @@ The migration changes no existing rows. There is nothing to seed and no Rust ste
 2. **[O]** Several partial refunds are allowed, up to the full amount. A split has an amount per line.
 3. **[T]** Only saved expenses can be refunded. **[D]** Lines with `to_account_id` cannot be refunded (the app does not create them today). Income, transfers and property sales cannot be refunded.
 4. **[T]** The refund date is from the purchase date to today, both included. A purchase dated in the future cannot be refunded yet.
-5. **[T]** The money can go to one or more accounts. **[D]** At most 4, each used once per refund. They must be active when the refund is saved. Any account type that Quick add offers is allowed, so a purchase on a credit account can be refunded to it. The purchase's account is preselected if it is active; otherwise the user chooses one.
+5. **[T]** The money can go to one or more accounts, at most 4. **[D]** Each is used once per refund. They must be active when the refund is saved. Any account type that Quick add offers is allowed, so a purchase on a credit account can be refunded to it. The purchase's account is preselected if it is active; otherwise the user chooses one.
 6. **[D]** The line amounts must add up to the payout amounts (both in the purchase currency). Each line amount is from 0 to what is left on the line; lines with 0 are not stored; at least one is above 0.
 7. **[T]** For an account in another currency, the user enters the amount received. The difference between the rates is neither income nor an expense; it only changes net worth, like a transfer between currencies. **[D]** No rate is needed to save. If that currency has no rate, net worth shows the same warning as today.
 8. **[D] Rounding:** the net base amount is always worked out from the net amount of the line, never by adding up rounded refunds. The result does not depend on how many refunds there are or in what order, and a fully refunded line is exactly 0. The base value of one refund is shown nowhere, so it needs no rounding.
@@ -78,7 +78,9 @@ All checks are in Rust, in one database transaction. The UI only repeats them to
 A value-increasing outlay is added to the value when its date is on or after the date of the latest valuation or purchase price (BBB-037, TST-033). For the value on date X:
 
 - **[T]** Each refund dated on or before X lowers the value from the refund date, so past net worth does not dip. The outlay itself still counts in full from its own date.
-- **[D]** This applies **only while the outlay itself is still added** (see "Where a default does not hold", point 1).
+- **[T]** This applies **only while the outlay itself is still added** (see "Property value after a newer valuation"). The owner has not decided this, so the rule is in one place in the code and easy to change.
+- **[T] Value without a base:** when a property has no valuation and no purchase price, its value comes only from outlays. When refunds have cancelled all of them, there is no value (none, not 0) from the refund date. If anything is left, that amount is the value. With a valuation or purchase price, the value is always returned, even if it is 0.
+- **[T] Date of the value:** the returned date is the date of the latest change that counts, so it can be a refund date.
 - **[D] Currency and rounding:** with N(c) = the value of `amount - c` in the property's currency, using the same conversion as the outlay (its date and rate), a refund lowers the value by N(refunded before it) - N(refunded including it). Refunds are taken by date, then id. The steps add up exactly, so a full refund removes exactly what the outlay added.
 - **[D]** The valuation history keeps the outlay at its full amount and shows each refund as its own negative row on the refund date ("Zwrot nakładu" / "Refund of an outlay"). Like outlays, it cannot be edited there.
 - **[D]** The refund uses the same conditions as the outlay (flag, capital class, property role). If one of them changes later, both stop counting.
@@ -99,7 +101,7 @@ A value-increasing outlay is added to the value when its date is on or after the
 | Property page: matrix, capex, results, average costs, comparison (`property_detail`) | `line_values` | Net. A fully refunded outlay is not listed |
 | Property page: yield | result / `asset_value` | Net result; value as in section 3 |
 | Property value, valuation history, net worth (`capitalised`, `asset_value`, `query_valuations`) | `transaction_lines` directly | **Own change** (section 3). It must keep full amounts and not use the new view |
-| Bills: board, badge, banner, dashboard card, averages, trend, history (`schedule_payments`, `history`) | `line_values` | Net. **[O]** A fully refunded payment does not pay its bill: it is not a payment at all, so its period can become missing and later payments are assigned again. If a payment has several lines for the bill, it counts until all of them are fully refunded. **[D]** A partly refunded payment still pays, with the net amount, and can become unusual. **[D]** A fully refunded payment is also left out of the bill's payment history and trend |
+| Bills: board, badge, banner, dashboard card, averages, trend, history (`schedule_payments`, `history`) | `line_values` | Net. **[O]** A fully refunded payment does not pay its bill: it is not a payment at all, so its period can become missing and later payments are assigned again. If a payment has several lines for the bill, it counts until all of them are fully refunded. **[D]** A partly refunded payment still pays, with the net amount, and can become unusual. **[T]** A fully refunded payment is also left out of the bill's payment history and trend |
 | Bills: payment assigned by hand (`set_payment_period`) | `line_values` | The assignment of a fully refunded payment stays in the database without effect, and works again if the refund is removed. A fully refunded payment cannot be assigned. If a period changes status, the badge returns as it does today (BBB-090) |
 | Transactions: list and property filter (`read_transactions`, also used by search) | `transactions`, `EXISTS (... line_values ...)` | **Own change:** the property check must use `transaction_lines` (same conditions: income or expense, no `to_account_id`). Otherwise a fully refunded purchase disappears from the filtered list |
 | Transactions: line amounts | `transaction_lines` | **Own change:** each line also gets its id, the refunded amount and the net base amount. The full amount stays for editing |
@@ -148,19 +150,21 @@ Net amounts can change closed months. If something bought in November is refunde
 - A purchase refunded in full stays in the list with its mark and adds 0.
 - Refund rows count only in "Wszystkie · n" / "All · n". The choices in the Filters panel also include the categories and accounts of the refund rows shown.
 - A period with only refund rows is not empty. "Nothing found" and its fallback links appear only when there are no transactions and no refund rows.
-- Clicking a refund row opens its details (lines, accounts, dates) with "Usuń zwrot" / "Delete refund" and "Otwórz zakup" / "Open purchase". A purchase from another period opens too.
+- Clicking a refund row opens its details (section 6). "Open purchase" also works for a purchase from another period.
 
 ### 6. Entry point and dialog (BBB-101)
 
-- A saved expense opened for editing has a large green banner button "Zwrot" / "Refund" above the description, at the top of the left column (56 px with its gap, measured in TST-042). It is not shown for a new transaction, another kind or a recurring rule. With earlier refunds it also says "Zwrócono X z Y". It is disabled, with the reason shown, when everything is refunded or the purchase is dated in the future.
-- The refund uses the **saved** purchase. If the edit form has changes, the app first asks whether to discard them (as with "Edit categories"). Changing the kind in the form counts as a change. The refund dialog replaces Quick add; Cancel opens the saved purchase again.
+- A saved expense opened for editing has a large green banner button "Zwrot" / "Refund" above the description, at the top of the left column (56 px with its gap, measured in TST-042). It is not shown for a new transaction, another kind or a recurring rule. It is disabled, with the reason shown, when everything is refunded or the purchase is dated in the future.
+- **[T] From the purchase to its refunds:** once there are refunds, the banner also has a separate button "Zwrócono X z Y" / "Refunded X of Y" next to "Zwrot". It opens the refund details, starting with the latest refund (by date, then id). It also works when "Zwrot" is disabled. The banner keeps its height.
+- The refund uses the **saved** purchase. If the edit form has changes, the app first asks whether to discard them (as with "Edit categories"). Changing the kind in the form counts as a change. The same question is asked before the details open. The refund dialog or the details replace Quick add. If they were opened from the purchase, Cancel or Close opens the saved purchase again.
 - **Refund dialog:** up to 1040 px wide, with two columns, like Quick add.
   - **Left:** the purchase (description, date, amount, already refunded) and its lines, each with its category, property, what is left and an amount.
   - **Right:** the refund date and the accounts. Each account is one row: account, amount and, for another currency, the amount received. Below them is "Dodaj konto" / "Add account" (up to 4), then the total.
 - By default it refunds everything that is left, today, to the purchase's account. "Całość" / "Full amount" fills in everything left again. With one account, its amount follows the total. With more accounts, the part not yet assigned is shown, and saving needs it to be 0.
-- **No scrolling** at 1280x650 and 960x640, in PL and EN, with errors and 4 accounts in other currencies. Only a long list of split lines scrolls, inside its own area. That is why accounts are limited to 4 and earlier refunds are not listed here. The details dialog follows the same rule.
-- Errors are in the header, as in Quick add. Enter saves and Esc cancels. The initial focus is on the first amount. Saving shows the toast "Zapisano zwrot." / "Refund saved.".
-- Deleting a refund asks first in the in-app dialog (solid orange button). The message says that the expense goes back up and the money is taken off the accounts. Then a toast with Undo appears.
+- **No scrolling** at 1280x650 and 960x640, in PL and EN, with errors and 4 accounts in other currencies. Only a long list of split lines scrolls, inside its own area. That is why accounts are limited to 4 and earlier refunds are not listed here.
+- **[T] Refund details dialog:** shows the date, lines, accounts, amounts and received amounts of one refund, with "Usuń zwrot" / "Delete refund" and "Otwórz zakup" / "Open purchase". If the purchase has several refunds, there are previous and next buttons and a counter ("1 z 3" / "1 of 3"; 1 is the latest). From a row in the list, the details start with that refund. They do not scroll at 1280x650 or 960x640; only a long list of split lines scrolls, inside its own area.
+- Errors are in the header, as in Quick add. Enter saves and Esc cancels. The initial focus is on the first amount. **[T] After saving**, the dialog closes and Quick add does not open again. The toast "Zapisano zwrot." / "Refund saved." appears, and the page underneath refreshes with its month or whole year, search and filters unchanged.
+- Deleting a refund asks first in the in-app dialog (solid orange button). The message says that the expense goes back up and the money is taken off the accounts. After that, the details close, the page refreshes in the same way and a toast with Undo appears.
 
 ### 7. Editing a purchase that has refunds
 
@@ -185,21 +189,26 @@ Errors: `refunded_line_removed`, `amount_below_refund`, `date_after_refund`, `re
 ### 8. Deleting, Undo, archiving and merging
 
 - **[T] Deleting a purchase** also deletes its refunds. The confirmation says so, with their number and total, and that the refund money is taken off the accounts. One Undo restores everything: the purchase, its lines, tags, bill assignments, refunds, refund lines and payouts. The refund rows are deleted before the lines, because of the foreign key.
-- **[T] Deleting a refund** has Undo. **[D]** Before Undo puts it back, Rust checks in the same database transaction that:
-  - the purchase still has the same id, `created_at` and currency, and is an expense;
-  - every refund line still belongs to it, and the line ids are the ones saved at the deletion;
+- **[T] Deleting a refund** has Undo. Before Undo puts it back, Rust checks in the same database transaction that:
+  - the purchase still has the same id, `created_at` and `updated_at`, and is an expense;
+  - every refund line id still belongs to that purchase;
+  - the purchase's account still has the currency stored in the undo entry;
+  - each receiving account still has the currency stored in the undo entry;
   - the refund date is still allowed;
   - no line would be refunded above its amount.
 
-  `created_at` protects against a reused id. If the purchase, a line or an account no longer exists, the error is `undo_blocked`. Its text also mentions the transaction ("Najpierw przywróć..." / "Restore ... first"), the entry stays in the undo log, and Undo can be tried again. If the purchase was edited or refunded again and the old refund no longer fits, the error is `refund_undo_conflict` ("Nie można przywrócić zwrotu, bo zakup się zmienił." / "The refund can't be restored because the purchase has changed."), and the entry stays too. Nothing is restored in part.
-- **Reused ids in general:** an update of a line keeps its id, but a deleted line's id can be reused later, also inside the same purchase. The undo entry therefore also stores each refunded line's category, property and flag, and the check compares them. This can refuse an Undo after a harmless edit, for example a new category. That is safer than attaching the refund to another line.
-- **Account:** an account that received a refund cannot be deleted (it counts as used), but it can be archived as today. Its refunds stay, and Undo can restore a refund to an archived account. **[D] Changing the currency** of an account that received a refund, or that paid for a purchase with refunds, is refused (`account_currency_refunds`), because the stored amounts would mean something else. See "Found while preparing this ADR" for accounts without refunds.
+  Any saved edit of the purchase changes `updated_at`, so it blocks Undo. A category merge does not change it, so Undo still works after one. Restoring a deleted purchase puts its old `updated_at` back.
+- **[D] Precision of `updated_at`:** `datetime('now')` only has seconds, so two saves in the same second would look the same. The update in `write_transaction` therefore stores milliseconds (`strftime('%Y-%m-%d %H:%M:%f', 'now')`). Nothing else reads this column.
+- **[D] Can a line id move to another line without changing `updated_at`?** In the code, only `write_transaction`, the deletion of a whole transaction and the undo log add or remove lines. The category merge and migration 0008 only change `category_id`. An edit changes `updated_at`. When a whole purchase is deleted, a new one can reuse its ids, but it has its own `created_at`. That value has only seconds, so it is the same only if both purchases were created in the same second; this is accepted. Undo of a purchase whose id is taken fails with `undo_expired`, as today.
+- **[T] Undo of a deleted purchase with refunds** also compares the currencies. Its undo entry stores the currency of the purchase's account and of every receiving account. After the delete, an account may no longer be in use, so its currency could be changed. Undo of a purchase without refunds has the same gap, and the tester decided to leave it.
+- **Errors:** if the purchase, a line or an account no longer exists, the error is `undo_blocked`. Its text also mentions the transaction ("Najpierw przywróć..." / "Restore ... first"). If the refund no longer fits or a currency has changed, the error is `refund_undo_conflict` ("Nie można cofnąć, bo zmienił się zakup albo waluta konta." / "This can't be undone because the purchase or an account's currency has changed."). In both cases the entry stays in the undo log, so Undo can be tried again, and nothing is restored in part.
+- **Account:** an account that received a refund cannot be deleted (it counts as used), but it can be archived as today. Its refunds stay, and Undo can restore a refund to an archived account. **[T]** A refund payout counts as use of an account (`ACCOUNT_USES`). TST-046 locks the currency of every account in use, so refunds need no rule of their own.
 - **Category:** deleting one is blocked by its lines, and archiving works as today. A merge moves the lines, so refunds, sums and bills follow them. No refund data changes.
 - **Property:** selling it, handing it over and undoing either do not change refunds. Nothing in the app deletes a property that has lines.
 
 ### 9. CSV export
 
-**[T]** The export covers refunds. **[D]** How:
+**[T]** The export covers refunds, in this format:
 
 - The existing columns and amounts do not change: a purchase row keeps its full, negative amount.
 - Two columns are added at the end:
@@ -219,16 +228,13 @@ Errors: `refunded_line_removed`, `amount_below_refund`, `date_after_refund`, `re
   - a failed migration leaves version 9 unchanged.
 - The tester also runs the upgrade on a copy of the owner's profiles, as before.
 
-## Where a default does not hold
+## Property value after a newer valuation
 
-1. **Property value (tester's default: a refund always lowers it from the refund date).** Proposed: only while the outlay itself is still added to the value.
-   - **Example:** value 500 000; an outlay of 10 000 in January makes it 510 000. In March the user enters a valuation of 520 000, so the outlay is no longer added. In April the 10 000 is refunded.
-   - **Problem:** the default gives 510 000, although the user entered 520 000 and the outlay adds nothing to it. The refund would lower the value by an amount that is not part of it.
-   - **Proposed:** the value stays 520 000. If the valuation is now too high, the user enters a new one. This is the same rule as for outlays, where a valuation replaces everything before it. The effect is that net worth rises by 10 000 in April.
-2. **"A refund can be removed, with Undo"** holds, except that Undo is refused when the purchase no longer fits (section 8).
-3. **"Deleting the original also deletes its refunds"** holds. Undo restores everything or nothing. It can still be blocked as it is today, for example when a category or receiving account has been deleted.
+The tester's first default was that a refund always lowers the property value from the refund date. In the review, the tester accepted the rule in section 3 instead. **The owner has not decided this.** It is a non-blocking question in docs/backlog.md.
 
-The other defaults hold as written.
+- **Example:** value 500 000; an outlay of 10 000 in January makes it 510 000. In March the user enters a valuation of 520 000, so the outlay is no longer added. In April the 10 000 is refunded.
+- **First default:** the value drops to 510 000, although the user entered 520 000 and the outlay adds nothing to it.
+- **Rule used:** the value stays 520 000, because a valuation replaces everything before it, as it does for outlays. If the valuation is now too high, the user enters a new one. Net worth rises by 10 000 in April.
 
 ## Tests
 
@@ -237,10 +243,10 @@ The other defaults hold as written.
   - **Sums:** one test for each "Net" and "Own change" row in section 4, each with a partial and a full refund, also in another month and year. Removing the refund returns every figure to its first value.
   - **Dashboard and Transactions:** the 320-combination test from batch F, with refunds outside the date range, to another account and on single split lines.
   - **Bills:** missing after a full refund; unusual after a partial one; later payments assigned again; assignments made by hand; averages, trend, history and badge.
-  - **Property value:** value and net worth on each date around the outlay, the refund and a valuation (before, between, after and on the same day); other currencies; steps that add up exactly.
+  - **Property value:** value and net worth on each date around the outlay, the refund and a valuation (before, between, after and on the same day); other currencies; steps that add up exactly; a property without a base after a full refund (none), a partial one, and with another outlay left; a base of 0; the returned date when the latest change is a refund.
   - **Editing:** every row in section 7; stable line ids; foreign, repeated and missing ids; recurring templates without ids.
-  - **Undo and other data:** everything in section 8, including reused ids and a refund that no longer fits; categories merged with refunds; account delete, archive and currency; CSV totals equal to the app; the upgrade from v9.
-- **E2E:** one short spec for the key money flow. A split expense is partly refunded to another account in a later month. It checks the purchase month, the balance, the refund row and the mark, then removes the refund and uses Undo. The scrolling tests TX-23 and TX-24 get the edited expense with the banner, and the refund dialog in its worst cases.
+  - **Undo and other data:** everything in section 8, including reused ids, an edit in the same second, a category merge, a refund that no longer fits and changed account currencies (for a deleted refund and a deleted purchase); account delete, archive and use by a payout; CSV totals equal to the app; the upgrade from v9.
+- **E2E:** one short spec for the key money flow. A split expense is partly refunded to another account in a later month. It checks the purchase month, the balance, the refund row and the mark, then removes the refund and uses Undo. The scrolling tests TX-23 and TX-24 get the edited expense with the banner, and the refund and details dialogs in their worst cases.
 
 ## Consequences
 
@@ -258,14 +264,9 @@ The other defaults hold as written.
 
 ## Found while preparing this ADR (not part of BBB-101)
 
-- The currency of an account with transactions can be changed today: neither the account form nor `update_account` blocks it. The stored amounts then mean another currency, and balances and rates become wrong. This ADR only covers accounts with refunds. A general lock needs its own ticket.
+- The currency of an account with transactions can be changed today. This is now TST-046: one general lock for every account in use, in its own commit.
+- Undo of a deleted transaction without refunds does not check whether the currency of its accounts has changed. The tester decided to leave this as it is.
 
 ## Open points
 
-There are no new questions for the owner. The tester should decide:
-
-1. the property value after a newer valuation ("Where a default does not hold", point 1);
-2. the limit of 4 accounts per refund;
-3. leaving fully refunded payments out of the bill's payment history;
-4. the CSV columns and `refund` rows;
-5. whether the general currency lock for used accounts gets its own ticket.
+One question for the owner, which does not block the work: the property value after a newer valuation (docs/backlog.md, "Open questions for the owner").
