@@ -34,10 +34,14 @@ async function invoke<T>(page: Page, command: string, args: Record<string, unkno
 const propertyName = 'Mieszkanie przy długiej ulicy Nadrzecznej 12 m. 34';
 const billCategories = ['Czynsz', 'Ogrzewanie', 'Prąd', 'Gaz', 'Woda', 'Internet', 'Ubezpieczenie', 'Podatek od nieruchomości'];
 const splitLineCount = 10;
+const refundPurchaseName = 'Remont kuchni i łazienki przed wynajmem, faktura od wykonawcy';
+const refundLineAmount = 99_999_999;
+const refundCurrencies = ['EUR', 'USD', 'GBP', 'CHF'];
+const openedAccount = { type: 'current', loan_direction: null, counterparty: null, due_date: null, opening_balance: 0, opening_date: '2020-01-01', notes: '' };
 
 interface QuickAddState {
   title?: 'Nowa transakcja' | 'Edytuj transakcję';
-  error?: string;
+  error?: string | RegExp;
   fields?: Locator[];
 }
 
@@ -49,11 +53,11 @@ function amountField(dialog: Locator) {
   return dialog.getByRole('textbox', { name: /^Kwota\s*(PLN|EUR)$/ });
 }
 
-async function measureQuickAdd(dialog: Locator) {
+async function measureDialog(dialog: Locator) {
   return dialog.evaluate((element) => {
     const overflows = (inner: Element) => inner.scrollHeight > inner.clientHeight + 1 || inner.scrollWidth > inner.clientWidth + 1;
     const body = element.querySelector('.body')!;
-    const list = element.querySelector('.split-lines');
+    const list = element.querySelector('.split-lines, .lines');
     const bodyBottom = body.getBoundingClientRect().bottom;
     const spilled: string[] = [];
     for (const column of element.querySelectorAll('.column')) {
@@ -70,29 +74,43 @@ async function measureQuickAdd(dialog: Locator) {
   });
 }
 
-async function expectQuickAddFits(page: Page, { title = 'Nowa transakcja', error, fields = [] }: QuickAddState = {}) {
-  const dialog = polishDialog(page);
-  await expect(dialog).toHaveAccessibleName(title);
+async function expectDialogFits(page: Page, dialog: Locator, fields: Locator[], error?: string | RegExp) {
   if (error) await expect(dialog.getByRole('alert')).toHaveText(error);
   else await expect(dialog.getByRole('alert')).toHaveCount(0);
-  const layout = await measureQuickAdd(dialog);
+  const layout = await measureDialog(dialog);
   expect(layout.contentHeight).toBeLessThanOrEqual(layout.visibleHeight);
   expect(layout).toMatchObject({ dialogOverflows: false, headOverflows: false, spilled: [] });
   await expectInViewport(page, dialog);
-  const visible = [
-    dialog.getByRole('heading', { name: title }),
-    dialog.getByRole('button', { name: 'Zamknij', exact: true }),
-    dialog.getByRole('button', { name: title === 'Nowa transakcja' ? 'Dodaj kolejną' : 'Usuń', exact: true }),
-    dialog.getByRole('button', { name: 'Zapisz', exact: true }),
-    dialog.getByLabel('Data', { exact: true }),
-    amountField(dialog),
-    ...fields,
-  ];
+  const visible = [dialog.getByRole('heading', { level: 2 }), dialog.locator('.head').getByRole('button', { name: 'Zamknij', exact: true }), ...fields];
   if (error) visible.push(dialog.getByRole('alert'));
   for (const locator of visible) {
     await expectInViewport(page, locator);
     await expectUncovered(locator);
   }
+}
+
+async function expectQuickAddFits(page: Page, { title = 'Nowa transakcja', error, fields = [] }: QuickAddState = {}) {
+  const dialog = polishDialog(page);
+  await expect(dialog).toHaveAccessibleName(title);
+  const always = [
+    dialog.getByRole('button', { name: title === 'Nowa transakcja' ? 'Dodaj kolejną' : 'Usuń', exact: true }),
+    dialog.getByRole('button', { name: 'Zapisz', exact: true }),
+    dialog.getByLabel('Data', { exact: true }),
+    amountField(dialog),
+  ];
+  await expectDialogFits(page, dialog, [...always, ...fields], error);
+}
+
+async function expectOnlyLinesScroll(list: Locator) {
+  const lines = await list.evaluate((element) => ({
+    content: element.scrollHeight,
+    visible: element.clientHeight,
+    sideways: element.scrollWidth - element.clientWidth,
+    twoLines: element.children[1].getBoundingClientRect().bottom - element.children[0].getBoundingClientRect().top,
+  }));
+  expect(lines.content).toBeGreaterThan(lines.visible);
+  expect(lines.sideways).toBeLessThanOrEqual(0);
+  expect(lines.visible).toBeGreaterThanOrEqual(lines.twoLines);
 }
 
 async function openPolishQuickAdd(page: Page) {
@@ -123,9 +141,8 @@ async function setUpPolishProperty(page: Page) {
   const toggle = page.getByRole('checkbox', { name: /^Nieruchomości/ });
   await toggle.check();
   await expect(toggle).toBeChecked();
-  const account = { type: 'current', loan_direction: null, counterparty: null, due_date: null, opening_balance: 0, opening_date: '2020-01-01', notes: '' };
-  const pko = await invoke<number>(page, 'create_account', { input: { ...account, name: 'PKO', currency: 'PLN' } });
-  await invoke(page, 'create_account', { input: { ...account, name: 'Revolut', currency: 'EUR' } });
+  const pko = await invoke<number>(page, 'create_account', { input: { ...openedAccount, name: 'PKO', currency: 'PLN' } });
+  await invoke(page, 'create_account', { input: { ...openedAccount, name: 'Revolut', currency: 'EUR' } });
   const asset = await invoke<number>(page, 'create_asset', {
     input: { kind: 'real_estate', role: 'rental', name: propertyName, purchase_date: null, purchase_price: null, currency: 'PLN', notes: '' },
   });
@@ -149,10 +166,142 @@ async function setUpPolishProperty(page: Page) {
       lines: [{ amount: 100_000, category_id: categoryId('Remonty'), asset_id: asset, increases_asset_value: true }],
     },
   });
+  return { pko, asset, categoryId };
+}
+
+type PolishProperty = Awaited<ReturnType<typeof setUpPolishProperty>>;
+
+async function addRefundPurchase(page: Page, { pko, asset, categoryId }: PolishProperty) {
+  const today = isoDate(new Date());
+  const accounts: number[] = [];
+  for (const currency of refundCurrencies) {
+    accounts.push(await invoke<number>(page, 'create_account', { input: { ...openedAccount, name: `Rachunek walutowy na wyjazdy ${currency}`, currency } }));
+  }
+  const names = ['Remonty', 'Remonty', ...billCategories];
+  const total = refundLineAmount * names.length;
+  const id = await invoke<number>(page, 'create_transaction', {
+    input: {
+      kind: 'expense',
+      date: today,
+      description: refundPurchaseName,
+      account_id: pko,
+      to_account_id: null,
+      amount: total,
+      amount_to: null,
+      lines: names.map((name) => ({ amount: refundLineAmount, category_id: categoryId(name), asset_id: asset, increases_asset_value: name === 'Remonty' })),
+    },
+  });
+  const { lines } = await invoke<{ lines: { id: number }[] }>(page, 'get_transaction', { id });
+  return async (lineAmount: number) => {
+    const refunded = lineAmount * lines.length;
+    const share = Math.floor(refunded / accounts.length);
+    const first = refunded - share * (accounts.length - 1);
+    await invoke(page, 'create_refund', {
+      input: {
+        transaction_id: id,
+        date: today,
+        lines: lines.map((line) => ({ line_id: line.id, amount: lineAmount })),
+        payouts: accounts.map((account_id, i) => ({ account_id, amount: i === 0 ? first : share, received: share })),
+      },
+      today,
+    });
+  };
+}
+
+async function refundFormNeverScrolls(page: Page) {
+  await polishDialog(page).getByRole('button', { name: 'Zwrot', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Zwrot zakupu' });
+  const list = form.locator('.lines');
+  const addAccount = form.getByRole('button', { name: /Dodaj konto/ });
+  const save = form.getByRole('button', { name: 'Zapisz', exact: true });
+  const fields = [
+    list,
+    form.getByRole('button', { name: 'Całość', exact: true }),
+    form.getByLabel('Data zwrotu'),
+    form.getByText('Razem', { exact: true }),
+    form.getByRole('button', { name: 'Anuluj', exact: true }),
+    save,
+  ];
+  for (const [i, currency] of refundCurrencies.entries()) {
+    if (i > 0) await addAccount.click();
+    const select = form.getByLabel(`Konto ${i + 1}`, { exact: true });
+    const received = form.getByLabel(`Otrzymano na konto ${i + 1} (${currency})`);
+    await select.selectOption({ label: `Rachunek walutowy na wyjazdy ${currency} · ${currency}` });
+    await received.fill('9999999.99');
+    fields.push(select, form.getByLabel(`Kwota na konto ${i + 1}`, { exact: true }), received, form.getByRole('button', { name: `Usuń konto ${i + 1} z tego zwrotu` }));
+  }
+  await expect(addAccount).toHaveCount(0);
+  await form.getByLabel('Kwota zwrotu pozycji 1', { exact: true }).fill('9999999.99');
+  await save.click();
+  await expectDialogFits(page, form, fields, /^Z pozycji „Remonty” można zwrócić najwyżej 499\s999,99\szł\.$/);
+  await expectOnlyLinesScroll(list);
+  await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
+}
+
+async function refundDetailsNeverScroll(page: Page) {
+  await polishDialog(page).getByRole('button', { name: /^Zwrócono/ }).click();
+  const details = page.getByRole('dialog', { name: 'Szczegóły zwrotu' });
+  const list = details.locator('.lines');
+  const next = details.getByRole('button', { name: 'Następny zwrot' });
+  const foot = details.locator('.foot');
+  for (const position of ['1 z 2', '2 z 2']) {
+    if (position === '2 z 2') await next.click();
+    await expect(details.getByRole('status')).toHaveText(position);
+    await expect(list.locator('li')).toHaveCount(splitLineCount);
+    await expect(details.locator('.accounts li')).toHaveCount(refundCurrencies.length);
+    await expectDialogFits(page, details, [
+      next,
+      details.getByRole('button', { name: 'Poprzedni zwrot' }),
+      list,
+      details.locator('.accounts'),
+      details.getByText('Razem', { exact: true }),
+      foot.getByRole('button', { name: 'Usuń zwrot', exact: true }),
+      foot.getByRole('button', { name: 'Otwórz zakup', exact: true }),
+      foot.getByRole('button', { name: 'Zamknij', exact: true }),
+    ]);
+    await expectOnlyLinesScroll(list);
+  }
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
+}
+
+async function refundDialogsNeverScroll(page: Page, property: PolishProperty) {
+  const addRefund = await addRefundPurchase(page, property);
+  const dialog = polishDialog(page);
+  const list = dialog.locator('.split-lines');
+  const refund = dialog.getByRole('button', { name: 'Zwrot', exact: true });
+  const refunded = dialog.getByRole('button', { name: /^Zwrócono/ });
+  const partly = 50_000_000;
+  for (const amount of [0, partly, refundLineAmount - partly]) {
+    if (amount > 0) await addRefund(amount);
+    await goTo(page, 'Konta i kursy');
+    await goTo(page, 'Transakcje');
+    await page.locator('button.row:not(.refund)', { hasText: refundPurchaseName }).click();
+    await expect(refunded).toHaveCount(amount > 0 ? 1 : 0);
+    if (amount === partly) await refundFormNeverScrolls(page);
+    if (amount === refundLineAmount - partly) {
+      await expect(refund).toBeDisabled();
+      await refundDetailsNeverScroll(page);
+    }
+    await chooseRepeat(dialog);
+    await dialog.getByLabel('Kwota pozycji 1', { exact: true }).fill('1');
+    if (amount > 0) await amountField(dialog).fill(((refundLineAmount * (splitLineCount - 1) + 100) / 100).toFixed(2));
+    await dialog.getByRole('button', { name: 'Zapisz', exact: true }).click();
+    const fields = [refund, list, dialog.getByRole('button', { name: /Dodaj pozycję/ }), dialog.getByText(/^Do przypisania:/), ...repeatFields(dialog), dialog.locator('.pays-bill')];
+    if (amount > 0) fields.push(refunded, dialog.getByText('Pozycji ze zwrotem nie można usunąć.', { exact: true }));
+    await expectQuickAddFits(page, {
+      title: 'Edytuj transakcję',
+      error: amount > 0 ? /^Kwota pozycji „Remonty” nie może być niższa niż zwrócona kwota: \d{3}\s\d{3},\d{2}\szł\.$/ : 'Suma pozycji nie zgadza się z kwotą.',
+      fields,
+    });
+    await expectOnlyLinesScroll(list);
+    await closePolishQuickAdd(page);
+  }
 }
 
 async function quickAddNeverScrolls(page: Page, size: { width: number; height: number }) {
-  await setUpPolishProperty(page);
+  const property = await setUpPolishProperty(page);
   await page.setViewportSize(size);
   const dialog = polishDialog(page);
   const save = dialog.getByRole('button', { name: 'Zapisz', exact: true });
@@ -188,15 +337,7 @@ async function quickAddNeverScrolls(page: Page, size: { width: number; height: n
     error: 'Suma pozycji nie zgadza się z kwotą.',
     fields: [list, dialog.getByRole('button', { name: /Dodaj pozycję/ }), dialog.getByText(/^Do przypisania:/), dialog.getByLabel('Z konta'), ...repeatFields(dialog), paysBill],
   });
-  const lines = await list.evaluate((element) => ({
-    content: element.scrollHeight,
-    visible: element.clientHeight,
-    sideways: element.scrollWidth - element.clientWidth,
-    twoLines: element.children[1].getBoundingClientRect().bottom - element.children[0].getBoundingClientRect().top,
-  }));
-  expect(lines.content).toBeGreaterThan(lines.visible);
-  expect(lines.sideways).toBeLessThanOrEqual(0);
-  expect(lines.visible).toBeGreaterThanOrEqual(lines.twoLines);
+  await expectOnlyLinesScroll(list);
   await closePolishQuickAdd(page);
 
   await openPolishQuickAdd(page);
@@ -221,14 +362,21 @@ async function quickAddNeverScrolls(page: Page, size: { width: number; height: n
   await chooseRepeat(dialog);
   await amount.fill('');
   await save.click();
-  await expectQuickAddFits(page, { title: 'Edytuj transakcję', error: amountError, fields: [valueCheckbox, ...repeatFields(dialog)] });
+  await expectQuickAddFits(page, {
+    title: 'Edytuj transakcję',
+    error: amountError,
+    fields: [dialog.getByRole('button', { name: 'Zwrot', exact: true }), valueCheckbox, ...repeatFields(dialog)],
+  });
+  await closePolishQuickAdd(page);
+
+  await refundDialogsNeverScroll(page, property);
 }
 
-test('TX-23 at 1280x650 Quick add and the edit dialog never scroll, only a long list of split lines does (TST-042)', async ({ page }) => {
+test('TX-23 at 1280x650 Quick add, the edit dialog and the refund dialogs never scroll, only a long list of lines does (TST-042, BBB-101)', async ({ page }) => {
   await quickAddNeverScrolls(page, { width: 1280, height: 650 });
 });
 
-test('TX-24 at the minimum window 960x640 Quick add and the edit dialog never scroll, only a long list of split lines does (TST-042)', async ({ page }) => {
+test('TX-24 at the minimum window 960x640 Quick add, the edit dialog and the refund dialogs never scroll, only a long list of lines does (TST-042, BBB-101)', async ({ page }) => {
   await quickAddNeverScrolls(page, { width: 960, height: 640 });
 });
 

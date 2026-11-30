@@ -164,7 +164,7 @@ test('TX-28 Undo of a transaction whose category was deleted after it is blocked
   await expect(categoryRow(page, 'Cinema')).toHaveCount(0);
 
   await txToast.getByRole('button', { name: 'Undo', exact: true }).click();
-  const blocked = page.getByRole('alert').filter({ hasText: 'Restore the deleted category or account first, then try again.' });
+  const blocked = page.getByRole('alert').filter({ hasText: 'Restore the deleted transaction, category or account first, then try again.' });
   await expect(blocked).toBeVisible();
   await expect(blocked.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
   await expect(statusToast(page, 'Restored.')).toHaveCount(0);

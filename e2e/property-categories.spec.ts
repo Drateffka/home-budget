@@ -98,15 +98,31 @@ JOIN transactions t ON t.id = l.transaction_id
 LEFT JOIN categories c ON c.id = l.category_id
 WHERE t.kind IN ('income', 'expense') AND l.to_account_id IS NULL;`;
 
+const accountMovementsV7 = `CREATE VIEW account_movements AS
+SELECT account_id, date, amount AS delta FROM transactions WHERE kind = 'income'
+UNION ALL
+SELECT account_id, date, -amount FROM transactions WHERE kind IN ('expense', 'transfer')
+UNION ALL
+SELECT to_account_id, date, amount_to FROM transactions WHERE kind = 'transfer'
+UNION ALL
+SELECT l.to_account_id, t.date, l.amount
+FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
+WHERE l.to_account_id IS NOT NULL;`;
+
 function downgradeToVersion7(path: string, asset: number, descriptions: string[]) {
   const db = new DatabaseSync(path);
   try {
     const placeholders = descriptions.map(() => '?').join(', ');
     db.prepare(`UPDATE transaction_lines SET asset_id = ? WHERE transaction_id IN (SELECT id FROM transactions WHERE description IN (${placeholders}))`).run(asset, ...descriptions);
-    db.exec(`DROP TABLE bill_acknowledgements;
+    db.exec(`DROP VIEW account_movements;
       DROP VIEW line_values;
+      DROP TABLE refund_payouts;
+      DROP TABLE refund_lines;
+      DROP TABLE refunds;
+      DROP TABLE bill_acknowledgements;
       DELETE FROM categories WHERE scope <> 'general';
       ALTER TABLE categories DROP COLUMN scope;
+      ${accountMovementsV7}
       ${lineValuesV7}
       PRAGMA user_version = 7;`);
   } finally {
@@ -281,7 +297,7 @@ test('PCAT-04 an existing version 7 profile opens after the update: a before-000
   const created = readdirSync(backups).filter((f) => /^backup-.+-before-0008\.db$/.test(f));
   expect(created).toHaveLength(1);
   expect(readVersion(join(backups, created[0]))).toEqual({ version: 7, transactions: 3 });
-  expect(readVersion(path)).toEqual({ version: 9, transactions: 3 });
+  expect(readVersion(path)).toEqual({ version: 10, transactions: 3 });
   expect(storedLines(path)).toEqual([
     { description: 'Bread', amount: 4_000, category: 'Food', scope: 'general' },
     { description: 'Fees', amount: 5_000, category: 'Bills', scope: 'property' },

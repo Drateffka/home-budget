@@ -138,7 +138,7 @@ test('EXP-01 EXP-04 EXP-06 CSV export in English', async ({ app }) => {
   const text = readFileSync(`${folder}/${file}`, 'utf-8');
   expect(text.charCodeAt(0)).toBe(0xfeff);
   const lines = text.slice(1).trim().split('\r\n');
-  expect(lines[0]).toBe('Date,Kind,Description,Account,Target account,Category,Amount,Currency,Target amount,Target currency,Amount in base currency');
+  expect(lines[0]).toBe('Date,Kind,Description,Account,Target account,Category,Amount,Currency,Target amount,Target currency,Amount in base currency,Refunded,Amount after refunds in base currency');
   expect(lines.filter((l) => l.includes('"Shop; ""big"""'))).toHaveLength(2);
   expect(lines.some((l) => l.includes(',Food,-60.00,PLN,'))).toBe(true);
   expect(lines.some((l) => l.includes(',Bills,-40.00,PLN,'))).toBe(true);
