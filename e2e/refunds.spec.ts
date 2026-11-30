@@ -73,7 +73,7 @@ test('RFD-01 part of a split is refunded to a EUR account in a later month; line
   await expect(account.locator('option:checked')).toHaveText('PKO · PLN');
   await expect(refundAmount).toHaveValue('');
   await expect(left).toHaveValue('–');
-  await expect(category.locator('option')).toHaveText(['Choose a category', /^Food · /, /^Health · /]);
+  await expect(category.locator('option')).toHaveText(['Choose a category', 'Food', 'Health']);
   await category.selectOption({ index: 2 });
   await expect(refundAmount).toHaveValue('40.00');
   await expect(left).toHaveValue(/^PLN\s40\.00$/);
