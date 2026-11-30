@@ -509,7 +509,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-096: Zakładka „Miesiąc” nazywa się teraz „Transakcje”. Kliknięcie nazwy miesiąca otwiera wybór miesiąca i roku z opcją „Cały rok” (transakcje, sumy, budżet i salda za rok); wyszukiwanie bez wyników proponuje cały rok, a potem wszystkie lata.
   - BBB-095: W Transakcjach są filtry kategorii, kont i zakresu dat (suwak); aktywne filtry widać jako etykiety, a „Wyczyść filtry” usuwa je naraz.
   - TST-043: Poprawka: problemy z rachunkami na stronie Rachunki są jeden pod drugim, z pełną nazwą.
-  - BBB-097: Przyciski usuwania są pomarańczowe z białym napisem, w jasnym i ciemnym motywie.
+  - BBB-097: Przyciski usuwania w oknach są pomarańczowe z białym napisem, w jasnym i ciemnym motywie.
   - TST-044: Poprawka: lista kategorii dla nieruchomości nazywa się wszędzie „Kategorie wydatków dla nieruchomości”.
   - TST-042: Poprawka: okno dodawania i edycji transakcji mieści się bez przewijania także na małym ekranie; przewija się tylko długa lista pozycji podziału, a błędy widać u góry okna.
 - EN:
@@ -569,7 +569,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-096: The "Month" tab is now "Transactions". Clicking the month name opens a month and year picker with "Whole year" (the year's transactions, sums, budget and balances); a search with no results offers the whole year, then all years.
   - BBB-095: Transactions can be filtered by categories, accounts and a date range (slider); active filters show as chips and "Clear filters" removes them at once.
   - TST-043: Fix: bill problems on the Bills page are listed one under another with their full text.
-  - BBB-097: Delete buttons are solid orange with white text in the light and dark themes.
+  - BBB-097: Delete buttons in dialogs are solid orange with white text in the light and dark themes.
   - TST-044: Fix: the category list for properties is called "Expense categories for properties" everywhere.
   - TST-042: Fix: the dialog for adding and editing a transaction fits a small screen without scrolling; only a long list of split lines scrolls, and errors show at the top of the dialog.
 
@@ -1116,3 +1116,7 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - TST-032 (84ce56b, 62cfe29, 108664d), TST-042 (977bf9b), TST-043 (35153a0), TST-044 (49a5b9b), BBB-091 (d0ea378) -> Done; details in docs/testing/test-plan.md.
 - BBB-097 (bc35441) -> In progress: the dialogs are accepted, but the Delete button on account cards also became solid orange. The owner asked about dialogs only, so the card goes back to its earlier style in batch F.
 - Accepted limit of TST-032, for the owner to judge: toasts are now next to the sidebar, in the bottom left part of the content (they no longer fit on the right next to the wider Quick add). In the developer's sweep no toast covered a sidebar item, and after 108664d footer buttons, Close and "Add line" should stay clear (multi-toast case by calculation, not re-measured). Two or three toasts at once, with a long text, can still cover other controls in a dialog, such as category chips, for up to 4 s. The tester's one-toast checks and "Add another" had no overlap.
+
+## 2026-11-30 (developer: BBB-097 after the retest)
+
+- The solid orange style is for dialogs only. Delete on the account cards is again the plain button it was before BBB-097 (it never had orange text), and "Delete profile" in Settings again has orange text without a fill. This replaces the BBB-097 line of the batch E decisions.

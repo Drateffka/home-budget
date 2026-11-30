@@ -170,6 +170,10 @@ a {
   border-color: color-mix(in srgb, var(--danger) 88%, black);
 }
 
+.btn.danger-text {
+  color: var(--expense);
+}
+
 .btn:disabled {
   cursor: not-allowed;
   opacity: 0.55;

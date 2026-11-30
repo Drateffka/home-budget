@@ -147,7 +147,7 @@
         <div class="row">
           <button class="btn primary" type="submit" disabled={!profileChanged}>{t('common.save')}</button>
           <button class="btn" type="button" onclick={exportProfile}><Icon name="export" size={16} />{t('profile.export')}</button>
-          <button class="btn danger" type="button" onclick={() => (deletingProfile = true)}><Icon name="trash" size={16} />{t('profile.delete')}</button>
+          <button class="btn danger-text" type="button" onclick={() => (deletingProfile = true)}><Icon name="trash" size={16} />{t('profile.delete')}</button>
         </div>
       </form>
       {#if deletingProfile}
