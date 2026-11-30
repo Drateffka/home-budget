@@ -517,6 +517,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-100: Na panelu jest mapa przychodów: kategorie i miesiące, tak jak w mapie wydatków. Liczby na obu mapach są czytelniejsze, a długie nazwy kategorii się zawijają.
   - TST-045: Poprawka: duże kwoty na kartach panelu mieszczą się też w wąskim oknie.
   - TST-046: Poprawka: nie można zmienić waluty konta, które jest już używane (np. ma transakcje), żeby zapisane kwoty nie zmieniły znaczenia.
+  - BBB-104: Mapa wydatków na panelu zajmuje całą szerokość, a lista wydatków według kategorii jest nad nią.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -582,6 +583,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-100: The dashboard has an income map by category and month, like the spending map. Numbers on both maps are easier to read, and long category names wrap.
   - TST-045: Fix: large amounts on the dashboard cards fit in a narrow window too.
   - TST-046: Fix: the currency of an account in use (for example, one with transactions) can't be changed, so saved amounts keep their meaning.
+  - BBB-104: The spending map on the dashboard takes the full width, with the list of expenses by category above it.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -1199,3 +1201,7 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Owner: the general version of the bank import documents can be committed after the tester's check. This is not an approval to push. The tester read the new and changed text about the bank import; it has only the general formats and rules, with examples marked as invented.
 - Owner: the spending map takes the full width (BBB-104, batch G).
 - The owner's answer about the property value after a newer valuation (BBB-101) was not clear, so the question stays open. The built rule (the valuation stays) does not change until then.
+
+## 2026-11-30 (developer: spending map at full width, BBB-104)
+
+- Expenses by category, the spending map and the income map are separate full-width cards, in this order. This replaces the BBB-100 layout, where the first two were side by side (stacked below 400 px each).

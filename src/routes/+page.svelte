@@ -301,26 +301,24 @@
     </div>
 
     {#if expenseCategories.length > 0}
-      <div class="row-2">
-        <section class="card">
-          <div class="section-head">
-            <h2>{t('dashboard.by_category', { year })}</h2>
-            <span class="muted small">{t('dashboard.share')}</span>
-          </div>
-          <div class="cats">
-            {#each expenseCategories as category (category.id)}
-              <div class="cat">
-                <span>{category.name}</span>
-                <div class="bar-track"><div class="bar-fill" style:width="{(category.total / categoryMax) * 100}%" style:background="var(--expense)"></div></div>
-                <span class="num strong">{moneyShort(category.total, app.baseCurrency)}</span>
-                <span class="num muted">{percent(totals.expenses ? category.total / totals.expenses : null)}</span>
-              </div>
-            {/each}
-          </div>
-        </section>
+      <section class="card">
+        <div class="section-head">
+          <h2>{t('dashboard.by_category', { year })}</h2>
+          <span class="muted small">{t('dashboard.share')}</span>
+        </div>
+        <div class="cats">
+          {#each expenseCategories as category (category.id)}
+            <div class="cat">
+              <span>{category.name}</span>
+              <div class="bar-track"><div class="bar-fill" style:width="{(category.total / categoryMax) * 100}%" style:background="var(--expense)"></div></div>
+              <span class="num strong">{moneyShort(category.total, app.baseCurrency)}</span>
+              <span class="num muted">{percent(totals.expenses ? category.total / totals.expenses : null)}</span>
+            </div>
+          {/each}
+        </div>
+      </section>
 
-        {@render heatMap(t('dashboard.heatmap'), expenseCategories.slice(0, 10), 'var(--expense)')}
-      </div>
+      {@render heatMap(t('dashboard.heatmap'), expenseCategories.slice(0, 10), 'var(--expense)')}
     {/if}
 
     {#if incomeCategories.length > 0}
@@ -429,12 +427,6 @@
   .row-3 {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  .row-2 {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
     gap: 16px;
   }
 
