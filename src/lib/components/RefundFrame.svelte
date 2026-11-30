@@ -6,6 +6,7 @@
   let {
     title,
     error,
+    loaded,
     onclose,
     onenter,
     tools,
@@ -16,6 +17,7 @@
   }: {
     title: string;
     error: string;
+    loaded: boolean;
     onclose: () => void;
     onenter?: () => void;
     tools?: Snippet;
@@ -52,7 +54,7 @@
         <div class="column">{@render right()}</div>
       </div>
     </div>
-    <div class="foot" data-dialog-footer>{@render actions()}</div>
+    <div class="foot" data-dialog-footer={loaded ? '' : undefined}>{@render actions()}</div>
   </div>
 </div>
 

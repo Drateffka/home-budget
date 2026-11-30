@@ -493,7 +493,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-087: Na tablicy rachunków zamiast legendy są podpowiedzi przy komórkach.
   - TST-037: Poprawka: kolumna stanu rachunków na stronie nieruchomości nazywa się po prostu „Stan”.
   - TST-038: Poprawka: przyciski „Dodaj” i „Anuluj” przy własnej walucie mają równą szerokość.
-  - TST-032: Poprawka: powiadomienia są w prawym dolnym rogu, nad oknami, i wszystkie znikają po 4 sekundach (także błędy i te z „Cofnij”). Przesuwają się w górę tylko wtedy, gdy inaczej zasłoniłyby przyciski na dole okna, a kliknięcia przechodzą przez nie.
+  - TST-032: Poprawka: powiadomienia są w prawym dolnym rogu, nad oknami, i wszystkie znikają po 4 sekundach (także błędy i te z „Cofnij”). Przesuwają się w górę tylko wtedy, gdy inaczej zasłoniłyby przyciski na dole wczytanego okna, a kliknięcia przechodzą przez nie (poza ich własnymi przyciskami). Po zrobieniu kopii i eksporcie CSV pokazują samą nazwę pliku.
   - TST-039: Poprawka: potwierdzenia to krótkie pytania (np. „Czy na pewno chcesz usunąć transakcję?”) bez zdania o cofaniu, a nazwa konta, kategorii czy reguły jest pogrubiona.
   - TST-041: Poprawka: na dużych ekranach strony zajmują całą szerokość okna, a Pomoc (także „Co nowego”) jest szersza.
   - BBB-093: Szybkie dodawanie ma dwie kolumny i nigdy nie trzeba go przewijać: po lewej opis, nieruchomość i kategoria, po prawej konto, data, powtarzanie i kwota; kursor startuje w opisie.
@@ -562,7 +562,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-087: The bills board shows tooltips on cells instead of a legend.
   - TST-037: Fix: the bills status column on a property page is now just "Status".
   - TST-038: Fix: the "Add" and "Cancel" buttons of the custom currency form have equal widths.
-  - TST-032: Fix: notifications are in the bottom right corner, above dialogs, and all disappear after 4 seconds (errors and those with Undo too). They move up only when they would otherwise cover a dialog's bottom buttons, and clicks go through them.
+  - TST-032: Fix: notifications are in the bottom right corner, above dialogs, and all disappear after 4 seconds (errors and those with Undo too). They move up only when they would otherwise cover the bottom buttons of a loaded dialog, and clicks go through them (except on their own buttons). After a backup or a CSV export they show only the file name.
   - TST-039: Fix: confirmations are short questions (e.g. "Delete this transaction?") without the undo sentence, and the name of the account, category or rule is in bold.
   - TST-041: Fix: on large screens pages use the full window width, and Help (including "What's new") is wider.
   - BBB-093: Quick add has two columns and never needs scrolling: description, property and category on the left, account, date, Repeat and amount on the right; the cursor starts in the description.
@@ -1257,3 +1257,13 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - The refund button in the edit form is as tall as the first row on the right (63 px), so the rows line up (0 px difference in all 18 measured cases). Two Quick add spacings are smaller by 6 px in total; without that, a 3-line split scrolled by 5 px at 960x640. It now has 1 px to spare there. "Add line" keeps its place at 1280 px at every width (under the list, on the right).
 - In the spec of the bank import (BBB-102), "an amount per line" is replaced with the one refunded line.
 - Checks so far: `npm run check` 0/0, `cargo test` 290/290, 3 mutations caught, 52 browser tests and 288 layout measurements with a mock backend, without problems. The 52 tests ran before the last CSS-only changes.
+
+## 2026-11-30 (TST-032, round 4: fixes after the first E2E run)
+
+- The first E2E run (exe of 19:26:03, 5db7b29) found no covered footer button, but two toasts could cover Close and the error. The decisions below are the tester's, not the owner's; the owner judges them in the manual test.
+- **Cause 1:** the refund dialogs are empty for 1-2 frames while they load. If the toasts would cover their footer in that layout, the stack moved up and did not come back down. The edit form of Quick add also has another height for 1-2 frames; a new transaction was not sampled. Now Quick add and the refund dialogs get `data-dialog-footer` only when the first load has succeeded or failed, and keep it. While they load, a toast may cover their footer. `Toasts.svelte` does not change.
+- **Cause 2:** at 960x640 a backup toast with its full path and an Undo toast were 295.9 px high. The refund form of a split with one account has room for 276.6 px, and the dashboard filters for 283.0 px. The backup and CSV export toasts now show only the file name; "Open folder" is next to both in Settings. Their only place is Settings.
+- **Accepted limits:** rare long messages, three or more toasts, and "Cofnij" over another control of a dialog. The cases and measurements are in features.md (Notifications). Undo must stay clickable over a dialog, because deleting inside a dialog (a category, a valuation) relies on it.
+- **Known limit, no ticket (tester):** backups in the same second get the same name. This also happens with "Back up now" in the same second as the daily backup: it shows "Coś poszło nie tak: output file already exists". The backup stops with an error; that nothing is overwritten was not tested. The same limit of migration backups is in an earlier entry.
+- The refund button in the edit form is 62 px high in the app (WebView2), not 63 px (the earlier value came from Edge). It is as tall as the first row on the right, and the rows still line up (0 px).
+- Process: every temporary spec has an action timeout, and only processes started by the own run are stopped, by PID, never by name.

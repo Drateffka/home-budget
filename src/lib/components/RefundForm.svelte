@@ -234,7 +234,7 @@
   }
 </script>
 
-<RefundFrame title={t('refund.title')} {error} onclose={cancel} onenter={save} bind:dialog>
+<RefundFrame title={t('refund.title')} {error} loaded={!!purchase || loadFailed} onclose={cancel} onenter={save} bind:dialog>
   {#snippet left()}
     {#if purchase}
       <RefundPurchase {purchase} left={leftToRefund} {total} />

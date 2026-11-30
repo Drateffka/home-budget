@@ -73,9 +73,13 @@
     api.backupFolder().then((f) => (backupFolder = f));
   });
 
+  function fileName(path: string) {
+    return path.split(/[\\/]/).pop() ?? path;
+  }
+
   async function backupNow() {
     try {
-      toast.success(t('settings.backup_done', { path: await api.backupNow() }));
+      toast.success(t('settings.backup_done', { name: fileName(await api.backupNow()) }));
       refresh();
     } catch (e) {
       toast.error(errorText(e));
@@ -99,7 +103,7 @@
 
   async function exportCsv() {
     try {
-      toast.success(t('settings.export_done', { path: await api.exportCsv(exportYear || null) }));
+      toast.success(t('settings.export_done', { name: fileName(await api.exportCsv(exportYear || null)) }));
     } catch (e) {
       toast.error(errorText(e));
     }

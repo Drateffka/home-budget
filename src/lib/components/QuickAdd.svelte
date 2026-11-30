@@ -36,6 +36,7 @@
   let error = $state('');
   let saving = $state(false);
   let loaded = $state(false);
+  let loadFinished = $state(false);
   let amountField: HTMLInputElement | undefined = $state();
   let descriptionField: HTMLInputElement | undefined = $state();
   let dialog: HTMLDivElement | undefined = $state();
@@ -212,7 +213,7 @@
         const fallback = a.find((x) => !x.archived && x.type !== 'loan') ?? a.find((x) => !x.archived);
         accountId = a.some((x) => x.id === remembered && !x.archived) ? remembered : (fallback?.id ?? null);
       }
-    });
+    }).finally(() => (loadFinished = true));
     descriptionField?.focus();
   });
 
@@ -634,7 +635,7 @@
       </div>
     </div>
 
-    <div class="foot" data-dialog-footer>
+    <div class="foot" data-dialog-footer={loadFinished ? '' : undefined}>
       <div class="actions">
         {#if rule}
           <button class="btn danger" type="button" onclick={removeRule}><Icon name="trash" size={16} />{t('common.delete')}</button>

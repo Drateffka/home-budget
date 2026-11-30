@@ -586,7 +586,12 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 
 - **Owner:** the toasts should be on the right, not on the left. The left side was the developer's choice in batch E, accepted by the tester; the owner did not ask for it.
 - **Expected:** toasts are in the bottom right corner. They still stay above dialogs, do not move between layers and disappear after 4 seconds.
-- **With a dialog open (tester's decision 2026-11-30, for the owner to judge):** one stack, always at the right edge. It moves only up, and only when it would otherwise cover a footer button of the top dialog. It does not come back down while any toast is visible; with no toasts left, the next one starts in the corner. With confirmations and dialogs up to 560 px wide it stays in the corner. It does not cover Close or the error either. Clicks go through a toast, except on its own buttons. This is the one exception to the rule that a toast never moves when a dialog opens or closes.
+- **With a dialog open (tester's decision 2026-11-30, for the owner to judge):** one stack, always at the right edge. It moves only up, and only when it would otherwise cover a footer button of the top dialog. It does not come back down while any toast is visible; with no toasts left, the next one starts in the corner. With confirmations and dialogs up to 560 px wide it stays in the corner. One or two ordinary toasts do not cover Close or the error either. Clicks go through a toast, except on its own buttons. This is the one exception to the rule that a toast never moves when a dialog opens or closes.
+
+- **After the first E2E run (tester's decisions 2026-11-30, for the owner to judge):**
+  - Quick add and the refund dialogs: the stack is placed against the first loaded layout. Before this, the empty dialog of the first 1-2 frames could push the stack too high, and it stayed there, over Close.
+  - After a backup and a CSV export, the toast shows only the file name. "Otwórz folder" is next to both in Settings.
+  - Accepted: rare long messages, three or more toasts, and "Cofnij" over another control. The list is in features.md (Notifications).
 
 ### BBB-101, round 4
 

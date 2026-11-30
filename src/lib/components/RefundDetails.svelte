@@ -124,7 +124,7 @@
   }
 </script>
 
-<RefundFrame title={t('refund.details_title')} {error} onclose={close} bind:dialog>
+<RefundFrame title={t('refund.details_title')} {error} loaded={!!purchase || loadFailed} onclose={close} bind:dialog>
   {#snippet tools()}
     {#if refund && refunds.length > 1}
       <div class="pager">
