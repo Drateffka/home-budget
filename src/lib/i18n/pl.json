@@ -228,6 +228,7 @@
   "accounts.custom_name": "Nazwa waluty",
   "accounts.custom_added": "Dodano walutę {code}. Wpisz jej kurs.",
   "accounts.delete_currency": "Usuń walutę {code}",
+  "accounts.hide_currency": "Usuń {code} z listy kursów",
   "accounts.currency_deleted": "Usunięto walutę {code}.",
   "confirm.delete_currency_title": "Czy na pewno chcesz usunąć walutę {code}?",
   "confirm.delete_currency_message": "Jej kursy też zostaną usunięte.",

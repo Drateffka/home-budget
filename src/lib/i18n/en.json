@@ -228,6 +228,7 @@
   "accounts.custom_name": "Currency name",
   "accounts.custom_added": "Currency {code} added. Enter its rate.",
   "accounts.delete_currency": "Delete currency {code}",
+  "accounts.hide_currency": "Remove {code} from the rates list",
   "accounts.currency_deleted": "Currency {code} deleted.",
   "confirm.delete_currency_title": "Delete the currency {code}?",
   "confirm.delete_currency_message": "Its rates will be deleted too.",

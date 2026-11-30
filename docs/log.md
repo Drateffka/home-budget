@@ -520,6 +520,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-104: Mapa wydatków na panelu zajmuje całą szerokość, a lista wydatków według kategorii jest nad nią.
   - BBB-101: Zwroty: zapisany wydatek można zwrócić w całości lub w części, na jedno lub kilka kont. Wydatek maleje w miesiącu zakupu, pieniądze wracają na konta w dniu zwrotu, a zwrot nie liczy się jako przychód. Przed aktualizacją bazy powstaje kopia zapasowa.
   - TST-048: Poprawka: opcja „Dowolna” w filtrze nieruchomości zaczyna się wielką literą.
+  - TST-047: Poprawka: walutę dodaną do listy kursów przyciskiem „+ Waluta” można od razu usunąć z listy (zapisane kursy zostają).
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -588,6 +589,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-104: The spending map on the dashboard takes the full width, with the list of expenses by category above it.
   - BBB-101: Refunds: you can refund all or part of a saved expense to one or more accounts. The expense drops in the month of the purchase, the money returns to the accounts on the refund date, and a refund never counts as income. A backup is made before the database upgrade.
   - TST-048: Fix: the "Any" option in the property filter starts with a capital letter.
+  - TST-047: Fix: a currency added to the rates list with "+ Currency" can be removed from the list right away (saved rates stay).
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 

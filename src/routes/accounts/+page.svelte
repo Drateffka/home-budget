@@ -27,7 +27,7 @@
       accounts = a;
       currencies = c;
       rateInputs = Object.fromEntries(
-        c.filter((x) => !x.is_base).map((x) => [x.code, { rate: x.rate ? String(x.rate).replace('.', ',') : '', date: today() }]),
+        c.filter((x) => !x.is_base).map((x) => [x.code, savedRate(x)]),
       );
     });
   });
@@ -44,6 +44,7 @@
   );
   const usedCurrencies = $derived(new Set(accounts.filter((a) => !a.archived).map((a) => a.currency)));
   let added = $state<string[]>([]);
+  let currencySelect = $state<HTMLSelectElement>();
   const rateCurrencies = $derived(currencies.filter((c) => !c.is_base && (usedCurrencies.has(c.code) || added.includes(c.code) || !c.nbp)));
   const otherCurrencies = $derived(currencies.filter((c) => !c.is_base && !rateCurrencies.includes(c)));
 
@@ -142,6 +143,17 @@
     } finally {
       fetching = false;
     }
+  }
+
+  function savedRate(currency: Currency) {
+    return { rate: currency.rate ? String(currency.rate).replace('.', ',') : '', date: today() };
+  }
+
+  async function hideCurrency(currency: Currency) {
+    added = added.filter((code) => code !== currency.code);
+    rateInputs[currency.code] = savedRate(currency);
+    await tick();
+    currencySelect?.focus();
   }
 
   function addCurrency(code: string) {
@@ -285,6 +297,8 @@
             <button class="btn small-btn" type="button" onclick={() => saveRate(currency.code)}>{t('common.save')}</button>
             {#if !currency.nbp && !currency.in_use}
               <button class="btn icon ghost remove-currency" type="button" aria-label={t('accounts.delete_currency', { code: currency.code })} title={t('accounts.delete_currency', { code: currency.code })} onclick={() => deleteCurrency(currency.code)}><Icon name="trash" size={16} /></button>
+            {:else if currency.nbp && !usedCurrencies.has(currency.code)}
+              <button class="btn icon ghost remove-currency" type="button" aria-label={t('accounts.hide_currency', { code: currency.code })} title={t('accounts.hide_currency', { code: currency.code })} onclick={() => hideCurrency(currency)}><Icon name="trash" size={16} /></button>
             {/if}
           </div>
           {#if !currency.nbp}<span class="custom tiny">{currency.name} · {t('accounts.custom_marker')}</span>{/if}
@@ -292,7 +306,7 @@
         {/if}
       {/each}
       {#if otherCurrencies.length > 0}
-        <select class="input" aria-label={t('accounts.currency')} onchange={(e) => addCurrency(e.currentTarget.value)}>
+        <select class="input" bind:this={currencySelect} aria-label={t('accounts.currency')} onchange={(e) => addCurrency(e.currentTarget.value)}>
           <option value="">+ {t('accounts.currency')}</option>
           {#each otherCurrencies as currency (currency.code)}<option value={currency.code}>{currency.code} · {currencyName(currency)}</option>{/each}
         </select>

@@ -246,7 +246,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-044 | "Kategorie nieruchomości" is ambiguous | 0.0.3 | 0.1.0 | Done |
 | TST-045 | Large amounts do not fit in the dashboard cards in a narrow window | 0.0.3 | 0.1.0 | Done |
 | TST-046 | The currency of an account in use can be changed | 0.0.3 | 0.1.0 | Done |
-| TST-047 | A currency added to the rates panel cannot be removed | 0.0.3 | | To do |
+| TST-047 | A currency added to the rates panel cannot be removed | 0.0.3 | | In test |
 | TST-048 | The property filter option "dowolna" starts with a small letter | 0.0.3 | | In test |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
