@@ -240,7 +240,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-040 | Value increase is not offered for own-use properties | 0.0.3 | 0.1.0 | Done |
 | TST-041 | Wide windows: pages and Help stop short of the window width | 0.0.3 | 0.1.0 | Done |
 | TST-042 | Quick add has to be scrolled on a small screen again | 0.0.3 | | To do |
-| TST-043 | Bill problems in the banner are cut off | 0.0.3 | | To do |
+| TST-043 | Bill problems in the banner are cut off | 0.0.3 | | In test |
 | TST-044 | "Kategorie nieruchomości" is ambiguous | 0.0.3 | | To do |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 

@@ -508,6 +508,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-091: Na tablicy rachunków kliknięcie nazwy rachunku pokazuje historię jego wpłat dla nieruchomości (data, kwota, okres, link do transakcji); całą komórkę stanu można kliknąć.
   - BBB-096: Zakładka „Miesiąc” nazywa się teraz „Transakcje”. Kliknięcie nazwy miesiąca otwiera wybór miesiąca i roku z opcją „Cały rok” (transakcje, sumy, budżet i salda za rok); wyszukiwanie bez wyników proponuje cały rok, a potem wszystkie lata.
   - BBB-095: W Transakcjach są filtry kategorii, kont i zakresu dat (suwak); aktywne filtry widać jako etykiety, a „Wyczyść filtry” usuwa je naraz.
+  - TST-043: Poprawka: problemy z rachunkami na stronie Rachunki są jeden pod drugim, z pełną nazwą.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -564,6 +565,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-091: On the bills board, clicking a bill's name shows its payment history for the property (date, amount, period, link to the transaction); the whole status cell is clickable.
   - BBB-096: The "Month" tab is now "Transactions". Clicking the month name opens a month and year picker with "Whole year" (the year's transactions, sums, budget and balances); a search with no results offers the whole year, then all years.
   - BBB-095: Transactions can be filtered by categories, accounts and a date range (slider); active filters show as chips and "Clear filters" removes them at once.
+  - TST-043: Fix: bill problems on the Bills page are listed one under another with their full text.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 

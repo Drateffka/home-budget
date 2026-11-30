@@ -256,7 +256,7 @@
               {@const label = t('bills.ack_item', { bill: problem.category_name, property: problem.asset_name, month: monthLabel(problem.month) })}
               <li>
                 <BillStatus status={problem.status} />
-                <span class="problem-name" title={label}>{label}</span>
+                <span class="problem-name">{label}</span>
               </li>
             {/each}
           </ul>
@@ -521,14 +521,14 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 4px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
 
   .problems li {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     min-width: 0;
     font-size: 13px;
@@ -536,9 +536,9 @@
 
   .problem-name {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    padding-top: 3px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
   }
 
   .more {
