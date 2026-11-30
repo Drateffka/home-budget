@@ -1,0 +1,502 @@
+<script lang="ts">
+  import { tick, type Snippet } from 'svelte';
+  import { api, type Account, type Asset, type Category, type PropertyScope } from '$lib/api';
+  import { app, propertyFilter, resetSharedFilters, type DateRange } from '$lib/app.svelte';
+  import { currentMonth, dateLabel } from '$lib/format';
+  import { errorText, t } from '$lib/i18n/index.svelte';
+  import { filterProperties, propertyLabel } from '$lib/properties';
+  import { toast } from '$lib/toast.svelte';
+  import Icon from '$lib/components/Icon.svelte';
+
+  let {
+    bar,
+    period,
+    range = $bindable(),
+    allYears,
+    usedCategories,
+    usedAccounts,
+    kindFilterOn,
+    onclear,
+    note,
+  }: {
+    bar: Snippet<[Snippet]>;
+    period: string;
+    range: DateRange | null;
+    allYears: boolean;
+    usedCategories: Set<number>;
+    usedAccounts: Set<number>;
+    kindFilterOn: boolean;
+    onclear: () => void;
+    note: string;
+  } = $props();
+
+  const panelWidth = 360;
+  const minPanelHeight = 380;
+  const windowMargin = 12;
+  const buttonGap = 8;
+
+  let categories = $state<Category[]>([]);
+  let accounts = $state<Account[]>([]);
+  let properties = $state<Asset[]>([]);
+  let loaded = $state(false);
+  let loadError = $state('');
+  let open = $state(false);
+  let panelLeft = $state(0);
+  let panelTop = $state(0);
+  let button = $state<HTMLButtonElement>();
+  let panel = $state<HTMLDivElement>();
+  let chipList = $state<HTMLDivElement>();
+
+  const propertiesOn = $derived(app.settings.module_properties === '1');
+  const scope = $derived(propertyFilter());
+
+  $effect(() => {
+    void app.version;
+    const withProperties = propertiesOn;
+    let current = true;
+    Promise.all([api.listCategories(), api.listAccounts(currentMonth()), withProperties ? api.listAssets(true) : []]).then(
+      ([c, a, assets]) => {
+        if (!current) return;
+        categories = c;
+        accounts = a;
+        properties = filterProperties(assets);
+        loaded = true;
+        loadError = '';
+        dropMissing(withProperties);
+      },
+      (e) => {
+        if (!current) return;
+        loadError = errorText(e);
+        toast.error(loadError);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  });
+
+  function existing(ids: number[], items: { id: number }[]): number[] {
+    const kept = ids.filter((id) => items.some((item) => item.id === id));
+    return kept.length === ids.length ? ids : kept;
+  }
+
+  function dropMissing(withProperties: boolean) {
+    app.categoryFilter = existing(app.categoryFilter, categories);
+    app.accountFilter = existing(app.accountFilter, accounts);
+    if (!withProperties) return;
+    const known = app.assetFilter === 'any' ? properties.length > 0 : properties.some((p) => p.id === app.assetFilter);
+    if (!known) app.assetFilter = null;
+  }
+
+  const periodYear = $derived(Number(period.slice(0, 4)));
+  const firstMonth = $derived(period.length === 4 ? 0 : Number(period.slice(5, 7)) - 1);
+  const nextMonth = $derived(period.length === 4 ? 12 : firstMonth + 1);
+  const lastDay = $derived(daysBetween(new Date(periodYear, firstMonth, 1), new Date(periodYear, nextMonth, 0)));
+
+  function daysBetween(from: Date, to: Date): number {
+    return Math.round((to.getTime() - from.getTime()) / 86400000);
+  }
+
+  function dayDate(index: number): string {
+    const date = new Date(periodYear, firstMonth, 1 + index);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  }
+
+  function dayIndex(date: string): number {
+    const [y, m, d] = date.split('-').map(Number);
+    return daysBetween(new Date(periodYear, firstMonth, 1), new Date(y, m - 1, d));
+  }
+
+  const rangeFrom = $derived(range ? dayIndex(range.from) : 0);
+  const rangeTo = $derived(range ? dayIndex(range.to) : lastDay);
+
+  function setRange(from: number, to: number) {
+    range = from === 0 && to === lastDay ? null : { from: dayDate(from), to: dayDate(to) };
+  }
+
+  const groups = $derived(
+    [
+      { key: 'month.filter_expense_categories', items: categories.filter((c) => c.kind === 'expense' && !(propertiesOn && c.scope !== 'general')) },
+      { key: 'month.filter_property_categories', items: categories.filter((c) => c.kind === 'expense' && propertiesOn && c.scope !== 'general') },
+      { key: 'month.filter_income_categories', items: categories.filter((c) => c.kind === 'income') },
+    ]
+      .map((group) => ({ key: group.key, items: offered(group.items, usedCategories, app.categoryFilter) }))
+      .filter((group) => group.items.length > 0),
+  );
+  const accountChoices = $derived(offered(accounts, usedAccounts, app.accountFilter));
+
+  function offered<T extends { id: number; name: string }>(items: T[], used: Set<number>, chosen: number[]): T[] {
+    return items.filter((item) => used.has(item.id) || chosen.includes(item.id)).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  function toggled(ids: number[], id: number, on: boolean): number[] {
+    const others = ids.filter((other) => other !== id);
+    return on ? [...others, id] : others;
+  }
+
+  type Chip = { key: string; name: string; remove: () => void };
+
+  function nameOf(items: { id: number; name: string }[], id: number): string {
+    return items.find((item) => item.id === id)?.name ?? '…';
+  }
+
+  function propertyName(chosen: PropertyScope): string {
+    if (chosen === 'any') return t('filter.only_properties');
+    const property = properties.find((p) => p.id === chosen);
+    return property ? propertyLabel(property) : '…';
+  }
+
+  const chips = $derived.by(() => {
+    const list: Chip[] = [];
+    if (scope !== null) list.push({ key: 'property', name: propertyName(scope), remove: () => (app.assetFilter = null) });
+    if (range && !allYears) list.push({ key: 'dates', name: `${dateLabel(range.from)} – ${dateLabel(range.to)}`, remove: () => (range = null) });
+    for (const id of app.categoryFilter) {
+      list.push({ key: `c${id}`, name: nameOf(categories, id), remove: () => (app.categoryFilter = toggled(app.categoryFilter, id, false)) });
+    }
+    for (const id of app.accountFilter) {
+      list.push({ key: `a${id}`, name: nameOf(accounts, id), remove: () => (app.accountFilter = toggled(app.accountFilter, id, false)) });
+    }
+    return list;
+  });
+  const anyFilterOn = $derived(chips.length > 0 || kindFilterOn);
+
+  async function removeChip(index: number) {
+    chips[index].remove();
+    await tick();
+    const buttons = chipList?.querySelectorAll<HTMLButtonElement>('button.chip-remove') ?? [];
+    (buttons[Math.min(index, buttons.length - 1)] ?? button)?.focus();
+  }
+
+  export async function clear() {
+    resetSharedFilters();
+    range = null;
+    onclear();
+    if (open) return;
+    await tick();
+    button?.focus();
+  }
+
+  function place() {
+    if (!button) return;
+    const anchor = button.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
+    const below = anchor.bottom + buttonGap;
+    const lowestTop = clientHeight - windowMargin - minPanelHeight;
+    const left = below <= lowestTop ? anchor.left : anchor.left - buttonGap - panelWidth;
+    panelLeft = Math.max(windowMargin, Math.min(left, clientWidth - windowMargin - panelWidth));
+    panelTop = Math.max(windowMargin, Math.min(below, lowestTop));
+  }
+
+  $effect(() => {
+    if (!open) return;
+    let frame = requestAnimationFrame(function follow() {
+      place();
+      frame = requestAnimationFrame(follow);
+    });
+    return () => cancelAnimationFrame(frame);
+  });
+
+  async function openPanel() {
+    place();
+    open = true;
+    await tick();
+    panel?.querySelector<HTMLElement>('input[type="radio"]:checked, input[type="range"], input[type="checkbox"]')?.focus();
+  }
+
+  function closePanel() {
+    open = false;
+    button?.focus();
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return;
+    event.stopPropagation();
+    closePanel();
+  }
+
+  function onWindowPointerdown(event: PointerEvent) {
+    if (!open || !(event.target instanceof Node)) return;
+    if (!panel?.contains(event.target) && !button?.contains(event.target)) open = false;
+  }
+</script>
+
+<svelte:window onpointerdown={onWindowPointerdown} />
+
+{#snippet propertyChoice(value: PropertyScope, label: string)}
+  <label class="check"><input type="radio" name="filter-property" checked={scope === value} onchange={() => (app.assetFilter = value)} /><span>{label}</span></label>
+{/snippet}
+
+{#snippet filtersButton()}
+  <button class="chip filters-button" class:active={chips.length > 0} type="button" bind:this={button} aria-haspopup="dialog" aria-expanded={open} aria-controls="filters-panel" onclick={() => (open ? closePanel() : openPanel())}>
+    {chips.length > 0 ? `${t('month.filters')} · ${chips.length}` : t('month.filters')}
+    <Icon name="chevron-down" size={16} stroke={2} />
+  </button>
+  {#if open}
+    <div
+      class="filters-panel card"
+      id="filters-panel"
+      role="dialog"
+      tabindex="-1"
+      aria-label={t('month.filters_dialog')}
+      bind:this={panel}
+      onkeydown={onKeydown}
+      style:width="{panelWidth}px"
+      style:left="{panelLeft}px"
+      style:top="{panelTop}px"
+      style:max-height="calc(100vh - {panelTop + windowMargin}px)"
+    >
+      <div class="panel-head">
+        <h2>{t('month.filters_dialog')}</h2>
+        <button class="btn icon ghost" type="button" aria-label={t('month.filters_close')} title={t('month.filters_close')} onclick={closePanel}><Icon name="close" size={18} stroke={2} /></button>
+      </div>
+      <div class="panel-body">
+        {#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
+        {#if propertiesOn && properties.length > 0}
+          <fieldset>
+            <legend>{t('filter.property')}</legend>
+            {@render propertyChoice(null, t('filter.any'))}
+            {@render propertyChoice('any', t('filter.only_properties'))}
+            {#each properties as property (property.id)}
+              {@render propertyChoice(property.id, propertyLabel(property))}
+            {/each}
+          </fieldset>
+        {/if}
+        {#if allYears}
+          <p class="muted small">{t('month.filter_dates_all_years')}</p>
+        {:else}
+          <fieldset>
+            <legend>{t('month.filter_dates')}</legend>
+            <label class="range">
+              <span>{t('month.filter_from')}: <strong class="num">{dateLabel(dayDate(rangeFrom))}</strong></span>
+              <input type="range" min="0" max={lastDay} step="1" value={rangeFrom} aria-label={t('month.filter_from')} aria-valuetext={dateLabel(dayDate(rangeFrom))} oninput={(e) => {
+                  setRange(Math.min(Number(e.currentTarget.value), rangeTo), rangeTo);
+                  e.currentTarget.value = String(rangeFrom);
+                }} />
+            </label>
+            <label class="range">
+              <span>{t('month.filter_to')}: <strong class="num">{dateLabel(dayDate(rangeTo))}</strong></span>
+              <input type="range" min="0" max={lastDay} step="1" value={rangeTo} aria-label={t('month.filter_to')} aria-valuetext={dateLabel(dayDate(rangeTo))} oninput={(e) => {
+                  setRange(rangeFrom, Math.max(Number(e.currentTarget.value), rangeFrom));
+                  e.currentTarget.value = String(rangeTo);
+                }} />
+            </label>
+          </fieldset>
+        {/if}
+        {#each groups as group (group.key)}
+          <fieldset>
+            <legend>{t(group.key)}</legend>
+            {#each group.items as item (item.id)}
+              <label class="check"><input type="checkbox" checked={app.categoryFilter.includes(item.id)} onchange={(e) => (app.categoryFilter = toggled(app.categoryFilter, item.id, e.currentTarget.checked))} /><span>{item.name}</span></label>
+            {/each}
+          </fieldset>
+        {/each}
+        {#if accountChoices.length > 0}
+          <fieldset>
+            <legend>{t('month.filter_accounts')}</legend>
+            {#each accountChoices as item (item.id)}
+              <label class="check"><input type="checkbox" checked={app.accountFilter.includes(item.id)} onchange={(e) => (app.accountFilter = toggled(app.accountFilter, item.id, e.currentTarget.checked))} /><span>{item.name}</span></label>
+            {/each}
+          </fieldset>
+        {/if}
+        {#if loaded && groups.length === 0 && accountChoices.length === 0}
+          <p class="muted small">{t('month.filter_nothing')}</p>
+        {/if}
+      </div>
+      <div class="panel-foot">
+        <button class="btn" type="button" onclick={clear}>{t('month.filters_clear')}</button>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
+<div>
+  {@render bar(filtersButton)}
+  {#if anyFilterOn}
+    <div class="active-filters" role="group" aria-label={t('month.active_filters')} bind:this={chipList}>
+      {#each chips as chip, i (chip.key)}
+        <span class="filter-chip">
+          <span>{chip.name}</span>
+          <button class="chip-remove" type="button" aria-label={t('month.filter_remove', { name: chip.name })} title={t('month.filter_remove', { name: chip.name })} onclick={() => removeChip(i)}><Icon name="close" size={14} stroke={2} /></button>
+        </span>
+      {/each}
+      <button class="link" type="button" onclick={clear}>{t('month.filters_clear')}</button>
+    </div>
+  {/if}
+  <p class="note muted" aria-live="polite">{anyFilterOn ? t(note) : ''}</p>
+</div>
+
+<style>
+  .filters-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .filters-button.active {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    font-weight: 600;
+  }
+
+  .filters-panel {
+    position: fixed;
+    z-index: 10;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+  }
+
+  .panel-head,
+  .panel-foot {
+    flex: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+  }
+
+  .panel-head {
+    border-bottom: 1px solid var(--line);
+  }
+
+  .panel-head h2 {
+    font-size: 15px;
+  }
+
+  .panel-foot {
+    border-top: 1px solid var(--line);
+    justify-content: flex-end;
+  }
+
+  .panel-body {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .panel-body p {
+    margin: 0;
+  }
+
+  .small {
+    font-size: 12px;
+  }
+
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  legend {
+    padding: 0;
+    margin-bottom: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .range {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 13px;
+  }
+
+  .range input {
+    width: 100%;
+  }
+
+  .check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  .check input {
+    flex: none;
+  }
+
+  .check span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .active-filters {
+    margin-top: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+
+  .filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    min-height: 28px;
+    padding: 3px 4px 3px 12px;
+    border-radius: 14px;
+    background: var(--accent-soft);
+    font-size: 12px;
+  }
+
+  .filter-chip > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .chip-remove {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--ink);
+    cursor: pointer;
+  }
+
+  .chip-remove:hover {
+    background: var(--surface);
+  }
+
+  .chip-remove:focus-visible {
+    outline: 2px solid var(--accent);
+  }
+
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent-ink);
+    font: inherit;
+    font-size: 13px;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .note {
+    margin: 0;
+    font-size: 12px;
+  }
+
+  .note:not(:empty) {
+    margin-top: 8px;
+  }
+</style>

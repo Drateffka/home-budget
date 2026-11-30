@@ -500,7 +500,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-092: Przy wyborze kategorii w szybkim dodawaniu, regule cyklicznej i oknie rachunku jest link „Edytuj kategorie”; gdy coś już wpisano, aplikacja najpierw pyta.
   - TST-033: Poprawka: nakład zwiększający wartość z tą samą datą co wycena (albo zakup) dolicza się do wartości tego dnia.
   - TST-040: Poprawka: „Zwiększa wartość nieruchomości” można zaznaczyć także przy nieruchomości do własnego użytku.
-  - BBB-094: Filtr nieruchomości jest domyślnie pusty i pokazuje wszystko; „Wszystkie nieruchomości” pokazuje tylko koszty i przychody przypisane do nieruchomości, także na panelu.
+  - BBB-094: Filtr nieruchomości jest domyślnie pusty i pokazuje wszystko; „Tylko nieruchomości” pokazuje tylko koszty i przychody przypisane do nieruchomości, także na panelu.
   - TST-034: Poprawka: trend rachunków liczy wpłatę w okresie, który opłaca (jak na tablicy rachunków), a nie w miesiącu daty transakcji.
   - TST-036: Poprawka: średnia z 12 miesięcy dla nowego rachunku dzieli przez okresy, które już minęły lub są zapłacone, a nie przez 12.
   - TST-035: Poprawka: w trendzie rachunków nieruchomość ma ten sam kolor, styl linii i znacznik przy każdym rachunku.
@@ -512,6 +512,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-097: Przyciski usuwania w oknach są pomarańczowe z białym napisem, w jasnym i ciemnym motywie.
   - TST-044: Poprawka: lista kategorii dla nieruchomości nazywa się wszędzie „Kategorie wydatków dla nieruchomości”.
   - TST-042: Poprawka: okno dodawania i edycji transakcji mieści się bez przewijania także na małym ekranie; przewija się tylko długa lista pozycji podziału, a błędy widać u góry okna.
+  - BBB-098: W Transakcjach nieruchomość wybiera się w panelu „Filtry”; „Wyczyść filtry” usuwa też ten wybór.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -560,7 +561,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-092: Quick add, the recurring rule and the bill dialog have an "Edit categories" link next to the category; if something was already entered, the app asks first.
   - TST-033: Fix: a value-increasing outlay dated on the day of a valuation (or the purchase) is added to that day's value.
   - TST-040: Fix: "Increases property value" can be ticked for own-use properties too.
-  - BBB-094: The property filter is empty by default and shows everything; "All properties" shows only costs and income assigned to properties, on the dashboard too.
+  - BBB-094: The property filter is empty by default and shows everything; "Properties only" shows only costs and income assigned to properties, on the dashboard too.
   - TST-034: Fix: bill trends count a payment in the period it pays (as on the bills board), not in the month of the transaction date.
   - TST-036: Fix: the 12-month average of a new bill divides by the periods already due or paid, not by 12.
   - TST-035: Fix: in bill trends a property has the same colour, line style and marker in every bill.
@@ -572,6 +573,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-097: Delete buttons in dialogs are solid orange with white text in the light and dark themes.
   - TST-044: Fix: the category list for properties is called "Expense categories for properties" everywhere.
   - TST-042: Fix: the dialog for adding and editing a transaction fits a small screen without scrolling; only a long list of split lines scrolls, and errors show at the top of the dialog.
+  - BBB-098: In Transactions you choose a property in the "Filters" panel; "Clear filters" clears this choice too.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 
@@ -1120,3 +1122,9 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 ## 2026-11-30 (developer: BBB-097 after the retest)
 
 - The solid orange style is for dialogs only. Delete on the account cards is again the plain button it was before BBB-097 (it never had orange text), and "Delete profile" in Settings again has orange text without a fill. This replaces the BBB-097 line of the batch E decisions.
+
+## 2026-11-30 (developer: batch F decisions, BBB-098)
+
+- On Transactions the property is a single choice (radio buttons) at the top of the Filters panel. The panel is one component, reused by the dashboard (BBB-099).
+- Property, categories and accounts are shared state and kept as ids only, so a rename shows up at once. Ids that no longer exist are dropped only after all lists have loaded. Opening or switching a profile clears them. "Show transactions" on a property also clears the category and account filters, so they cannot hide what the link promises.
+- The panel always stays inside the window: it opens below its button, or to its left when there is less than 380 px below. This replaces the matching rules of ADR-0023, section 4 (the property filter's own clear button, page-local categories and accounts, the panel's height). Bills keeps its own select with "Wszystkie nieruchomości" / "All properties".

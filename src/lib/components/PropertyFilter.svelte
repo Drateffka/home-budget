@@ -2,9 +2,10 @@
   import { api, type Asset } from '$lib/api';
   import { app } from '$lib/app.svelte';
   import { t } from '$lib/i18n/index.svelte';
+  import { filterProperties, propertyLabel } from '$lib/properties';
   import Icon from '$lib/components/Icon.svelte';
 
-  let { note }: { note: string } = $props();
+  let { note, anyPropertyLabel = 'filter.all_properties' }: { note: string; anyPropertyLabel?: string } = $props();
 
   let properties = $state<Asset[]>([]);
 
@@ -17,9 +18,7 @@
     api.listAssets(true).then(
       (assets) => {
         if (!current) return;
-        properties = assets
-          .filter((a) => ['real_estate', 'other'].includes(a.kind) && a.role !== 'vehicle')
-          .sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name));
+        properties = filterProperties(assets);
       },
       () => {
         if (current) properties = [];
@@ -34,10 +33,6 @@
   const selected = $derived(enabled ? (properties.find((p) => p.id === app.assetFilter) ?? null) : null);
   const active = $derived(anyProperty || !!selected);
   const noteName = $derived(anyProperty ? t('filter.all_properties_name') : (selected?.name ?? ''));
-
-  function label(property: Asset) {
-    return property.archived ? t(property.disposal === 'sold' ? 'tx.asset_sold' : 'tx.asset_handed_over', { name: property.name }) : property.name;
-  }
 
   let select = $state<HTMLSelectElement>();
 
@@ -54,9 +49,9 @@
         <span>{t('filter.property')}</span>
         <select bind:this={select} bind:value={() => app.assetFilter, (value) => (app.assetFilter = value)}>
           <option value={null}>{t('filter.any')}</option>
-          <option value="any">{t('filter.all_properties')}</option>
+          <option value="any">{t(anyPropertyLabel)}</option>
           {#each properties as property (property.id)}
-            <option value={property.id}>{label(property)}</option>
+            <option value={property.id}>{propertyLabel(property)}</option>
           {/each}
         </select>
       </label>

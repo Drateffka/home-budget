@@ -113,7 +113,7 @@
   <div class="page-head">
     <h1>{t('dashboard.title')}</h1>
     <div class="head-tools">
-      <PropertyFilter note="filter.dashboard_note" />
+      <PropertyFilter note="filter.dashboard_note" anyPropertyLabel="filter.only_properties" />
       <span class="muted">{t('dashboard.year', { year })}</span>
     </div>
   </div>

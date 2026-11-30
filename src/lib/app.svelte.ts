@@ -8,6 +8,8 @@ import { version as appVersion } from '../../package.json';
 
 export type Phase = 'loading' | 'welcome' | 'picker' | 'onboarding' | 'main';
 
+export type DateRange = { from: string; to: string };
+
 export const app = $state({
   phase: 'loading' as Phase,
   profiles: [] as Profile[],
@@ -21,6 +23,8 @@ export const app = $state({
   month: currentMonth(),
   wholeYear: false,
   assetFilter: null as PropertyScope,
+  categoryFilter: [] as number[],
+  accountFilter: [] as number[],
   version: 0,
   quickAdd: { open: false, editing: null as Transaction | null, rule: null as RecurringRule | null },
   helpOpen: false,
@@ -38,7 +42,14 @@ export function matchesProperty(scope: PropertyScope, assetId: number | null): b
   return assetId === scope;
 }
 
+export function resetSharedFilters() {
+  app.assetFilter = null;
+  app.categoryFilter = [];
+  app.accountFilter = [];
+}
+
 export function showPropertyTransactions(assetId: number, month: string) {
+  resetSharedFilters();
   app.assetFilter = assetId;
   app.month = month;
   app.wholeYear = false;
@@ -109,7 +120,7 @@ export async function openProfile(id: string) {
   app.startupError = '';
   app.month = currentMonth();
   app.wholeYear = false;
-  app.assetFilter = null;
+  resetSharedFilters();
   app.profile = app.profiles.find((p) => p.id === id) ?? null;
   await loadAppState();
   app.phase = app.onboarding ? 'onboarding' : 'main';
@@ -161,7 +172,7 @@ export async function switchProfile() {
   closeHelp();
   clearToasts();
   await api.closeProfile();
-  app.assetFilter = null;
+  resetSharedFilters();
   await loadProfiles();
   app.phase = 'picker';
 }
