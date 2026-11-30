@@ -450,6 +450,8 @@ BBB-037 (capital outlays that increase a property's value, 46ff9b4) retested: `n
 
 ## Unreleased - draft version-history entry (next release)
 
+**Used in 0.1.0 (2026-11-30).** Kept as a record; the final text is in `docs/version-history.txt` and `docs/version-history-en.txt`. Start a new draft section for the next release.
+
 Draft lines collected per ticket while there is no version bump (owner's rule, 2026-11-28). At release they go into `docs/version-history.txt` (PL) and `docs/version-history-en.txt` (EN); not added there yet.
 
 - PL:
@@ -1280,3 +1282,11 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Accepted as is: at 960x640 the closed "Kategoria do zwrotu" list can cut off a very long choice, including its line number. The full text is in the tooltip.
 - For the owner to judge: toasts move up when they would cover the footer buttons of a dialog, and backup and CSV export toasts show only the file name.
 - The owner confirmed that the five items left without a tick in round 4 work: the new CSV columns, the new name of the property expense categories, "Pokaż transakcje", the property in Filters, and its chip and note.
+
+## 2026-11-30 (release 0.1.0)
+
+- The owner approved the current version for release. 0.1.0 covers phases 4 and 5, which are now Done. Pushing and tagging need a separate approval.
+- Version numbers (tester's decision, not the owner's): phases 4 and 5 are both in 0.1.0, and the planned versions move down: phase 9 is 0.2.0, phase 6 is 0.3.0, phase 7 is 0.4.0, phase 8 is 0.5.0. Phase 10 stays 1.0.0. The order of the phases does not change.
+- The release notes describe how things work now, for a user of 0.0.3. Changes that were replaced later, and bugs that only existed between releases, are merged or left out. 0.0.3 had no properties, so the notes do not mention that archived properties become handed over.
+- The GitHub release notes and the owner's steps are in `docs/release/v0.1.0.md`. The update from 0.0.3 is tested with the installer from the draft release, before it is published.
+- Local history cleaned before the release.

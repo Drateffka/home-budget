@@ -27,12 +27,12 @@
 | 1 | 0.0.1 | Foundation | Done |
 | 2 | 0.0.2 | Everyday use | Done |
 | 3 | 0.0.3 | Stabilisation and distribution | Done |
-| 4 | 0.1.0 | Assets and properties | In test |
-| 5 | 0.2.0 | Bills control | In test |
-| 9 | 0.3.0 | Imports (bank CSV, old Excel) | To do |
-| 6 | 0.4.0 | Vehicles | To do |
-| 7 | 0.5.0 | Loans, leasing and net worth | To do |
-| 8 | 0.6.0 | Goals and reporting | To do |
+| 4 | 0.1.0 | Assets and properties | Done |
+| 5 | 0.1.0 | Bills control | Done |
+| 9 | 0.2.0 | Imports (bank CSV, old Excel) | To do |
+| 6 | 0.3.0 | Vehicles | To do |
+| 7 | 0.4.0 | Loans, leasing and net worth | To do |
+| 8 | 0.5.0 | Goals and reporting | To do |
 | 10 | 1.0.0 | Release | To do |
 
 The rows are in the order of work. Owner decision 2026-11-30: imports (phase 9) come right after the current round (phases 4 and 5), because the bank import analysis is ready. The phases keep their numbers, because older documents refer to them; only the order and the planned versions changed. After that, vehicles come before the nice-to-haves.
@@ -92,7 +92,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-069 | Profile export, import and delete | M | Export a profile to a single file (`.bbb`, a SQLite copy); import such a file as a new profile (name editable); delete a profile only after a confirmation dialog in which the user types the profile name; deletion removes the profile file (a last backup is kept in the backups folder) | Done |
 | BBB-072 | README split: installation and project | S | `README.md` starts with installation instructions in Polish and English, separate for Windows (download the setup from GitHub Releases, SmartScreen "More info > Run anyway" for the unsigned app, upgrade keeps the data) and macOS (`.dmg`, Gatekeeper "Open anyway"), plus where the data and backups live and how to uninstall; the technical part (stack, development commands, releases, project layout) moves to `docs/development.md`, linked from the README | Done |
 
-## Phase 4: Assets and properties, v0.1.0
+## Phase 4: Assets and properties, v0.1.0 (Done)
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
@@ -129,7 +129,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-100 | Income heat map on the dashboard | S | Owner manual test 2026-11-30 (round 3). A category x month heat map of income for all income categories, like the one for expenses; it follows the dashboard filters | Done |
 | BBB-101 | Refunds | L | Owner manual test 2026-11-30 (round 3). A saved expense opened for editing (never the form for a new one) has a large green "Zwrot" / "Refund" banner button above the description. It opens a separate dialog: refund all or part, to the same account or other accounts (one or more). The refunded part is a cancellation: it is not counted as an expense, and the refund is never income. Design note (ADR-0024) reviewed by the tester before coding; migration with a backup before it and an upgrade test; Rust tests for every place that sums expenses. **Reopened 2026-11-30 (owner, round 4):** one line per refund, and a new layout; see "BBB-101, round 4" below. Where the two differ, the round 4 text wins | Done |
 | BBB-104 | Spending map at full width | S | Owner decision 2026-11-30. On the dashboard the spending map takes the full width, like the income map, and the list of expenses by category is a separate full-width card above it. At 1280x650 all 12 months are visible without sideways scrolling. In narrower windows the map can still scroll inside its card, with the name column in view | Done |
-## Phase 5: Bills control, v0.2.0
+## Phase 5: Bills control, v0.1.0 (Done)
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
@@ -142,7 +142,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-091 | Bills board: payment history per bill and property | M | Reopened 2026-11-30 (owner): the whole row must be clickable. A click anywhere outside a status cell or a link (first column, expected amount, months without a due date) opens the payment history; a status cell opens its period. Keyboard access stays on the existing buttons. Owner manual test 2026-11-29 (round 2). Clicking a bill row (bill x property) opens the list of all past payments of that bill (date, amount, assigned period, link to the transaction). Clicking a status cell opens the details of that one period as now; the whole cell is clickable, not only the icon | Done |
 | BBB-095 | Month view: filter by category, account and dates | M | Owner manual test 2026-11-29 (round 2). Besides the kind filter, the month view (later Transactions) can be filtered by expense categories, income categories, accounts and a date range chosen with a slider within the shown period; filters combine, show what is active and can be cleared at once | Done |
 | BBB-096 | Transactions view: month picker, whole year and search fallback | L | Owner manual test 2026-11-29 (round 2). and decision of the same day. (a) Clicking the month name opens a month picker: a 4x3 grid of months with a year switch at the top, months only. (b) Under the grid a "Cały rok" / "Whole year" button. (c) The whole-year view lists the year's transactions, the KPI bar shows the year (sums), the side panel shows summed budgets (hidden when the year has no budget) and account balances for the year; transactions can be added as usual. (d) The "This month / All months" switch is removed; when a search finds nothing in the shown month the view says so ("Brak takich transakcji w okresie ...") with a link that searches the whole year; when the year finds nothing too, a link searches all years (results list without KPI and budget, like today's All months). (e) The tab is renamed "Transakcje" / "Transactions". Other pages keep using a single month | Done |
-## Phase 9: Imports, v0.3.0
+## Phase 9: Imports, v0.2.0
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
@@ -154,7 +154,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-061 | Import rules | M | "Description contains X" (optional account) -> category, asset, tags; case- and diacritic-insensitive; checks counterparty and title; applied in the bank import review (after BBB-102), offered after a manual choice there with a suggested fragment without changing numbers; managed in Settings (finance part); "Suggest rules from history" proposes rules from the profile's transactions (spec: Import rules (BBB-061)) | To do |
 | BBB-062 | Import of the old Excel file (temporary) | L | Template-layout `.xlsx` imports into a new profile: all accounts (incl. BO), categories, transactions, transfers, plans; NBP rates by date; nothing converted or archived; plain-text report of skipped rows, warnings and a balance check; isolated code, retired after the owner's and the client's migration (ADR-0021, spec: Excel import (BBB-062, temporary)) | To do |
 
-## Phase 6: Vehicles, v0.4.0
+## Phase 6: Vehicles, v0.3.0
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
@@ -164,7 +164,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-046 | Vehicle reminders | M | Insurance, inspection, oil service, tyres by date and/or mileage; overdue and upcoming shown on the dashboard | To do |
 | BBB-047 | Vehicle comparison | S | Two or more vehicles side by side: monthly cost, cost per km, consumption | To do |
 
-## Phase 7: Loans, leasing and net worth, v0.5.0
+## Phase 7: Loans, leasing and net worth, v0.4.0
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
@@ -176,7 +176,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-053 | Investment account valuations | S | Market value updates for brokerage/IKE accounts; contributions vs unrealised gain | To do |
 | BBB-070 | Valuation history and capital gains/losses | M | Extends BBB-033 and BBB-053. Any asset (property, vehicle, gold, other) and any investment account (e.g. total value of shares) can get a value on a chosen date; value-over-time chart; unrealised gain/loss = latest value - cost basis (purchase price + capital outlays, or contributions for investment accounts); realised gain/loss when an asset is sold (sale price recorded); totals on the net worth panel | To do |
 
-## Phase 8: Goals and reporting, v0.6.0
+## Phase 8: Goals and reporting, v0.5.0
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|

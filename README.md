@@ -2,9 +2,9 @@
 
 <img src="assets/logo/odi-mark.svg" alt="Odi" width="96">
 
-A desktop app for a household budget: accounts in several currencies, income, expenses, transfers, budget plans, loans and leasing, properties and vehicles, and a dashboard. All data stays on your computer. There is no cloud and no user account. The app is in Polish and English. The logo is Odi, a Jack Russell terrier in sunglasses.
+A desktop app for a household budget: accounts in several currencies, income, expenses, transfers, refunds, budget plans, loan accounts, properties with bills control, and a dashboard. All data stays on your computer. There is no cloud and no user account. The app is in Polish and English. The logo is Odi, a Jack Russell terrier in sunglasses.
 
-Aplikacja do budżetu domowego: konta w wielu walutach, przychody, wydatki, przelewy, plan budżetu, kredyty i leasingi, nieruchomości i pojazdy oraz pulpit z analizami. Dane zostają na Twoim komputerze. Nie ma chmury ani konta użytkownika. Aplikacja działa po polsku i po angielsku.
+Aplikacja do budżetu domowego: konta w wielu walutach, przychody, wydatki, przelewy, zwroty, plan budżetu, konta pożyczek, nieruchomości z kontrolą rachunków oraz panel z analizami. Dane zostają na Twoim komputerze. Nie ma chmury ani konta użytkownika. Aplikacja działa po polsku i po angielsku.
 
 - [Instalacja (PL)](#instalacja-pl)
 - [Installation (EN)](#installation-en)
@@ -18,7 +18,7 @@ Pliki instalacyjne są na stronie **Releases** tego repozytorium: https://github
 
 ### Windows
 
-1. Pobierz **`Bad Boy Budget_<wersja>_x64-setup.exe`** (zalecany; np. `Bad Boy Budget_0.0.3_x64-setup.exe`).
+1. Pobierz **`Bad Boy Budget_<wersja>_x64-setup.exe`** (zalecany; np. `Bad Boy Budget_0.1.0_x64-setup.exe`).
    - Dla administratorów są też pliki MSI, po jednym na język: `Bad Boy Budget_<wersja>_x64_pl-PL.msi` i `Bad Boy Budget_<wersja>_x64_en-US.msi`.
 2. Aplikacja nie jest podpisana cyfrowo, więc przeglądarka i Windows ostrzegają przed plikiem. Na laptopie, na którym to sprawdziliśmy, zadziałało tak:
    - **Edge:** jeśli pobieranie zostało zablokowane, najedź na plik na liście pobranych, kliknij **"..."** (więcej akcji), wybierz **"Zachowaj"**, potem **"Pokaż więcej"** i **"Zachowaj mimo to"**.
@@ -45,7 +45,7 @@ Wersja na Maca jest budowana automatycznie, ale nie była jeszcze testowana na p
 2. Zainstaluj ją na starej wersji, bez odinstalowywania. Dane, profile i kopie zapasowe zostają.
 3. Na Windows użyj tego samego typu instalatora co wcześniej (`.exe` albo `.msi`), inaczej Windows pokaże dwie instalacje. Na Macu zastąp aplikację w folderze Programy nową.
 
-Przy przejściu z wersji 0.0.2 dotychczasowe dane i kopie zapasowe przenoszą się automatycznie do pierwszego profilu. Przed każdą aktualizacją warto zrobić kopię zapasową (Ustawienia > Kopie zapasowe > "Zrób kopię teraz").
+Gdy nowa wersja zmienia bazę danych (tak jest w 0.1.0), aplikacja przy pierwszym otwarciu profilu, w którym są transakcje, najpierw robi jego kopię zapasową, a potem aktualizuje dane. Przy przejściu z wersji 0.0.2 dotychczasowe dane i kopie zapasowe przenoszą się automatycznie do pierwszego profilu. Przed każdą aktualizacją warto zrobić kopię zapasową (Ustawienia > Kopie zapasowe > "Zrób kopię teraz").
 
 ### Gdzie są dane i kopie zapasowe
 
@@ -71,7 +71,7 @@ macOS:
 1. Zamknij aplikację i przeciągnij Bad Boy Budget z folderu Programy do Kosza.
 2. Jeśli chcesz usunąć także dane, usuń folder `~/Library/Application Support/com.badboybudget.app/` (w Finderze: Idź > Idź do folderu).
 
-Kopie zapasowe i eksporty w folderze `Dokumenty\Bad Boy Budget` (lub w folderze wybranym w Ustawieniach) **nie są usuwane** automatycznie. Usuń je ręcznie, jeśli nie są już potrzebne.
+Kopie zapasowe i eksporty w folderze `Dokumenty\Bad Boy Budget` (oraz starsze kopie w folderze wybranym w wersji 0.0.3) **nie są usuwane** automatycznie. Usuń je ręcznie, jeśli nie są już potrzebne.
 
 ---
 
@@ -81,7 +81,7 @@ The installers are on the **Releases** page of this repository: https://github.c
 
 ### Windows
 
-1. Download **`Bad Boy Budget_<version>_x64-setup.exe`** (recommended; for example `Bad Boy Budget_0.0.3_x64-setup.exe`).
+1. Download **`Bad Boy Budget_<version>_x64-setup.exe`** (recommended; for example `Bad Boy Budget_0.1.0_x64-setup.exe`).
    - For administrators there are also MSI files, one per language: `Bad Boy Budget_<version>_x64_pl-PL.msi` and `Bad Boy Budget_<version>_x64_en-US.msi`.
 2. The app is not code-signed, so the browser and Windows warn about the file. On the laptop where we checked it, this worked:
    - **Edge:** if the download is blocked, hover over the file in the downloads list, click **"..."** (more actions), choose **"Keep"**, then **"Show more"** and **"Keep anyway"**.
@@ -108,7 +108,7 @@ The Mac version is built automatically, but it has not been tested on a real Mac
 2. Install it over the old version, without uninstalling. Your data, profiles and backups are kept.
 3. On Windows, use the same installer type as before (`.exe` or `.msi`), otherwise Windows lists two installations. On a Mac, replace the app in Applications with the new one.
 
-When upgrading from version 0.0.2, the existing data and backups move automatically into the first profile. Making a backup before each upgrade is a good idea (Settings > Backups > "Back up now").
+When a new version changes the database (0.1.0 does), the app first backs up each profile that has transactions when you open it for the first time, and then updates its data. When upgrading from version 0.0.2, the existing data and backups move automatically into the first profile. Making a backup before each upgrade is a good idea (Settings > Backups > "Back up now").
 
 ### Where the data and backups are
 
@@ -134,7 +134,7 @@ macOS:
 1. Quit the app and drag Bad Boy Budget from Applications to the Trash.
 2. To remove the data as well, delete `~/Library/Application Support/com.badboybudget.app/` (in Finder: Go > Go to Folder).
 
-Backups and exports in `Documents\Bad Boy Budget` (or in the folder chosen in Settings) are **not removed** automatically. Delete them by hand when you no longer need them.
+Backups and exports in `Documents\Bad Boy Budget` (and older backups in a folder chosen in version 0.0.3) are **not removed** automatically. Delete them by hand when you no longer need them.
 
 ---
 

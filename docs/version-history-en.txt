@@ -1,6 +1,60 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
+Version 0.1.0 (30.11.2026)
+--------------------------
+Important when updating from version 0.0.3:
+- Backup before the update: the first time you open a profile that has transactions, the app first backs it up and then updates its data.
+- Backups are always saved in Documents\Bad Boy Budget\backups, separately for each profile. You can no longer choose another folder. If another one was chosen, the app tells you once, and the earlier backups stay in the old place.
+- The CSV export now has commas between fields and a dot in amounts in the Polish version too. In Excel with Polish settings, open the file with Data > From Text/CSV.
+  - There are two new columns at the end: "Refunded" and "Amount after refunds in base currency". Refunds paid to accounts are in separate rows.
+- Property expenses have their own list of categories (once the Properties module is on). Your existing categories and transactions do not change.
+
+Fixes and changes:
+- The "Month" tab is now called "Transactions".
+- The dialog for adding and editing a transaction has two columns and fits without scrolling, also in a small window; only a long list of split lines scrolls. The cursor starts in the description, the amount comes last, and errors show at the top.
+- Enter and Ctrl+Enter save the transaction also after you pick a category with the mouse, and Esc always closes the quick-add dialog.
+- A split transaction can be changed back to one category.
+- A recurring transaction with a date in the past adds every date up to today at once, or lists them for you to confirm.
+- A recurring transaction is edited in the same kind of dialog as a normal one. You can also set the last date for repeating.
+- Confirmations are now short questions in an app dialog instead of a system one. Delete buttons in dialogs are orange.
+- Notifications are in the bottom right corner, above open dialogs, and disappear after 4 seconds, including errors and those with an "Undo" button. When needed, they move up so they do not cover the buttons at the bottom of a dialog. After a backup or a CSV export they show the file name.
+- Settings have two parts: "App" and "Finances" (categories and recurring transactions).
+- Merging categories is behind an icon next to the category. You can go from the dialog for adding a transaction to editing categories; if you have already entered something, the app asks first.
+- The full NBP currency list is available from the start, also in the wizard for a new profile. You can also add your own currency and enter its rates by hand.
+- A currency added to the rates list with "+ Currency" can be removed from the list right away if no active account uses it.
+- The currency of an account in use (for example, one with transactions) can no longer be changed, so saved amounts keep their meaning.
+- "Skip for now" in the wizard for a new profile no longer opens the new account form.
+- If a month fails to load, the heading and the top bar stay on the month shown in the list.
+- The top bar does not wrap when there is room, and the net worth change is under its value. Large amounts on the dashboard cards also fit in a narrow window.
+- On large screens, pages use the full width of the window.
+
+New features:
+- Properties: a new module you turn on in Settings. Use it for properties you rent out and properties for your own use.
+  - The list shows the value and the figures for the chosen month: income, costs and result, or the cost of living. Capital outlays are shown separately.
+  - You can choose a property for an expense, for income and for each line of a split. A description suggestion fills it in from the last such transaction.
+  - The property page shows 12 months of income and costs by category, the result and yield or the cost of living, the outlays, and a cost comparison with other properties.
+  - Valuations count towards net worth. The purchase price with its date is the first valuation, and chosen outlays can increase the property's value.
+  - A property can be sold or handed over (for example, as a gift). Money from a sale goes to an account but is not income. From that day the property no longer counts towards net worth, and its history stays. A sale or hand-over can be undone.
+  - Property types (such as apartment, house or plot) and expense categories for properties can be edited. In the budget, all these categories are one "Properties" line, and also on the dashboard when it is not filtered by property or category.
+- Bills: once the Properties module is on, you can check the bills of each property.
+  - On the property page you set which bills to expect: the category, how often, the due day, the grace days, and a fixed amount or the 12-month average.
+  - The "Bills" screen shows 6 months: what is paid (also late), what is missing, where the amount is unusual and what is not due yet. A period can be marked as "not applicable", and a payment can be moved to another period.
+  - New problems show at the top of the Bills screen and on the badge in the menu. After you click "OK, got it", the badge comes back only for a new problem. The dashboard shows the bills to check in the chosen month.
+  - Clicking a bill's row opens its payment history, and clicking a status cell opens the details of that period.
+  - A recurring transaction with the same property and category as a bill pays it once it is confirmed or added automatically.
+  - A chart shows how the amount of a chosen bill changed over 12 or 24 months, separately for each property. The same data is available as a table.
+- Refunds: you can refund all or part of a saved expense, using the green "Refund" button in the dialog for editing the expense.
+  - One refund covers one line, and the money can go back to up to 4 accounts, also in other currencies. The app adds up the refund itself and does not let you refund more than is left.
+  - The expense goes down in the month of the purchase, the money returns to the accounts on the refund date, and a refund is not income. A refund can be deleted, and the deletion can be undone.
+- Filters in Transactions and on the dashboard: property (when the Properties module is on), categories, accounts and a date range. Active filters are shown as labels, and "Clear filters" removes them all at once.
+  - On the dashboard, the figures and charts follow the filters, and net worth is hidden then. The top bar still shows the whole budget.
+- Choose a month or the whole year by clicking the month name in Transactions. The year view shows the transactions, totals, budget and balances.
+- The search in Transactions works in the chosen month or year and also finds property names. If it finds nothing in the month, it offers the whole year, and then all years.
+- Income map on the dashboard: categories and months, like on the spending map. Both maps use the full width and are easier to read.
+- Help in the app: the "?" button next to Settings opens "What's new" and a short tour. After an update, there is a dot on the button.
+- Your own profile photo: besides the Odi avatars and initials, you can choose a photo and crop it to a circle.
+
 Version 0.0.3 (28.11.2026)
 --------------------------
 Fixes after testing version 0.0.2:
@@ -63,10 +117,8 @@ First version of the app (the foundation):
 
 Planned
 -------
-- 0.1.0: assets and properties (costs and income of each property).
-- 0.2.0: bills control (paid / missing / unusual amount for each property).
+- 0.2.0: import of files from banks and import of the old Excel file.
 - 0.3.0: vehicles (costs, fuel use, insurance and inspection reminders).
 - 0.4.0: loans, leasing and net worth.
 - 0.5.0: goals, tags, reports and a balance forecast.
-- 0.6.0: import of CSV files from banks (after receiving sample formats) and import of the old Excel file.
-- 1.0.0: macOS version checked on a MacBook, updates, in-app help.
+- 1.0.0: macOS version checked on a MacBook, and updates.

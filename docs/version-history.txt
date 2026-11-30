@@ -1,6 +1,60 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
+Wersja 0.1.0 (30.11.2026)
+-------------------------
+Ważne przy aktualizacji z wersji 0.0.3:
+- Kopia przed aktualizacją: gdy pierwszy raz otworzysz profil, w którym są transakcje, aplikacja najpierw zrobi jego kopię zapasową, a potem zaktualizuje dane.
+- Kopie zapasowe zapisują się zawsze w folderze Dokumenty\Bad Boy Budget\backups, osobno dla każdego profilu. Nie można już wybrać innego folderu. Jeśli był wybrany inny, aplikacja raz o tym powie, a wcześniejsze kopie zostaną w starym miejscu.
+- Eksport CSV ma teraz także w polskiej wersji przecinki między polami i kropkę w kwotach. W polskim Excelu otwórz plik przez Dane > Z tekstu/CSV.
+  - Na końcu są dwie nowe kolumny: "Zwrócono" i "Kwota po zwrotach w walucie głównej". Zwroty na konta są w osobnych wierszach.
+- Wydatki na nieruchomości mają własną listę kategorii (po włączeniu modułu Nieruchomości). Dotychczasowe kategorie i transakcje się nie zmieniają.
+
+Poprawki i zmiany:
+- Zakładka "Miesiąc" nazywa się teraz "Transakcje".
+- Okno dodawania i edycji transakcji ma dwie kolumny i mieści się bez przewijania także w małym oknie; przewija się tylko długa lista pozycji podziału. Kursor zaczyna w opisie, kwota jest na końcu, a błędy widać u góry.
+- Enter i Ctrl+Enter zapisują transakcję także po wybraniu kategorii myszą, a Esc zawsze zamyka okno szybkiego dodawania.
+- Podział transakcji można cofnąć i wrócić do jednej kategorii.
+- Transakcja cykliczna z datą w przeszłości od razu dodaje wszystkie terminy do dziś albo pokazuje je do potwierdzenia.
+- Transakcję cykliczną edytuje się w takim samym oknie jak zwykłą. Można też podać ostatnią datę powtarzania.
+- Potwierdzenia są teraz krótkimi pytaniami w oknie aplikacji, a nie w oknie systemowym. Przyciski usuwania w oknach są pomarańczowe.
+- Powiadomienia są w prawym dolnym rogu, nad otwartymi oknami, i znikają po 4 sekundach, także błędy i te z przyciskiem "Cofnij". Gdy trzeba, przesuwają się wyżej, żeby nie zasłaniać przycisków na dole okna. Po zrobieniu kopii i eksporcie CSV pokazują nazwę pliku.
+- Ustawienia mają dwie części: "Aplikacja" oraz "Finanse" (kategorie i transakcje cykliczne).
+- Scalanie kategorii jest pod ikoną przy kategorii. Z okna dodawania transakcji można przejść do edycji kategorii; jeśli coś już wpisano, aplikacja najpierw zapyta.
+- Pełna lista walut NBP jest dostępna od początku, także w kreatorze nowego profilu. Można też dodać własną walutę i wpisywać jej kursy ręcznie.
+- Walutę dodaną do listy kursów przyciskiem "+ Waluta" można od razu usunąć z listy, jeśli nie używa jej żadne aktywne konto.
+- Nie można już zmienić waluty konta, które jest używane (np. ma transakcje), żeby zapisane kwoty nie zmieniły znaczenia.
+- "Pomiń na razie" w kreatorze nowego profilu nie otwiera już formularza nowego konta.
+- Po nieudanym wczytaniu miesiąca nagłówek i górny pasek zostają przy miesiącu, który widać na liście.
+- Górny pasek nie zawija się bez potrzeby, a zmiana majątku netto jest pod jego wartością. Duże kwoty na kartach panelu mieszczą się też w wąskim oknie.
+- Na dużych ekranach strony zajmują całą szerokość okna.
+
+Nowe funkcje:
+- Nieruchomości: nowy moduł, który włącza się w Ustawieniach. Można w nim prowadzić nieruchomości na wynajem i do własnego użytku.
+  - Lista pokazuje wartość oraz wyniki wybranego miesiąca: przychody, koszty i wynik albo koszt utrzymania. Nakłady inwestycyjne są osobno.
+  - Przy wydatku, przychodzie i każdej pozycji podziału można wybrać nieruchomość. Podpowiedź opisu uzupełnia ją z ostatniej takiej transakcji.
+  - Strona nieruchomości pokazuje 12 miesięcy przychodów i kosztów według kategorii, wynik i rentowność albo koszt utrzymania, nakłady oraz porównanie kosztów z innymi nieruchomościami.
+  - Wyceny wliczają się do majątku netto. Cena zakupu z datą to pierwsza wycena, a wybrane nakłady mogą zwiększać wartość nieruchomości.
+  - Nieruchomość można sprzedać albo przekazać (np. jako darowiznę). Pieniądze ze sprzedaży trafiają na konto, ale nie są przychodem. Od tego dnia nieruchomość nie liczy się do majątku netto, a jej historia zostaje. Sprzedaż i przekazanie można cofnąć.
+  - Typy nieruchomości (np. mieszkanie, dom, działka) i kategorie wydatków dla nieruchomości można zmieniać. W budżecie wszystkie te kategorie to jeden wiersz "Nieruchomości", tak samo na panelu, gdy nie filtruje się tam nieruchomości ani kategorii.
+- Rachunki: po włączeniu modułu Nieruchomości można sprawdzać rachunki każdej nieruchomości.
+  - Na stronie nieruchomości ustala się, jakich rachunków oczekiwać: kategorię, jak często, termin, dni tolerancji oraz stałą kwotę albo średnią z 12 miesięcy.
+  - Ekran "Rachunki" pokazuje 6 miesięcy: co jest zapłacone (także po terminie), czego brakuje, gdzie kwota jest nietypowa i co jest jeszcze przed terminem. Okres można oznaczyć jako "nie dotyczy", a wpłatę przenieść do innego okresu.
+  - Nowe problemy widać na górze ekranu Rachunki i na plakietce w menu. Po kliknięciu "OK, widzę" plakietka wraca dopiero przy nowym problemie. Panel pokazuje rachunki do sprawdzenia w wybranym miesiącu.
+  - Kliknięcie w wiersz rachunku otwiera historię wpłat, a kliknięcie w komórkę stanu - szczegóły okresu.
+  - Transakcja cykliczna z tą samą nieruchomością i kategorią co rachunek opłaca go po potwierdzeniu albo automatycznym dodaniu.
+  - Wykres pokazuje, jak zmieniała się kwota wybranego rachunku w 12 lub 24 miesiącach, osobno dla każdej nieruchomości. Te same dane można zobaczyć w tabeli.
+- Zwroty: zapisany wydatek można zwrócić w całości lub w części. Służy do tego zielony przycisk "Zwrot" w oknie edycji wydatku.
+  - Jeden zwrot dotyczy jednej pozycji, a pieniądze mogą wrócić na maksymalnie 4 konta, także w innych walutach. Aplikacja sama liczy sumę zwrotu i nie pozwala zwrócić więcej, niż zostało.
+  - Wydatek maleje w miesiącu zakupu, pieniądze wracają na konta w dniu zwrotu, a zwrot nie jest przychodem. Zwrot można usunąć, a usunięcie cofnąć.
+- Filtry w Transakcjach i na panelu: nieruchomość (gdy moduł Nieruchomości jest włączony), kategorie, konta i zakres dat. Aktywne filtry są pokazane jako etykiety, a "Wyczyść filtry" usuwa wszystkie naraz.
+  - Na panelu liczby i wykresy zmieniają się razem z filtrami, a majątek netto jest wtedy ukryty. Górny pasek nadal pokazuje cały budżet.
+- Wybór miesiąca albo całego roku po kliknięciu nazwy miesiąca w Transakcjach. Widok roku pokazuje transakcje, sumy, budżet i salda.
+- Wyszukiwanie w Transakcjach działa w wybranym miesiącu lub roku i znajduje też nazwy nieruchomości. Gdy nic nie znajdzie w miesiącu, proponuje cały rok, a potem wszystkie lata.
+- Mapa przychodów na panelu: kategorie i miesiące, tak jak na mapie wydatków. Obie mapy zajmują całą szerokość i są czytelniejsze.
+- Pomoc w aplikacji: przycisk "?" obok Ustawień otwiera "Co nowego" i krótki przewodnik. Po aktualizacji przy przycisku jest kropka.
+- Własne zdjęcie profilu: oprócz awatarów Odiego i inicjałów można wybrać zdjęcie i przyciąć je do koła.
+
 Wersja 0.0.3 (28.11.2026)
 -------------------------
 Poprawki po testach wersji 0.0.2:
@@ -63,10 +117,8 @@ Pierwsza wersja aplikacji (fundament):
 
 W planach
 ---------
-- 0.1.0: majątek i nieruchomości (koszty i przychody każdej nieruchomości).
-- 0.2.0: kontrola rachunków (zapłacone / brakujące / nietypowa kwota dla każdej nieruchomości).
+- 0.2.0: import plików z banków i import starego pliku Excel.
 - 0.3.0: pojazdy (koszty, spalanie, przypomnienia o ubezpieczeniu i przeglądzie).
 - 0.4.0: pożyczki, leasing i majątek netto.
 - 0.5.0: cele, tagi, raporty i prognoza salda.
-- 0.6.0: import plików CSV z banków (po otrzymaniu przykładowych formatów) i import starego pliku Excel.
-- 1.0.0: wersja dla macOS sprawdzona na MacBooku, aktualizacje, pomoc w aplikacji.
+- 1.0.0: wersja dla macOS sprawdzona na MacBooku i aktualizacje.
