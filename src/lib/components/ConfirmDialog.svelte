@@ -37,7 +37,7 @@
     {#if message.length}
       <p id="confirm-message">{#each message as part, index (index)}{#if part.emphasis}<strong>{part.text}</strong>{:else}{part.text}{/if}{/each}</p>
     {/if}
-    <div class="actions">
+    <div class="actions" data-dialog-footer>
       <button class="btn" type="button" bind:this={cancelButton} onclick={() => answerConfirm(false)}>{t('common.cancel')}</button>
       <button class="btn" class:danger={request.danger} class:primary={!request.danger} type="button" bind:this={confirmButton} onclick={() => answerConfirm(true)}>{request.confirmLabel}</button>
     </div>

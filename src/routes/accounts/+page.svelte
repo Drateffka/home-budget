@@ -364,7 +364,7 @@
       </div>
       <label class="field">{t('accounts.notes')}<input class="input" bind:value={editor.form.notes} /></label>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <div class="dialog-actions">
+      <div class="dialog-actions" data-dialog-footer>
         <button class="btn" type="button" onclick={() => (editor = null)}>{t('common.cancel')}</button>
         <button class="btn primary" type="submit">{t('common.save')}</button>
       </div>

@@ -231,7 +231,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-029 | Bill paid in its month after the due date stays "missing" | 0.0.3 | 0.1.0 | Done |
 | TST-030 | Long net worth shrinks and wraps in the KPI bar although there is free space | 0.0.3 | 0.1.0 | Done |
 | TST-031 | Explanation text on the properties list is cut off on the left | 0.0.3 | 0.1.0 | Done |
-| TST-032 | A toast moves above a confirmation dialog and never disappears | 0.0.3 | | In progress |
+| TST-032 | A toast moves above a confirmation dialog and never disappears | 0.0.3 | | In test |
 | TST-033 | Capital expense on the day of a valuation does not increase the value | 0.0.3 | 0.1.0 | Done |
 | TST-034 | Bill trend sums payments by transaction date, not by assigned period | 0.0.3 | 0.1.0 | Done |
 | TST-035 | Bill trend gives one property different colours in different bills | 0.0.3 | 0.1.0 | Done |
@@ -586,7 +586,7 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 
 - **Owner:** the toasts should be on the right, not on the left. The left side was the developer's choice in batch E, accepted by the tester; the owner did not ask for it.
 - **Expected:** toasts are in the bottom right corner. They still stay above dialogs, do not move between layers and disappear after 4 seconds.
-- **With a dialog open (tester's default):** toasts stay on the right, but high enough not to cover the dialog's footer buttons, its Close button or its error. They may cover fields for up to 4 seconds, so clicks go through a toast everywhere except on its own buttons.
+- **With a dialog open (tester's decision 2026-11-30, for the owner to judge):** one stack, always at the right edge. It moves only up, and only when it would otherwise cover a footer button of the top dialog. It does not come back down while any toast is visible; with no toasts left, the next one starts in the corner. With confirmations and dialogs up to 560 px wide it stays in the corner. It does not cover Close or the error either. Clicks go through a toast, except on its own buttons. This is the one exception to the rule that a toast never moves when a dialog opens or closes.
 
 ### BBB-101, round 4
 

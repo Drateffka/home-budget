@@ -117,7 +117,7 @@
       <input type="range" min={minZoom} max={maxZoom} step={zoomStep} value={zoom} oninput={(e) => setZoom(Number(e.currentTarget.value))} />
     </label>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <div class="dialog-actions">
+    <div class="dialog-actions" data-dialog-footer>
       <button class="btn" type="button" onclick={oncancel}>{t('common.cancel')}</button>
       <button class="btn primary" type="button" onclick={save}>{t('photo.save')}</button>
     </div>

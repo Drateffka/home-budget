@@ -310,7 +310,7 @@
           <p class="muted small">{t('month.filter_nothing')}</p>
         {/if}
       </div>
-      <div class="panel-foot">
+      <div class="panel-foot" data-dialog-footer>
         <button class="btn" type="button" onclick={clear}>{t('month.filters_clear')}</button>
       </div>
     </div>

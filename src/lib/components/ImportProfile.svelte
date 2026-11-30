@@ -72,7 +72,7 @@
       <label class="field">{t('profile.name')}<input class="input" bind:value={candidate.name} bind:this={nameInput} maxlength="40" /></label>
       <AvatarPicker bind:value={candidate.avatar} bind:photo={candidate.photo} name={candidate.name} />
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <div class="dialog-actions">
+      <div class="dialog-actions" data-dialog-footer>
         <button class="btn" type="button" onclick={close}>{t('common.cancel')}</button>
         <button class="btn primary" type="submit" disabled={busy}>{t('profile.import_confirm')}</button>
       </div>

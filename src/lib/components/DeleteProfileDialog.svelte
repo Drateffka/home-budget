@@ -45,7 +45,7 @@
     <p class="hint">{t('profile.delete_warning', { name: profile.name })}</p>
     <label class="field">{t('profile.delete_type', { name: profile.name })}<input class="input" bind:value={typed} bind:this={input} autocomplete="off" spellcheck="false" /></label>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
-    <div class="dialog-actions">
+    <div class="dialog-actions" data-dialog-footer>
       <button class="btn" type="button" onclick={onclose}>{t('common.cancel')}</button>
       <button class="btn danger" type="submit" disabled={!matches || busy}>{t('profile.delete_confirm')}</button>
     </div>

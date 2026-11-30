@@ -117,7 +117,7 @@
         <h3 aria-live="polite">{t(`help.tour.${steps[step]}.title`)}</h3>
         <p>{t(`help.tour.${steps[step]}.text`)}</p>
       </div>
-      <div class="foot">
+      <div class="foot" data-dialog-footer>
         <span class="counter muted">{t('help.step', { current: step + 1, total: steps.length })}</span>
         <div class="actions">
           <button class="btn" type="button" disabled={step === 0} onclick={back}>

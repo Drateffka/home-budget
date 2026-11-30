@@ -147,7 +147,7 @@
         </div>
       </div>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <div class="dialog-actions">
+      <div class="dialog-actions" data-dialog-footer>
         <button class="btn" type="button" onclick={() => { adding = null; error = ''; }}>{t('common.cancel')}</button>
         <button class="btn primary" type="submit" disabled={busy}>{t('profile.create')}</button>
       </div>

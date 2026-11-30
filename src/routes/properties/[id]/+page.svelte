@@ -717,7 +717,7 @@
           <p class="muted small form-hint" id="bill-average-hint">{t('property.bill_average_hint', { month: monthLabel(app.month) })}</p>
         </fieldset>
         {#if billError}<p class="error" role="alert">{billError}</p>{/if}
-        <div class="dialog-actions">
+        <div class="dialog-actions" data-dialog-footer>
           <button class="btn" type="button" onclick={closeBill}>{t('common.cancel')}</button>
           <button class="btn primary" type="submit">{t('common.save')}</button>
         </div>
@@ -751,7 +751,7 @@
         {/if}
         <label class="field">{t('properties.disposal.note')}<input class="input" bind:value={disposer.note} maxlength="200" /></label>
         {#if disposerError}<p class="error" role="alert">{disposerError}</p>{/if}
-        <div class="dialog-actions">
+        <div class="dialog-actions" data-dialog-footer>
           <button class="btn" type="button" onclick={closeDisposer}>{t('common.cancel')}</button>
           <button class="btn primary" type="submit">{t(sold ? 'properties.sell' : 'properties.hand_over')}</button>
         </div>

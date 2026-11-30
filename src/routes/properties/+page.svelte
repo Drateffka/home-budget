@@ -494,7 +494,7 @@
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeTypes()}>
     <div class="dialog" role="dialog" aria-modal="true" aria-label={t('property_types.title')} tabindex="-1" bind:this={typesDialog}>
       <PropertyTypes />
-      <div class="types-actions">
+      <div class="types-actions" data-dialog-footer>
         <button class="btn" type="button" onclick={closeTypes}>{t('common.close')}</button>
       </div>
     </div>
@@ -505,7 +505,7 @@
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeCostCategories()}>
     <div class="dialog wide" role="dialog" aria-modal="true" aria-label={t('property_categories.title')} tabindex="-1" bind:this={costCategoriesDialog}>
       <CategoryEditor scope="property" />
-      <div class="types-actions">
+      <div class="types-actions" data-dialog-footer>
         <button class="btn" type="button" onclick={closeCostCategories}>{t('common.close')}</button>
       </div>
     </div>
@@ -542,7 +542,7 @@
         </div>
         <label class="field">{t('properties.notes')}<textarea class="input notes" bind:value={editor.form.notes} rows="3"></textarea></label>
         {#if error}<p class="error" role="alert">{error}</p>{/if}
-        <div class="dialog-actions">
+        <div class="dialog-actions" data-dialog-footer>
           <button class="btn" type="button" onclick={closeEditor}>{t('common.cancel')}</button>
           <button class="btn primary" type="submit">{t('common.save')}</button>
         </div>
@@ -618,7 +618,7 @@
             </table>
           {/if}
         </section>
-        <div class="dialog-actions">
+        <div class="dialog-actions" data-dialog-footer>
           <button class="btn" type="button" onclick={closeHistory}>{t('common.close')}</button>
         </div>
       </div>

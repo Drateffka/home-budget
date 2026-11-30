@@ -493,7 +493,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-087: Na tablicy rachunków zamiast legendy są podpowiedzi przy komórkach.
   - TST-037: Poprawka: kolumna stanu rachunków na stronie nieruchomości nazywa się po prostu „Stan”.
   - TST-038: Poprawka: przyciski „Dodaj” i „Anuluj” przy własnej walucie mają równą szerokość.
-  - TST-032: Poprawka: powiadomienia są zawsze w tym samym miejscu u dołu, obok menu, nie ruszają się przy otwieraniu i zamykaniu okien, niczego nie przesuwają i wszystkie znikają po 4 sekundach (także błędy i te z „Cofnij”).
+  - TST-032: Poprawka: powiadomienia są w prawym dolnym rogu, nad oknami, i wszystkie znikają po 4 sekundach (także błędy i te z „Cofnij”). Przesuwają się w górę tylko wtedy, gdy inaczej zasłoniłyby przyciski na dole okna, a kliknięcia przechodzą przez nie.
   - TST-039: Poprawka: potwierdzenia to krótkie pytania (np. „Czy na pewno chcesz usunąć transakcję?”) bez zdania o cofaniu, a nazwa konta, kategorii czy reguły jest pogrubiona.
   - TST-041: Poprawka: na dużych ekranach strony zajmują całą szerokość okna, a Pomoc (także „Co nowego”) jest szersza.
   - BBB-093: Szybkie dodawanie ma dwie kolumny i nigdy nie trzeba go przewijać: po lewej opis, nieruchomość i kategoria, po prawej konto, data, powtarzanie i kwota; kursor startuje w opisie.
@@ -562,7 +562,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-087: The bills board shows tooltips on cells instead of a legend.
   - TST-037: Fix: the bills status column on a property page is now just "Status".
   - TST-038: Fix: the "Add" and "Cancel" buttons of the custom currency form have equal widths.
-  - TST-032: Fix: notifications always stay in the same place at the bottom, next to the menu, do not move when a dialog opens or closes, push nothing aside, and all disappear after 4 seconds (errors and those with Undo too).
+  - TST-032: Fix: notifications are in the bottom right corner, above dialogs, and all disappear after 4 seconds (errors and those with Undo too). They move up only when they would otherwise cover a dialog's bottom buttons, and clicks go through them.
   - TST-039: Fix: confirmations are short questions (e.g. "Delete this transaction?") without the undo sentence, and the name of the account, category or rule is in bold.
   - TST-041: Fix: on large screens pages use the full window width, and Help (including "What's new") is wider.
   - BBB-093: Quick add has two columns and never needs scrolling: description, property and category on the left, account, date, Repeat and amount on the right; the cursor starts in the description.
@@ -1242,3 +1242,9 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - The details under "Tester's defaults" in the backlog are the tester's, not the owner's.
 - Accepted by the owner: the other refund items (including closing the form with a click outside), the dashboard filters and maps, large amounts in the cards, the currency lock, the orange buttons in dialogs, bill cells and bill problems, Quick add without scrolling, and the top bar on a month change.
 - E2E for batch H: related specs only, once. The full slim suite ran today after batch G.
+
+## 2026-11-30 (TST-032, round 4: toasts on the right)
+
+- Tester's decision (not the owner's, who judges it in the manual test): one toast stack in the bottom right corner. It moves only up, and only when it would otherwise cover a footer button of the top dialog. It does not come back down while any toast is visible; with no toasts left, the next one starts in the corner. This is the one exception to the rule that a toast never moves when a dialog opens or closes, and it replaces the place next to the sidebar (batch E).
+- Reason: no fixed place on the right works. Wide dialogs are centred and their heights vary. At 960x640, the footer buttons of Quick add are between y 481-521 (plain) and y 577-617 (10-line split). A toast in the corner covers Save of the split, and a place above all footers would be far from the corner. With confirmations and dialogs up to 560 px wide the stack stays in the corner, because it is narrower than the space next to them.
+- Dialog footers are marked with `data-dialog-footer`. In narrow toasts, the action and close buttons go to a second row.
