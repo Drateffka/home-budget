@@ -242,6 +242,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-043 | Bill problems in the banner are cut off | 0.0.3 | 0.1.0 | Done |
 | TST-044 | "Kategorie nieruchomości" is ambiguous | 0.0.3 | 0.1.0 | Done |
 | TST-045 | Large amounts do not fit in the dashboard cards in a narrow window | 0.0.3 | | In progress |
+| TST-046 | The currency of an account in use can be changed | 0.0.3 | | To do |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -556,11 +557,19 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Expected:** amounts up to 9 999 999 with a sign stay inside the padding of all four cards at 960x640, in PL and EN. The cards at 1280x650 do not change.
 - **Actual:** tester, PL: "+43 435 zł" ends at about x = 737, inside the right padding of a card that ends at about x = 747 (read from a screenshot). Developer, mocked data: larger amounts run past the edge of the cards, and in EN "PLN 123,457" does not fit in the net worth card.
 
+### TST-046 (P2, data correctness)
+
+- **Found by:** the developer while preparing ADR-0024. Confirmed by the tester in the code (the account form and `write_account`), not reproduced in the app. Older than round 3.
+- **Steps:** edit an account that has transactions and change its currency.
+- **Expected:** the currency of an account in use (the same `ACCOUNT_USES` check that hides Delete) cannot be changed. The field is disabled with a short reason, and Rust refuses the change with its own error (PL and EN). All other fields can still be edited. Accounts not in use work as today. This one lock also covers accounts used by refunds (BBB-101).
+- **Actual:** the change is saved without any check. The stored amounts do not change, so they now mean another currency, while old transactions keep their old rate.
+
 ## Open questions for the owner
 
 Questions that block a ticket while the owner is away. The ticket waits; the rest goes on.
 
-- (none yet)
+- BBB-101, does not block (built with the proposed answer, can be changed): a property is worth 500 000 and an outlay of 10 000 is added to the value. Later the owner enters a new valuation of 520 000, and after that the 10 000 is refunded. Should the value stay 520 000 (proposed: a valuation replaces everything before it) or drop to 510 000?
+- Dashboard, not a ticket, does not block: at 1280 px the spending map shows about seven months and the rest needs sideways scrolling. Should it take the full width, like the income map?
 
 ## Ideas (not planned yet)
 

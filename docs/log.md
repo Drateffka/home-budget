@@ -1159,3 +1159,11 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - ADR-0024 (Proposed): refunds in three new tables (migration 0010); `line_values` becomes net and `account_movements` gets the refund money; line ids stay the same when a transaction is edited. It lists every place that sums expenses and marks each rule as the owner's, the tester's default or the developer's proposal. No refund code before the tester's review.
 - Proposed change to one default: a refund lowers the property value only while the outlay itself is still added (a newer valuation replaces it).
 - Found on the way: the currency of an account with transactions can be changed. Not part of BBB-101; the tester decides about a ticket.
+
+## 2026-11-30 (tester: review of ADR-0024, refunds)
+
+- The design is accepted once the review changes are in the ADR. The owner's four rules are in it unchanged. The points below are decisions of the tester, not of the owner.
+- Property value: the developer's proposal replaces the tester's default. A refund lowers the value only while the outlay itself is still added. It is listed as a non-blocking question for the owner.
+- Accepted as proposed: at most 4 accounts per refund; fully refunded payments are left out of the bill's history and trend; the two new CSV columns and the `refund` rows.
+- Changes asked for: no value (instead of 0) when a property has no valuation or purchase price and all its outlays are fully refunded; a simpler check before a refund is restored by Undo (the purchase's `created_at` and `updated_at`, the amounts and the currencies of the receiving accounts); a way from the purchase to its earlier refunds.
+- New TST-046 (P2): the currency of an account in use can be changed. It goes into batch G as one general lock, instead of a separate lock for accounts with refunds.
