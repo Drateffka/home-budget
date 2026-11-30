@@ -34,6 +34,7 @@ async function invoke<T>(page: Page, command: string, args: Record<string, unkno
 const propertyName = 'Mieszkanie przy długiej ulicy Nadrzecznej 12 m. 34';
 const billCategories = ['Czynsz', 'Ogrzewanie', 'Prąd', 'Gaz', 'Woda', 'Internet', 'Ubezpieczenie', 'Podatek od nieruchomości'];
 const splitLineCount = 10;
+const threeLineSplitName = 'Remont w trzech pozycjach';
 const refundPurchaseName = 'Remont kuchni i łazienki przed wynajmem, faktura od wykonawcy';
 const refundLineAmount = 99_999_999;
 const refundCurrencies = ['EUR', 'USD', 'GBP', 'CHF'];
@@ -57,7 +58,7 @@ async function measureDialog(dialog: Locator) {
   return dialog.evaluate((element) => {
     const overflows = (inner: Element) => inner.scrollHeight > inner.clientHeight + 1 || inner.scrollWidth > inner.clientWidth + 1;
     const body = element.querySelector('.body')!;
-    const list = element.querySelector('.split-lines, .lines');
+    const list = element.querySelector('.split-lines');
     const bodyBottom = body.getBoundingClientRect().bottom;
     const spilled: string[] = [];
     for (const column of element.querySelectorAll('.column')) {
@@ -101,16 +102,21 @@ async function expectQuickAddFits(page: Page, { title = 'Nowa transakcja', error
   await expectDialogFits(page, dialog, [...always, ...fields], error);
 }
 
-async function expectOnlyLinesScroll(list: Locator) {
+async function expectTwoLinesVisible(list: Locator) {
   const lines = await list.evaluate((element) => ({
     content: element.scrollHeight,
     visible: element.clientHeight,
     sideways: element.scrollWidth - element.clientWidth,
     twoLines: element.children[1].getBoundingClientRect().bottom - element.children[0].getBoundingClientRect().top,
   }));
-  expect(lines.content).toBeGreaterThan(lines.visible);
   expect(lines.sideways).toBeLessThanOrEqual(0);
   expect(lines.visible).toBeGreaterThanOrEqual(lines.twoLines);
+  return lines;
+}
+
+async function expectOnlyLinesScroll(list: Locator) {
+  const lines = await expectTwoLinesVisible(list);
+  expect(lines.content).toBeGreaterThan(lines.visible);
 }
 
 async function openPolishQuickAdd(page: Page) {
@@ -166,6 +172,18 @@ async function setUpPolishProperty(page: Page) {
       lines: [{ amount: 100_000, category_id: categoryId('Remonty'), asset_id: asset, increases_asset_value: true }],
     },
   });
+  await invoke(page, 'create_transaction', {
+    input: {
+      kind: 'expense',
+      date: today,
+      description: threeLineSplitName,
+      account_id: pko,
+      to_account_id: null,
+      amount: 30_000,
+      amount_to: null,
+      lines: Array.from({ length: 3 }, () => ({ amount: 10_000, category_id: categoryId('Remonty'), asset_id: asset, increases_asset_value: true })),
+    },
+  });
   return { pko, asset, categoryId };
 }
 
@@ -193,48 +211,61 @@ async function addRefundPurchase(page: Page, { pko, asset, categoryId }: PolishP
   });
   const { lines } = await invoke<{ lines: { id: number }[] }>(page, 'get_transaction', { id });
   return async (lineAmount: number) => {
-    const refunded = lineAmount * lines.length;
-    const share = Math.floor(refunded / accounts.length);
-    const first = refunded - share * (accounts.length - 1);
-    await invoke(page, 'create_refund', {
-      input: {
-        transaction_id: id,
-        date: today,
-        lines: lines.map((line) => ({ line_id: line.id, amount: lineAmount })),
-        payouts: accounts.map((account_id, i) => ({ account_id, amount: i === 0 ? first : share, received: share })),
-      },
-      today,
-    });
+    const share = Math.floor(lineAmount / accounts.length);
+    const first = lineAmount - share * (accounts.length - 1);
+    for (const line of lines) {
+      await invoke(page, 'create_refund', {
+        input: {
+          transaction_id: id,
+          line_id: line.id,
+          date: today,
+          payouts: accounts.map((account_id, i) => ({ account_id, amount: i === 0 ? first : share, received: share })),
+        },
+        today,
+      });
+    }
   };
+}
+
+function purchaseFields(dialog: Locator) {
+  return ['Nazwa', 'Data zakupu', 'Kwota zakupu', 'Zostało do zwrotu', 'Suma zwrotu'].map((label) => dialog.getByLabel(label, { exact: true }));
 }
 
 async function refundFormNeverScrolls(page: Page) {
   await polishDialog(page).getByRole('button', { name: 'Zwrot', exact: true }).click();
   const form = page.getByRole('dialog', { name: 'Zwrot zakupu' });
-  const list = form.locator('.lines');
+  const category = form.getByLabel('Kategoria do zwrotu', { exact: true });
+  const left = form.getByLabel('Zostało do zwrotu', { exact: true });
+  const total = form.getByLabel('Suma zwrotu', { exact: true });
   const addAccount = form.getByRole('button', { name: /Dodaj konto/ });
   const save = form.getByRole('button', { name: 'Zapisz', exact: true });
   const fields = [
-    list,
-    form.getByRole('button', { name: 'Całość', exact: true }),
-    form.getByLabel('Data zwrotu'),
-    form.getByText('Razem', { exact: true }),
+    ...purchaseFields(form),
+    category,
+    form.getByLabel('Data zwrotu', { exact: true }),
     form.getByRole('button', { name: 'Anuluj', exact: true }),
     save,
   ];
+  await expect(category.locator('option')).toHaveCount(splitLineCount + 1);
+  await expect(left).toHaveValue('–');
+  await category.selectOption({ index: 1 });
+  await expect(left).toHaveValue(/^499\s999,99\szł$/);
+  await expect(form.getByLabel('Kwota na konto 1', { exact: true })).toHaveValue('499999,99');
   for (const [i, currency] of refundCurrencies.entries()) {
     if (i > 0) await addAccount.click();
+    const payout = form.getByLabel(`Kwota na konto ${i + 1}`, { exact: true });
+    if (i > 0) await expect(payout).toHaveValue('');
+    await payout.fill('9999999.99');
     const select = form.getByLabel(`Konto ${i + 1}`, { exact: true });
     const received = form.getByLabel(`Otrzymano na konto ${i + 1} (${currency})`);
     await select.selectOption({ label: `Rachunek walutowy na wyjazdy ${currency} · ${currency}` });
     await received.fill('9999999.99');
-    fields.push(select, form.getByLabel(`Kwota na konto ${i + 1}`, { exact: true }), received, form.getByRole('button', { name: `Usuń konto ${i + 1} z tego zwrotu` }));
+    fields.push(select, payout, received, form.getByRole('button', { name: `Usuń konto ${i + 1} z tego zwrotu` }));
   }
   await expect(addAccount).toHaveCount(0);
-  await form.getByLabel('Kwota zwrotu pozycji 1', { exact: true }).fill('9999999.99');
+  await expect(total).toHaveValue(/^39\s999\s999,96\szł$/);
   await save.click();
-  await expectDialogFits(page, form, fields, /^Z pozycji „Remonty” można zwrócić najwyżej 499\s999,99\szł\.$/);
-  await expectOnlyLinesScroll(list);
+  await expectDialogFits(page, form, fields, /^Z kategorii „Remonty” można zwrócić najwyżej 499\s999,99\szł\.$/);
   await page.keyboard.press('Escape');
   await expect(form).toHaveCount(0);
 }
@@ -242,25 +273,28 @@ async function refundFormNeverScrolls(page: Page) {
 async function refundDetailsNeverScroll(page: Page) {
   await polishDialog(page).getByRole('button', { name: /^Zwrócono/ }).click();
   const details = page.getByRole('dialog', { name: 'Szczegóły zwrotu' });
-  const list = details.locator('.lines');
+  const accountFields = refundCurrencies.flatMap((currency, i) =>
+    [`Konto ${i + 1}`, `Kwota na konto ${i + 1}`, `Otrzymano na konto ${i + 1} (${currency})`].map((label) => details.getByLabel(label, { exact: true })),
+  );
+  const refundCount = 2 * splitLineCount;
   const next = details.getByRole('button', { name: 'Następny zwrot' });
   const foot = details.locator('.foot');
-  for (const position of ['1 z 2', '2 z 2']) {
-    if (position === '2 z 2') await next.click();
+  for (const [i, position] of [`1 z ${refundCount}`, `2 z ${refundCount}`].entries()) {
+    if (i > 0) await next.click();
     await expect(details.getByRole('status')).toHaveText(position);
-    await expect(list.locator('li')).toHaveCount(splitLineCount);
-    await expect(details.locator('.accounts li')).toHaveCount(refundCurrencies.length);
+    await expect(details.getByLabel('Zwrócona kategoria', { exact: true })).toHaveValue(billCategories.at(-1 - i)!);
+    await expect(details.getByLabel(/^Kwota na konto \d$/)).toHaveCount(refundCurrencies.length);
     await expectDialogFits(page, details, [
       next,
       details.getByRole('button', { name: 'Poprzedni zwrot' }),
-      list,
-      details.locator('.accounts'),
-      details.getByText('Razem', { exact: true }),
+      ...purchaseFields(details),
+      details.getByLabel('Zwrócona kategoria', { exact: true }),
+      details.getByLabel('Data zwrotu', { exact: true }),
+      ...accountFields,
       foot.getByRole('button', { name: 'Usuń zwrot', exact: true }),
       foot.getByRole('button', { name: 'Otwórz zakup', exact: true }),
       foot.getByRole('button', { name: 'Zamknij', exact: true }),
     ]);
-    await expectOnlyLinesScroll(list);
   }
   await page.keyboard.press('Escape');
   await expect(details).toHaveCount(0);
@@ -367,6 +401,21 @@ async function quickAddNeverScrolls(page: Page, size: { width: number; height: n
     error: amountError,
     fields: [dialog.getByRole('button', { name: 'Zwrot', exact: true }), valueCheckbox, ...repeatFields(dialog)],
   });
+  await closePolishQuickAdd(page);
+
+  await page.getByRole('button', { name: new RegExp(threeLineSplitName) }).click();
+  await chooseRepeat(dialog);
+  await expectQuickAddFits(page, {
+    title: 'Edytuj transakcję',
+    fields: [
+      dialog.getByRole('button', { name: 'Zwrot', exact: true }),
+      list,
+      dialog.getByRole('button', { name: /Dodaj pozycję/ }),
+      dialog.getByText(/^Do przypisania:/),
+      ...repeatFields(dialog),
+    ],
+  });
+  await expectTwoLinesVisible(list);
   await closePolishQuickAdd(page);
 
   await refundDialogsNeverScroll(page, property);

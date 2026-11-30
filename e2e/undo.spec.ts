@@ -75,6 +75,7 @@ async function measureToasts(page: Page) {
         return { box: { x, y, width, height }, onTop: hit !== null && button.contains(hit) };
       });
     return {
+      pageWidth: document.documentElement.clientWidth,
       toasts: [...document.querySelectorAll('.toasts .toast')].map(box),
       quickAdd: box(document.querySelector('[role="dialog"]')!),
       quickAddButtons: buttons('[role="dialog"] .head button, [role="dialog"] .foot button'),
@@ -292,11 +293,11 @@ test('GEN-12 success and error toasts all close by themselves after 4 s; the clo
   await startWithAccount(page);
   await goTo(page, 'Settings');
   await page.getByRole('button', { name: 'Export to CSV', exact: true }).click();
-  await expectDisappearsByItself(page.getByRole('status').filter({ hasText: /File saved: .+\.csv/ }));
+  await expectDisappearsByItself(page.getByRole('status').filter({ hasText: /File saved: [^\\/]+\.csv\s*$/ }));
   await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }).click();
   await expectDisappearsByItself(page.getByRole('status').filter({ hasText: 'Settings saved' }));
   await page.getByRole('button', { name: 'Back up now' }).click();
-  await expectDisappearsByItself(page.getByRole('status').filter({ hasText: /Backup saved: .+backup-.+\.db/ }));
+  await expectDisappearsByItself(page.getByRole('status').filter({ hasText: /Backup saved: backup-[^\\/]+\.db\s*$/ }));
 
   const folder = profileFolder(app, 'backups');
   for (const name of readdirSync(folder)) rmSync(`${folder}/${name}`);
@@ -314,7 +315,7 @@ test('GEN-12 success and error toasts all close by themselves after 4 s; the clo
   await expect(error).toHaveCount(0, { timeout: 1000 });
 });
 
-test('GEN-15 at 960x640 three toasts over Quick add stay at the bottom next to the sidebar when a confirmation opens and closes, never resize Quick add and never cover its buttons or Close (BBB-071, TST-032)', async ({ app }) => {
+test('GEN-15 at 960x640 three toasts at the right edge stay clear of the Quick add buttons, do not move when a confirmation opens and closes, never resize Quick add and never cover its buttons or Close (BBB-071, TST-032)', async ({ app }) => {
   const page = app.page;
   await startWithAccount(page);
   await backupThenRemoveItsFile(app);
@@ -349,8 +350,13 @@ test('GEN-15 at 960x640 three toasts over Quick add stay at the bottom next to t
   await dialog.getByRole('button', { name: 'Add another', exact: true }).click();
 
   expect(shown.toasts).toHaveLength(3);
-  expect(Math.max(...shown.toasts.map((toast) => toast.y + toast.height))).toBeCloseTo(640 - 12, 0);
-  for (const toast of shown.toasts) expect(toast.x).toBeCloseTo(244, 0);
+  const footerTop = shown.quickAddButtons.at(-1)!.box.y;
+  const footerBottom = footerTop + shown.quickAddButtons.at(-1)!.box.height;
+  const stackTop = Math.min(...shown.toasts.map((toast) => toast.y));
+  const stackBottom = Math.max(...shown.toasts.map((toast) => toast.y + toast.height));
+  const coversFooterInCorner = 640 - 12 - (stackBottom - stackTop) < footerBottom;
+  expect(stackBottom).toBeCloseTo(coversFooterInCorner ? footerTop - 8 : 640 - 12, 0);
+  for (const toast of shown.toasts) expect(toast.x + toast.width).toBeCloseTo(shown.pageWidth - 12, 0);
   expect(behindConfirmation.confirmButtons).toHaveLength(2);
   for (const state of [shown, behindConfirmation, afterConfirmation]) {
     expect(state.toasts).toEqual(shown.toasts);

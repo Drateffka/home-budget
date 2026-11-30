@@ -343,7 +343,7 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
   await expect(page.getByRole('heading', { name: 'Net worth at month end', exact: true })).toBeVisible();
 });
 
-test('PFLT-13 "Property: any" shows everything, "Properties only" only the property lines of every property; the dashboard shows their margin (BBB-094)', async ({ page }) => {
+test('PFLT-13 "Property: Any" shows everything, "Properties only" only the property lines of every property; the dashboard shows their margin (BBB-094)', async ({ page }) => {
   const account = await startEnglish(page);
   const flatA = await createProperty(page, 'Flat A');
   const flatB = await createProperty(page, 'Flat B');
@@ -360,7 +360,7 @@ test('PFLT-13 "Property: any" shows everything, "Properties only" only the prope
   await expect(filterNote(page)).toHaveText('');
   await expect(activeFilters(page)).toHaveCount(0);
   const panel = await openFilters(page, 'Transaction filters');
-  await expect(panel.getByRole('radio', { name: 'any', exact: true })).toBeChecked();
+  await expect(panel.getByRole('radio', { name: 'Any', exact: true })).toBeChecked();
   await closeFilters(page);
 
   await chooseFilterProperty(page, 'Transaction filters', 'Properties only');
@@ -387,7 +387,7 @@ test('PFLT-13 "Property: any" shows everything, "Properties only" only the prope
   expect(await categoryList(page)).toEqual([['Water', 'PLN 800', '100%']]);
   await expect(filterNote(page)).toHaveText('The top bar shows the whole budget; net worth is hidden because the filters cannot split it.');
 
-  await chooseFilterProperty(page, 'Dashboard filters', 'any');
+  await chooseFilterProperty(page, 'Dashboard filters', 'Any');
   await expect.poll(() => dashboardCards(page).then((cards) => cards.slice(0, 3))).toEqual([
     [`Income ${year}`, 'PLN 2,000', 'PLN 2,000 / month on average'],
     [`Expenses ${year}`, 'PLN 950', 'PLN 950 / month on average'],
