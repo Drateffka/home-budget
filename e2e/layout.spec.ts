@@ -1,30 +1,10 @@
 import { test, expect } from './fixtures';
-import { addTransaction, createAccount, goTo, kpi, quickAdd, startApp, startWithAccount } from './helpers';
+import { addTransaction, createAccount, goTo, isoDate, kpi, quickAdd, startApp, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 async function openExpense(page: Page) {
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
   await expect(quickAdd(page)).toBeVisible();
-}
-
-async function openTransferBetweenCurrencies(page: Page) {
-  await openExpense(page);
-  const dialog = quickAdd(page);
-  await dialog.getByRole('tab', { name: 'Transfer' }).click();
-  await dialog.getByLabel('From account').selectOption({ label: 'PKO · PLN' });
-  await dialog.getByLabel('To account').selectOption({ label: 'Revolut · EUR' });
-  await dialog.getByLabel('Repeat').selectOption({ label: 'Every month' });
-}
-
-async function openThreeLineSplit(page: Page) {
-  await openExpense(page);
-  const dialog = quickAdd(page);
-  await dialog.getByLabel('Amount').fill('100');
-  await dialog.getByRole('button', { name: 'Food', exact: true }).click();
-  await dialog.getByLabel('Repeat').selectOption({ label: 'Every month' });
-  await dialog.getByRole('button', { name: 'Split into lines' }).click();
-  await dialog.getByRole('button', { name: /Add line/ }).click();
-  await expect(dialog.getByLabel('Line 3 amount')).toBeVisible();
 }
 
 async function expectInViewport(page: Page, locator: Locator) {
@@ -45,63 +25,211 @@ async function expectUncovered(locator: Locator) {
   expect(onTop).toBe(true);
 }
 
-async function scrolls(locator: Locator) {
-  return locator.evaluate((element) => element.scrollHeight > element.clientHeight + 1);
+type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
+
+async function invoke<T>(page: Page, command: string, args: Record<string, unknown> = {}): Promise<T> {
+  return page.evaluate(({ command, args }) => (window as unknown as Invoke).__TAURI_INTERNALS__.invoke(command, args), { command, args }) as Promise<T>;
 }
 
-async function expectHeaderAndSaveVisible(page: Page) {
-  const dialog = quickAdd(page);
-  const title = dialog.getByRole('heading', { name: 'New transaction' });
-  const save = dialog.getByRole('button', { name: 'Save', exact: true });
+const propertyName = 'Mieszkanie przy długiej ulicy Nadrzecznej 12 m. 34';
+const billCategories = ['Czynsz', 'Ogrzewanie', 'Prąd', 'Gaz', 'Woda', 'Internet', 'Ubezpieczenie', 'Podatek od nieruchomości'];
+const splitLineCount = 10;
+
+interface QuickAddState {
+  title?: 'Nowa transakcja' | 'Edytuj transakcję';
+  error?: string;
+  fields?: Locator[];
+}
+
+function polishDialog(page: Page) {
+  return page.getByRole('dialog', { name: /^(Nowa transakcja|Edytuj transakcję)$/ });
+}
+
+function amountField(dialog: Locator) {
+  return dialog.getByRole('textbox', { name: /^Kwota\s*(PLN|EUR)$/ });
+}
+
+async function measureQuickAdd(dialog: Locator) {
+  return dialog.evaluate((element) => {
+    const overflows = (inner: Element) => inner.scrollHeight > inner.clientHeight + 1 || inner.scrollWidth > inner.clientWidth + 1;
+    const body = element.querySelector('.body')!;
+    const list = element.querySelector('.split-lines');
+    const bodyBottom = body.getBoundingClientRect().bottom;
+    const spilled: string[] = [];
+    for (const column of element.querySelectorAll('.column')) {
+      const box = column.getBoundingClientRect();
+      for (const inner of column.querySelectorAll('*')) {
+        const rect = inner.getBoundingClientRect();
+        if (rect.width <= 1 || rect.height <= 1 || (inner !== list && list?.contains(inner))) continue;
+        if (rect.left < box.left - 4 || rect.right > box.right + 4 || rect.bottom > Math.min(box.bottom, bodyBottom) + 1) {
+          spilled.push(`${inner.tagName} ${inner.className} ${inner.textContent?.trim().slice(0, 40)}`);
+        }
+      }
+    }
+    return { contentHeight: body.scrollHeight, visibleHeight: body.clientHeight, dialogOverflows: overflows(element), headOverflows: overflows(element.querySelector('.head')!), spilled };
+  });
+}
+
+async function expectQuickAddFits(page: Page, { title = 'Nowa transakcja', error, fields = [] }: QuickAddState = {}) {
+  const dialog = polishDialog(page);
+  await expect(dialog).toHaveAccessibleName(title);
+  if (error) await expect(dialog.getByRole('alert')).toHaveText(error);
+  else await expect(dialog.getByRole('alert')).toHaveCount(0);
+  const layout = await measureQuickAdd(dialog);
+  expect(layout.contentHeight).toBeLessThanOrEqual(layout.visibleHeight);
+  expect(layout).toMatchObject({ dialogOverflows: false, headOverflows: false, spilled: [] });
   await expectInViewport(page, dialog);
-  await expectInViewport(page, title);
-  await expectInViewport(page, save);
-  await expectUncovered(title);
-  await expectUncovered(save);
-  expect(await scrolls(dialog)).toBe(false);
+  const visible = [
+    dialog.getByRole('heading', { name: title }),
+    dialog.getByRole('button', { name: 'Zamknij', exact: true }),
+    dialog.getByRole('button', { name: title === 'Nowa transakcja' ? 'Dodaj kolejną' : 'Usuń', exact: true }),
+    dialog.getByRole('button', { name: 'Zapisz', exact: true }),
+    dialog.getByLabel('Data', { exact: true }),
+    amountField(dialog),
+    ...fields,
+  ];
+  if (error) visible.push(dialog.getByRole('alert'));
+  for (const locator of visible) {
+    await expectInViewport(page, locator);
+    await expectUncovered(locator);
+  }
 }
 
-async function expectFitsWithoutScrolling(page: Page) {
-  await expectHeaderAndSaveVisible(page);
-  expect(await scrolls(quickAdd(page).locator('.body'))).toBe(false);
+async function openPolishQuickAdd(page: Page) {
+  await page.getByRole('navigation').getByRole('button', { name: /Dodaj/ }).click();
+  await expect(polishDialog(page)).toBeVisible();
 }
 
-async function setUp(page: Page, size: { width: number; height: number }) {
-  await startWithAccount(page);
-  await createAccount(page, { name: 'Revolut', currency: 'EUR' });
-  await expect(page.getByRole('form', { name: 'New account' })).toBeHidden();
-  await expect(page.getByRole('status')).toHaveCount(0);
-  test.info().annotations.push({ type: 'native viewport', description: await page.evaluate(() => `${window.innerWidth}x${window.innerHeight}`) });
-  await page.setViewportSize(size);
-}
-
-test('TX-23 quick-add dialog fits the default window 1360x880 without scrolling (TST-009)', async ({ page }) => {
-  await setUp(page, { width: 1360, height: 880 });
-  await openExpense(page);
-  await expectFitsWithoutScrolling(page);
+async function closePolishQuickAdd(page: Page) {
   await page.keyboard.press('Escape');
-  await expect(quickAdd(page)).toBeHidden();
-  await openTransferBetweenCurrencies(page);
-  await expect(quickAdd(page).getByLabel('Amount on the target account (EUR)')).toBeVisible();
-  await expectFitsWithoutScrolling(page);
+  await expect(polishDialog(page)).toBeHidden();
+}
+
+function repeatFields(dialog: Locator) {
+  return [dialog.getByLabel('Powtarzaj'), dialog.getByLabel('Ostatnia data (opcjonalnie)'), dialog.getByRole('checkbox', { name: /^Dodawaj automatycznie/ })];
+}
+
+async function chooseRepeat(dialog: Locator) {
+  const [repeat, until, auto] = repeatFields(dialog);
+  await repeat.selectOption({ label: 'Co miesiąc' });
+  await until.fill('2099-12-31');
+  await auto.check();
+  await expect(dialog.getByText('Bez tej opcji aplikacja poprosi o potwierdzenie w widoku Transakcje.')).toBeVisible();
+}
+
+async function setUpPolishProperty(page: Page) {
+  await startApp(page, 'Polski');
+  await goTo(page, 'Ustawienia');
+  const toggle = page.getByRole('checkbox', { name: /^Nieruchomości/ });
+  await toggle.check();
+  await expect(toggle).toBeChecked();
+  const account = { type: 'current', loan_direction: null, counterparty: null, due_date: null, opening_balance: 0, opening_date: '2020-01-01', notes: '' };
+  const pko = await invoke<number>(page, 'create_account', { input: { ...account, name: 'PKO', currency: 'PLN' } });
+  await invoke(page, 'create_account', { input: { ...account, name: 'Revolut', currency: 'EUR' } });
+  const asset = await invoke<number>(page, 'create_asset', {
+    input: { kind: 'real_estate', role: 'rental', name: propertyName, purchase_date: null, purchase_price: null, currency: 'PLN', notes: '' },
+  });
+  const categories = await invoke<{ id: number; name: string; scope: string }[]>(page, 'list_categories');
+  const categoryId = (name: string) => categories.find((c) => c.name === name && c.scope === 'property')!.id;
+  const today = isoDate(new Date());
+  for (const name of billCategories) {
+    await invoke(page, 'create_bill_schedule', {
+      input: { asset_id: asset, category_id: categoryId(name), frequency: 'monthly', due_day: 31, expected_amount: null, grace_days: 0, active_from: today.slice(0, 7) },
+    });
+  }
+  await invoke(page, 'create_transaction', {
+    input: {
+      kind: 'expense',
+      date: today,
+      description: 'Nowa kuchnia',
+      account_id: pko,
+      to_account_id: null,
+      amount: 100_000,
+      amount_to: null,
+      lines: [{ amount: 100_000, category_id: categoryId('Remonty'), asset_id: asset, increases_asset_value: true }],
+    },
+  });
+}
+
+async function quickAddNeverScrolls(page: Page, size: { width: number; height: number }) {
+  await setUpPolishProperty(page);
+  await page.setViewportSize(size);
+  const dialog = polishDialog(page);
+  const save = dialog.getByRole('button', { name: 'Zapisz', exact: true });
+  const amount = amountField(dialog);
+  const valueCheckbox = dialog.getByRole('checkbox', { name: /^Zwiększa wartość nieruchomości/ });
+  const amountError = 'Kwota musi być większa od zera.';
+
+  await openPolishQuickAdd(page);
+  await dialog.getByRole('combobox', { name: /^Nieruchomość/ }).selectOption({ label: propertyName });
+  await dialog.getByRole('button', { name: 'Remonty', exact: true }).click();
+  await expect(dialog.locator('.chips .chip')).toHaveCount(8);
+  await expect(dialog.getByLabel('Pozostałe kategorie')).toBeVisible();
+  await valueCheckbox.check();
+  await expectQuickAddFits(page, { fields: [valueCheckbox] });
+  await chooseRepeat(dialog);
+  await expectQuickAddFits(page, { fields: [valueCheckbox, ...repeatFields(dialog)] });
+  await save.click();
+  await expectQuickAddFits(page, { error: amountError, fields: [valueCheckbox, ...repeatFields(dialog)] });
+
+  await amount.fill('1000');
+  await dialog.getByRole('button', { name: 'Podziel na pozycje' }).click();
+  for (let n = 2; n <= splitLineCount; n++) {
+    if (n > 2) await dialog.getByRole('button', { name: /Dodaj pozycję/ }).click();
+    await dialog.getByLabel(`Nieruchomość pozycji ${n}`, { exact: true }).selectOption({ label: propertyName });
+    await dialog.getByLabel(`Kategoria pozycji ${n}`, { exact: true }).selectOption({ label: billCategories[n - 2] ?? 'Remonty' });
+    await dialog.getByLabel(`Kwota pozycji ${n}`, { exact: true }).fill('10');
+  }
+  await save.click();
+  const list = dialog.locator('.split-lines');
+  const paysBill = dialog.locator('.pays-bill');
+  await expect(paysBill).toContainText('(+5)');
+  await expectQuickAddFits(page, {
+    error: 'Suma pozycji nie zgadza się z kwotą.',
+    fields: [list, dialog.getByRole('button', { name: /Dodaj pozycję/ }), dialog.getByText(/^Do przypisania:/), dialog.getByLabel('Z konta'), ...repeatFields(dialog), paysBill],
+  });
+  const lines = await list.evaluate((element) => ({
+    content: element.scrollHeight,
+    visible: element.clientHeight,
+    sideways: element.scrollWidth - element.clientWidth,
+    twoLines: element.children[1].getBoundingClientRect().bottom - element.children[0].getBoundingClientRect().top,
+  }));
+  expect(lines.content).toBeGreaterThan(lines.visible);
+  expect(lines.sideways).toBeLessThanOrEqual(0);
+  expect(lines.visible).toBeGreaterThanOrEqual(lines.twoLines);
+  await closePolishQuickAdd(page);
+
+  await openPolishQuickAdd(page);
+  await dialog.getByRole('tab', { name: 'Transfer' }).click();
+  await dialog.getByLabel('Z konta').selectOption({ label: 'Revolut · EUR' });
+  await dialog.getByLabel('Na konto').selectOption({ label: 'PKO · PLN' });
+  await chooseRepeat(dialog);
+  const amountTo = dialog.getByLabel(/^Kwota na koncie docelowym \(PLN\)/);
+  await amount.fill('100');
+  await amountTo.fill('430');
+  await expect(dialog.getByText(/^Kurs wymiany: /)).toBeVisible();
+  await save.click();
+  await expectQuickAddFits(page, {
+    error: 'Brak kursu dla waluty tego konta. Dodaj kurs w zakładce Konta i kursy.',
+    fields: [dialog.getByLabel('Z konta'), dialog.getByLabel('Na konto'), ...repeatFields(dialog), amountTo],
+  });
+  await closePolishQuickAdd(page);
+
+  await goTo(page, 'Transakcje');
+  await page.getByRole('button', { name: /Nowa kuchnia/ }).click();
+  await expect(valueCheckbox).toBeChecked();
+  await chooseRepeat(dialog);
+  await amount.fill('');
+  await save.click();
+  await expectQuickAddFits(page, { title: 'Edytuj transakcję', error: amountError, fields: [valueCheckbox, ...repeatFields(dialog)] });
+}
+
+test('TX-23 at 1280x650 Quick add and the edit dialog never scroll, only a long list of split lines does (TST-042)', async ({ page }) => {
+  await quickAddNeverScrolls(page, { width: 1280, height: 650 });
 });
 
-test('TX-24 at the minimum window 960x640 the header and Save stay visible, only the middle scrolls (TST-009)', async ({ page }) => {
-  await setUp(page, { width: 960, height: 640 });
-  await openExpense(page);
-  await expectHeaderAndSaveVisible(page);
-  await page.keyboard.press('Escape');
-  await expect(quickAdd(page)).toBeHidden();
-  await openTransferBetweenCurrencies(page);
-  await expect(quickAdd(page).getByLabel('Amount on the target account (EUR)')).toBeVisible();
-  await expectHeaderAndSaveVisible(page);
-  await page.keyboard.press('Escape');
-  await expect(quickAdd(page)).toBeHidden();
-  await openThreeLineSplit(page);
-  await expectHeaderAndSaveVisible(page);
-  const body = quickAdd(page).locator('.body');
-  await body.evaluate((element) => element.scrollTo(0, element.scrollHeight));
-  await expectHeaderAndSaveVisible(page);
+test('TX-24 at the minimum window 960x640 Quick add and the edit dialog never scroll, only a long list of split lines does (TST-042)', async ({ page }) => {
+  await quickAddNeverScrolls(page, { width: 960, height: 640 });
 });
 
 test('GEN-14 the real window opens inside the screen work area with the KPI bar, Settings and quick-add Save visible (TST-010)', async ({ page }) => {

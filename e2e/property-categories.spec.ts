@@ -182,12 +182,12 @@ test('PCAT-03 a fresh profile has the Properties group row and the ten property 
   await startWithAccount(page);
   await openFinanceSettings(page);
   await expect(editorCard(page, 'Categories').locator('.cats .cat .name')).toHaveText(generalExpenses);
-  await expect(editorCard(page, 'Property categories')).toHaveCount(0);
+  await expect(editorCard(page, 'Expense categories for properties')).toHaveCount(0);
 
   await setModule(page, true);
   await openFinanceSettings(page);
   await expect(editorCard(page, 'Categories').locator('.cats .cat .name')).toHaveText(generalExpenses);
-  const card = editorCard(page, 'Property categories');
+  const card = editorCard(page, 'Expense categories for properties');
   const group = card.locator('.cat.group');
   await expect(group.locator('.name')).toHaveText('Properties');
   await expect(group.getByRole('button')).toHaveCount(1);
@@ -199,8 +199,8 @@ test('PCAT-03 a fresh profile has the Properties group row and the ten property 
   }
 
   await goTo(page, 'Properties');
-  await page.getByRole('button', { name: 'Cost categories', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Property categories', exact: true });
+  await page.getByRole('button', { name: 'Expense categories for properties', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Expense categories for properties', exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.cat.group .name')).toHaveText('Properties');
   await expect(dialog.locator('.cats .cat .name')).toHaveText(propertyDefaults);
@@ -232,7 +232,7 @@ test('PCAT-06 "Edit categories" in Quick add opens the matching editor; with typ
   await dialog.getByRole('button', { name: 'Edit categories', exact: true }).click();
   await acceptConfirm(page, discardConfirm);
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('heading', { level: 2, name: 'Property categories', exact: true })).toBeFocused();
+  await expect(page.getByRole('heading', { level: 2, name: 'Expense categories for properties', exact: true })).toBeFocused();
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
   await expect(dialog.getByLabel('Description')).toHaveValue('');
 });

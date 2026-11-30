@@ -689,7 +689,7 @@ test('BOARD-19 "OK, got it" takes the listed problems out of the badge, the bann
   await expect(cell(page, 'Water', 'Flat A', 0, 'unusual')).toBeVisible();
 });
 
-test('BOARD-20 the bill name opens its payment history: newest first, with the board period (paid ahead, moved by hand, no period) and "Open" edits the transaction in Quick add', async ({ page }) => {
+test('BOARD-20 the bill name or a click anywhere in its row opens the payment history, a status cell opens its period: newest first, with the board period (paid ahead, moved by hand, no period) and "Open" edits the transaction in Quick add', async ({ page }) => {
   const account = await startEnglish(page);
   const flatA = await createProperty(page, 'Flat A');
   const flatB = await createProperty(page, 'Flat B');
@@ -736,4 +736,17 @@ test('BOARD-20 the bill name opens its payment history: newest first, with the b
 
   await nameButton.click();
   await expect(history).toHaveCount(0);
+
+  const gasRow = nameButton.locator('xpath=ancestor::tr');
+  const edge = { position: { x: 1, y: 1 } };
+  await gasRow.locator('td.num').click();
+  await expect(history.getByRole('heading', { name: en.historyTitle('Gas', 'Flat A'), exact: true })).toBeFocused();
+  await cell(page, 'Gas', 'Flat A', -1, 'paid').locator('..').click(edge);
+  await expect(history).toHaveCount(0);
+  await expect(details(page).getByRole('heading', { name: en.detailsTitle('Gas', 'Flat A', monthLabel(-1)), exact: true })).toBeVisible();
+  await gasRow.getByRole('cell').filter({ hasText: cellName('Gas', 'Flat A', -4, 'none') }).click(edge);
+  await expect(details(page)).toHaveCount(0);
+  await expect(history).toBeVisible();
+  await gasRow.getByRole('link', { name: 'Flat A', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Flat A', exact: true })).toBeVisible();
 });

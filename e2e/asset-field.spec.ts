@@ -191,6 +191,8 @@ test('PASSET-01 the property field is shown only with the module on, an active r
   const field = (await select.boundingBox())!;
   expect(field.y).toBeGreaterThanOrEqual(description.y + description.height - 1);
   expect(field.y + field.height).toBeLessThanOrEqual(chips.y + 1);
+  expect(field.x).toBeCloseTo(description.x, 0);
+  expect(chips.x).toBeCloseTo(description.x, 0);
   await dialog.getByRole('tab', { name: 'Income' }).click();
   await expect(propertySelect(dialog)).toBeVisible();
   await expect(selected(propertySelect(dialog))).toHaveText('No property');

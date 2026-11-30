@@ -62,20 +62,25 @@ async function expectDisappearsByItself(toast: Locator) {
   await expect(toast).toHaveCount(0, { timeout: 6000 - (Date.now() - shownAt) });
 }
 
-async function expectUncoveredAndInViewport(page: Page, locator: Locator) {
-  await expect(locator).toBeVisible();
-  const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
-  const box = (await locator.boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-  expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-  const onTop = await locator.evaluate((element) => {
-    const rect = element.getBoundingClientRect();
-    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    return hit !== null && (hit === element || element.contains(hit));
+async function measureToasts(page: Page) {
+  return page.evaluate(() => {
+    const box = (element: Element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    const buttons = (selector: string) =>
+      [...document.querySelectorAll(selector)].map((button) => {
+        const { x, y, width, height } = box(button);
+        const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+        return { box: { x, y, width, height }, onTop: hit !== null && button.contains(hit) };
+      });
+    return {
+      toasts: [...document.querySelectorAll('.toasts .toast')].map(box),
+      quickAdd: box(document.querySelector('[role="dialog"]')!),
+      quickAddButtons: buttons('[role="dialog"] .head button, [role="dialog"] .foot button'),
+      confirmButtons: buttons('[role="alertdialog"] button'),
+    };
   });
-  expect(onTop).toBe(true);
 }
 
 function overlaps(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) {
@@ -282,7 +287,7 @@ test('CONF-09 deleting a recurring transaction asks with its own message; Cancel
   await expect(page.getByRole('button', { name: /Rent/ })).toHaveCount(1);
 });
 
-test('GEN-12 success toasts close by themselves; an error toast stays until it is closed (BBB-071)', async ({ app }) => {
+test('GEN-12 success and error toasts all close by themselves after 4 s; the close button closes one earlier (BBB-071, TST-032)', async ({ app }) => {
   const page = app.page;
   await startWithAccount(page);
   await goTo(page, 'Settings');
@@ -295,63 +300,77 @@ test('GEN-12 success toasts close by themselves; an error toast stays until it i
 
   const folder = profileFolder(app, 'backups');
   for (const name of readdirSync(folder)) rmSync(`${folder}/${name}`);
-  await page.locator('.backup').first().getByRole('button', { name: 'Restore' }).click();
+  const restore = page.locator('.backup').first().getByRole('button', { name: 'Restore' });
+  await restore.click();
   await acceptConfirm(page, { title: /^Restore the backup .+\?$/, message: 'Current data will be saved as a separate backup first.', button: 'Restore' });
   const error = page.getByRole('alert').filter({ hasText: 'Not found.' });
   await expect(error).toBeVisible();
   await expect(error).not.toContainText('Something went wrong');
-  await page.waitForTimeout(7000);
-  await expect(error).toBeVisible();
+  await expectDisappearsByItself(error);
+
+  await restore.click();
+  await acceptConfirm(page, { button: 'Restore' });
   await error.getByRole('button', { name: 'Close' }).click();
-  await expect(error).toHaveCount(0);
+  await expect(error).toHaveCount(0, { timeout: 1000 });
 });
 
-test('GEN-15 toasts raised while the quick-add dialog is open sit under it and never cover its Save, Add another or Close (BBB-071, TST-032)', async ({ app }) => {
+test('GEN-15 at 960x640 three toasts over Quick add stay at the bottom next to the sidebar when a confirmation opens and closes, never resize Quick add and never cover its buttons or Close (BBB-071, TST-032)', async ({ app }) => {
   const page = app.page;
   await startWithAccount(page);
   await backupThenRemoveItsFile(app);
   await expect(page.getByRole('status')).toHaveCount(0);
+  await page.setViewportSize({ width: 960, height: 640 });
 
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
   const dialog = quickAdd(page);
   await expect(dialog).toBeVisible();
-
-  const errors = page.getByRole('alert').filter({ hasText: 'Not found.' });
-  for (let count = 1; count <= 3; count++) {
-    await page.locator('.backup button').first().evaluate((button: HTMLButtonElement) => button.click());
-    await expect(confirmation(page)).toBeVisible();
-    await acceptConfirm(page, { title: /^Restore the backup .+\?$/, button: 'Restore' });
-    await expect(errors).toHaveCount(count);
-    await expect(dialog).toBeVisible();
-  }
-  const dialogBox = (await dialog.boundingBox())!;
-  for (let i = 0; i < 3; i++) {
-    const toastBox = (await errors.nth(i).boundingBox())!;
-    expect(toastBox.y).toBeGreaterThanOrEqual(dialogBox.y + dialogBox.height - 0.5);
-  }
-
-  const buttons = [
-    dialog.getByRole('button', { name: 'Close', exact: true }),
-    dialog.getByRole('button', { name: 'Add another', exact: true }),
-    dialog.getByRole('button', { name: 'Save', exact: true }),
-  ];
-  for (const button of buttons) {
-    await expectUncoveredAndInViewport(page, button);
-    const buttonBox = (await button.boundingBox())!;
-    for (let i = 0; i < 3; i++) expect(overlaps((await errors.nth(i).boundingBox())!, buttonBox)).toBe(false);
-  }
-
   await dialog.getByLabel('Amount').fill('12,50');
   await dialog.getByLabel('Description').fill('First under toasts');
   await dialog.getByRole('button', { name: 'Food', exact: true }).click();
-  await buttons[1].click();
-  await expect(dialog).toBeVisible();
-  await expect(errors).toHaveCount(3);
+  const before = await measureToasts(page);
+  expect(before.toasts).toHaveLength(0);
+  expect(before.quickAddButtons).toHaveLength(3);
 
+  const errors = page.getByRole('alert').filter({ hasText: 'Not found.' });
+  const restoreBehindDialog = () => page.locator('.backup button').first().evaluate((button: HTMLButtonElement) => button.click());
+  for (let count = 1; count <= 3; count++) {
+    await restoreBehindDialog();
+    await confirmButton(page, 'Restore').click();
+    await expect(errors).toHaveCount(count);
+  }
+  await expect(confirmation(page)).toHaveCount(0);
+  const shown = await measureToasts(page);
+  await restoreBehindDialog();
+  await expect(confirmation(page)).toBeVisible();
+  const behindConfirmation = await measureToasts(page);
+  await cancelButton(page).click();
+  await expect(confirmation(page)).toHaveCount(0);
+  const afterConfirmation = await measureToasts(page);
+  await dialog.getByRole('button', { name: 'Add another', exact: true }).click();
+
+  expect(shown.toasts).toHaveLength(3);
+  expect(Math.max(...shown.toasts.map((toast) => toast.y + toast.height))).toBeCloseTo(640 - 12, 0);
+  for (const toast of shown.toasts) expect(toast.x).toBeCloseTo(244, 0);
+  expect(behindConfirmation.confirmButtons).toHaveLength(2);
+  for (const state of [shown, behindConfirmation, afterConfirmation]) {
+    expect(state.toasts).toEqual(shown.toasts);
+    expect(state.quickAdd).toEqual(before.quickAdd);
+    for (const button of [...state.quickAddButtons, ...state.confirmButtons]) {
+      for (const toast of state.toasts) expect(overlaps(toast, button.box)).toBe(false);
+    }
+  }
+  for (const button of [...shown.quickAddButtons, ...behindConfirmation.confirmButtons, ...afterConfirmation.quickAddButtons]) {
+    expect(button.onTop).toBe(true);
+    expect(button.box.y).toBeGreaterThanOrEqual(0);
+    expect(button.box.x + button.box.width).toBeLessThanOrEqual(960);
+    expect(button.box.y + button.box.height).toBeLessThanOrEqual(640);
+  }
+
+  await expect(dialog.getByLabel('Amount')).toHaveValue('');
   await dialog.getByLabel('Amount').fill('7');
   await dialog.getByLabel('Description').fill('Second under toasts');
   await dialog.getByRole('button', { name: 'Food', exact: true }).click();
-  await buttons[2].click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toBeHidden();
 
   await goTo(page, 'Transactions');

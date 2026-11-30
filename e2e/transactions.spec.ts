@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { acceptConfirm, addTransaction, cancelConfirm, confirmation, createAccount, fillTransaction, goTo, kpi, quickAdd, startApp, startWithAccount } from './helpers';
 
 test('ACC-01 account with opening balance counts into net worth', async ({ page }) => {
@@ -57,17 +57,40 @@ test('TX-06 quick add validation: amount mask, missing category and split lines 
   await expect(page.getByText('No transactions this month')).toBeVisible();
 });
 
-test('TX-08 keyboard only: the dialog opens in the description, fields run description, category, account, amount, repeat; Ctrl+Enter keeps the dialog, Enter saves and closes (BBB-093)', async ({ page }) => {
+test('TX-08 keyboard only: the dialog opens in the description, Tab runs down the left column (description, category), then the right one (account, date, repeat, amount) to the buttons; Ctrl+Enter keeps the dialog, Enter saves and closes (BBB-093, TST-042)', async ({ page }) => {
   await startWithAccount(page);
   await page.keyboard.press('n');
   const dialog = quickAdd(page);
   await expect(dialog).toBeVisible();
   const description = dialog.getByLabel('Description');
   await expect(description).toBeFocused();
-  const tops = await Promise.all(
-    [description, dialog.locator('.chips'), dialog.getByLabel('From account'), dialog.getByLabel('Amount'), dialog.getByLabel('Repeat')].map(async (field) => (await field.boundingBox())!.y),
-  );
-  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+  const food = dialog.getByRole('button', { name: 'Food', exact: true });
+  await expect(food).toBeVisible();
+  const left = [description, dialog.locator('.chips')];
+  const account = dialog.getByLabel('From account');
+  const date = dialog.getByLabel('Date', { exact: true });
+  const repeat = dialog.getByLabel('Repeat');
+  const amount = dialog.getByLabel('Amount');
+  const boxes = (fields: Locator[]) => Promise.all(fields.map(async (field) => (await field.boundingBox())!));
+  const [descriptionBox, chipsBox] = await boxes(left);
+  const [accountBox, dateBox, repeatBox, amountBox] = await boxes([account, date, repeat, amount]);
+  expect(chipsBox.y).toBeGreaterThanOrEqual(descriptionBox.y + descriptionBox.height);
+  const leftEdge = Math.max(descriptionBox.x + descriptionBox.width, chipsBox.x + chipsBox.width);
+  for (const box of [accountBox, dateBox, repeatBox, amountBox]) expect(box.x).toBeGreaterThanOrEqual(leftEdge);
+  expect(dateBox.y).toBeCloseTo(accountBox.y, 0);
+  expect(dateBox.x).toBeGreaterThanOrEqual(accountBox.x + accountBox.width);
+  expect(repeatBox.y).toBeGreaterThanOrEqual(accountBox.y + accountBox.height);
+  expect(amountBox.y).toBeGreaterThanOrEqual(repeatBox.y + repeatBox.height);
+
+  const tabStops = [description, food, account, date, repeat, amount, dialog.getByRole('button', { name: 'Add another', exact: true }), dialog.getByRole('button', { name: 'Save', exact: true })];
+  const visited: number[] = [];
+  for (let step = 0; step < 40 && visited.at(-1) !== tabStops.length - 1; step++) {
+    const focused = (await Promise.all(tabStops.map((field) => field.evaluate((element) => element === document.activeElement)))).indexOf(true);
+    if (focused >= 0 && focused !== visited.at(-1)) visited.push(focused);
+    await page.keyboard.press('Tab');
+  }
+  expect(visited).toEqual(tabStops.map((_, index) => index));
+  await description.focus();
   await page.keyboard.type('First');
   await dialog.getByRole('button', { name: 'Food', exact: true }).click();
   await dialog.getByLabel('Amount').fill('20');
