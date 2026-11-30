@@ -331,7 +331,7 @@
           </select>
         </label>
       </div>
-      {#if editor.inUse}<p class="muted small" id="currency-locked">{t('accounts.currency_locked')}</p>{/if}
+      {#if editor.inUse}<p class="muted small locked-note" id="currency-locked">{t('accounts.currency_locked')}</p>{/if}
       {#if editor.form.type === 'loan'}
         <label class="field">{t('accounts.loan_direction')}
           <select class="input" bind:value={editor.form.loan_direction}>
@@ -533,7 +533,7 @@
     justify-content: center;
     gap: 12px;
     z-index: 50;
-    padding: 24px;
+    padding: 12px;
   }
 
   .dialog {
@@ -552,6 +552,10 @@
 
   .dialog p {
     margin: 0;
+  }
+
+  .dialog .locked-note {
+    margin-top: -8px;
   }
 
   .dialog h2 {

@@ -1218,3 +1218,7 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Browser tests in Edge with a mock backend (not the real app): 42 behaviour tests, and 432 measured dialog states at 1280x650 and 960x640 in both languages, with the worst cases in dark too. No dialog scrolls. They found two cut-off texts and a scrollbar touching amounts, all fixed. E2E and the checks in the real app come next.
 - As in Quick add, a click outside the refund form closes it without asking (for the owner to judge).
 - The shared `t()` function now inserts values literally, so text such as `$&` in a description is shown as typed.
+
+## 2026-11-30 (developer: TST-046 after the E2E run)
+
+- The reason under the locked currency made the form of a loan in use scroll (14 px at 1280x650, 24 px at 960x640). The space around the account dialog is now 12 px instead of 24 px, and the reason is closer to its field.
