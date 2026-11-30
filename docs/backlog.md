@@ -27,8 +27,8 @@
 | 1 | 0.0.1 | Foundation | Done |
 | 2 | 0.0.2 | Everyday use | Done |
 | 3 | 0.0.3 | Stabilisation and distribution | Done |
-| 4 | 0.1.0 | Assets and properties | In progress |
-| 5 | 0.2.0 | Bills control | In progress |
+| 4 | 0.1.0 | Assets and properties | In test |
+| 5 | 0.2.0 | Bills control | In test |
 | 9 | 0.3.0 | Imports (bank CSV, old Excel) | To do |
 | 6 | 0.4.0 | Vehicles | To do |
 | 7 | 0.5.0 | Loans, leasing and net worth | To do |
@@ -127,8 +127,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-098 | Property filter inside the Filters panel | S | Owner manual test 2026-11-30 (round 3). On Transactions the property filter moves from its own select into the "Filtry" / "Filters" panel, with the same chips and clearing as the other filters ("Clear filters" now clears it too). "Wszystkie nieruchomości" / "All properties" becomes "Tylko nieruchomości" / "Properties only". The meaning of the states does not change (BBB-094). The Bills page keeps its own property select | Done |
 | BBB-099 | Filters on the dashboard | L | Owner manual test 2026-11-30 (round 3). and decision of the same day. The dashboard gets the same Filters panel as Transactions (property, expense, property and income categories, accounts, date range within the year) and all its figures, charts and heat maps follow the filters, with split lines counted by the matching part. With any filter on, the net worth card and chart disappear, and the margin replaces the savings rate, as with the property filter today. Categories, accounts and property are shared between the dashboard and Transactions; the date range is separate on each. Sums are calculated in Rust. The KPI bar stays unfiltered | Done |
 | BBB-100 | Income heat map on the dashboard | S | Owner manual test 2026-11-30 (round 3). A category x month heat map of income for all income categories, like the one for expenses; it follows the dashboard filters | Done |
-| BBB-101 | Refunds | L | Owner manual test 2026-11-30 (round 3). A saved expense opened for editing (never the form for a new one) has a large green "Zwrot" / "Refund" banner button above the description. It opens a separate dialog: refund all or part, to the same account or other accounts (one or more). The refunded part is a cancellation: it is not counted as an expense, and the refund is never income. Design note (ADR-0024) reviewed by the tester before coding; migration with a backup before it and an upgrade test; Rust tests for every place that sums expenses | In test |
-| BBB-104 | Spending map at full width | S | Owner decision 2026-11-30. On the dashboard the spending map takes the full width, like the income map, and the list of expenses by category is a separate full-width card above it. At 1280x650 all 12 months are visible without sideways scrolling. In narrower windows the map can still scroll inside its card, with the name column in view | In test |
+| BBB-101 | Refunds | L | Owner manual test 2026-11-30 (round 3). A saved expense opened for editing (never the form for a new one) has a large green "Zwrot" / "Refund" banner button above the description. It opens a separate dialog: refund all or part, to the same account or other accounts (one or more). The refunded part is a cancellation: it is not counted as an expense, and the refund is never income. Design note (ADR-0024) reviewed by the tester before coding; migration with a backup before it and an upgrade test; Rust tests for every place that sums expenses | Done |
+| BBB-104 | Spending map at full width | S | Owner decision 2026-11-30. On the dashboard the spending map takes the full width, like the income map, and the list of expenses by category is a separate full-width card above it. At 1280x650 all 12 months are visible without sideways scrolling. In narrower windows the map can still scroll inside its card, with the name column in view | Done |
 ## Phase 5: Bills control, v0.2.0
 
 | Key | Title | Size | Done when | Status |
@@ -244,8 +244,8 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-042 | Quick add has to be scrolled on a small screen again | 0.0.3 | 0.1.0 | Done |
 | TST-043 | Bill problems in the banner are cut off | 0.0.3 | 0.1.0 | Done |
 | TST-044 | "Kategorie nieruchomości" is ambiguous | 0.0.3 | 0.1.0 | Done |
-| TST-045 | Large amounts do not fit in the dashboard cards in a narrow window | 0.0.3 | | In test |
-| TST-046 | The currency of an account in use can be changed | 0.0.3 | | In test |
+| TST-045 | Large amounts do not fit in the dashboard cards in a narrow window | 0.0.3 | 0.1.0 | Done |
+| TST-046 | The currency of an account in use can be changed | 0.0.3 | 0.1.0 | Done |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.

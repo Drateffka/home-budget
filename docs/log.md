@@ -1222,3 +1222,11 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 ## 2026-11-30 (developer: TST-046 after the E2E run)
 
 - The reason under the locked currency made the form of a loan in use scroll (14 px at 1280x650, 24 px at 960x640). The space around the account dialog is now 12 px instead of 24 px, and the reason is closer to its field.
+
+## 2026-11-30 (tester: retest of batch G, round 3)
+
+- BBB-101 (d5f7905, 6994d00), BBB-104 (8cc5f5b), TST-045 (4e5d6bc), TST-046 (01896ef, 4e1f153) -> Done; details in docs/testing/test-plan.md. Phases 4 and 5 -> In test. They wait for the owner's manual test.
+- Accepted as is: the form of a loan in use scrolls by 14 px (1280x650) or 24 px (960x640) with the "name already exists" error. Save and Cancel stay visible, and only Quick add and the refund dialogs must never scroll.
+- Accepted as is: 18 specs of the full suite last ran on the build before 4e1f153. That commit changes only the spacing in the account dialog and the position of its currency note.
+- Not tickets, for the owner to judge in the manual test: the height of the top bar for a moment after a month change (the "ResizeObserver loop" message); a click outside the refund form closes it without a question. The reason for a disabled kind stays a tooltip.
+- Upgrade checks on a copy: opening the real database read-only with SQLite updates the time of its `budget.db-shm` helper file. `budget.db` and `budget.db-wal` did not change. From now on the files are copied first (the app closed) and SQLite opens only the copy.
