@@ -516,6 +516,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-099: Panel ma takie same filtry jak Transakcje: nieruchomość, kategorie, konta i zakres dat. Liczby i wykresy pokazują wybrane dane, a majątek netto jest wtedy ukryty; pasek u góry nadal pokazuje cały budżet.
   - BBB-100: Na panelu jest mapa przychodów: kategorie i miesiące, tak jak w mapie wydatków. Liczby na obu mapach są czytelniejsze, a długie nazwy kategorii się zawijają.
   - TST-045: Poprawka: duże kwoty na kartach panelu mieszczą się też w wąskim oknie.
+  - TST-046: Poprawka: nie można zmienić waluty konta, które jest już używane (np. ma transakcje), żeby zapisane kwoty nie zmieniły znaczenia.
 - EN:
   - BBB-065: In-app help: the "?" button next to Settings opens "What's new" and a short tour; a dot on the button after an update.
   - BBB-073: Own profile photo: besides the Odi avatars and initials, a picture can be chosen and cropped to a circle.
@@ -580,6 +581,7 @@ Draft lines collected per ticket while there is no version bump (owner's rule, 2
   - BBB-099: The dashboard has the same filters as Transactions: property, categories, accounts and a date range. Its figures and charts show the selected data, and net worth is hidden then; the top bar still shows the whole budget.
   - BBB-100: The dashboard has an income map by category and month, like the spending map. Numbers on both maps are easier to read, and long category names wrap.
   - TST-045: Fix: large amounts on the dashboard cards fit in a narrow window too.
+  - TST-046: Fix: the currency of an account in use (for example, one with transactions) can't be changed, so saved amounts keep their meaning.
 
 ## 2026-11-29 - Retest of BBB-038 and phase 4 full run (tester)
 

@@ -194,6 +194,8 @@
   "accounts.name": "Nazwa",
   "accounts.type": "Typ",
   "accounts.currency": "Waluta",
+  "accounts.currency_locked": "Konto jest w użyciu, więc waluty nie można zmienić.",
+  "error.account_currency_locked": "Nie można zmienić waluty konta, które jest w użyciu. Załóż nowe konto w innej walucie.",
   "accounts.opening_balance": "Saldo otwarcia",
   "accounts.opening_date": "Data otwarcia",
   "accounts.notes": "Notatki",

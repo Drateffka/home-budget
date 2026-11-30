@@ -494,9 +494,21 @@ fn account_error(error: rusqlite::Error) -> String {
     if text.contains("UNIQUE constraint failed: accounts.name") { "account_name_taken".into() } else { text }
 }
 
+fn ensure_account_currency_kept(conn: &Connection, id: i64, currency: &str) -> Res<()> {
+    let changed_in_use: bool = conn
+        .query_row(&format!("SELECT a.currency <> ?2 AND {ACCOUNT_USES} > 0 FROM accounts a WHERE a.id = ?1"), params![id, currency], |r| r.get(0))
+        .optional()
+        .map_err(err)?
+        .ok_or("not_found")?;
+    if changed_in_use { Err("account_currency_locked".into()) } else { Ok(()) }
+}
+
 fn write_account(conn: &Connection, id: Option<i64>, input: &AccountInput) -> Res<i64> {
     validate_account(input)?;
     ensure_account_name_free(conn, id, &input.name)?;
+    if let Some(id) = id {
+        ensure_account_currency_kept(conn, id, &input.currency)?;
+    }
     match id {
         Some(id) => {
             conn.execute(
@@ -1882,6 +1894,54 @@ mod tests {
         let name: String = conn.query_row("SELECT name FROM accounts WHERE id = 1", [], |r| r.get(0)).unwrap();
         assert_eq!(name, "pko");
         write_account(&conn, Some(2), &account_input("Revolut")).unwrap();
+    }
+
+    fn account_update(conn: &Connection, id: i64, currency: &str) -> Res<i64> {
+        write_account(conn, Some(id), &AccountInput { currency: currency.into(), notes: "edited".into(), ..account_input(&format!("Account {id}")) })
+    }
+
+    fn account_state(conn: &Connection, id: i64) -> (String, String, String) {
+        conn.query_row("SELECT name, currency, notes FROM accounts WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+    }
+
+    fn assert_currency_locked(conn: &Connection, id: i64) {
+        let before = account_state(conn, id);
+        let (kept, other) = if before.1 == "EUR" { ("EUR", "PLN") } else { ("PLN", "EUR") };
+        assert_eq!(account_update(conn, id, other).unwrap_err(), "account_currency_locked");
+        assert_eq!(account_state(conn, id), before);
+        account_update(conn, id, kept).unwrap();
+        assert_eq!(account_state(conn, id), (format!("Account {id}"), kept.into(), "edited".into()));
+    }
+
+    #[test]
+    fn currency_of_an_account_with_a_transaction_is_locked() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        add(&mut conn, "expense", "2026-02-01", 1, None, 1000, None, Some(food)).unwrap();
+        assert_currency_locked(&conn, 1);
+    }
+
+    #[test]
+    fn currency_of_a_transfer_target_is_locked() {
+        let mut conn = setup();
+        add(&mut conn, "transfer", "2026-02-01", 1, Some(2), 4000, Some(1000), None).unwrap();
+        assert_currency_locked(&conn, 2);
+    }
+
+    #[test]
+    fn currency_of_an_account_used_only_by_a_recurring_rule_is_locked() {
+        let conn = setup();
+        let food = category(&conn, "Jedzenie");
+        add_rule(&conn, food);
+        assert_currency_locked(&conn, 1);
+    }
+
+    #[test]
+    fn currency_of_an_unused_account_can_be_changed() {
+        let conn = setup();
+        account_update(&conn, 2, "PLN").unwrap();
+        assert_eq!(account_state(&conn, 2).1, "PLN");
+        assert_eq!(account_update(&conn, 999, "PLN").unwrap_err(), "not_found");
     }
 
     #[test]

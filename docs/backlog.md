@@ -242,7 +242,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-043 | Bill problems in the banner are cut off | 0.0.3 | 0.1.0 | Done |
 | TST-044 | "Kategorie nieruchomości" is ambiguous | 0.0.3 | 0.1.0 | Done |
 | TST-045 | Large amounts do not fit in the dashboard cards in a narrow window | 0.0.3 | | In test |
-| TST-046 | The currency of an account in use can be changed | 0.0.3 | | In progress |
+| TST-046 | The currency of an account in use can be changed | 0.0.3 | | In test |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.

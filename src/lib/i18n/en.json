@@ -194,6 +194,8 @@
   "accounts.name": "Name",
   "accounts.type": "Type",
   "accounts.currency": "Currency",
+  "accounts.currency_locked": "This account is in use, so its currency can't be changed.",
+  "error.account_currency_locked": "The currency of an account in use can't be changed. Add a new account in another currency.",
   "accounts.opening_balance": "Opening balance",
   "accounts.opening_date": "Opening date",
   "accounts.notes": "Notes",

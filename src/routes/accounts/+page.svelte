@@ -12,7 +12,7 @@
   let accounts = $state<Account[]>([]);
   let currencies = $state<Currency[]>([]);
   let showArchived = $state(false);
-  let editor = $state<{ id: number | null; form: AccountInput; balanceText: string } | null>(null);
+  let editor = $state<{ id: number | null; inUse: boolean; form: AccountInput; balanceText: string } | null>(null);
   let error = $state('');
   let rateInputs = $state<Record<string, { rate: string; date: string }>>({});
 
@@ -52,6 +52,7 @@
     editor = account
       ? {
           id: account.id,
+          inUse: account.in_use,
           form: {
             name: account.name,
             type: account.type,
@@ -67,6 +68,7 @@
         }
       : {
           id: null,
+          inUse: false,
           form: { name: '', type: 'current', loan_direction: null, counterparty: null, due_date: null, currency: app.baseCurrency, opening_balance: 0, opening_date: today(), notes: '' },
           balanceText: '',
         };
@@ -324,11 +326,12 @@
           </select>
         </label>
         <label class="field">{t('accounts.currency')}
-          <select class="input" bind:value={editor.form.currency}>
+          <select class="input" bind:value={editor.form.currency} disabled={editor.inUse} aria-describedby={editor.inUse ? 'currency-locked' : undefined}>
             {#each currencies as currency (currency.code)}<option value={currency.code} title={currencyName(currency)}>{currency.code}</option>{/each}
           </select>
         </label>
       </div>
+      {#if editor.inUse}<p class="muted small" id="currency-locked">{t('accounts.currency_locked')}</p>{/if}
       {#if editor.form.type === 'loan'}
         <label class="field">{t('accounts.loan_direction')}
           <select class="input" bind:value={editor.form.loan_direction}>
@@ -545,6 +548,10 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+  }
+
+  .dialog p {
+    margin: 0;
   }
 
   .dialog h2 {
