@@ -1273,3 +1273,10 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Tester: TST-032, TST-047 and TST-048 are accepted; their statuses change after the final check. One BBB-101 fix is left.
 - BBB-101, tester's decision: a choice in "Kategoria do zwrotu" shows only the category and, in brackets, the property ("Remonty (Mieszkanie przy Nadrzecznej)"). The line number is added in the brackets only when two choices would look the same. The amount left is no longer in the choices, and the property is no longer repeated under the list; the list's tooltip has the full text. Reason: the owner's remarks about repeated information and values joined with "·" on this screen. This replaces the developer's earlier choice text. The text `refund.left` is removed.
 - Accepted by the tester, no code: the form of a recurring rule with one bill can grow when its bill schedules load late (features.md, Notifications). Quick add showing no error when its data fails to load is older than this batch and stays. Refunds get no idempotency key.
+
+## 2026-11-30 (tester: retest of batch H, round 4)
+
+- BBB-101 (5db7b29, aa6c6ee), TST-032 (dd107b1, ad30ac3), TST-047 (591f787), TST-048 (337ea32) -> Done; details in docs/testing/test-plan.md. Phases 4 and 5 -> In test. They wait for the owner's manual test.
+- Accepted as is: at 960x640 the closed "Kategoria do zwrotu" list can cut off a very long choice, including its line number. The full text is in the tooltip.
+- For the owner to judge: toasts move up when they would cover the footer buttons of a dialog, and backup and CSV export toasts show only the file name.
+- The owner confirmed that the five items left without a tick in round 4 work: the new CSV columns, the new name of the property expense categories, "Pokaż transakcje", the property in Filters, and its chip and note.
