@@ -1145,3 +1145,11 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - Heat map cells: shades 8-48 % with the normal text color. The old scale (8-88 %, text color switched at 50 %) went down to 2.1:1 in light and 2.9:1 in dark; the new one is at least 4.66:1. The hint is now "Mocniejszy kolor = więcej" / "Stronger color = more", because "darker" was wrong in the dark theme.
 - On the dashboard a new date range loads 150 ms after the last slider change, because each step runs both queries; other filters load at once. Transactions has no delay.
 - Not changed (existed before): large amounts run past the edge of the dashboard's four cards at 960 px, and at 1280 px there can be empty space under the expense heat map.
+
+## 2026-11-30 (tester: retest of batch F, round 3)
+
+- BBB-097 (40201b6), BBB-098 (1d029df), BBB-099 (6b28275), BBB-100 (6b53fb6) -> Done; details in docs/testing/test-plan.md.
+- Correction: the tester's batch E note asked for orange text on the account card Delete button. Before BBB-097 it was a plain button, so the developer's restored style is the right one.
+- New TST-045 (P3, older than batch F): large amounts do not fit in the dashboard cards at 960 px. It goes into batch G.
+- Accepted as is: day totals and the "≈" amounts in rows still round once per transaction, so they can differ from "Widoczne" by a few hundredths.
+- For the owner to judge, not a ticket: at 1280 px the spending map shows about seven months and the rest needs sideways scrolling inside its card. The 40 px minimum cell width is older than batch F. The income map uses the full width and fits. There can also be empty space under the spending map.
