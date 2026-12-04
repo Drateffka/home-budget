@@ -7,6 +7,7 @@
   import FiltersPanel from '$lib/components/FiltersPanel.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte';
+  import { truncationTitle } from '$lib/truncationTitle';
 
   let transactions = $state<Transaction[]>([]);
   let refunds = $state<Refund[]>([]);
@@ -453,11 +454,11 @@
     {#if tx.imported}<span class="imported" role="img" aria-label={t('month.imported')} title={t('month.imported')}><Icon name="import" size={12} stroke={2.4} /></span>{/if}
   </span>
   <span class="what">
-    <strong>{tx.description || categoryLabel(tx)}</strong>
+    <strong use:truncationTitle={tx.description || categoryLabel(tx)}>{tx.description || categoryLabel(tx)}</strong>
     <small class="muted">{categoryLabel(tx)}{#if assetLabel(tx)}<span class="asset">{` · ${assetLabel(tx)}`}</span>{/if}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
     {#if shownRefunded(tx) > 0}<small class="num refunded">{t('refund.done_of', { refunded: money(shownRefunded(tx), tx.currency), amount: money(shownAmount(tx), tx.currency) })}</small>{/if}
   </span>
-  <span class="acc muted">{accountLabel(tx)}</span>
+  <span class="acc muted" use:truncationTitle={accountLabel(tx)}>{accountLabel(tx)}</span>
   <span class="amt">
     <strong class="num" class:income={tx.kind === 'income'} class:expense={tx.kind === 'expense'}>{amountLabel(tx)}</strong>
     {#if subLabel(tx)}<small class="muted num">{subLabel(tx)}</small>{/if}
@@ -468,10 +469,10 @@
 {#snippet refundContent(refund: Refund)}
   <span class="icon transfer"><Icon name="refund" size={18} stroke={2} /></span>
   <span class="what">
-    <strong>{t('refund.row', { name: refund.description || refundCategories(refund) })}</strong>
+    <strong use:truncationTitle={t('refund.row', { name: refund.description || refundCategories(refund) })}>{t('refund.row', { name: refund.description || refundCategories(refund) })}</strong>
     <small class="muted">{refundCategories(refund)}{#if refundAssets(refund)}<span class="asset">{` · ${refundAssets(refund)}`}</span>{/if}</small>
   </span>
-  <span class="acc muted" title={refundAccounts(refund)}>{refundAccounts(refund)}</span>
+  <span class="acc muted" use:truncationTitle={refundAccounts(refund)}>{refundAccounts(refund)}</span>
   <span class="amt">
     <strong class="num">{money(refundAmount(refund), refund.currency)}</strong>
     {#each foreignPayouts(refund) as payout (payout.account_id)}<small class="muted num">→ {money(payout.received, payout.currency)}</small>{/each}
@@ -921,7 +922,7 @@
   .row {
     width: 100%;
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) 200px 150px;
+    grid-template-columns: 40px minmax(0, 1fr) auto 150px;
     gap: 16px;
     align-items: center;
     padding: 12px 20px;
@@ -1003,6 +1004,8 @@
   }
 
   .acc {
+    max-width: 200px;
+    text-align: right;
     font-size: 13px;
     white-space: nowrap;
     overflow: hidden;
