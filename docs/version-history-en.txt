@@ -1,6 +1,35 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
+Version 0.2.0 (04.12.2026)
+--------------------------
+Important when updating from version 0.1.0:
+- Backup before the update: the first time you open a profile that has transactions, the app first backs it up and then updates its data.
+
+New features:
+- Bank import: a new "Import" tab. It reads CSV files from Erste, Alior, Pekao and Revolut (from Erste also ZIP), for any period. Periods can overlap; repeated transactions are hidden.
+  - The account numbers in the files are linked to accounts in a panel above the list. Each number has its own colour, and a click on a number hides or shows its rows. A number can be marked "Do not import" and changed in a later import.
+  - Before saving, each row gets a category or becomes a transfer, a refund or is skipped. Rows that need a decision are marked in red. The import can be saved only when all of them are decided. A category or Skip can be set for many rows at once.
+  - Transactions already in the app are not added again. Possible duplicates are yellow; "Confirm duplicate" means the row is not added. The "Only duplicates" switch shows just them.
+  - Both sides of a transfer between your own accounts become one transfer, also when they come from different imports.
+  - Going to another view does not stop the import; everything is still there when you come back.
+  - The latest import can be undone. The list of imported files is in the "Import" tab.
+  - Transactions before the account's opening date are not imported. The review shows how many there are, and "Change the opening date" opens the account form at once.
+  - The app remembers the bank of the last import, separately in each profile.
+  - Revolut: one file (English or Polish export) holds all currencies. Instead of account numbers the panel shows the currencies, and each one is linked to an account in that currency. Only completed transactions are imported, the fee is part of the amount, and a currency exchange between your own accounts becomes one transfer.
+- Import rules: "Description contains X" sets the category, property and tags in later imports. They are managed in Settings > Finances, and "Suggest rules from history" proposes them from your saved transactions.
+- Import of the old Excel file (budget template), in Settings > App: creates a new profile with accounts, categories, transactions, transfers and plans. After the import it shows a report to copy or save. In a profile created from the Excel file, the last report is also in the "Import" tab.
+- A new account type, "Credit card".
+
+Fixes and changes:
+- An opening balance can be negative, and editing an account no longer removes the minus.
+- Renaming a profile that is not open first makes a backup when its data has to be updated.
+- A pasted amount is read exactly or refused as a whole; the app never changes it silently.
+- The message after a failed data update says exactly what may already be saved.
+- A failed backup restore no longer changes the profile: the backup is checked in a separate file first.
+- Dialogs no longer close when you press the mouse button inside them and release it outside.
+- The "Refund" button in the transaction edit dialog lines up with the fields next to it.
+
 Version 0.1.0 (30.11.2026)
 --------------------------
 Important when updating from version 0.0.3:

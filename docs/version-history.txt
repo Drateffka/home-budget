@@ -1,6 +1,35 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
+Wersja 0.2.0 (04.12.2026)
+-------------------------
+Ważne przy aktualizacji z wersji 0.1.0:
+- Kopia przed aktualizacją: gdy pierwszy raz otworzysz profil, w którym są transakcje, aplikacja najpierw zrobi jego kopię zapasową, a potem zaktualizuje dane.
+
+Nowe funkcje:
+- Import z banku: nowa zakładka "Import". Wczytuje pliki CSV z Erste, Alior, Pekao i Revolut (z Erste także ZIP), za dowolny okres. Okresy mogą się nakładać, powtórzone transakcje zostaną ukryte.
+  - Numery rachunków z pliku łączy się z kontami w panelu nad listą. Każdy numer ma swój kolor, a kliknięcie numeru ukrywa albo pokazuje jego wiersze. Numer można oznaczyć "Nie importuj" i zmienić to przy następnym imporcie.
+  - Przed zapisem każdy wiersz dostaje kategorię albo jest przelewem, zwrotem lub pominięty. Wiersze do uzupełnienia są oznaczone na czerwono. Import można zapisać dopiero, gdy wszystkie są uzupełnione. Kategorię i pominięcie można ustawić od razu dla wielu wierszy.
+  - Transakcje już zapisane w aplikacji nie dodają się drugi raz. Możliwe duplikaty są żółte; "Potwierdzam duplikat" oznacza, że wiersz nie zostanie dodany. Przełącznik "Tylko duplikaty" pokazuje tylko je.
+  - Obie strony przelewu między własnymi kontami stają się jednym przelewem, także gdy pochodzą z różnych importów.
+  - Wyjście do innego widoku nie przerywa importu; po powrocie wszystko jest na miejscu.
+  - Ostatni import można cofnąć. Lista zaimportowanych plików jest w zakładce "Import".
+  - Transakcje sprzed daty otwarcia konta nie są importowane. Przegląd podaje ich liczbę, a „Zmień datę otwarcia” od razu otwiera formularz konta.
+  - Aplikacja pamięta bank ostatniego importu, osobno w każdym profilu.
+  - Revolut: jeden plik (eksport angielski albo polski) zawiera wszystkie waluty. Zamiast numerów rachunków panel pokazuje waluty, a każdą łączy się z kontem w tej walucie. Importowane są tylko zrealizowane transakcje, opłata jest częścią kwoty, a wymiana walut między własnymi kontami staje się jednym przelewem.
+- Reguły importu: "Opis zawiera X" ustawia kategorię, nieruchomość i tagi w kolejnych importach. Zarządza się nimi w Ustawieniach > Finanse, a "Zaproponuj reguły z historii" podpowiada je na podstawie zapisanych transakcji.
+- Import starego pliku Excel (szablon budżetu), w Ustawieniach > Aplikacja: tworzy nowy profil z kontami, kategoriami, transakcjami, przelewami i planami. Po imporcie pokazuje raport do skopiowania albo zapisania. W profilu utworzonym z pliku Excel ostatni raport jest też w zakładce "Import".
+- Nowy typ konta "Karta kredytowa".
+
+Poprawki i zmiany:
+- Saldo otwarcia może być ujemne, a edycja konta nie usuwa już minusa.
+- Zmiana nazwy profilu, który nie jest otwarty, najpierw robi kopię zapasową, gdy trzeba zaktualizować jego dane.
+- Wklejona kwota jest wczytana dokładnie albo odrzucona w całości; aplikacja nie zmienia jej po cichu.
+- Komunikat po nieudanej aktualizacji danych dokładnie mówi, co mogło zostać zapisane.
+- Nieudane przywracanie kopii zapasowej nie zmienia już profilu: kopia jest najpierw sprawdzana w osobnym pliku.
+- Okna nie zamykają się już, gdy przycisk myszy wciśniesz w oknie, a puścisz poza nim.
+- Przycisk "Zwrot" w oknie edycji transakcji stoi równo z polami obok.
+
 Wersja 0.1.0 (30.11.2026)
 -------------------------
 Ważne przy aktualizacji z wersji 0.0.3:

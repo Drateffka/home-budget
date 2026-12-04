@@ -13,7 +13,8 @@ Technical overview of Bad Boy Budget for developers. End-user installation steps
 - Milestone 1 (foundation): database schema, accounts and exchange rates, categories, transactions with quick add, month view, budget, dashboard, settings, Polish/English switch.
 - Milestone 2 (everyday use): recurring transactions, split lines, NBP exchange rates, daily backups with restore, CSV export, release workflow for Windows and macOS.
 - Version 0.0.3: profiles, profile export/import, onboarding, backup folder choice (removed in 0.1.0), Polish installer.
-- Version 0.1.0 (current): properties, bills control, refunds, filters, a whole-year view, in-app help, profile photos. See [version-history.txt](version-history.txt).
+- Version 0.1.0: properties, bills control, refunds, filters, a whole-year view, in-app help, profile photos.
+- Version 0.2.0 (current): bank import (Erste, Alior, Pekao, Revolut), import rules, old Excel import, credit card accounts. See [version-history.txt](version-history.txt).
 
 See [spec/features.md](spec/features.md#implementation-status) for the detailed status and [backlog.md](backlog.md) for what is next.
 
@@ -48,7 +49,7 @@ Setting `BBB_DATA_DIR` makes the app keep its registry, profile databases, backu
 
 ## Releases
 
-Push a version tag (for example `git tag v0.1.0 && git push origin v0.1.0`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows and macOS installers into a draft release. Builds are unsigned (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
+Push a version tag (for example `git tag v0.2.0 && git push origin v0.2.0`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows and macOS installers into a draft release. Builds are unsigned (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
 
 ## Build requirements
 

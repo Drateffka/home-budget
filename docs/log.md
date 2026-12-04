@@ -1792,6 +1792,12 @@ This replaces the event handling, drop, `maxlength`, IME and "no `beforeinput`" 
 - Revolut needs migration 0012: 0011 limits the bank of import batches and rows to Erste, Alior and Pekao in a CHECK, which SQLite cannot change in place. 0012 rebuilds the two tables with Revolut added, with foreign keys off as for 0011 and a foreign key check before and after. Nothing else in the schema changes. Profiles get the usual backup before the upgrade.
 - Decisions within the spec: the imported amount is Amount minus Fee (it matches the file's balance); only completed rows are imported; currency links reuse the number links as `REVOLUT:<currency>`; repeated rows are matched without the description, because the two languages translate it.
 
+### Release 0.2.0 (2026-12-04)
+
+- The owner accepted phase 9 after the manual tests and confirmed the release steps in the developer session: the release commit on feature/imports, one squashed phase commit and the release commit on main, then main and the tag v0.2.0 pushed. feature/imports is never pushed. The workflow's draft is not published until the owner tests the update from 0.1.0 on a clean Windows account.
+- The user guide (docs/user-guide/) is not part of the release (owner, 2026-12-04).
+- Phase 9 tickets are Done. The full E2E suite, cargo test and npm run check passed on the last build before the release.
+
 ## Version history draft for the next release (phase 9, used at the release)
 
 PL:
