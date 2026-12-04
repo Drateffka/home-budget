@@ -438,6 +438,10 @@
     allYears = false;
     search = '';
   }
+  function withAsset(category: string, asset: string): string {
+    return asset ? `${category} · ${asset}` : category;
+  }
+
   const activeAccounts = $derived(accounts.filter((a) => !a.archived || a.month_change !== 0));
 
   const filters: { value: Kind | 'all'; key: string }[] = [
@@ -455,10 +459,12 @@
   </span>
   <span class="what">
     <strong use:truncationTitle={tx.description || categoryLabel(tx)}>{tx.description || categoryLabel(tx)}</strong>
-    <small class="muted">{categoryLabel(tx)}{#if assetLabel(tx)}<span class="asset">{` · ${assetLabel(tx)}`}</span>{/if}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
+    <span class="meta">
+      <small class="muted" use:truncationTitle={withAsset(categoryLabel(tx), assetLabel(tx))}>{categoryLabel(tx)}{#if assetLabel(tx)}<span class="asset">{` · ${assetLabel(tx)}`}</span>{/if}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
+      <span class="acc muted" use:truncationTitle={accountLabel(tx)}>{accountLabel(tx)}</span>
+    </span>
     {#if shownRefunded(tx) > 0}<small class="num refunded">{t('refund.done_of', { refunded: money(shownRefunded(tx), tx.currency), amount: money(shownAmount(tx), tx.currency) })}</small>{/if}
   </span>
-  <span class="acc muted" use:truncationTitle={accountLabel(tx)}>{accountLabel(tx)}</span>
   <span class="amt">
     <strong class="num" class:income={tx.kind === 'income'} class:expense={tx.kind === 'expense'}>{amountLabel(tx)}</strong>
     {#if subLabel(tx)}<small class="muted num">{subLabel(tx)}</small>{/if}
@@ -470,9 +476,11 @@
   <span class="icon transfer"><Icon name="refund" size={18} stroke={2} /></span>
   <span class="what">
     <strong use:truncationTitle={t('refund.row', { name: refund.description || refundCategories(refund) })}>{t('refund.row', { name: refund.description || refundCategories(refund) })}</strong>
-    <small class="muted">{refundCategories(refund)}{#if refundAssets(refund)}<span class="asset">{` · ${refundAssets(refund)}`}</span>{/if}</small>
+    <span class="meta">
+      <small class="muted" use:truncationTitle={withAsset(refundCategories(refund), refundAssets(refund))}>{refundCategories(refund)}{#if refundAssets(refund)}<span class="asset">{` · ${refundAssets(refund)}`}</span>{/if}</small>
+      <span class="acc muted" use:truncationTitle={refundAccounts(refund)}>{refundAccounts(refund)}</span>
+    </span>
   </span>
-  <span class="acc muted" use:truncationTitle={refundAccounts(refund)}>{refundAccounts(refund)}</span>
   <span class="amt">
     <strong class="num">{money(refundAmount(refund), refund.currency)}</strong>
     {#each foreignPayouts(refund) as payout (payout.account_id)}<small class="muted num">→ {money(payout.received, payout.currency)}</small>{/each}
@@ -922,8 +930,9 @@
   .row {
     width: 100%;
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr) auto 150px;
-    gap: 16px;
+    grid-template-columns: 40px minmax(0, 1fr) 150px;
+    grid-template-rows: auto auto;
+    gap: 3px 16px;
     align-items: center;
     padding: 12px 20px;
     border: 0;
@@ -943,6 +952,7 @@
   }
 
   .icon {
+    grid-row: 1 / span 2;
     position: relative;
     width: 40px;
     height: 40px;
@@ -983,33 +993,59 @@
 
   .what,
   .amt {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    min-width: 0;
+    display: contents;
   }
 
   .what strong {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .amt {
-    align-items: flex-end;
+  .what > small {
+    grid-column: 2;
   }
 
-  .amt strong {
-    font-size: 15px;
+  .meta {
+    grid-column: 2 / 4;
+    grid-row: 2;
+    display: flex;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .meta small,
+  .acc {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .meta small {
+    flex: 0 1 auto;
+    max-width: 70%;
   }
 
   .acc {
-    max-width: 200px;
+    flex: 1 1 0;
     text-align: right;
-    font-size: 13px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-size: 12px;
+  }
+
+  .amt strong,
+  .amt small {
+    grid-column: 3;
+    justify-self: end;
+    text-align: right;
+  }
+
+  .amt strong {
+    grid-row: 1;
+    font-size: 15px;
   }
 
   small {
