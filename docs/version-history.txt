@@ -1,9 +1,9 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
-Wersja 0.2.0 (04.12.2026)
+Wersja 0.2.1 (04.12.2026)
 -------------------------
-Ważne przy aktualizacji z wersji 0.1.0:
+Ważne przy aktualizacji z wersji 0.1.0 (wersja 0.2.0 nie została wydana; wszystkie jej zmiany są tutaj):
 - Kopia przed aktualizacją: gdy pierwszy raz otworzysz profil, w którym są transakcje, aplikacja najpierw zrobi jego kopię zapasową, a potem zaktualizuje dane.
 
 Nowe funkcje:
@@ -29,6 +29,7 @@ Poprawki i zmiany:
 - Nieudane przywracanie kopii zapasowej nie zmienia już profilu: kopia jest najpierw sprawdzana w osobnym pliku.
 - Okna nie zamykają się już, gdy przycisk myszy wciśniesz w oknie, a puścisz poza nim.
 - Przycisk "Zwrot" w oknie edycji transakcji stoi równo z polami obok.
+- Na liście transakcji opis ma więcej miejsca: nazwy kont stoją przy kwocie. Gdy tekst mimo to jest ucięty, po najechaniu myszą widać go w całości.
 
 Wersja 0.1.0 (30.11.2026)
 -------------------------

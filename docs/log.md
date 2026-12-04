@@ -1798,6 +1798,13 @@ This replaces the event handling, drop, `maxlength`, IME and "no `beforeinput`" 
 - The user guide (docs/user-guide/) is not part of the release (owner, 2026-12-04).
 - Phase 9 tickets are Done. The full E2E suite, cargo test and npm run check passed on the last build before the release.
 
+### Release 0.2.1 (2026-12-04)
+
+- 0.2.0 was tagged (v0.2.0, e657e4f) but never published; 0.2.1 is the first public release with phase 9 (owner, 2026-12-04). The v0.2.0 tag stays; its draft release is deleted in the GitHub UI.
+- 0.2.1 adds TST-071: in the transaction list the description takes the row width, the account names sit under the amount, and cut-off texts show a tooltip only when they are truncated. The owner checked it in the test app.
+- One version history entry for 0.2.1 holds all the 0.2.0 changes, because "What's new" shows only the entry of the current version.
+- The owner confirmed the release steps in the developer session: the release commit on fix/0.2.1, main moved to it with --ff-only, main and the tag v0.2.1 pushed. fix/0.2.1 is never pushed. The draft is not published until the owner tests the update from 0.1.0 on a clean Windows account.
+
 ## Version history draft for the next release (phase 9, used at the release)
 
 PL:

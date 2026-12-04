@@ -1,9 +1,9 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
-Version 0.2.0 (04.12.2026)
+Version 0.2.1 (04.12.2026)
 --------------------------
-Important when updating from version 0.1.0:
+Important when updating from version 0.1.0 (version 0.2.0 was not released; all its changes are here):
 - Backup before the update: the first time you open a profile that has transactions, the app first backs it up and then updates its data.
 
 New features:
@@ -29,6 +29,7 @@ Fixes and changes:
 - A failed backup restore no longer changes the profile: the backup is checked in a separate file first.
 - Dialogs no longer close when you press the mouse button inside them and release it outside.
 - The "Refund" button in the transaction edit dialog lines up with the fields next to it.
+- In the transaction list the description has more room: the account names sit next to the amount. When the text is still cut off, hovering over it shows it in full.
 
 Version 0.1.0 (30.11.2026)
 --------------------------

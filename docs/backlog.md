@@ -277,7 +277,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-068 | A number saved as "Nie importuj" can never be changed | phase 9 | 0.2.0 | Done |
 | TST-069 | The import start screen still shows an Erste hint | phase 9 | 0.2.0 | Done |
 | TST-070 | The Excel import button is not placed like the bank import button | phase 9 | 0.2.0 | Done |
-| TST-071 | Transfer names are cut off in the transaction list | 0.2.0 | 0.2.1 | In test |
+| TST-071 | Transfer names are cut off in the transaction list | 0.2.0 | 0.2.1 | Done |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
