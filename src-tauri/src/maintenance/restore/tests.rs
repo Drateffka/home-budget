@@ -454,7 +454,7 @@ fn a_restored_file_that_cannot_be_opened_closes_the_profile() {
                 fs::rename(path.with_extension("kept"), path).unwrap();
             },
         ),
-        ("read-only", |path| set_read_only(path, true), |path| set_read_only(path, false)),
+        ("read-only", |path| set_read_only(path, true), make_writable_with_side_files),
     ];
     for (name, break_file, repair) in cases {
         let home = Home::new(&format!("new-{name}"));
@@ -469,6 +469,16 @@ fn a_restored_file_that_cannot_be_opened_closes_the_profile() {
         assert_eq!(home.house.with(|conn| state(conn)), opened_state(&reference), "{name}");
         home.assert_undo_and_import_cleared();
         home.assert_saves();
+    }
+}
+
+fn make_writable_with_side_files(path: &Path) {
+    set_read_only(path, false);
+    for suffix in ["-wal", "-shm"] {
+        let side = PathBuf::from(format!("{}{suffix}", path.display()));
+        if side.exists() {
+            set_read_only(&side, false);
+        }
     }
 }
 
