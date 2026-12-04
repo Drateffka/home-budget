@@ -277,6 +277,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-068 | A number saved as "Nie importuj" can never be changed | phase 9 | 0.2.0 | Done |
 | TST-069 | The import start screen still shows an Erste hint | phase 9 | 0.2.0 | Done |
 | TST-070 | The Excel import button is not placed like the bank import button | phase 9 | 0.2.0 | Done |
+| TST-071 | Transfer names are cut off in the transaction list | 0.2.0 | 0.2.1 | To do |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -760,6 +761,12 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Found by:** owner, before the release, 2026-12-03.
 - **Expected:** the Excel import card has the same layout as the bank card: the text that the import always creates a new profile on the left, the green "Importuj stary plik Excel" button on the right, lined up with "Importuj z banku" at 1280x650 and 960x640.
 - **Actual:** the button is not placed like the bank import button.
+
+### TST-071 (P3, BBB-012)
+
+- **Found by:** owner, after the 0.2.0 build, 2026-12-04. Fixed in 0.2.1.
+- **Expected:** in the transaction list, the account name or names of a row sit on the right next to the amount, and the description gets the freed width. If the text is still cut off, a tooltip shows the full text, only when it is really truncated. Ordinary transactions in the same list stay consistent. No sideways scroll at 1280x650 and 960x640, the amounts stay aligned, and a long account name does not push the amount out.
+- **Actual:** a transfer's description is often cut off with an ellipsis and no tooltip, while there is unused space between the account name and the amount.
 ### TST-032, round 4
 
 - **Owner:** the toasts should be on the right, not on the left. The left side was the developer's choice in batch E, accepted by the tester; the owner did not ask for it.
