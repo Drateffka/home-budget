@@ -440,12 +440,12 @@ test('BILL-05 editing loads the stored values and saves frequency, due day, firs
   await expect(averageRadio(dialog)).toBeChecked();
   await expect(averageRadio(dialog)).toHaveAccessibleName(en.averageNone);
 
-  await fillBill(dialog, { frequency: 'bimonthly', dueDay: '20', start: '2026-01', grace: '3', fixed: '540.50' });
+  await fillBill(dialog, { frequency: 'bimonthly', dueDay: '20', start: monthKey(-10), grace: '3', fixed: '540.50' });
   await saveBill(page, dialog);
-  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('bimonthly', 20, 'January 2026'), 'PLN 540.50']]);
+  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('bimonthly', 20, monthLabel(-10)), 'PLN 540.50']]);
   let stored = await schedules(page, flat);
   expect(stored).toHaveLength(1);
-  expect(stored[0]).toMatchObject({ id, frequency: 'bimonthly', due_day: 20, grace_days: 3, expected_amount: 54_050, active_from: '2026-01-01', active_to: null });
+  expect(stored[0]).toMatchObject({ id, frequency: 'bimonthly', due_day: 20, grace_days: 3, expected_amount: 54_050, active_from: `${monthKey(-10)}-01`, active_to: null });
 
   dialog = await openEdit(page, 'Electricity');
   await expect(dialog.getByRole('radio', { name: en.fixed, exact: true })).toBeChecked();
@@ -453,7 +453,7 @@ test('BILL-05 editing loads the stored values and saves frequency, due day, firs
   await fillBill(dialog, { fixed: null });
   await expect(averageRadio(dialog)).toHaveAccessibleName(en.average('PLN 79'));
   await saveBill(page, dialog);
-  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('bimonthly', 20, 'January 2026'), '≈ PLN 79', en.averageShort]]);
+  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('bimonthly', 20, monthLabel(-10)), '≈ PLN 79', en.averageShort]]);
   stored = await schedules(page, flat);
   expect(stored[0]).toMatchObject({ id, expected_amount: null, expected: 7_861, active_to: null });
 });

@@ -1,4 +1,5 @@
 use crate::assets::valid_date;
+use crate::bank_import::links::RowLinks;
 use crate::commands::{Db, Deleted, LINE_REFUNDED, Res, SearchText, TransactionInput, delete_with_undo, deleted, err, properties_on, rows_of, with_conn, with_db};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,10 @@ fn purchase(conn: &Connection, id: i64) -> Res<Option<Purchase>> {
     )
     .optional()
     .map_err(err)
+}
+
+pub(crate) fn purchase_currency(conn: &Connection, id: i64) -> Res<Option<String>> {
+    Ok(purchase(conn, id)?.map(|purchase| purchase.currency))
 }
 
 fn refundable_lines(conn: &Connection, transaction_id: i64) -> Res<Vec<PurchaseLine>> {
@@ -114,7 +119,13 @@ fn refund_amount(payouts: &[RefundPayoutInput], line: &PurchaseLine, currency: &
 
 pub(crate) fn add_refund(conn: &mut Connection, input: &RefundInput, today: &str) -> Res<i64> {
     let tx = conn.transaction().map_err(err)?;
-    let purchase = purchase(&tx, input.transaction_id)?.ok_or("not_found")?;
+    let id = add_refund_in(&tx, input, today)?;
+    tx.commit().map_err(err)?;
+    Ok(id)
+}
+
+pub(crate) fn add_refund_in(tx: &Connection, input: &RefundInput, today: &str) -> Res<i64> {
+    let purchase = purchase(tx, input.transaction_id)?.ok_or("not_found")?;
     if purchase.kind != "expense" {
         return Err("refund_only_expenses".into());
     }
@@ -130,8 +141,8 @@ pub(crate) fn add_refund(conn: &mut Connection, input: &RefundInput, today: &str
     if input.date.as_str() > today {
         return Err("refund_in_future".into());
     }
-    let line = line_to_refund(&tx, input)?;
-    let received = check_payouts(&tx, &input.payouts, &purchase.currency)?;
+    let line = line_to_refund(tx, input)?;
+    let received = check_payouts(tx, &input.payouts, &purchase.currency)?;
     let amount = refund_amount(&input.payouts, &line, &purchase.currency)?;
     tx.execute("INSERT INTO refunds (transaction_id, date) VALUES (?1, ?2)", params![input.transaction_id, input.date]).map_err(err)?;
     let id = tx.last_insert_rowid();
@@ -143,7 +154,6 @@ pub(crate) fn add_refund(conn: &mut Connection, input: &RefundInput, today: &str
         )
         .map_err(err)?;
     }
-    tx.commit().map_err(err)?;
     Ok(id)
 }
 
@@ -274,9 +284,12 @@ pub(crate) fn remove_refund(conn: &mut Connection, id: i64) -> Res<Deleted> {
         .map_err(err)?;
     let check = UndoCheck { currencies: used_currencies(&tx, refund.transaction_id, Some(id))?, refund: Some(refund) };
     let rows = vec![rows_of(&tx, "refunds", "id", id)?, rows_of(&tx, "refund_lines", "refund_id", id)?, rows_of(&tx, "refund_payouts", "refund_id", id)?];
+    let import_links = RowLinks::of_refund(&tx, id)?;
     tx.execute("DELETE FROM refunds WHERE id = ?1", params![id]).map_err(err)?;
     tx.commit().map_err(err)?;
-    Ok(deleted("refund", rows, Some(check)))
+    let mut removed = deleted("refund", rows, Some(check));
+    removed.import_links = import_links;
+    Ok(removed)
 }
 
 #[derive(Serialize, Debug, PartialEq)]

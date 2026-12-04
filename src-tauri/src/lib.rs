@@ -1,9 +1,13 @@
 mod assets;
+mod bank_import;
 mod bills;
 mod commands;
 mod dates;
 mod db;
+mod excel_import;
+mod import_rules;
 mod maintenance;
+mod nbp;
 mod profiles;
 mod property_categories;
 mod property_types;
@@ -11,7 +15,6 @@ mod recurring;
 mod refunds;
 
 use commands::Db;
-use std::sync::Mutex;
 use tauri::{LogicalSize, Manager, PhysicalPosition};
 
 const WINDOW_MARGIN: f64 = 16.0;
@@ -65,7 +68,8 @@ pub fn run() {
             };
             std::fs::create_dir_all(&dir)?;
             profiles::migrate_legacy(&dir, &maintenance::files_root(app.handle())?)?;
-            app.manage(Db { base: dir, active: Mutex::new(None), undo: Mutex::new(Default::default()) });
+            app.manage(Db::new(dir));
+            app.manage(excel_import::commands::ExcelImport::default());
             fit_main_window(app)?;
             Ok(())
         })
@@ -97,6 +101,28 @@ pub fn run() {
             commands::update_account,
             commands::set_account_archived,
             commands::delete_account,
+            bank_import::account_number,
+            bank_import::start_bank_import,
+            bank_import::bank_import,
+            bank_import::save_import_accounts,
+            bank_import::change_import_row_account,
+            bank_import::hidden_import_rows,
+            bank_import::restore_import_row,
+            bank_import::answer_import_overlap,
+            bank_import::import_refund_options,
+            bank_import::similar_import_rows,
+            bank_import::save_rule_in_import,
+            bank_import::save_bank_import,
+            bank_import::cancel_bank_import,
+            bank_import::list_bank_imports,
+            bank_import::undo_bank_import,
+            bank_import::transaction_bank_data,
+            bank_import::refund_bank_data,
+            import_rules::list_import_rules,
+            import_rules::create_import_rules,
+            import_rules::update_import_rule,
+            import_rules::delete_import_rule,
+            import_rules::suggest_import_rules,
             assets::list_assets,
             assets::create_asset,
             assets::update_asset,
@@ -161,6 +187,11 @@ pub fn run() {
             maintenance::backup_folder,
             maintenance::export_csv,
             maintenance::fetch_nbp_rates,
+            excel_import::commands::choose_excel_file,
+            excel_import::commands::import_excel_file,
+            excel_import::commands::cancel_excel_import,
+            excel_import::commands::excel_import_report,
+            excel_import::commands::save_excel_report,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

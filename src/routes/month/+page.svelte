@@ -448,7 +448,10 @@
 </script>
 
 {#snippet rowContent(tx: Transaction)}
-  <span class="icon {tx.kind}"><Icon name={tx.kind} size={18} stroke={2} /></span>
+  <span class="icon {tx.kind}">
+    <Icon name={tx.kind} size={18} stroke={2} />
+    {#if tx.imported}<span class="imported" role="img" aria-label={t('month.imported')} title={t('month.imported')}><Icon name="import" size={12} stroke={2.4} /></span>{/if}
+  </span>
   <span class="what">
     <strong>{tx.description || categoryLabel(tx)}</strong>
     <small class="muted">{categoryLabel(tx)}{#if assetLabel(tx)}<span class="asset">{` · ${assetLabel(tx)}`}</span>{/if}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
@@ -939,6 +942,7 @@
   }
 
   .icon {
+    position: relative;
     width: 40px;
     height: 40px;
     border-radius: var(--radius-s);
@@ -959,6 +963,21 @@
   .icon.transfer {
     background: var(--surface-2);
     color: var(--muted);
+  }
+
+  .imported {
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    width: 20px;
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--ink);
   }
 
   .what,

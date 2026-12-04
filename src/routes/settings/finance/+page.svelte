@@ -6,6 +6,7 @@
   import { errorText, t } from '$lib/i18n/index.svelte';
   import CategoryEditor from '$lib/components/CategoryEditor.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import ImportRules from '$lib/components/ImportRules.svelte';
   import PropertyTypes from '$lib/components/PropertyTypes.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
@@ -109,6 +110,10 @@
       {/each}
     </div>
   {/if}
+</section>
+
+<section class="card block">
+  <ImportRules />
 </section>
 
 {#if app.settings.module_properties === '1'}

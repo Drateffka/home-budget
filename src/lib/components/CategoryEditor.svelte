@@ -80,7 +80,7 @@
   }
 
   function isUsed(category: Category) {
-    return category.usage > 0 || category.plans > 0 || category.rules > 0 || category.bills > 0;
+    return category.usage > 0 || category.plans > 0 || category.rules > 0 || category.bills > 0 || category.import_rules > 0;
   }
 
   async function closeMerge(id: number) {
@@ -110,6 +110,7 @@
     if (category.usage === 0 && category.plans > 0) label += ` · ${t('settings.usage_plan')}`;
     if (category.usage === 0 && category.rules > 0) label += ` · ${t('settings.usage_recurring')}`;
     if (category.usage === 0 && category.bills > 0) label += ` · ${t('settings.usage_bill')}`;
+    if (category.usage === 0 && category.import_rules > 0) label += ` · ${t('settings.usage_import_rule')}`;
     return label;
   }
 </script>

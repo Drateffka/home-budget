@@ -5,7 +5,7 @@
 
 ## Context
 
-Template v3 had a "Osoba" (person) column on expenses (only in the "Miesiąc" sheet; the list `Meta!P10:P14` was empty). The owner confirmed the idea did not work out and was removed in later fixes to the Excel file.
+Template v3 had a person column on expenses (only in the month template sheet, and its list was empty). The owner confirmed the idea did not work out and was removed in later fixes to the Excel file.
 
 ## Decision
 
@@ -15,7 +15,7 @@ The data model has no people and no "person" field on transactions.
 
 - Simpler transaction form.
 - If splitting expenses by person is ever needed, tags can do it (e.g. `#Ania`) without a schema change.
-- The Excel importer skips the "Osoba" column if present.
+- The Excel importer skips the person column if present.
 
 ## Alternatives
 

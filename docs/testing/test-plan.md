@@ -1,7 +1,7 @@
-# Test plan: Bad Boy Budget v0.0.2
+# Test plan: Bad Boy Budget
 
-- **Last change:** 2026-11-30
-- **Scope:** phase 2 "Everyday use" (BBB-016 to BBB-022, status In test) plus a regression pass over phase 1 (BBB-006 to BBB-015).
+- **Last change:** 2026-12-01
+- **Scope:** the whole app. Sections 1 to 5 started with phases 1 and 2, and later phases were added. Test runs are dated records.
 - **Sources:** `docs/spec/features.md`, `docs/spec/data-model.md`, ADR-0003, ADR-0006, ADR-0007, ADR-0012, ADR-0014, ADR-0018, `docs/version-history.txt`, and a read-through of the code (white-box).
 - **Baseline (2026-11-28):** `cargo test` 8 passed, `npm run check` 0 errors, 0 warnings.
 
@@ -42,7 +42,7 @@ Principles:
 |---|---|---|
 | Windows 11, dev build (`tauri build --debug --no-bundle`) | E2E and most manual tests | PL and EN locale, light and dark theme |
 | Windows 11, installer (`.msi` / `.exe`) | install, upgrade, uninstall | clean user profile if possible |
-| macOS (family MacBook), `.dmg` from CI | smoke test, Cmd shortcuts, Gatekeeper | only after BBB-023 (first push) |
+| macOS, `.dmg` from CI | smoke test, Cmd shortcuts, Gatekeeper | only after BBB-023 (first push) |
 
 Test data sets:
 
@@ -53,7 +53,7 @@ Test data sets:
 ## 3. Entry and exit criteria
 
 - **Entry:** build compiles, `cargo test` and `npm run check` green, version bumped in all three files.
-- **Exit for v0.0.2:** all P1 cases passed; no open P1 bug; P2 bugs fixed or moved to BBB-030 with the owner's consent; version history entry matches what was tested.
+- **Exit for a version:** all P1 cases in scope passed; no open P1 bug; P2 bugs fixed or postponed with the owner's consent; version history entry matches what was tested.
 
 ## 4. Priorities and methods
 
@@ -314,11 +314,14 @@ Known gaps: the layout of the maps (BBB-104) and large amounts in the cards (TST
 | BAK-07 | P2 | M | "Open folder" | Explorer opens the right folder |
 | BAK-08 | P2 | M | Backup opened in DB Browser for SQLite | Valid database, same row counts |
 | BAK-09 | P3 | — | Restore when a backup file was deleted meanwhile | Translated "not found" |
-| BAK-10 | P1 | — | BBB-029. Settings > Backups, group "Backup folder" (`BBB_E2E_DIALOG_PATH` = a new folder): Change folder… with copy on; add a transaction; Back up now; Use default folder with copy off; Change folder… again; restore a copied backup | Default path `<BBB_DATA_DIR>\Bad Boy Budget\backups\<id>` marked "(default)", no "Use default folder", copy checked; change: "Backups will be saved in: <path>. Copied N existing backups.", originals unchanged in the default folder, list shows the new folder; backup written only to the new folder; back to default: toast without "Copied", nothing copied, list from the default folder; restore from the custom folder works (transaction gone, `-before-restore` in the custom folder); backups go to the `<chosen folder>\<profile id>` subfolder (TST-011) |
-| BAK-11 | P2 | U | BBB-029. Change folder… to a path whose parent is a file | Error toast "Cannot save files in this folder. Choose another one."; path still the default (also after a restart); Back up now still writes to the default folder |
-| BAK-12 | P1 | U | BBB-029. Custom folder holding `notes.txt`, `photo.db`, `backup-manual.db`, `backup-2020-01-01.db`, `old-backup-...db` and 30 app-named old backups; change to it, Back up now | Exactly 30 app backups kept, the oldest app-named ones removed; other files untouched and never listed; list shows 30 entries; backups go to the `<chosen folder>\<profile id>` subfolder (TST-011) |
-| BAK-13 | P1 | U | TST-011. Profiles "My budget" and "Jan" both choose the same custom folder `OneDrive\Budget`; 30 old app-named backups seeded in Jan's subfolder; Back up now in each; restore in "My budget" | Files land in `<custom>\<profile id>\` (none directly in `<custom>`); each Settings list shows only its own subfolder; "My budget"'s backup leaves Jan's 30 files untouched, Jan's backup prunes only his subfolder to 30; restoring in "My budget" writes `-before-restore` in its own subfolder, Jan's files and data (account, transactions) unchanged |
-| BAK-14 | P1 | U | TST-012. Custom folder chosen; close the app, delete today's backups, replace the custom folder with a plain file; reopen the profile (has an account); then recreate the folder and reopen Settings | One new backup in the default `backups\<id>`; persistent warning toast (`.toast.warning`, role alert) "The backup folder <custom>\<id> is not available. Today's backup was saved in the default folder <default>." still shown after 6 s; Settings shows the effective path and `backup-folder-unavailable` with the documented text; after the folder is back the warning line is gone |
+| BAK-10 | P1 | Retired | **Retired: BBB-078 removed the choice of a backup folder. Kept only as history, do not run.** BBB-029. Settings > Backups, group "Backup folder" (`BBB_E2E_DIALOG_PATH` = a new folder): Change folder… with copy on; add a transaction; Back up now; Use default folder with copy off; Change folder… again; restore a copied backup | Default path `<BBB_DATA_DIR>\Bad Boy Budget\backups\<id>` marked "(default)", no "Use default folder", copy checked; change: "Backups will be saved in: <path>. Copied N existing backups.", originals unchanged in the default folder, list shows the new folder; backup written only to the new folder; back to default: toast without "Copied", nothing copied, list from the default folder; restore from the custom folder works (transaction gone, `-before-restore` in the custom folder); backups go to the `<chosen folder>\<profile id>` subfolder (TST-011) |
+| BAK-11 | P2 | Retired | **Retired: BBB-078 removed the choice of a backup folder. Kept only as history, do not run.** BBB-029. Change folder… to a path whose parent is a file | Error toast "Cannot save files in this folder. Choose another one."; path still the default (also after a restart); Back up now still writes to the default folder |
+| BAK-12 | P1 | Retired | **Retired: BBB-078 removed the choice of a backup folder. Kept only as history, do not run.** BBB-029. Custom folder holding `notes.txt`, `photo.db`, `backup-manual.db`, `backup-2020-01-01.db`, `old-backup-...db` and 30 app-named old backups; change to it, Back up now | Exactly 30 app backups kept, the oldest app-named ones removed; other files untouched and never listed; list shows 30 entries; backups go to the `<chosen folder>\<profile id>` subfolder (TST-011) |
+| BAK-13 | P1 | Retired | **Retired: BBB-078 removed the choice of a backup folder. Kept only as history, do not run.** TST-011. Profiles "My budget" and "Jan" both choose the same custom folder `OneDrive\Budget`; 30 old app-named backups seeded in Jan's subfolder; Back up now in each; restore in "My budget" | Files land in `<custom>\<profile id>\` (none directly in `<custom>`); each Settings list shows only its own subfolder; "My budget"'s backup leaves Jan's 30 files untouched, Jan's backup prunes only his subfolder to 30; restoring in "My budget" writes `-before-restore` in its own subfolder, Jan's files and data (account, transactions) unchanged |
+| BAK-14 | P1 | Retired | **Retired: BBB-078 removed the choice of a backup folder. Kept only as history, do not run.** TST-012. Custom folder chosen; close the app, delete today's backups, replace the custom folder with a plain file; reopen the profile (has an account); then recreate the folder and reopen Settings | One new backup in the default `backups\<id>`; persistent warning toast (`.toast.warning`, role alert) "The backup folder <custom>\<id> is not available. Today's backup was saved in the default folder <default>." still shown after 6 s; Settings shows the effective path and `backup-folder-unavailable` with the documented text; after the folder is back the warning line is gone |
+| BAK-15 | P1 | U, M | TST-053. The restore fails and the profile stays open. Manual check with temporary data (`BBB_DATA_DIR`): add a text file named like a backup (`backup-2026-01-01-120000.db`) to the profile's backup folder and restore it from Settings; then edit a transaction and make a normal restore | Toast "The backup was not restored. Your data has not changed. The chosen backup is damaged or is not a Bad Boy Budget file."; the same data, still editable; the list is refreshed and has a new `-before-restore` copy; the chosen file does not change; no `budget.db.restore-*` file is left; the normal restore works. Rust tests cover `current_backup_failed`, `backup_unfinished`, `copy_failed`, `backup_invalid`, `backup_too_new`, `migration_backup_failed`, `migration_failed`, `file_in_use` and `replace_failed`, and that Undo and an open bank import still work |
+| BAK-16 | P1 | U, M (only if the failure can be caused safely) | TST-053. The file cannot be opened after the restore, so the profile is closed: the file was replaced (`restore_not_opened`), or it was not and the old one cannot be opened again (`restore_profile_closed`) | Rust tests: the error, no open profile and no in-memory database; Undo and the import session are cleared. Screen (manual, no E2E): the profile picker with the message for this case and the full path of the `-before-restore` copy, with long Windows paths readable; no old data, toasts or dialogs on the screen; the profile can be opened again once the cause is gone |
+| BAK-17 | P1 | U | TST-053. What a restore does to the files: files from a crash at each tested step (not in the middle of a checkpoint or rename), an old log next to the restored file, left temporary files, a read-only backup, the oldest backup at the limit, another connection or program using the file, and commands sent during the replacement | Rust tests only: all old or all new data; left temporary files are never listed, and the next restore removes them; a read-only backup can be restored; old backups are removed only after a successful restore, so a failed one can leave more than 30 until the next cleanup; no command uses a connection during the replacement |
 
 ### 5.11 CSV export (BBB-020)
 
@@ -416,8 +419,8 @@ The expected What's new content is read from `docs/version-history-en.txt` / `do
 |---|---|---|---|---|
 | HELP-01 | P1 | E2E | New profile (EN) with an account; restart and open it; click "?" | No dialog opens by itself (also after the restart); no dot, no "New in this version" description; dialog "Help" (modal) with "What's new" selected and focused, "Tour" not selected |
 | HELP-02 | P1 | E2E in HELP-01 | Open Help in English | Header of the current version, every sub-heading (incl. "New features:"), the same number of top-level and nested bullets as the entry in `version-history-en.txt`, first and last bullet and every nested bullet text; no other version header |
-| HELP-02b | P1 | — | Switch the language to Polski in Settings, open "Pomoc"; Przewodnik through all steps | As HELP-02 against `version-history.txt` (incl. "Nowe funkcje:"), no English header; tour "1 / 6", "Wstecz" disabled, "Szybkie dodawanie", "Dalej" to "6 / 6", "Zamknij" closes and focus returns to "Pomoc" |
-| HELP-03 | P1 | — | Tour: Next through all steps, Back twice, Next to the end, Close; reopen, go to step 3, close, reopen | "1 / 6" ... "6 / 6"; each step has one drawing (svg), its own title (quick add, month, budget, dashboard, accounts and rates, settings and backups) and text; Back disabled only on step 1; Next becomes "Close" on step 6 and closes; reopening selects What's new and the tour starts again at "1 / 6" |
+| HELP-02b | P1 | — | Switch the language to Polski in Settings, open "Pomoc"; Przewodnik through all steps | As HELP-02 against `version-history.txt` (incl. "Nowe funkcje:"), no English header; tour "1 / 7" ("1 / 13" with Properties on), "Wstecz" disabled, "Szybkie dodawanie", "Dalej" to the last step ("7 / 7" or "13 / 13"), with "Import z banku" just before "Ustawienia i kopie zapasowe", "Zamknij" closes and focus returns to "Pomoc" |
+| HELP-03 | P1 | — | Tour: Next through all steps, Back twice, Next to the end, Close; reopen, go to step 3, close, reopen | "1 / 7" ... "7 / 7" ("1 / 13" ... "13 / 13" with Properties on); each step has one drawing (svg), its own title (quick add, month, budget, dashboard, accounts and rates, bank import, settings and backups; with Properties on, the six property and bill steps come between accounts and bank import) and text; Back disabled only on step 1; Next becomes "Close" on the last step and closes; reopening selects What's new and the tour starts again at step 1 |
 | HELP-04 | P1 | — | Close with Esc (on What's new and on tour step 2), the close button, a click inside the dialog, a click on the scrim | Each way closes; a click inside does not; focus returns to the "?" button every time |
 | HELP-05 | P2 | — | Right / Left arrows on the tabs | Tour selected and focused, then What's new; arrows wrap |
 | HELP-06 | P1 | E2E in HELP-01 | Profile created by the app (setting = current version); remove `help_seen_version`, start, open the profile; go to Month; open Help; Esc; restart; Add profile "Second"; switch back | Dot and description "New in this version" after the upgrade, no dialog by itself, dot stays across views; opening Help (What's new) removes it and writes the current version to the database; no dot after the restart, on the new profile and after switching back |
@@ -618,7 +621,7 @@ Source: `docs/backlog.md` BBB-039 ("From a property page: "expect this bill" wit
 | BILL-02 | P1 | U | "Electricity" on Flat A: 300 on the 1st of M, 200 on the 1st of M-11, a split (Electricity 150 Flat A, Electricity 70 Flat B, Food 30), 10,01 EUR at 4,30 in M-5 (43,04); not counted: 999 on the last day of M-12, 888 on the 1st of M+1, Electricity 400 on Flat B, 250 without a property, a transfer with an Electricity line on Flat A, a capital line and an income line on Flat A, Water 100 on Flat A. Dialog with Electricity, each frequency; save quarterly | Sum 693,04: radio "12-month average: ≈ PLN 58" (monthly, 69 304 / 12 = 5 775), "≈ PLN 116" (every 2 months, 11 551), "≈ PLN 173" (quarterly, 17 326), "≈ PLN 693" (yearly, 69 304); `bill_average` returns exactly these minor units; the hint names the 12 months M-11 – M; a category without lines shows the "no expenses" label; toast "Bill saved."; row Electricity, "quarterly, due day 10 · first period: <M>", "≈ PLN 173", "12-month average"; stored `expected_amount` null, `active_from` the 1st of M |
 | BILL-03 | P1 | — | Data of BILL-02 with a monthly average schedule; KPI "Previous month"; reopen the dialog; "Next month" twice | M-1: row and radio "≈ PLN 116" (139 204 / 12: the line of M-12 counts, the line of M does not), hint M-12 – M-1; M+1: "≈ PLN 115" (138 104 / 12), hint M-10 – M+1 |
 | BILL-04 | P1 | E2E | New bill Water (seeded property category), "Fixed amount" 540, every 2 months, due day 31, first period M+1, grace 0; then a second bill with the preselected category and the average; restart and open the profile | "Fixed amount" reveals "Amount (PLN)"; saved; the second dialog's Category select lists exactly the eight operating property categories (Electricity, Gas, Heating, Insurance, Internet, Property tax, Rent and service charge, Water; no Equipment or Repairs, no general category, BBB-086) and preselects Electricity (the first one without a bill, alphabetical); rows sorted by name: Electricity ("monthly, due day 10 · first period: <M>", "≈ PLN 0", "12-month average"), Water ("every 2 months, due day 31 · first period: <M+1>", "PLN 540", no average line); stored 54 000, due day 31, grace 0, `active_from` `YYYY-MM-01`; after the restart the same rows |
-| BILL-05 | P1 | E2E | Data of BILL-02. Edit Electricity (quarterly average from M): change to every 2 months, due day 20, first period January 2026, grace 3, fixed 540.50; then back to the average | Before the edit "≈ PLN 0" (TST-036: no period before the first one counts) and the radio "12-month average (no expenses in this period)"; dialog "Edit bill" with the stored values and the average checked; after save "every 2 months, due day 20 · first period: January 2026", "PLN 540.50"; stored values match, `active_to` stays null; back to the average (TST-036, month M): periods January, March, May, July and September 2026 count (all past their deadline), payments in them 200 (1st of M-11, in the January window from 1 December), 43,04 (M-5) and 150 (M-3) = 393,04 / 5 = "≈ PLN 79", stored `expected` 7 861, amount null |
+| BILL-05 | P1 | E2E | Data of BILL-02. Edit Electricity (quarterly average from M): change to every 2 months, due day 20, first period M-10, grace 3, fixed 540.50; then back to the average | Before the edit "≈ PLN 0" (TST-036: no period before the first one counts) and the radio "12-month average (no expenses in this period)"; dialog "Edit bill" with the stored values and the average checked; after save "every 2 months, due day 20 · first period: <M-10>", "PLN 540.50"; stored values match, `active_to` stays null; back to the average (TST-036, month M): periods M-10, M-8, M-6, M-4 and M-2 count (all past their deadline), payments in them 200 (1st of M-11, in the window of M-10), 43,04 (M-5) and 150 (M-3) = 393,04 / 5 = "≈ PLN 79", stored `expected` 7 861, amount null |
 | BILL-06 | P1 | U | Electricity on Flat A; a second Electricity on Flat A through the dialog; Electricity on Flat B; Water on Flat A; edit Water to Electricity | "This property already has a bill in this category for this period. Edit it or start in a later month." in the dialog (role alert), the dialog stays, one Electricity row; Flat B and Water save; the edit to Electricity is refused the same way |
 | BILL-07 | P1 | — | Water starting M+1; remove; Undo. Then Gas starting M with the due day = today's day; remove | No confirm; toast "Bill removed: Water." with Undo; the empty text is back; Undo: "Restored.", the row back with the same id; Gas (first due date today, not before today) is deleted at once the same way |
 | BILL-08 | P1 | E2E | Gas starting M-1, due day 1 (first due date before today); remove and dismiss the confirm; remove and accept; backend remove again; new Gas from M, then from M+1; a schedule from M with the due day before today | Confirm "End the bill “Gas”? It will no longer be expected from tomorrow; earlier periods stay in the history."; dismissed: row stays, `active_to` null, no toast; accepted: toast "Bill ended: Gas, last day <today>." without Undo, the row disappears, stored `active_to` = today, still listed by `list_bill_schedules`; again: `ended` = the same day, no token; Gas from M refused (`bill_schedule_exists`, alert in the dialog), from M+1 saved and listed; the due day just before today counts as in use |
@@ -752,16 +755,28 @@ Source: `docs/backlog.md` BBB-086, ADR-0022 (Implemented), `docs/spec/features.m
 | PCAT-01 | P1 | E2E | Fresh EN profile, property "Flat", backend capital Repairs 1 000 on Flat; Quick add without a property, then Flat, Electricity 250 "Power"; Food 40 without a property; Budget; plan 2 000 on "Plan: Properties" | Without a property the chips and "Other categories" offer exactly the ten general expense categories; after choosing Flat exactly the ten property defaults (no Food); KPI expenses 1,290 (capital included); the budget's first expense row is "Properties" with actual 1,250 (operating and capital property lines), followed by the ten general categories (no row per property category); Food 40; the plan field takes 2000.00 and `budget` stores one plan 200 000 on the `property_group` row with actual 125 000 |
 | PCAT-02 | P1 | E2E in BILL-04, BOARD-02 | Bill dialog and payment | BILL-04: the Category select lists only the eight operating property categories; BOARD-02: a Quick add payment with the property category Electricity on Flat B turns the bill paid (badge 2 -> 1, summary paid 1) |
 | PCAT-03 | P1 | E2E | Fresh EN profile: Settings > Finances with the module off, then on; Properties page "Expense categories for properties" (TST-044) | Off: the "Categories" card lists Housing … Other and there is no "Expense categories for properties" card. On: the general card unchanged; the "Expense categories for properties" card has the group row "Properties" with only "Rename: Properties" (no class select, no archive or delete) and the ten defaults in order, Equipment and Repairs "capital", the rest "operating"; the Properties page button opens the dialog "Expense categories for properties" with the same group row and list |
-| PCAT-04 | P1 | E2E | Upgrade: an EN profile with a property Flat, a general "Electricity" and lines "Power" 123.45 (Electricity), "Fees" 50 (Bills), "Bread" 40 (Food); the app is closed, "Power" and "Fees" get the property in SQLite and the database is turned into the version 7 shape (property and group rows deleted, `scope` dropped, the original `account_movements` and v7 `line_values` views, the 0010 refund tables and the 0009 `bill_acknowledgements` table dropped, `user_version` 7; the upgraded profile is at version 10); start, open the profile | No alert; one `backup-<timestamp>-before-0008.db` in the profile's backup folder, itself at version 7 with the 3 transactions; KPI expenses as before the downgrade (213); Transactions rows "Electricity · Flat", "Bills · Flat", "Food"; budget "Properties" 173; database at the current version (9 since BBB-090): Power moved to the seeded property Electricity, Fees to a new property category "Bills", Bread stays on general Food, amounts unchanged (12 345, 5 000, 4 000); the general Electricity stays with no lines |
+| PCAT-04 | P1 | E2E | Upgrade: an EN profile with a property Flat, a general "Electricity" and lines "Power" 123.45 (Electricity), "Fees" 50 (Bills), "Bread" 40 (Food); the app is closed, "Power" and "Fees" get the property in SQLite and the database is turned into the version 7 shape (property and group rows deleted, `scope` dropped, the original `account_movements` and v7 `line_values` views, the 0010 refund tables and the 0009 `bill_acknowledgements` table dropped, and 0011 undone: its three import tables dropped with their indexes, `import_profiles` created again, and `accounts` rebuilt with the CHECK without `credit_card`; no foreign key violations, `user_version` 7; the upgraded profile is at version 11); start, open the profile | No alert; one `backup-<timestamp>-before-0008.db` in the profile's backup folder, itself at version 7 with the 3 transactions; KPI expenses as before the downgrade (213); Transactions rows "Electricity · Flat", "Bills · Flat", "Food"; budget "Properties" 173; database at the current version (11 since BBB-088): Power moved to the seeded property Electricity, Fees to a new property category "Bills", Bread stays on general Food, amounts unchanged (12 345, 5 000, 4 000); the general Electricity stays with no lines |
 | PCAT-06 | P1 | E2E | BBB-092. Module on, property "Flat"; Quick add untouched, "Edit categories"; Quick add again, choose Flat, description "Boiler", "Edit categories", Cancel, then again and "Discard" | Untouched: no confirmation, Quick add closes, Settings > Finances with the "Categories" heading focused. Typed: confirmation "Are you sure you want to discard what you entered and open the category editor?" with "Discard"; Cancel keeps Quick add with "Boiler" and Flat; Discard closes it and focuses the "Expense categories for properties" heading; the next Quick add starts empty. The rule and bill dialog links are not repeated in E2E |
-| PCAT-05 | P1 | U | Migration aborts (unplaced line), PL seeds and diacritics, class matching, merge across lists, group row lock, `set_budget` on a property category | Rust unit tests (`cargo test`, log 2026-11-29 BBB-086); the on-screen message "The profile data could not be updated (...). Nothing was changed. Copy from before the update: <path>" is checked manually |
+| PCAT-05 | P1 | U | Migration aborts (unplaced line), PL seeds and diacritics, class matching, merge across lists, group row lock, `set_budget` on a property category | Rust unit tests (`cargo test`, log 2026-11-29 BBB-086); the on-screen message "The profile data update did not finish (...). Some changes may already be saved. Copy from before this update attempt: <path>" (TST-052) is checked manually |
 
 Changed for BBB-086: PASSET-03 to PASSET-06, PASSET-08, PASSET-10 (property first, property categories, cleared category), BILL-04 (list and preselection), BILL-05 and BILL-08 (seeded property categories; "Power no property" now on general Bills), TREND-01 (general "Gas" without a property), BOARD-02 (property before category), BOARD-06, BOARD-09, BOARD-14 and RBILL-03, RBILL-04 (property categories), CAPX-01 to CAPX-03, CAPX-10, PDET-03, PDET-04, PDET-11, PDET-15, PFLT-02, PFLT-07 (plus the unfiltered "Properties" item), PMON-01, PMON-05, PMON-12, DISP-02, DISP-08. Money totals are unchanged in all of them; only category names changed.
+
+### 5.33 Bank import and import rules (BBB-060, BBB-061, BBB-088, BBB-102, BBB-103, BBB-106, ADR-0025)
+
+The tests create invented bank files (valid checksums, mostly zeros in the account numbers) in `bank-files` in their data folder. `BBB_E2E_DIALOG_PATH` has the paths separated with ";", and later imports in a test put new content in the same files. The rows are in the previous month, and the accounts open on its first day. The new spec is `e2e/bank-import.spec.ts`.
+
+| ID | P | Method | Case | Expected |
+|---|---|---|---|---|
+| IMP-01 | P1 | E2E | Main 1,000.00, credit card Card -100.50, Wallet (cash) 50.00. Erste: a ZIP (Main: shop 123 -20.10, salary +2,345.67, cash machine -200.00, fee -9.99) and a CSV (Card: shop 456 -33.15); link both numbers; expand the salary row. Food for the first shop, "Save as a rule" and "Apply to similar rows"; then Salary, "To: Wallet" with a new description, and Skip; before Skip, go to Accounts & rates and back with the Import item. Bank data from the salary's edit form, then Esc. Second import: shop 987 -12.34 (Main) and shop 321 -7.05 (Card); change the first one to Health. Third import: a ZIP with two numbers (Main: shop 555, and a third Erste number 0003 with a fee) and the Card CSV (shop 666); check the review at 1280x650 and 960x640, then Cancel and Leave | The review opens at once with the numbers panel; there is no Next. Before an account is chosen, the rows of a number say "First choose an account for ••0001" (or ••0002) and have no decision list; after Main is chosen for 0001, its rows have one and the Card row still waits; Import stays disabled (5 left). 5 red rows with an icon and "Needs a decision". Import stays disabled (5 left, 3 after the prompt, 1 before Skip), then becomes active. The prompt suggests "sklep test" and finds 1 similar row. While away, the Import item has the session dot (and "import in progress" in its name); back in the review, the 4 decisions, the new description and both accounts are kept, 1 left. Summary: 2 expenses, 1 income, 1 transfer, 2 linked account numbers, 1 skipped; the dot is gone. Transactions have the right description, category, amount and imported mark. Main 3,125.57, Card -133.65, Wallet 250.00. Bank data shows Erste, the counterparty and its number as 0001. Esc closes only this view, and its button gets the focus. Second import: both numbers are filled in and their lists are disabled; both rows have Food and "Rule: sklep test", and Import is active at once. After the change, only that row loses the mark. Main 3,113.23, Card -140.70; the database has Health and Food. Third import: 3 panel entries, panel open, 3 rows, the fee row waits for an account; at both sizes the page header and "Import (1 left to decide)" are fully in the viewport and the page does not scroll sideways; after Leave, 2 imports and the same bank rows in the database. No full account number on the screen in the numbers panel, the review, the list of imports, Transactions and Bank data, also when it is part of a title or file name |
+| IMP-02 | P1 | E2E | Alior account 500.00 with one full number and a masked card in "Produkty": BLIK -25.40, income +500.05, card payment -15.30 without a number. After the import, the card payment gets a new description and category. The number gets its account in the numbers panel. Same file again; a file with one more identical card payment; Undo of the second import (Cancel first), then of the first; both files again | Before the account is chosen, the BLIK and income rows wait for it and Import is disabled (3 left). The card payment goes to the only number of "Produkty" (one panel entry, no question about it) and can be decided once the account is chosen; summary 2 expenses, 1 income, 1 linked account number; 959.35. Same file: "Nothing to import. Repeated: 3" (not "No new transactions."), "Finish", then "Nothing was saved" with 3 repeated; the edited transactions, the balance and the 1 saved import do not change. Next file: exactly 1 new row, 3 repeated, 4 transactions, 944.05. Only the latest import has Undo; Cancel keeps both. Undo of the second: 959.35 and the same transactions as before it, also the edited one. Undo of the first: 500.00, no transactions, no list of imports. Importing both again: the number is still linked (list disabled, no linked number in the summary), 959.35 and 944.05, with 4 transactions and 4 bank rows in the database |
+| IMP-03 | P1 | E2E | Pekao 800.00; Savings 300.00 with its Erste number entered in the account form. First an Erste file for Savings with only 2 rows from the month before the opening date, closed with Finish. Pekao file: purchase -12.35 and transfer -150.25 to the Savings number; Pekao is chosen for its number in the panel. Later, an Erste file: the incoming +150.25, 2 days after the outgoing date, and a purchase of -20.30; Undo of the second import | Old rows: the Savings number is filled in and disabled; its entry says "Before the account was opened (date): 2. First transaction in the file: ..." with "Change the opening date"; the review says "Nothing to import. Before the account's opening date: 2", not "No new transactions."; the 2 rows are only counted, not listed; "Finish" gives "Nothing was saved" with "Before Savings was opened: 2"; no import is listed and the balances do not change. Pekao: before the account is chosen, the transfer row waits for it; then the transfer is "Suggested" as "To: Savings", the purchase is red; summary 1 expense, 1 transfer, 1 linked account number. 637.40 and 450.25, one transfer of 150.25 with the outgoing date. Erste: "Linked" to the transfer from an earlier import; only the purchase is left to decide. Summary: 1 expense, 1 linked to a saved one. 637.40 and 429.95, 3 transactions, and the transfer has not changed. The database has both bank rows on the same kind of transfer (`created` and `linked`). Undo: 637.40 and 450.25, the same 2 transactions as before the second import, and only the two Pekao bank rows |
+
+Covered by Rust tests, not repeated here: the file formats and errors, masking, opening dates, currencies and rates, hidden and restored rows, overlap questions, possible duplicates, the refund rules, transfers between currencies, the order of rules and rules from history. Not covered by E2E: the choice dialogs, hidden rows, refunds in the review, tools for many rows (except the prompt for similar rows), the opening date form from the panel, pairs in the same import, the management of rules in Settings, and the Polish texts. Sizes (except the review with 3 numbers in IMP-01), contrast, colours, focus (except after Bank data) and speed are checked in the retest. TST-049 to TST-052 have no permanent E2E test.
 
 ## 6. Exploratory sessions (60 min each)
 
 1. "One month of the client": 5 properties and 2 cars, without modules; enter a realistic month of bills and rents; note friction.
-2. "Owner's Excel habits": reproduce a month from `szablon_budzet_v3.xlsx` and compare totals with Excel.
+2. "Owner's Excel habits": reproduce a month from the owner's Excel template and compare totals with Excel.
 3. "Keyboard only": a week of transactions without the mouse.
 4. "Breaking it": odd inputs, fast clicking, month switching during saves, restore in the middle of work.
 
@@ -1154,3 +1169,248 @@ Collected for the owner's own test after phases 0-3 (report at the end of the it
   - In the app, in Polish and English: version 0.1.0, and the notes match their files exactly, with no other text. Both have the same structure. At both window sizes, they scroll to the end, nothing is cut off sideways, and the close button can be reached and works. All three changed Polish texts are shown, and "wpłat" appears nowhere in the 0.1.0 entry. A Polish screenshot at 960x640 shows "otwiera historię płatności".
   - The full suite and `cargo test` were not repeated. Their results from 25db861 still count, because the code, migrations, tests, version files and English notes have not changed since then.
   - Not checked here: the same things as above. The temporary spec and the data folders of this run are deleted.
+
+### 2026-12-01, batch I1 round: BBB-088, BBB-060, BBB-102, BBB-103, BBB-061 (test writer, builds at c080a35 and 2551902)
+
+- **Result:** the first build (c080a35) had a bug that stopped every import with the accounts step. It is fixed in 2551902. On the second build, IMP-01, IMP-02 and IMP-03 pass without changes to the tests, and so does all of bill-schedules.
+- **First build:** one `npm run build:e2e` at c080a35 (CARGO_BUILD_JOBS=2, 1 min 29 s Rust compile, 2.48 GB free before it), debug exe of 03:47:12 (SHA-256 eb9c6d5e...), not changed during the runs on it. No low-memory stops (2.70-2.86 GB free before the specs where it was recorded).
+- New: `e2e/bank-import.spec.ts` (IMP-01 to IMP-03). BBB-061 is part of IMP-01 and BBB-088 is in its setup. Changed: PCAT-04, BILL-05, HELP-02b and HELP-03 (manual). No permanent tests for TST-049 to TST-052.
+- **PCAT-04:** the fixture also undoes 0011. Outside the app, with the migration files in memory, the schema was the same as after 0001 to 0007. After 0008 to 0011 again, it was the same as after all 11 migrations. The comparison ignored spaces, quotes and `sqlite_sequence`, which SQLite does not allow to be dropped. The test also checks that there are no foreign key violations.
+- **Bug found at c080a35, fixed in 2551902:** IMP-01, IMP-02 and IMP-03 failed, because an import that showed the accounts step could not be saved. Right after `save_import_accounts`, the app sent `cancel_bank_import` with the same token. The review still opened, but the rule prompt did not appear, and Import ended with "This import is no longer active. Choose the files again." All decisions were lost. The numbers were saved, so in the tests the import worked after choosing the same files again. With a known number, `cancel_bank_import` was sent only after the save.
+  - **Cause:** `onDestroy` in `BankImportAccounts.svelte` read `view` after `finish` had cleared it, and Svelte 5.59.2 gave it the old value. In the first round, this came only from reading Svelte's code. It has since been shown by the developer's temporary script with the real components: the old code passes 20 of 27 cases, the new code all 27. The test writer did not run this script.
+  - **Fix (2551902):** a plain variable (`tokenToCancel`) says which session the step still has to cancel. It is cleared before the import goes to the review.
+  - From the code at c080a35, not run there: choosing the files again did not help if the accounts step appeared in every import. This happens for Alior rows without a number when "Produkty" has several full numbers and at least one of them is linked to an active account, because the choice for such a group is kept only for the session. It also happens with the message about an archived account. Such imports could not be saved at all.
+  - A temporary copy of the spec left the review after the accounts step and chose the files again. Nothing else was different, except the timeouts. It passed 3/3, so everything after this step works as specified in these three cases. It does not replace the three failed tests.
+- **BILL-05** failed in the first run with "≈ PLN 232" instead of "≈ PLN 79". Its first period was always January 2026, but its other dates depend on the current month, so it was right only in November 2026. By the spec (TST-036), December has 6 periods and 1392.04 / 6 = 232.01, as the app showed. `bills.rs` has not changed since 0.1.0. The first period is now M-10, and the exact values (79 and 7 861) did not change. Rerun: passed.
+- **First build (c080a35, exe of 03:47:12):** one spec per command, in this order:
+
+| Spec | Result | Time |
+|---|---|---|
+| smoke | 3/3 | 9.9 s |
+| bank-import | **0/3**, the bug above | not shown (41.7 s in the tests) |
+| temporary: commands with a new and a known number | 2/2, shows the bug | 7.2 s |
+| temporary: bank-import with the files chosen again | 3/3 | 23.8 s |
+| property-categories | 4/4 | 14.1 s |
+| onboarding | 3/3 | 8.3 s |
+| layout | 8/8 | 1.2 min |
+| transactions | 11/11 | 35.0 s |
+| refunds | 1/1 | 6.5 s |
+| undo | 8/8 | 54.7 s |
+| recurring | 3/3 | 12.3 s |
+| recurring-bills | 2/2 | 7.6 s |
+| profiles | 7/7 | 37.9 s |
+| data | 4/4 | 19.5 s |
+| properties | 5/5 | 25.6 s |
+| bill-schedules | **2/3**, BILL-05 | 26.5 s |
+| bill-schedules, only BILL-05, after the fix in the test | 1/1 | 4.5 s |
+
+- **Second build (2551902):** one `npm run build:e2e` (CARGO_BUILD_JOBS=2, 28.84 s Rust compile, 44 s in total, 2.24 GB free before it), debug exe of 04:09:31 (SHA-256 cae496f9...). Its time and hash were the same after the last run. One spec per command, in this order, each run once, with no failures, reruns or low-memory stops:
+
+| Spec | Result | Time | Free memory |
+|---|---|---|---|
+| smoke | 3/3 | 9.9 s | 2.71 GB |
+| bank-import | **3/3** | 24.0 s | 2.68 GB |
+| bill-schedules | **3/3** | 13.3 s | 2.66 GB |
+| temporary: the Alior overlap sample files | 1/1 | 5.7 s | 2.74 GB |
+
+- **Overlap (temporary spec, second build):** copies of the two Alior sample files were chosen together. In the accounts step, their groups got the accounts A-Two and A-Four. One row was a possible duplicate and asked the question, and Import was disabled. After "Same transaction", the second row said "Same". The first row had no account, and the only one offered was A-Three. The summary had 1 expense and 1 repeated. A-Three was -22.50, the others 0.00. The database had 1 expense of 22.50 on A-Three and both bank rows linked to a transaction, only one of them with `counted` = 1. "Add as new" was not tried.
+- **Results that still count:** the last full runs of these three specs are from the second exe. For the other 11 specs (property-categories, onboarding, layout, transactions, refunds, undo, recurring, recurring-bills, profiles, data and properties), the results from the first exe (c080a35) still count. The only app file that changed is `BankImportAccounts.svelte`, and only `/import` uses it. These specs were not repeated on the second exe.
+- **Not run on either build:** an import with the message about an archived account, and a later Alior import that asks again about the same group after its numbers are known.
+- The temporary specs are no longer in `e2e/`. The test writer did not run the full suite, `cargo test` or `npm run check` in this round. No NBP fetch was turned on or started.
+
+### 2026-12-01, batch I1 retest (tester, exe built from 2551902)
+
+Temporary specs in the real app, with the Polish UI and invented files. They were removed afterwards, and the SHA-256 of the exe (cae496f9...) did not change. The 7 checks pass. One first failed because of a mistake in the temporary spec: it did not answer the app's question about unsaved changes. It passed after the spec was corrected and run again. No low-memory stops, no NBP calls and no new app bugs.
+
+- **Speed:** the review of 2000 rows opened in 640, 544 and 529 ms, from "Choose files" until the first rows were drawn. The limit is 3 s. The file picker was skipped. Saving 2000 rows was not timed.
+- **Review layout:** rows are 45 px high at 1280x650 (8 full rows) and 83 px at 960x640 (4 full rows), with no sideways or page scrolling. Import is always visible. The bar for similar rows stays 48 px high. Dark theme: the same row heights, checked with two rows. Contrast calculated from the theme colors: the yellow edge has 3.5 on its row in light and 7.98 in dark, the text 6.95 and 10.22. A yellow row was not seen in dark.
+- **Dialogs:** Quick add did not scroll at either size with bank data, a refund, a repeat and an error, both with one line (light and dark) and with 10 lines (light, only the list of lines scrolls). The refund dialog in the review, refund details with bank data (one payout, light) and the account form (560 px, with an error) also fit. The separate Bank data window scrolls slightly for Pekao (20 and 30 px).
+- **Alior rows without a number:** the accounts step asked about the same group again in the next import, with the last choice preselected. Both imports were saved, and a repeated payment was not added again. An import with the message about an archived account was saved.
+- **Overlap question:** "Add as new" worked, with one row then added and the other skipped. Focus returned to the row after Esc. In the next import, the skipped row was shown with "Show hidden", restored with the choice of both its accounts, and saved once.
+- **Also checked:** a pair was suggested, split and joined again, and saved as one transfer. A possible duplicate was linked without a new transaction. A refund was linked to a purchase from the same import. A bulk category changed only the two ready expense rows. Leaving the review asked first; Cancel kept it, and leaving it saved nothing.
+- **Rules:** a text that is too short is refused. "KIOSK - Alfa" is saved as "kiosk alfa" and matched a new import, and so did a rule created from history. A category the user cleared stayed empty after Cancel in the question about leaving.
+- **TST-049:** a typed minus, its saving and a change from credit card to cash passed in the account form. Renaming the account kept -100.50. Onboarding was not run in the app; its shared code was reviewed.
+- **TST-051:** paste events (not the real clipboard) were read exactly or refused, also after a cursor was placed in the middle. After a refusal, the value and the selection stayed, undo worked, the drag events were refused, and a budget amount was saved after Tab. A real Ctrl+V, the context menu, Excel cells, real dragging and the 13-character limit in refunds were not checked in the app.
+- **TST-050:** Rust tests only. **TST-052:** Rust tests and code review; the long messages were not seen in the app, because that needs a failed data update.
+- **HELP-02b and HELP-03 (only the steps):** Polish tour, 7 steps at 1280x650 and 13 at 960x640. Each has its title and a drawing, with Import just before Settings, and nothing scrolls. The other steps of these cases were not repeated.
+- **Not checked:** real bank files, real NBP rates, leaving while the import is being saved, macOS, IME and the installer.
+
+### 2026-12-01, batch I2, first round: TST-053 and shared code changed by BBB-062 (test writer, build at 6895daf)
+
+- **This is not the full run at the end of the phase.** It covers the normal restore after TST-053 (f73f314) and the app code that 6895daf changed (base currency, currency codes, budgets, NBP ranges and profiles). The Excel import is built only for tests and cannot be reached in the app.
+- **Build:** one `npm run build:e2e` at 6895daf (CARGO_BUILD_JOBS=1, the normal target folder, `CARGO_TARGET_DIR` not set). 2 min 56 s Rust compile, 3 min 20 s in total, 2.51 GB free before it. Debug exe of 05:51:54, 26 216 960 bytes, SHA-256 7506c04498354f0c4880f54e296edaec76559061c811c63aff6f3076ea41b638. It is not the exe of the I1 retest (cae496f9...). Its time, size and hash were the same after the last run.
+- **Warnings:** only the known Tauri warning about the `.app` identifier, and the plugin timing message of the front-end build. The build showed no Rust warnings, also not the expected one about the unused `calamine`.
+- **Runs:** one spec per command, in this order. All 34 tests passed on the first run, with no skipped tests, reruns or low-memory stops:
+
+| Spec | Result | Time | Free memory before |
+|---|---|---|---|
+| smoke | 3/3 | 10.6 s | 2.72 GB |
+| data | 4/4 | 19.2 s | 2.70 GB |
+| profiles | 7/7 | 35.9 s | 2.67 GB |
+| bank-import | 3/3 | 25.2 s | 2.69 GB |
+| onboarding | 3/3 | 11.4 s | 2.70 GB |
+| transactions | 11/11 | 41.8 s | 2.70 GB |
+| transactions-periods | 3/3 | 18.6 s | 2.75 GB |
+
+- **Restore:** BAK-04 in `data` is the only E2E test here that makes a successful restore: its message is shown, the `-before-restore` copy is in the list, and the transaction added later is gone. A failed restore and the closed profile in the picker were not run in the app. They are the new cases BAK-15 to BAK-17. No E2E tests were added or changed, because TST-053 gets no permanent one.
+- **Not run:** the other specs and the full suite (at the end of the phase); NBP (no outside requests); the Excel import (its tests wait for the owner's answer); BAK-15 and BAK-16 by hand (the tester's retest); `cargo test` and `npm run check` (not part of this round).
+
+### 2026-12-01, TST-053 retest (tester, exe built from 6895daf)
+
+Temporary specs in the real app, with the Polish UI and invented data in temporary folders. They were removed afterwards, and the SHA-256 of the exe (7506c044...) did not change. **TST-053 passes, with no new app bugs.** The first run of S1 stopped because of a wrong selector, and the first way to simulate the error in S2 did not work. Both were mistakes in the temporary specs. After the fixes, S1 and S2 passed. S1 was then run once more, because it had read the list before it loaded. No low-memory stops.
+
+- **Damaged backups (S1):** a text file and a backup cut to 20,000 bytes, both with valid backup names. After each restore, every row of every table was the same, the chosen file was unchanged, no `budget.db.restore-*` file was left, and the list had a new `-before-restore` copy.
+- **A second SQLite connection (S1):** the restore stopped with the message about another program. No data changed, and a new transaction could be saved after the other connection was closed.
+- **A normal restore (S1):** every row was the same as in the chosen backup, the integrity check gave "ok", and there were no foreign key violations. The new `-before-restore` copy had exactly the data from before the restore. The list was refreshed without a restart. A transaction added after the restore was still there after a restart.
+- **Messages (S1):** the texts fit at 1280x650 (damaged backup and second connection) and 960x640 (damaged backup). They disappeared after about 4 seconds, as the owner decided. The longest text has 4 sentences, so reading it in that time is for the owner to judge.
+- **Closed profile (S2, interface only):** the answer of `restore_backup` was simulated in the page, so the app did not run the restore and the profile stayed open in the backend. For both errors, the picker showed the right message and the full path of the copy at both sizes, with nothing cut off. The message was still there after 6 seconds, with no navigation, toasts or dialogs. The profile could be chosen again, and Settings opened. The real closing of the profile is covered only by Rust tests. A line of the path breaks at a hyphen, so copying it by hand needs care.
+- **Not checked in the app:** Undo after a failed restore (it was used only before it), an open import during a failed restore, a real failure to open the profile, a full disk, power loss and macOS.
+
+### 2026-12-02, end of phase 9: full suite at 9cdd963 (test writer)
+
+- **This is the end-of-phase run** of the whole suite, on one build.
+- **Build:** one `npm run build:e2e` at 9cdd963 with the local Excel layout present (CARGO_BUILD_JOBS=1, the normal target folder, `CARGO_TARGET_DIR` not set). 1 min 39 s Rust compile, 1.9 min in total, 2.48 GB free before it. Debug exe of 20:05:33, 28 298 240 bytes, SHA-256 021451740cfec609c74205d66984fa7ec2d8ab351e9883d7ef96af09023b8cc0. It is not the I2 exe (7506c044...). Its time, size and hash were the same after the last run.
+- **Warnings:** only the known Tauri warning about the `.app` identifier and the plugin timing message of the front-end build. No Rust warnings.
+- **Runs:** one spec per command, in this order. No skipped tests and no low-memory stops. Time as reported by Playwright, free memory before each command:
+
+| Spec | Passed | Failed | Skipped | Time | Free memory |
+|---|---|---|---|---|---|
+| asset-field | 7 | 0 | 0 | 46.8 s | 2.96 GB |
+| bank-import | 3 | 0 | 0 | 25.1 s | 2.85 GB |
+| bill-schedules | 3 | 0 | 0 | 16.2 s | 2.81 GB |
+| bill-trends | 1 | 0 | 0 | 5.0 s | 2.87 GB |
+| bills-board | 6 | 0 | 0 | 27.4 s | 2.89 GB |
+| capex-value | 3 | 0 | 0 | 17.7 s | 2.84 GB |
+| dashboard-filters | 2 | 0 | 0 | 12.9 s | 2.87 GB |
+| data | 4 | 0 | 0 | 20.6 s | 2.86 GB |
+| layout | 8 | 0 | 0 | 1.3 min | 2.82 GB |
+| onboarding | 3 | 0 | 0 | 9.8 s | 2.84 GB |
+| profiles | 7 | 0 | 0 | 42.0 s | 2.82 GB |
+| properties | 5 | 0 | 0 | 25.7 s | 2.65 GB |
+| property-categories | 4 | 0 | 0 | 17.5 s | 2.64 GB |
+| property-detail | 4 | 0 | 0 | 20.2 s | 2.62 GB |
+| property-disposal | 5 | 0 | 0 | 23.7 s | 2.59 GB |
+| property-filter | 3 | 0 | 0 | 13.3 s | 2.63 GB |
+| property-month | 3 | 0 | 0 | 12.7 s | 2.64 GB |
+| recurring-bills | 2 | 0 | 0 | 8.5 s | 2.58 GB |
+| recurring | 3 | 0 | 0 | 17.2 s | 2.64 GB |
+| refunds | 1 | 0 | 0 | 6.0 s | 2.65 GB |
+| search | 1 | 0 | 0 | 10.7 s | 2.58 GB |
+| smoke | 3 | 0 | 0 | 9.6 s | 2.62 GB |
+| transactions-periods | 3 | 0 | 0 | 18.4 s | 2.60 GB |
+| transactions | 11 | 0 | 0 | 38.7 s | 2.58 GB |
+| undo | 6 | **2** (GEN-12, GEN-15) | 0 | 2.5 min | 2.63 GB |
+| local Excel import spec | 1 | **2** | 0 | 12.7 s | 2.66 GB |
+| rerun: undo, GEN-12 and GEN-15 | 2 | 0 | 0 | 29.8 s | 2.65 GB |
+| rerun: local Excel import spec, its two failed tests | 0 | 2 | 0 | 13.1 s | 2.62 GB |
+| rerun: local Excel import spec, its first test | 1 | 0 | 0 | 7.0 s | 2.63 GB |
+
+- **GEN-12 and GEN-15 (test out of date, fixed in the test):** both timed out waiting for a Restore button. Since TST-053 (f73f314), a failed restore refreshes the backup list, as features.md says, so the backup whose file the tests had removed disappears after the first failure. The tests relied on the old list. Now each test puts an empty file with a backup name into the folder before a restore, waits until the refreshed list shows it, and removes it before the next restore. The checks are unchanged: every restore still fails with "Not found.", and GEN-15 still has three error toasts at once. Both passed in the rerun. `undo` was not part of the I2 round, so this is the first run since TST-053.
+- **Excel import (BBB-062):** covered by a **local spec, kept outside git at the owner's request**, with invented workbooks only. 3 tests: the first run had 1 passed and 2 failed, and after the reruns 2 pass and 1 fails.
+  - Test 1 failed twice because of two mistakes in its own database query (it listed every known currency, and two columns had the same name). Both fixed in the test; no check was changed. It then passed.
+  - **Finding (app):** the fit test fails. The summary dialog's text scrolls at both window sizes (11 px at 1280x650 and 21 px at 960x640), with two warnings in the summary. The scrollbar also covers the right edge of the counts in the second column, and the photo row of the avatar picker is cut off at the bottom. The buttons stay visible, nothing scrolls sideways, and the report dialog fits at both sizes (only its text scrolls). Reported to the developer session; the test keeps the check.
+- **Not covered:** NBP rates in the Excel import (no outside requests: the test file has no NBP currency), a file with formulas without saved values, the Polish UI of the import, and the profile picker after a failed opening of the new profile.
+- No low-memory stops. Only the processes started by this run were used, port 9333 was free afterwards, and the data folders kept by the failed tests were removed.
+
+### 2026-12-02, end of phase 9: recheck of the summary dialog fix at ef64ac3 (test writer)
+
+- **Build:** one `npm run build:e2e` at ef64ac3, with the same settings as above (CARGO_BUILD_JOBS=1, the normal target folder, the local layout present). 32.46 s Rust compile, 2.53 GB free before it. Debug exe of 20:29:48, 28 298 752 bytes, SHA-256 39ffe04c609b7c2750d7daa9f40f3bc0e11ab008e9e61513d8593a3cdea49c97. Its hash was the same after the last run. Warnings: only the Tauri `.app` identifier warning and the plugin timing message.
+- **Runs:** one spec per command, no reruns and no low-memory stops:
+
+| Spec | Passed | Failed | Skipped | Time | Free memory |
+|---|---|---|---|---|---|
+| local Excel import spec | 3 | 0 | 0 | 14.6 s | 2.88 GB |
+| smoke | 3 | 0 | 0 | 10.1 s | 2.80 GB |
+
+- The fit test of the local spec now passes at 1280x650 and 960x640. With both warnings shown, neither the summary text nor the warnings list scrolls. The test gained one check for the warnings list. Nothing else in it changed.
+- The other specs' results on the exe 021451... still count, because ef64ac3 changes only the styles of the Excel import dialog component, and only the Import view uses it.
+
+### 2026-12-02, BBB-062 retest (tester, exe built from ef64ac3 with the local layout)
+
+One temporary spec in the excluded local folder, with invented workbooks only, the Polish UI and temporary folders. It was removed afterwards, and the SHA-256 of the exe (39ffe04c...) did not change. **BBB-062 passes, with no new app bugs.** Both tests passed on the first run. No low-memory stops and no NBP calls (all accounts in PLN).
+
+- **Import:** a workbook with a sheet whose name is not a month and a row dated with a plain day number gave the expected counts. The suggested profile name was the file name. Balances, the opening date, the one budget plan (the sum row was skipped) and the four categories, one of them created from a row, matched the file. The old row was listed with "data jest sprzed 2000 roku". The new profile opened, "Ostatni raport importu" showed the report again, and Settings has no Excel button.
+- **Report (Polish):** five sections with the year warning, guessed account types, the created category and the unknown month of the renamed sheet. The balances were not compared, because one sheet with data has no known month, as the spec says.
+- **Refused files:** a missing transfer header gives the layout error with the sheet name. A file that is not a workbook gives the "not a budget" message. No profile was added.
+- **2000 rows:** the summary opened in 0.56 s and the import took 0.89 s (debug), against the 10 s limit. 2000 transactions with the exact total were saved.
+- **Fit:** the summary at 1280x650 and 960x640 in light and dark has no scrolling and nothing cut off. The report fits, and only its text scrolls. The error dialog fits at 960x640. While the summary is open, the navigation does not close it.
+- **Not checked:** NBP rates in the import, a file with formulas without saved values, the closed-profile case after an import, copying the report to the clipboard, the progress line, macOS, and the owner's real files.
+
+### 2026-12-03, Excel import moved into the repository (tester, review of 20319ba)
+
+- Owner's decision of 2026-12-03: the Excel import, its layout names and its tests with invented workbooks are in git. The spec that the records above call the "local Excel import spec" is now `e2e/excel-import.spec.ts`, with its workbook generator in `e2e/excel-workbook.ts`. Only the import paths changed. Every build has the import, so the Excel spec no longer needs a local layout.
+- Review: the layout names are the template's generic sheet, table and column names. The test strings are invented. No `.xlsx` file is tracked. The local folders and their exclude entries are gone. The two tests that read the developer's copies of real files were left out.
+
+### 2026-12-03, retest of the bank import review batch (tester, exe built from df36519)
+
+Exe SHA-256 f3287afb... (the "E2E done" exe), unchanged after the run. One temporary spec with invented Erste files (a ZIP with a PLN number that has 2 rows before the opening date, a PLN card file and an EUR file), the Polish UI, light and dark, at 1280x650 and 960x640. It was removed afterwards. No NBP calls and no low-memory stops.
+
+- **Pass:** the bank import review (one screen with the numbers panel), BBB-105, TST-054, TST-055, TST-056, TST-058, TST-059, TST-060 and TST-061.
+  - TST-055: with no account, the toast "Brak aktywnego konta..." appears and the Import view stays.
+  - TST-061: the Excel button is a ghost button, and the bank button is the primary one.
+  - TST-060: the EUR number lists both PLN accounts as disabled "(inna waluta)", with the line about the missing EUR account and a link to Accounts.
+  - TST-058: no row in `bank_accounts` after choosing accounts in the panel. After the import there are 3 rows (two linked, one "Nie importuj").
+  - TST-054: leaving to Transactions shows "Import (import w toku)" with a dot. Coming back keeps the bulk category and the skip. Quick add opens during the session without scrolling.
+  - TST-059: the panel line gives the opening date, the count and the first date in the file. "Zmień datę otwarcia" opens the account form with only the date set to the day before the first row and the hint "Wpisz saldo otwarcia z dnia ...". Cancel goes back to the review with the decisions kept.
+  - The same files a second time give "Nic do zaimportowania." with all three reasons and counts. "Brak nowych transakcji." is not shown.
+  - BBB-105: the bulk category applies at once ("Zmieniono: 5. Bez zmian: 1."), with no "Zastosuj". A skipped row is struck through and keeps its tint. The filter is a switch.
+  - The page does not scroll in either direction at both sizes. The summary gives the right counts, and the balance is exact.
+- **Judged by eye:** the colours are readable in light and dark. At 960x640 with the panel open, only about 1.5 rows of the list are visible; the panel can be collapsed.
+- **New bugs:** TST-062 (an empty review with Import enabled and no reason line when only a new link is saved) and TST-063 (the summary writes "…1234").
+- **Process finding:** the key BBB-104 was already used for the spending map (Done, 8cc5f5b). The bank import review needs a new key.
+
+### 2026-12-03, retest of the owner's second round of remarks (tester, exe 8ecd91e4 from fe52b22)
+
+A temporary copy of `bank-import.spec.ts` with screenshots and extra checks, plus two temporary tests, run on the "E2E done" exe. Removed afterwards. The exe hash was unchanged, and there were no low-memory stops.
+
+- **Pass:** TST-061, TST-064, TST-065, TST-066, BBB-107 and BBB-108.
+  - TST-064: in "Is this the same transaction?" for a transfer from an earlier import, clicks on the chosen item and inside the window keep it open. Esc closes it.
+  - TST-065: an Alior file with two full numbers and two card payments. The "Without a number (2)" chip hides its 2 rows (4 rows become 2, `aria-pressed=false`) and shows them again.
+  - TST-066: in the Polish edit dialog of a purchase with a refund, "Zwrot" is 40 px and level with the account and date fields. "Zwrócono 1234,56 zł z 12 345,67 zł" fits on one line next to it at 1280x650 and 960x640, and the dialog does not scroll.
+  - BBB-107:
+    - "Category" and "Skip" are small and on the right;
+    - the number chips are 100 px wide and centred, and work as toggles;
+    - the panel starts collapsed when every number is linked;
+    - the transfer column takes space only when it is used.
+    The light and dark screenshots at both sizes look right. The repeated-rows line and the "Edit account" round trip are covered by IMP-02 and IMP-03.
+  - BBB-108: the Import page has the Bank list next to "Import from bank" and the "Import rules" link (IMP-02 checks the section is in view). The Excel button is primary and green. The last Excel report is in a closed section (EXI-01).
+- **Test plan:** IMP-01 to IMP-03 and EXI-01 now also cover BBB-107 and BBB-108, as their titles in `e2e/bank-import.spec.ts` and `e2e/excel-import.spec.ts` (96f3a0b) say. Those titles are the reference until the rows above are rewritten.
+- **Open for the owner (tester default, nothing blocked):** (1) Quick add, the account form and the confirmation dialogs still close when a press starts inside and ends outside; (2) the bank list order is Erste, Alior, Pekao.
+
+### 2026-12-03, retest of TST-067 and BBB-109 (tester, exe 0824dd06 from f75b779)
+
+One temporary test on the "E2E done" exe, removed afterwards. The exe hash was unchanged.
+
+- **Pass:** TST-067 and BBB-109.
+  - TST-067: the account form, Quick add and the import Cancel confirmation stay open when the press starts inside and the release is on the backdrop. A click on the backdrop still closes them. Every `scrim` in `src/` uses `closeOnBackdrop`.
+  - BBB-109: Alior chosen and files loaded, then the import cancelled. After an app restart and reopening the profile, the Bank list shows Alior. The per-profile choice and the missing 30-day hint are covered by IMP-02.
+  - Start screen: "Bank import" and "Old Excel file import" h2 sections, Excel below the bank section. No scroll at 1280x650 and 960x640.
+- **Test plan:** IMP-02 now also covers BBB-109, as its title in `e2e/bank-import.spec.ts` (290fbb5) says.
+- **Owner's answers (2026-12-03):** the other dialogs are fixed like the import one (TST-067); the bank list keeps its order and remembers the last bank per profile (BBB-109); the 30-day hint is removed; the Excel section goes below the imported files, with two h2 headings.
+
+### 2026-12-03, retest of the owner's third round (tester, exe 965d114f from 6c82e54)
+
+One temporary test on the "E2E done" exe, removed afterwards. The exe hash was unchanged.
+
+- **Pass:** TST-068 and BBB-110.
+  - TST-068: an Alior file with two full numbers. The first import links one number and saves the other as "Do not import". In the next import of the same file, that number's list is enabled, with "Do not import" preselected and no "already linked" hint or "Edit the account". Choosing an account brings back its 2 rows as new rows, not repeated, and the import saves them (net worth matches). In a third import both numbers are locked and the review says "Nothing to import. Repeated: 3".
+  - BBB-110: the Polish labels are "Potwierdzam duplikat", "Duplikat", "Potwierdzone duplikaty" and "Tylko duplikaty". The switch behaviour and its fit at 1280x650 and 960x640 are covered by IMP-01 and IMP-03 (6359a9b).
+- **Test plan:** IMP-01 and IMP-03 now also cover BBB-110, and IMP-03 covers the new duplicate checks, as their titles in `e2e/bank-import.spec.ts` (6359a9b) say.
+- **Tester default, open for the owner:** "Potwierdzone duplikaty" in the summary also counts transfers linked automatically to an earlier import.
+
+### 2026-12-03, retest of TST-069 and TST-070 (tester, exe 77832a5a from 6fcda12)
+
+One temporary test on the "E2E done" exe, removed afterwards. The exe hash was unchanged.
+
+- **Pass:** TST-069 and TST-070. For Erste, Alior and Pekao the Polish Import page shows no hint text. The Excel card has its note on the left and the green "Importuj stary plik Excel" button on the right, aligned with "Importuj z banku" at 1280x650 and 960x640.
+- **Next:** the owner accepted the phase 9 round ("wszystko jest git"). The full slim E2E suite runs before the 0.2.0 release.
+
+### 2026-12-04, retest of BBB-111 and BBB-112 (tester, exe ee5076b4 from 5260266)
+
+One temporary test on the "E2E done" exe, Polish UI, with an invented Polish Revolut export (PLN and EUR, a fee, an exchange pair, a single exchange to a currency that is not in the file, a reverted row). Removed afterwards. The exe hash was unchanged. The developer's full phase-end suite passed on this exe (26 specs, 107 tests, cargo 656).
+
+- **Pass:** BBB-111 and BBB-112.
+  - BBB-111: a normal profile has no Excel section on the Import page. Settings > Application has "Import ze starego pliku Excel" with the note on the left and the button on the right.
+  - BBB-112: the Bank list is Erste, Alior, Pekao, Revolut. The panel shows "PLN (3)" and "EUR (2)" with accounts of the right currency and the others disabled "(inna waluta)". The fee is part of the amount (-21,00 zł). The exchange pair is one "Jeden przelew" with both amounts. The single exchange is an ordinary row. The reverted row is counted, not shown.
+- **Nit, not a ticket:** at 960x640 the line "1 wiersz nie został zrealizowany (cofnięty lub oczekujący)." is cut with an ellipsis in the tools line.
+- **Known limits (developer, in the spec):** the account form of an account linked to a Revolut currency shows an empty number field, and typing a number replaces the currency link. A single exchange row to a currency outside the file is decided like any row.

@@ -3,9 +3,10 @@
   import { tick } from 'svelte';
   import { api, type AccountInput, type AccountType, type Category, type Currency } from '$lib/api';
   import { app, finishOnboarding } from '$lib/app.svelte';
-  import { currencyName, parseAmount, today } from '$lib/format';
+  import { currencyName, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
+  import { parseOpeningBalance } from '$lib/openingBalance';
   import Icon from './Icon.svelte';
 
   interface Draft {
@@ -18,7 +19,7 @@
   }
 
   const TOTAL = 4;
-  const types: AccountType[] = ['current', 'savings', 'cash', 'investment'];
+  const types: AccountType[] = ['current', 'credit_card', 'savings', 'cash', 'investment'];
   const suggestions: AccountType[] = ['current', 'cash', 'savings'];
   const categoryKinds = ['expense', 'income'] as const;
 
@@ -72,7 +73,13 @@
   }
 
   function accountInputs(): AccountInput[] {
-    const filled = drafts.filter((d) => !isBlank(d));
+    const filled = drafts
+      .filter((d) => !isBlank(d))
+      .map((d) => {
+        const openingBalance = parseOpeningBalance(d.balanceText, d.type, null);
+        if (openingBalance === null) throw 'invalid_opening_balance';
+        return { ...d, openingBalance };
+      });
     if (filled.some((d) => d.name.trim() === '')) throw 'name_required';
     if (filled.length === 0) throw 'account_required_onboarding';
     const names = filled.map((d) => d.name.trim().toLowerCase());
@@ -84,7 +91,7 @@
       counterparty: null,
       due_date: null,
       currency: d.currency,
-      opening_balance: parseAmount(d.balanceText) ?? 0,
+      opening_balance: d.openingBalance,
       opening_date: d.opening_date || today(),
       notes: '',
     }));
@@ -258,7 +265,7 @@
                   {#each currencies as currency (currency.code)}<option value={currency.code}>{currency.code}</option>{/each}
                 </select>
               </label>
-              <label class="field grow">{t('accounts.opening_balance')}<input class="input num balance-input" bind:value={draft.balanceText} use:amountMask inputmode="decimal" /></label>
+              <label class="field grow">{t('accounts.opening_balance')}<input class="input num balance-input" bind:value={draft.balanceText} oninput={() => (error = '')} use:amountMask={{ signed: true }} inputmode="decimal" /></label>
               <label class="field">{t('accounts.opening_date')}<input class="input" type="date" bind:value={draft.opening_date} /></label>
               {#if drafts.length > 1}
                 <button class="btn icon ghost remove" type="button" aria-label={t('onboarding.remove_account', { n: index + 1 })} onclick={() => removeDraft(draft.key)}><Icon name="trash" size={16} /></button>

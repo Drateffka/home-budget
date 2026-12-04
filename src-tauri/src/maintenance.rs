@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
+mod restore;
+
+pub(crate) use restore::restore_active;
+
 const BACKUP_PREFIX: &str = "backup-";
 const DEFAULT_KEEP: usize = 30;
 pub const BACKUP_DIR_KEY: &str = "backup_dir";
@@ -80,16 +84,25 @@ fn backup_files(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-pub fn write_backup(conn: &Connection, dir: &Path, suffix: &str) -> Res<PathBuf> {
+pub fn create_backup(conn: &Connection, dir: &Path, suffix: &str) -> Res<PathBuf> {
     let path = dir.join(format!("{BACKUP_PREFIX}{}{suffix}.db", timestamp(conn).map_err(err)?));
     conn.execute("VACUUM INTO ?1", params![path.to_string_lossy()]).map_err(err)?;
-    let keep = read_settings(conn)
-        .ok()
-        .and_then(|s| s.get("backup_keep").and_then(|v| v.parse().ok()))
-        .unwrap_or(DEFAULT_KEEP);
+    Ok(path)
+}
+
+pub fn backups_to_keep(conn: &Connection) -> usize {
+    read_settings(conn).ok().and_then(|s| s.get("backup_keep").and_then(|v| v.parse().ok())).unwrap_or(DEFAULT_KEEP)
+}
+
+pub fn remove_old_backups(dir: &Path, keep: usize) {
     for old in backup_files(dir).into_iter().skip(keep) {
         let _ = fs::remove_file(old);
     }
+}
+
+pub fn write_backup(conn: &Connection, dir: &Path, suffix: &str) -> Res<PathBuf> {
+    let path = create_backup(conn, dir, suffix)?;
+    remove_old_backups(dir, backups_to_keep(conn));
     Ok(path)
 }
 
@@ -132,13 +145,6 @@ pub fn daily_backup_in(root: &Path, profile: &str, conn: &Connection) -> DailyBa
     }
 }
 
-pub fn daily_backup(app: &AppHandle, profile: &str, conn: &Connection) -> DailyBackup {
-    match files_root(app) {
-        Ok(root) => daily_backup_in(&root, profile, conn),
-        Err(code) => DailyBackup::Error { code },
-    }
-}
-
 #[derive(Serialize)]
 pub struct BackupFile {
     name: String,
@@ -165,27 +171,7 @@ pub fn list_backups(app: AppHandle, state: State<Db>) -> Res<Vec<BackupFile>> {
 
 #[tauri::command]
 pub fn restore_backup(app: AppHandle, state: State<Db>, name: String) -> Res<()> {
-    let mut guard = state.active.lock().map_err(err)?;
-    let active = guard.as_mut().ok_or("no_profile")?;
-    let dir = backup_folder_in(&files_root(&app)?, &active.id)?;
-    let source = dir.join(&name);
-    if name.contains(['/', '\\']) || !is_backup_name(&name) || !source.is_file() {
-        return Err("not_found".into());
-    }
-    restore_file(&mut active.conn, &active.path, &source, &dir)?;
-    state.undo.lock().map_err(err)?.clear();
-    Ok(())
-}
-
-pub fn restore_file(conn: &mut Connection, path: &Path, source: &Path, dir: &Path) -> Res<()> {
-    write_backup(conn, dir, "-before-restore")?;
-    *conn = Connection::open_in_memory().map_err(err)?;
-    for suffix in ["-wal", "-shm"] {
-        let _ = fs::remove_file(PathBuf::from(format!("{}{suffix}", path.to_string_lossy())));
-    }
-    fs::copy(source, path).map_err(err)?;
-    *conn = db::open_profile(path, Some(dir))?;
-    take_custom_backup_dir(conn).map(|_| ())
+    restore_active(&state, &files_root(&app)?, &name)
 }
 
 #[tauri::command]
@@ -345,7 +331,10 @@ pub async fn fetch_nbp_rates(state: State<'_, Db>) -> Res<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::restore::tests::restored;
     use super::*;
+    use crate::commands::Active;
+    use crate::db::upgrade_tests::{foreign_keys_on, snapshot, upgraded, version, version_ten};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_root(name: &str) -> PathBuf {
@@ -490,14 +479,33 @@ mod tests {
     fn restore_drops_a_custom_folder_stored_in_the_backup() {
         let root = temp_root("restore");
         let path = root.join("budget.db");
-        let mut conn = profile_conn(&root);
+        let conn = profile_conn(&root);
         let default = backup_folder_in(&root, "anna-1").unwrap();
         store_custom_folder(&conn, &root.join("OneDrive"));
         let old = write_backup(&conn, &default, "").unwrap();
         take_custom_backup_dir(&conn).unwrap();
-        restore_file(&mut conn, &path, &old, &default).unwrap();
+        let conn = restored(Active { id: "anna-1".into(), path, conn }, &old, &default);
         assert_eq!(stored_custom_folder(&conn), None);
         assert!(names(&default).iter().any(|n| n.ends_with("-before-restore.db")));
+        drop(conn);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn restoring_a_version_ten_backup_upgrades_it_with_its_data() {
+        let root = temp_root("restore-ten");
+        let path = root.join("budget.db");
+        let source = root.join("backup-2026-11-30-080000.db");
+        let old_rows = snapshot(&version_ten(&source));
+        let source_bytes = fs::read(&source).unwrap();
+        let conn = profile_conn(&root);
+        let backups = backup_folder_in(&root, "anna-1").unwrap();
+        let conn = restored(Active { id: "anna-1".into(), path, conn }, &source, &backups);
+        assert_eq!(version(&conn), db::schema_version());
+        assert!(foreign_keys_on(&conn));
+        assert_eq!(snapshot(&conn), upgraded(&old_rows));
+        assert!(names(&backups).iter().any(|n| n.ends_with("-before-0011.db")));
+        assert_eq!(fs::read(&source).unwrap(), source_bytes);
         drop(conn);
         fs::remove_dir_all(root).unwrap();
     }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { closeOnBackdrop } from '$lib/backdrop';
   import { onMount } from 'svelte';
   import { app, closeHelp, markHelpSeen } from '$lib/app.svelte';
   import { getLocale, t } from '$lib/i18n/index.svelte';
@@ -11,7 +12,7 @@
   const baseSteps = ['quick_add', 'month', 'budget', 'dashboard', 'accounts'];
   const propertySteps = ['properties', 'property_detail', 'valuations', 'property_quick_add', 'bill_schedules', 'bills_board'];
   const properties = $derived(app.settings.module_properties === '1');
-  const steps = $derived([...baseSteps, ...(properties ? propertySteps : []), 'settings']);
+  const steps = $derived([...baseSteps, ...(properties ? propertySteps : []), 'import', 'settings']);
 
   let tab = $state<(typeof tabs)[number]>('news');
   let step = $state(0);
@@ -62,7 +63,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeHelp()}>
+<div class="scrim" role="presentation" {...closeOnBackdrop(closeHelp)}>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="help-title" tabindex="-1">
     <div class="head">
       <h2 id="help-title">{t('help.title')}</h2>

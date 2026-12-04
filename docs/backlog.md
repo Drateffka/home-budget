@@ -1,6 +1,6 @@
 # Backlog and development plan
 
-- **Last change:** 2026-11-30
+- **Last change:** 2026-12-02
 - **Keys:** `BBB-NNN` = feature or task (Bad Boy Budget), `TST-NNN` = bug found in testing. Numbers are never reused.
 - **Sizes:** S = up to half a day, M = 1-2 days, L = 3+ days (rough, for ordering only).
 - **Statuses:** To do, In progress, In test (built, waiting for the owner's manual test), Done.
@@ -12,8 +12,8 @@
   - `fix(TST-003): keep month when closing quick add`
   - `docs(BBB-058): add bank csv formats analysis`
   - Work without a ticket (rare): `chore: ...`, `docs: ...`.
-- No branches for now (single developer); commit directly to main.
-- Work is done by subagents coordinated by the main session ("mother process"): one developer subagent per ticket or bug, and a separate test-writer subagent that writes the end-to-end tests for that ticket from the documentation first and the code second. Roles and lifecycle: [process/agents.md](process/agents.md).
+- Each new phase is built on its own branch, not on `main` (phase 9: `feature/imports`). After the owner accepts it, the branch is squash-merged into `main`. The merge and every push need the owner's explicit approval.
+- Work is done by subagents coordinated by the developer session ("mother process"): one developer subagent per ticket or bug, and a separate test-writer subagent that writes the end-to-end tests for that ticket from the documentation first and the code second. Roles and lifecycle: [process/agents.md](process/agents.md).
 - The mother process commits per ticket (owner's standing permission); pushing needs the owner's explicit approval.
 - After editing this file run `python -I scripts/backlog_board.py` to refresh `docs/backlog.html`.
 - A phase ends with a version bump, an entry in `docs/version-history.txt` (Polish) and a manual test by the owner. Bugs found get `TST` keys in the Bugs section below.
@@ -29,7 +29,7 @@
 | 3 | 0.0.3 | Stabilisation and distribution | Done |
 | 4 | 0.1.0 | Assets and properties | Done |
 | 5 | 0.1.0 | Bills control | Done |
-| 9 | 0.2.0 | Imports (bank CSV, old Excel) | To do |
+| 9 | 0.2.0 | Imports (bank CSV, old Excel) | In test |
 | 6 | 0.3.0 | Vehicles | To do |
 | 7 | 0.4.0 | Loans, leasing and net worth | To do |
 | 8 | 0.5.0 | Goals and reporting | To do |
@@ -147,13 +147,20 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
 | BBB-059 | Bank CSV formats analysis | S | Formats of the supported banks (Erste, Alior, Pekao) documented with invented examples and a list of what is not confirmed; requirements and ADR-0025 written (analysis/bank-csv-formats.md) | In test |
-| BBB-060 | Bank import: files and accounts | L | Bank list (Erste, Alior, Pekao), parsers for CSV and Erste ZIP with a check of the chosen bank, no column mapping; account numbers linked to accounts, also for accounts without files; a question about Alior rows without an account; opening date rule; migration (spec: Bank import; ADR-0025). Released only together with BBB-102 and BBB-103 | To do |
-| BBB-102 | Bank import: review, save and undo | L | After BBB-060 and BBB-101: review with red rows and a blocked button; category, transfer, refund or skip, also for many rows; save in one database transaction; summary; imported mark and original bank data; Undo of the latest import (spec: Bank import; ADR-0025). Released only together with BBB-060 and BBB-103 | To do |
-| BBB-103 | Bank import: repeated rows and transfers | L | After BBB-102: rows already imported are hidden using the original bank data and the number of rows; "Show hidden" for skipped and deleted ones; possible duplicates marked yellow; both sides of a transfer joined, also across imports (spec: Bank import; ADR-0025). Released only together with BBB-060 and BBB-102 | To do |
-| BBB-088 | Credit card account type | S | Owner decision 2026-11-29: account type "Karta kredytowa" / "Credit card" (`credit_card`) in the account form, onboarding and Accounts (own group); works like a current account, no "repay card" action (spec: Accounts) | To do |
-| BBB-061 | Import rules | M | "Description contains X" (optional account) -> category, asset, tags; case- and diacritic-insensitive; checks counterparty and title; applied in the bank import review (after BBB-102), offered after a manual choice there with a suggested fragment without changing numbers; managed in Settings (finance part); "Suggest rules from history" proposes rules from the profile's transactions (spec: Import rules (BBB-061)) | To do |
-| BBB-062 | Import of the old Excel file (temporary) | L | Template-layout `.xlsx` imports into a new profile: all accounts (incl. BO), categories, transactions, transfers, plans; NBP rates by date; nothing converted or archived; plain-text report of skipped rows, warnings and a balance check; isolated code, retired after the owner's and the client's migration (ADR-0021, spec: Excel import (BBB-062, temporary)) | To do |
-
+| BBB-060 | Bank import: files and accounts | L | Bank list (Erste, Alior, Pekao), parsers for CSV and Erste ZIP with a check of the chosen bank, no column mapping; account numbers linked to accounts, also for accounts without files; a question about Alior rows without an account; opening date rule; migration (spec: Bank import; ADR-0025). Released only together with BBB-102 and BBB-103 | In test |
+| BBB-102 | Bank import: review, save and undo | L | After BBB-060 and BBB-101: review with red rows and a blocked button; category, transfer, refund or skip, also for many rows; save in one database transaction; summary; imported mark and original bank data; Undo of the latest import (spec: Bank import; ADR-0025). Released only together with BBB-060 and BBB-103 | In test |
+| BBB-103 | Bank import: repeated rows and transfers | L | After BBB-102: rows already imported are hidden using the original bank data and the number of rows; "Show hidden" for skipped and deleted ones; possible duplicates marked yellow; both sides of a transfer joined, also across imports (spec: Bank import; ADR-0025). Released only together with BBB-060 and BBB-102 | In test |
+| BBB-088 | Credit card account type | S | Owner decision 2026-11-29: account type "Karta kredytowa" / "Credit card" (`credit_card`) in the account form, onboarding and Accounts (own group); works like a current account, no "repay card" action (spec: Accounts) | In test |
+| BBB-061 | Import rules | M | "Description contains X" (optional account) -> category, asset, tags; case- and diacritic-insensitive; checks counterparty and title; applied in the bank import review (after BBB-102), offered after a manual choice there with a suggested fragment without changing numbers; managed in Settings (finance part); "Suggest rules from history" proposes rules from the profile's transactions (spec: Import rules (BBB-061)) | In test |
+| BBB-062 | Import of the old Excel file (temporary) | L | Template-layout `.xlsx` imports into a new profile: all accounts (incl. BO), categories, transactions, transfers, plans; NBP rates by date; nothing converted or archived; plain-text report of skipped rows, warnings and a balance check; isolated code, retired after the owner's and the client's migration (ADR-0021, spec: Excel import (BBB-062, temporary)) | In test |
+| BBB-106 | Bank import: one review screen with the account numbers panel | L | Owner manual test 2026-12-02. The accounts step is removed: the review opens at once with a panel of the file's account numbers at the top, each with its account list (filled in when the link is known), its own colour on all its rows (theme tint, readable in light and dark) and a toggle that shows or hides its rows. Rows of an unlinked number can't be decided until it has an account; rows without a number keep their own account list and say why. Links are saved only with the import (TST-058); leaving the import and coming back keeps the whole session (TST-054). Checks for archived accounts, groups and "Nie importuj" stay; matching and saving don't change. Quick add still needs no scrolling; the review fits at 1280x650 and 960x640 (spec: Bank import) | Done |
+| BBB-105 | Bank import: smaller review changes | M | Owner manual test 2026-12-02. (a) The bulk category is applied as soon as it is chosen, without "Zastosuj", like Skip. (c) A skipped row is greyed and struck through and can be undone. (e) "Tylko do uzupełnienia" is a switch (spec: Bank import) | Done |
+| BBB-107 | Bank import: review layout | M | Owner manual test 2026-12-03. (a) "Pomiń" and "Kategoria" in the bulk bar are small controls, right-aligned: "Pomiń" barely wider than its word, "Kategoria" as wide as its longest option with a max width. (b) The description field is wider; the column right of the category (other-currency amount or linked transfer) takes no space unless the row needs it. (c) Number chips have one width (room for "(999)", wider only for larger counts), centred text, no eye icon: a click on the chip shows or hides its rows (aria-pressed, clear accessible name); the same for "Bez numeru". (d) The panel starts collapsed when every number is already linked. (e) "Edytuj konto" opens the account form at once and returns to the import after save or cancel. (f) "Zmień datę otwarcia" has a visible button look, aligned. (g) The review says how many rows were left out because they are already in the app. Fits at 1280x650 and 960x640, light and dark (spec: Bank import) | Done |
+| BBB-108 | Import view: start screen | M | Owner manual test 2026-12-03. (a) The bank choice (Erste, Pekao, Alior) is a dropdown on the first Import screen next to "Importuj z banku", not a separate screen. (b) A link to the import rules in Settings opens that section. (c) The Excel import report stays available in the Import view: an expandable section below the bank import when the active profile has a report (spec: Bank import, Excel import) | Done |
+| BBB-109 | Bank import: remember the bank per profile | S | Owner answer 2026-12-03. The "Bank" list on the Import page preselects the bank last used for an import in the active profile, also after a restart; each profile keeps its own choice. Default Erste, order Erste, Alior, Pekao. Saved when files are loaded for an import, in the profile's settings. The export hint and the Import tour step no longer mention 30 days: any period works and overlapping periods are fine, repeated rows are hidden (spec: Bank import) | Done |
+| BBB-110 | Bank import: clearer possible duplicates | S | Owner manual test 2026-12-03 (round 3). The choice "To ta sama" becomes "Potwierdzam duplikat" / "Confirm duplicate" everywhere it shows; "Dodaj jako nową" stays. A switch "Tylko duplikaty" / "Only duplicates" next to "Tylko do uzupełnienia", in the same style, shown only when the review has a possible duplicate; decided rows stay visible until the switch is turned off. Fits at 1280x650 and 960x640 (spec: Bank import) | Done |
+| BBB-111 | Old Excel import moves to Settings | S | Owner decision 2026-12-04. "Importuj stary plik Excel" with its note and dialogs moves from the Import page to Settings > Application, in a section "Import ze starego pliku Excel" / "Old Excel file import" with the same card layout. The Import page shows "Ostatni raport importu" only in a profile created by the Excel import; other profiles have no Excel section there. Help and tour texts follow (spec: Excel import) | Done |
+| BBB-112 | Bank import: Revolut | M | Owner decision 2026-12-04. Revolut in the Bank list (Erste, Alior, Pekao, Revolut). One CSV holds all accounts, one per currency, with no account numbers: the panel shows the currency ("EUR (12)") and links it to an account in that currency, saved per profile with the import, locked once linked, changeable while "Nie importuj". English and Polish exports, chosen by the header row. Only completed rows are imported, with reasons for the others; fees and exchanges between own currency accounts follow the spec; repeated rows are hidden across overlapping exports. Same review, rules, duplicates, refunds and opening date rule as the other banks (spec: Bank import) | Done |
 ## Phase 6: Vehicles, v0.3.0
 
 | Key | Title | Size | Done when | Status |
@@ -248,6 +255,28 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-046 | The currency of an account in use can be changed | 0.0.3 | 0.1.0 | Done |
 | TST-047 | A currency added to the rates panel cannot be removed | 0.0.3 | 0.1.0 | Done |
 | TST-048 | The property filter option "dowolna" starts with a small letter | 0.0.3 | 0.1.0 | Done |
+| TST-049 | A negative opening balance cannot be entered, and editing an account removes its minus | 0.1.0 | 0.2.0 | Done |
+| TST-050 | Renaming a profile that is not open upgrades its database without a backup | 0.1.0 | 0.2.0 | Done |
+| TST-051 | A pasted amount with thousands separators or too many decimals is silently changed | 0.1.0 | 0.2.0 | Done |
+| TST-052 | After a failed data update, the message can wrongly say that nothing was changed | 0.1.0 | 0.2.0 | Done |
+| TST-053 | A failed restore leaves the profile replaced and the app on an empty database | 0.1.0 | 0.2.0 | Done |
+| TST-054 | Leaving the bank import for another view and coming back resets all the work | phase 9 | 0.2.0 | Done |
+| TST-055 | With no account, "Importuj z banku" opens the next screen with an error | phase 9 | 0.2.0 | Done |
+| TST-056 | The bank import screens are narrower than the other views | phase 9 | 0.2.0 | Done |
+| TST-057 | A real Pekao file offers none of the profile's accounts for its numbers | phase 9 | 0.2.0 | Done |
+| TST-058 | An account number is linked to an account before the import is saved | phase 9 | 0.2.0 | Done |
+| TST-059 | Erste: the review says there are no new transactions after the accounts step showed about 30 | phase 9 | 0.2.0 | Done |
+| TST-060 | An account in another currency disappears from a number's account list | phase 9 | 0.2.0 | Done |
+| TST-061 | The Excel import button looks the same as the bank import button | phase 9 | 0.2.0 | Done |
+| TST-062 | A new number whose rows are all before the opening date gives an empty review with Import enabled and no reason line | phase 9 | 0.2.0 | Done |
+| TST-063 | The import summary writes a not-imported number as "…1234" instead of "••1234" | phase 9 | 0.2.0 | Done |
+| TST-064 | A click inside the "Przelew z wcześniejszego importu" panel closes the window | phase 9 | 0.2.0 | Done |
+| TST-065 | "Bez numeru" can't hide its rows | phase 9 | 0.2.0 | Done |
+| TST-066 | The "Zwrot" button in the edit dialog is not aligned with the fields next to it | phase 9 | 0.2.0 | Done |
+| TST-067 | Dialogs close when the mouse is pressed inside and released outside | phase 9 | 0.2.0 | Done |
+| TST-068 | A number saved as "Nie importuj" can never be changed | phase 9 | 0.2.0 | Done |
+| TST-069 | The import start screen still shows an Erste hint | phase 9 | 0.2.0 | Done |
+| TST-070 | The Excel import button is not placed like the bank import button | phase 9 | 0.2.0 | Done |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -582,6 +611,155 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Expected:** "Dowolna" in PL; EN also starts with a capital letter. The text is also used by the property filter on Bills.
 - **Actual:** "dowolna".
 
+### TST-049 (P2, BBB-010, BBB-088)
+
+- **Found by:** developer, reading the code for BBB-088; confirmed by the tester in the code, not reproduced in the app.
+- **Steps:** 1. Add a credit card with a debt as its opening balance. 2. In a profile where an account that is not a loan has a negative opening balance, change only the account's name and save.
+- **Expected:** for accounts that are not loans, the account form and onboarding accept a minus and keep it. Saving a change of another field never changes the opening balance. Loans work as today (an amount without a minus; the direction gives the sign).
+- **Actual:** the minus cannot be typed. The account form loads the amount without its minus and saves it as positive, so the balance changes.
+
+### TST-050 (P4, BBB-068)
+
+- **Found by:** developer, reading the code. The tester confirmed the cause in the Rust command. Corrected on 2026-12-01 (P2 -> P4): the app cannot cause this, also in 0.1.0, because Settings changes only the open profile and there is no other caller. The fix protects the command itself.
+- **Steps:** call `rename_profile` directly for a profile that is not open, has transactions and a database from an older version.
+- **Expected:** the same backup as when the profile is opened (`-before-NNNN`) is made before the upgrade. If the backup or the upgrade fails, the name, the avatar and the photo stay as they were. A failed backup changes no data. After a failed upgrade, earlier migrations can stay (TST-052).
+- **Actual:** the database is upgraded without that backup.
+
+### TST-051 (P2, all amount fields)
+
+- **Found by:** developer, reading the code for TST-049. The tester confirmed it by running the function in `mask.ts`, not in the app.
+- **Steps:** paste `1.234,56`, `1,234.56`, `1.234` or `1234,567` into an amount field with two decimals.
+- **Expected:** pasted text is either read exactly or refused as a whole, and then the field stays as it was. A drop into an amount field is always refused. The check covers the whole value after the paste, also when it goes into existing text or replaces a selection. `1.234,56`, `1,234.56` and `1 234,56` (also with non-breaking spaces) give 1234.56. In fields with two decimals, text that can be read in two ways (`1.234`, `1,234`) or has too many decimals (`1234,567`) is refused. In rate fields (6 decimals), a single separator is the decimal one, so `1.234` stays 1.234. Typing and the minus rules of TST-049 stay as they are.
+- **Actual:** the first separator counts as the decimal one, and extra digits are cut off: `1.234,56` gives `1.23`, `1234,567` gives `1234,56`.
+
+### TST-052 (P3, migrations)
+
+- **Found by:** developer, reading the code; confirmed by the tester in the code, not reproduced in the app.
+- **Steps:** open a profile whose database is more than one migration behind, when a later migration fails.
+- **Expected:** both messages (with and without a backup) are true in every case, in PL and EN. They say that the update did not finish and that some changes may already be saved. They do not say that nothing was changed. The backup is described as made before this attempt, because after an earlier failed attempt it can already have some of the changes. The migration runner does not change: each migration is still saved separately, and the next attempt continues from the last finished one.
+- **Actual:** "Nic nie zostało zmienione." / "Nothing was changed.", although the earlier migrations are already saved.
+
+### TST-053 (P2, backups)
+
+- **Found by:** developer, reading the code for TST-052; confirmed by the tester in the code (also in 0.1.0), not reproduced in the app.
+- **Steps:** restore a backup when copying the file, the backup before its data update, or the update itself fails.
+- **Expected:** the backup is first copied to a temporary file next to the profile, checked and updated there. The profile file is replaced only if this worked. If anything fails before the replacement, or the replacement itself fails, the profile's data stays unchanged, the profile is open on it, and the message is true for a restore. The `-before-restore` backup is still made first. Temporary files are removed. A successful restore works as today.
+- **Actual:** the profile file is replaced first, and the update comes after. After a failure, the app stays on an empty in-memory database until a profile is opened again, and the message can be wrong. The old data is in the `-before-restore` backup.
+
+### TST-054 (P2, BBB-060, BBB-102)
+
+- **Found by:** owner, manual test 2026-12-02.
+- **Steps:** in the bank import, in the accounts step or the review, go to another view (for example to add an account) and come back.
+- **Expected:** the session and all decisions stay until the user cancels or saves. The account list is refreshed on the way back. Covered by BBB-106.
+- **Actual:** the import starts again from the beginning.
+
+### TST-055 (P3, BBB-060)
+
+- **Found by:** owner, manual test 2026-12-02.
+- **Steps:** in a profile with no account, click "Importuj z banku".
+- **Expected:** an error toast, and the user stays where they are.
+- **Actual:** the next screen opens with an error.
+
+### TST-056 (P3, BBB-060, BBB-102, TST-041)
+
+- **Found by:** owner, manual test 2026-12-02 (an old bug that came back).
+- **Expected:** the bank import screens (file choice, accounts, review, summary) use the same width as the other views.
+- **Actual:** they are narrower.
+
+### TST-057 (P1, BBB-060, blocker)
+
+- **Found by:** owner, manual test 2026-12-02, with a real Pekao file.
+- **Steps:** add 2 PLN accounts, choose the Pekao file.
+- **Expected:** each recognised number offers the profile's accounts in its currency, and the same file always gives the same numbers.
+- **Actual:** the list has only "Nie importuj" and "Wybierz", also after the opening date was changed. The number of recognised numbers changed between attempts with the same file (first 2, later 3).
+- **Cause (developer, 2026-12-03, checked on the owner's anonymised copy):** not a parser bug. The file is read the same way every time. It has own numbers in several currencies, and the numbers whose currency has no account had empty lists (TST-060). Links saved before the import (TST-058) change which numbers are asked the next time. Stays open until the owner retries with the TST-058 and TST-060 fixes.
+- **Retest by the owner 2026-12-03 (real file):** passes.
+
+### TST-058 (P2, BBB-060)
+
+- **Found by:** owner, manual test 2026-12-02.
+- **Expected:** links between numbers and accounts are saved only together with the import, in the same database transaction. Until then they live in the session.
+- **Actual:** a number was linked to an account although the import was never saved.
+
+### TST-059 (P1, BBB-060, BBB-102, blocker)
+
+- **Found by:** owner, manual test 2026-12-02, with a real Erste file.
+- **Steps:** choose the file, finish the accounts step (about 30 transactions shown), open the review.
+- **Expected:** the review is never empty without saying why: it gives the number of rows left out, the reason and how to change the opening date. The opening date rule itself waits for the owner.
+- **Actual:** the review says there are no new transactions.
+- **Cause (developer, 2026-12-03, confirmed on the owner's anonymised copy):** all rows of the linked number are before the account's opening date (today), so the review has no rows and says nothing about why. The rule stays (owner, option A); the fix is in the review and the BBB-106 panel.
+
+### TST-060 (P3, BBB-060)
+
+- **Found by:** owner, manual test 2026-12-02 (tester's analysis).
+- **Expected:** an account in another currency stays in the number's list, disabled, with the reason "inna waluta" / "other currency".
+- **Actual:** it is hidden.
+
+### TST-061 (P3, BBB-062)
+
+- **Found by:** owner, manual test 2026-12-02.
+- **Expected:** "Importuj stary plik Excel" is visibly different from "Importuj z banku" (a secondary button). The rest of the owner's Excel remark waits for the owner.
+- **Actual:** both buttons look the same.
+- **Reopened (owner, manual test 2026-12-03):** the owner wants the Excel button green and exactly like "Importuj z banku" (primary), not secondary. The earlier reading of the remark was wrong.
+
+### TST-062 (P3, BBB-106)
+
+- **Found by:** test writer (IMP update, 2026-12-03), confirmed by the tester's code review.
+- **Steps:** choose a file with a number that has no link yet and whose rows are all before its account's opening date; choose that account in the numbers panel.
+- **Expected:** the review gives the same reason line as an empty review ("Nic do zaimportowania." with the before-opening count), and the button says what will be saved (the link only).
+- **Actual:** the list is empty, Import is enabled and there is no reason line; only the panel entry explains it. This is the situation of TST-059.
+
+### TST-063 (P3, BBB-106)
+
+- **Found by:** test writer, confirmed in the tester's retest 2026-12-03.
+- **Expected:** the import summary writes account numbers like the panel and the rows: "••1234".
+- **Actual:** "Nieimportowane rachunki: …1234".
+
+### TST-064 (P3, BBB-103)
+
+- **Found by:** owner, manual test 2026-12-03.
+- **Steps:** in the bank import review open the window "Przelew z wcześniejszego importu" and click inside the panel "ta sama transakcja w aplikacji".
+- **Expected:** only Esc, X or a click outside the window closes it.
+- **Actual:** a click inside the panel closes the window.
+
+### TST-065 (P3, BBB-106)
+
+- **Found by:** owner, manual test 2026-12-03.
+- **Expected:** the "Bez numeru" entry shows or hides its rows like the number chips, also after an account is chosen for it.
+- **Actual:** its rows can't be hidden.
+
+### TST-066 (P3, BBB-101)
+
+- **Found by:** owner, manual test 2026-12-03.
+- **Expected:** in the transaction edit dialog the "Zwrot" button has the height of the fields next to it (account, date), is aligned with them and has no label above. Quick add still needs no scrolling at 1280x650 and 960x640.
+- **Actual:** the button is not aligned with the fields.
+
+### TST-067 (P3, TST-064)
+
+- **Found by:** developer during TST-064; owner's answer 2026-12-03: fix it.
+- **Steps:** open Quick add, the account form, a confirmation or any other dialog that closes on a backdrop click; press the mouse inside the dialog and release it over the backdrop.
+- **Expected:** the dialog stays open. A real click on the backdrop still closes the dialogs that closed on it before.
+- **Actual:** the dialog closes. The import dialogs were fixed in TST-064.
+
+### TST-068 (P1, BBB-106, blocker)
+
+- **Found by:** owner, manual test 2026-12-03 (round 3).
+- **Steps:** Erste files with 4 numbers. Link one to an account, set the other three to "Nie importuj" and save the import. Import the same files again.
+- **Expected:** a number saved as not imported stays changeable in the numbers panel of every later import: "Nie importuj" is preselected, and the user can choose an account. The change is saved with the import, like a new link, and counted in the summary like one. No "Edytuj konto" and no "already linked" hint for such numbers. Rows of a number switched to an account appear in the review and are not treated as repeated just because the file was imported before. Numbers linked to an account keep today's behaviour.
+- **Actual:** the three numbers are locked like linked ones. The list is disabled and the hint says the number can be changed in the account form, but there is no account to edit.
+
+
+### TST-069 (P2, BBB-109)
+
+- **Found by:** owner, before the release, 2026-12-03.
+- **Expected:** no hint text on the import start screen for any bank. The Erste note "Jeśli okresy się nie nakładają, może zabraknąć późniejszych płatności kartą." is removed.
+- **Actual:** the note shows when Erste is chosen.
+
+### TST-070 (P2, TST-061)
+
+- **Found by:** owner, before the release, 2026-12-03.
+- **Expected:** the Excel import card has the same layout as the bank card: the text that the import always creates a new profile on the left, the green "Importuj stary plik Excel" button on the right, lined up with "Importuj z banku" at 1280x650 and 960x640.
+- **Actual:** the button is not placed like the bank import button.
 ### TST-032, round 4
 
 - **Owner:** the toasts should be on the right, not on the left. The left side was the developer's choice in batch E, accepted by the tester; the owner did not ask for it.

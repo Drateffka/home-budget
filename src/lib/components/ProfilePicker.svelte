@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { closeOnBackdrop } from '$lib/backdrop';
   import { goto } from '$app/navigation';
   import { api, type Avatar as AvatarKey, type Profile } from '$lib/api';
   import { app, createAndOpenProfile, openProfile } from '$lib/app.svelte';
@@ -132,7 +133,7 @@
 {/if}
 
 {#if adding}
-  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && (adding = null)}>
+  <div class="scrim" role="presentation" {...closeOnBackdrop(() => (adding = null))}>
     <form class="dialog" aria-label={t('profile.new')} onsubmit={(e) => { e.preventDefault(); save(); }}>
       <p class="step muted">{t('onboarding.step', { current: 1, total: 4 })}</p>
       <h2>{t('profile.new')}</h2>

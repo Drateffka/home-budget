@@ -1,3 +1,4 @@
+use crate::db::upgrade_tests::upgraded;
 use crate::commands::{LineFilter, account_balance, budget_rows, net_worth, query_category_months, query_year_months, read_transactions, summary, year_budget_rows, year_summary_total};
 use crate::{assets, bills, db, maintenance, property_categories};
 use rusqlite::types::Value as SqlValue;
@@ -285,10 +286,11 @@ fn upgrading_from_version_nine_keeps_every_row_and_figure_and_makes_a_backup() {
     for table in ["refunds", "refund_lines", "refund_payouts"] {
         assert!(rows(&conn, &format!("SELECT * FROM {table}")).is_empty());
     }
-    for (before, after) in old_rows.iter().zip(all_rows(&conn)) {
+    let expected_rows = upgraded(&old_rows);
+    for (before, after) in expected_rows.iter().zip(all_rows(&conn)) {
         assert_eq!(*before, after, "{}", before.0);
     }
-    assert_eq!(all_rows(&conn).len(), old_rows.len());
+    assert_eq!(all_rows(&conn).len(), expected_rows.len());
     assert_eq!(view_figures(&conn), old_view_figures);
 
     for (index, date) in DATES.iter().enumerate() {

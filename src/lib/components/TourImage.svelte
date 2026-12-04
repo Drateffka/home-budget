@@ -17,6 +17,7 @@
     <rect class={step === 'bills_board' ? 'surface' : 'line-fill'} x="9" y="120" width="33" height="8" rx="3" />
     <circle class="bad" cx="40" cy="121" r="3.5" />
   {/if}
+  <rect class={step === 'import' ? 'surface' : 'line-fill'} x="9" y={properties ? 134 : 106} width="33" height="8" rx="3" />
   <rect class={step === 'settings' ? 'surface' : 'line-fill'} x="9" y="160" width="33" height="8" rx="3" />
   <rect class="surface" x="58" y="8" width="254" height="20" rx="5" />
   {#each [0, 1, 2, 3] as i (i)}
@@ -123,6 +124,19 @@
     <rect class="bad" x="68" y="155" width="40" height="9" rx="4.5" />
     <rect class="muted" x="116" y="157" width="60" height="5" rx="2" />
     <rect class="accent" x="238" y="150" width="64" height="15" rx="5" />
+  {:else if step === 'import'}
+    <rect class="line-fill" x="58" y="36" width="70" height="9" rx="4" />
+    <rect class="accent" x="242" y="33" width="70" height="15" rx="5" />
+    <rect class="surface stroke" x="58" y="54" width="254" height="118" rx="8" />
+    {#each [0, 1, 2, 3, 4] as i (i)}
+      {#if i === 2}<rect class="warn" x="60" y="101" width="250" height="22" />{/if}
+      {#if i > 0}<rect class="line-fill" x="58" y={54 + i * 23.5} width="254" height="1" />{/if}
+      <rect class="stroke surface" x="66" y={61.5 + i * 23.5} width="9" height="9" rx="2" />
+      <rect class="muted" x="82" y={63.5 + i * 23.5} width="26" height="5" rx="2" />
+      <rect class="line-fill" x="116" y={63 + i * 23.5} width={[58, 44, 62, 50, 40][i]} height="6" rx="3" />
+      <rect class={i === 3 ? 'accent' : 'expense'} x="190" y={63 + i * 23.5} width="30" height="6" rx="3" />
+      <rect class="stroke surface" x="232" y={60 + i * 23.5} width="70" height="12" rx="4" />
+    {/each}
   {:else if step === 'quick_add'}
     <rect class="surface" x="58" y="36" width="254" height="136" rx="8" />
     {#each [0, 1, 2, 3, 4] as i (i)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { closeOnBackdrop } from '$lib/backdrop';
   import type { Profile } from '$lib/api';
   import { deleteProfile } from '$lib/app.svelte';
   import { errorText, t } from '$lib/i18n/index.svelte';
@@ -39,7 +40,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<div class="scrim" role="presentation" {...closeOnBackdrop(onclose)}>
   <form class="dialog" aria-label={t('profile.delete_title')} onsubmit={(e) => { e.preventDefault(); confirmDelete(); }}>
     <h2>{t('profile.delete_title')}</h2>
     <p class="hint">{t('profile.delete_warning', { name: profile.name })}</p>

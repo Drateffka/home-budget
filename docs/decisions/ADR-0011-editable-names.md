@@ -5,7 +5,7 @@
 
 ## Context
 
-In Excel, the drop-down lists stored category and account names as text in each row. Renaming a category in Meta broke the history. The owner asked whether names can be changed while the app is in use, and whether income categories are editable in Settings.
+In Excel, the drop-down lists stored category and account names as text in each row. Renaming a category on the list sheet broke the history. The owner asked whether names can be changed while the app is in use, and whether income categories are editable in Settings.
 
 ## Decision
 

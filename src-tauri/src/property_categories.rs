@@ -54,7 +54,7 @@ pub fn is_property(conn: &Connection, asset_id: i64) -> rusqlite::Result<bool> {
     conn.query_row(&format!("SELECT EXISTS (SELECT 1 FROM assets WHERE id = ?1 AND {IS_PROPERTY_ASSET})"), params![asset_id], |r| r.get(0))
 }
 
-fn folded(name: &str) -> String {
+pub(crate) fn folded(name: &str) -> String {
     name.trim()
         .to_lowercase()
         .chars()

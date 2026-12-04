@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { closeOnBackdrop } from '$lib/backdrop';
   import { api, type ImportCandidate } from '$lib/api';
   import { importProfile } from '$lib/app.svelte';
   import { errorText, t } from '$lib/i18n/index.svelte';
@@ -65,7 +66,7 @@
 <button class="btn ghost" type="button" disabled={busy} onclick={pick}><Icon name="import" size={16} />{t('profile.import')}</button>
 
 {#if candidate}
-  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && close()}>
+  <div class="scrim" role="presentation" {...closeOnBackdrop(close)}>
     <form class="dialog" aria-label={t('profile.import_title')} onsubmit={(e) => { e.preventDefault(); save(); }}>
       <h2>{t('profile.import_title')}</h2>
       <p class="muted hint">{t('profile.import_hint')}</p>

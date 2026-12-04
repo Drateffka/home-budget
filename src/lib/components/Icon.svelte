@@ -69,6 +69,8 @@
     <circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" />
   {:else if name === 'merge'}
     <path d="M8 6l4-4 4 4M12 2v10.3a4 4 0 0 1-1.17 2.83L4 22M20 22l-5-5" />
+  {:else if name === 'duplicate'}
+    <rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4V4h11v1" />
   {:else if name === 'more'}
     <circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" />
   {:else if name === 'chevron-down'}

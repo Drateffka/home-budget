@@ -22,16 +22,16 @@ The tester verifies; the developing agent fixes and writes new E2E tests. Do not
 Run in this order and keep the evidence (command output, test names, file paths):
 
 1. `npm run check` and `cargo test` in `src-tauri/` (PowerShell; refresh `$env:Path` from Machine and User if `npm`/`cargo` are not found; use `npm.cmd`/`npx.cmd`).
-2. E2E: `npm run build:e2e` when Rust or front-end code changed since the last build. Scope (owner rule): for a fix or bug round run only the E2E tests related to the change (`-g "<ID>"`, one pattern per command, since `|` breaks npx.cmd); run the full suite, one spec per command, only at the end of a phase. Each test starts the real app with an empty `BBB_DATA_DIR`, so the owner's data is never touched. Never point tests at `%APPDATA%\com.badboybudget.app`.
+2. E2E: `npm run build:e2e` when Rust or front-end code changed since the last build. Scope (owner rule): retest a whole batch at once, never a single small bug, and run only the related specs (`-g "<ID>"` takes one pattern per command, since `|` breaks npx.cmd). Run the full suite, one spec per command, only at the end of a phase; if the developer session already ran it on the same build, do not repeat it. After a low-memory stop, wait and rerun only what failed or did not finish, in small groups. Never run E2E while the developer session builds or tests. Each test starts the real app with an empty `BBB_DATA_DIR`, so the owner's data is never touched. Never point tests at `%APPDATA%\com.badboybudget.app`.
 3. Code read (white-box) of the changed area: look for gaps against the criteria, missing error translations (`error.*` in both `pl.json` and `en.json`), unhandled promise rejections, data loss paths.
-4. Anything that cannot be automated (installers, macOS, Excel, network, OS dialogs, visuals): write a short numbered checklist for the owner's helper and wait for their result. Do not mark such a criterion as passed without it.
+4. Anything that cannot be automated (installers, macOS, Excel, network, OS dialogs, visuals): write a short numbered checklist for the owner and wait for the result. Do not mark such a criterion as passed without it.
 
 ## 3. Decide
 
-- **Passed:** every criterion has evidence and no open P1/P2 bug blocks it -> status `Done`.
+- **Passed:** every criterion has evidence and no open P1/P2 bug blocks it. A bug gets the status `Done`. A feature stays `In test` until the owner's manual test, then `Done`.
 - **Failed:** create a TST ticket per distinct defect; the item stays `In test` (or goes back to `In progress` when it does not work at all).
 - **Not testable yet** (depends on another ticket, needs a push, needs the owner): leave the status, note why in the report.
-- Phases 0 and earlier "Done" items are re-validated too: if evidence contradicts `Done`, move the item back and say why.
+- If evidence contradicts an earlier `Done`, move the item back and say why. Do not retest earlier phases without a reason.
 - Spec gaps that are planned in a later ticket are not bugs; reference that ticket instead.
 
 ## 4. Record

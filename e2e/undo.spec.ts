@@ -1,4 +1,4 @@
-import { readdirSync, rmSync } from 'node:fs';
+import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { test, expect } from './fixtures';
 import type { App } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
@@ -86,6 +86,16 @@ async function measureToasts(page: Page) {
 
 function overlaps(a: { x: number; y: number; width: number; height: number }, b: { x: number; y: number; width: number; height: number }) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+async function listBackupWithoutItsFile(app: App, name: string) {
+  const folder = profileFolder(app, 'backups');
+  await expect(app.page.locator('.backup')).toHaveText([new RegExp(`^${name}`)]);
+  rmSync(`${folder}/${name}`);
+}
+
+function addBackupFileForNextRefresh(app: App, name: string) {
+  writeFileSync(`${profileFolder(app, 'backups')}/${name}`, '');
 }
 
 async function backupThenRemoveItsFile(app: App) {
@@ -302,6 +312,8 @@ test('GEN-12 success and error toasts all close by themselves after 4 s; the clo
   const folder = profileFolder(app, 'backups');
   for (const name of readdirSync(folder)) rmSync(`${folder}/${name}`);
   const restore = page.locator('.backup').first().getByRole('button', { name: 'Restore' });
+  const listedAfterRefresh = 'backup-2000-01-01-000000.db';
+  addBackupFileForNextRefresh(app, listedAfterRefresh);
   await restore.click();
   await acceptConfirm(page, { title: /^Restore the backup .+\?$/, message: 'Current data will be saved as a separate backup first.', button: 'Restore' });
   const error = page.getByRole('alert').filter({ hasText: 'Not found.' });
@@ -309,6 +321,7 @@ test('GEN-12 success and error toasts all close by themselves after 4 s; the clo
   await expect(error).not.toContainText('Something went wrong');
   await expectDisappearsByItself(error);
 
+  await listBackupWithoutItsFile(app, listedAfterRefresh);
   await restore.click();
   await acceptConfirm(page, { button: 'Restore' });
   await error.getByRole('button', { name: 'Close' }).click();
@@ -335,9 +348,12 @@ test('GEN-15 at 960x640 three toasts at the right edge stay clear of the Quick a
   const errors = page.getByRole('alert').filter({ hasText: 'Not found.' });
   const restoreBehindDialog = () => page.locator('.backup button').first().evaluate((button: HTMLButtonElement) => button.click());
   for (let count = 1; count <= 3; count++) {
+    const listedAfterRefresh = `backup-2000-01-0${count}-000000.db`;
+    addBackupFileForNextRefresh(app, listedAfterRefresh);
     await restoreBehindDialog();
     await confirmButton(page, 'Restore').click();
     await expect(errors).toHaveCount(count);
+    await listBackupWithoutItsFile(app, listedAfterRefresh);
   }
   await expect(confirmation(page)).toHaveCount(0);
   const shown = await measureToasts(page);

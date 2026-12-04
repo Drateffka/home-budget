@@ -31,6 +31,10 @@ export function clearToasts() {
   for (const item of [...toasts]) dismissToast(item.id);
 }
 
+export function removeToastActions() {
+  for (const item of toasts) item.action = null;
+}
+
 export const toast = {
   success: (text: string, options?: { action?: ToastAction }) => show('success', text, options),
   info: (text: string, options?: { action?: ToastAction }) => show('info', text, options),

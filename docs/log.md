@@ -2,7 +2,7 @@
 
 ## 2026-11-27 (session 1)
 
-- **Excel analysis.** Analysed `szablon_budzet_v3.xlsx`: sheets, formulas, charts, bugs. Result: [analysis/excel-v3.md](analysis/excel-v3.md).
+- **Excel analysis.** Analysed the empty template (version 3): sheets, formulas, charts, bugs. Result: [analysis/excel-v3.md](analysis/excel-v3.md).
 - **Technology.** Chose Tauri 2 + Svelte/TypeScript + SQLite ([ADR-0001](decisions/ADR-0001-stack.md)).
 - **Data model.** One transactions table instead of monthly sheets; opening and closing balances are computed ([ADR-0002](decisions/ADR-0002-single-transactions-table.md)). Exchange rates kept with history and stored on each transaction ([ADR-0003](decisions/ADR-0003-exchange-rate-history.md)).
 - **v1 scope.** All proposed features go into the first version:
@@ -1290,3 +1290,538 @@ In-app confirmation dialog instead of the browser's native `confirm()` ("Komunik
 - The release notes describe how things work now, for a user of 0.0.3. Changes that were replaced later, and bugs that only existed between releases, are merged or left out. 0.0.3 had no properties, so the notes do not mention that archived properties become handed over.
 - The GitHub release notes and the owner's steps are in `docs/release/v0.1.0.md`. The update from 0.0.3 is tested with the installer from the draft release, before it is published.
 - Local history cleaned before the release.
+
+## 2026-11-30 (phase 9 starts, branches)
+
+- Owner: phase 9 (imports) starts now and is built without supervision. The sessions take the decisions themselves; the owner checks the finished module, mainly its look and layout. End-to-end tests stay limited to key flows. After a low-memory stop, they are repeated in small groups.
+- Owner: a new phase is built on its own branch and later squash-merged into `main`. Phase 9 is on `feature/imports`. The merge and every push still need the owner's approval, so the branch is local for now. `main` stays at 0.1.0.
+- Tester's decisions: the order is BBB-088, 060, 102, 103, 061, 062. BBB-062 is included, because it is part of phase 9 and its requirements are decided. The version number changes only when the owner approves the release.
+- The agent instructions are cleaned up: roles as they are now, the rule for branches, the retest handover and work while the owner is away.
+
+### Phase 9: rules for the build (tester's decisions)
+
+- Batch I1 is BBB-088, 060, 102, 103 and 061, with one end-to-end round after all five. Batch I2 is BBB-062, with the full suite once at its end.
+- Migrations 0001-0010 never change. Phase 9 has one migration, `0011_imports.sql`, which may change only until the first "E2E done". Each migration is committed separately, so with two files a failure in the second one would leave the profile at version 11 instead of 10.
+- New dependencies: only a small ZIP reader (deflate) and one `.xlsx` reader for BBB-062, with the same version of a shared ZIP crate. The 20 MB limit counts the bytes actually unpacked. No libraries for a CSV wizard, a virtual list or UI.
+- The bank import entry stays unavailable until BBB-060, 102 and 103 work together.
+- The review is a page in the Import view, not a dialog. Its rows are compact, details expand on demand, and the Import button with its counter is always visible. It never scrolls sideways at 1280x650 or 960x640.
+- Quick add must still not scroll. Bank data and refund details open in a separate read-only view.
+- 2000 rows must reach the review in under 3 seconds and stay usable. Filters, counters and "select all" cover all rows, also those not shown yet.
+- Import rules have no tags or vehicles, because these have no UI yet.
+- Rust checks everything again on save, and each row must match the parsed files. Logs, errors and toasts never contain full account numbers, row contents or bank file paths. Only the last 4 digits of an account number are shown, except in the account form.
+- If the spec is unclear, the option that never loses, duplicates or silently changes money is used and written down.
+- Deleting an account: Undo restores the same bank number. If the number has been linked or set to "Do not import" since then, Undo fails with a clear error and changes nothing. An account with imported bank rows cannot be deleted.
+
+### BBB-088: credit card account type
+
+- The CHECK on `accounts.type` did not allow `credit_card`, and SQLite cannot change a CHECK, so 0011 rebuilds the accounts table. Foreign keys are off only for this migration and only outside a transaction. Every change of the setting is read back, and it is restored after a success or a failure.
+- The foreign key check runs before and after the migration and compares the violations themselves, not only their number. Only a new violation stops and rolls back the upgrade.
+- The type comes right after the current account and has its own group in Accounts. Onboarding offers it as a type, without a suggestion chip.
+- `cargo test` 302 passed, `npm run check` 0 errors. The UI has not been run yet; end-to-end tests come after batch I1.
+- Until BBB-060 adds its tables to 0011, builds from this branch are only for temporary test profiles. A profile already at version 11 would not get the new tables.
+- Found, not changed: the account form does not accept a negative opening balance. Editing an account that is not a loan also drops the minus of a saved one, so the balance would change. Today it matters for a card with debt, later also for accounts from the Excel import. This is TST-049.
+- Found, not changed: renaming a profile that is not open upgrades its database without the backup before the migration. This is TST-050.
+
+- Known limit, no ticket (accepted by the tester): if foreign keys cannot be turned back on after a successful COMMIT, opening the profile fails with the text "Nothing was changed", although the profile is already at a complete version 11. The connection is not used, and the next open uses a new one.
+- Importing a `.bbb` file stays without a backup before the migration, because it upgrades a copy (tester's decision).
+
+### TST-049 and TST-050 (tester's decisions, batch I1)
+
+- Both bugs are older than phase 9. They are fixed on `feature/imports` only; whether 0.1.0 also needs a fix is the owner's decision. Neither gets a permanent end-to-end test.
+- TST-049: only the opening balance of an account that is not a loan accepts a minus, in the account form and onboarding. It accepts one minus at the start, as "-" or U+2212, also pasted. Text that cannot be read is an error and nothing is saved; an empty field stays 0. Changing the type from or to a loan never silently loses or adds a minus.
+- TST-050: renaming makes the same backup as opening the profile. If the backup or the upgrade fails, the name, avatar, photo and database stay as they were. A profile that needs no upgrade gets no extra backup.
+
+### BBB-060: bank import, files and accounts
+
+- The parsed files stay in Rust memory, in one session with a token that belongs to the open profile. The UI sends back only row ids and choices, so it cannot change an amount, a date or an account number. The bank import is still not available in the Import view.
+- `0011_imports.sql` now has all three import tables and drops `import_profiles`.
+- New dependency: `zip` 9.8.2 (MIT, deflate only), so that the app needs no ZIP code of its own. `calamine` 0.37-0.39 (a possible reader for BBB-062) also uses `zip` 9.x. The CSV and Windows-1250 code is our own, because it is short and Alior and Pekao need a special rule for quotes.
+- An amount that can be read in two ways, such as "1.234", stops the import. So do an invalid own account number and a row whose account cannot be known. Each chosen file, the unpacked data of each ZIP and all CSV data of one import are limited to 20 MB.
+- An archived account keeps its number, and its rows are neither imported nor stored, so they are new again after the account is restored. The accounts step says this, and the summary counts the rows.
+- If the chosen account of an Alior row has a later opening date, the row is counted as too old but stays in the review, so that its account can be changed. BBB-102 must not save such a row or count it twice.
+- An Erste number takes its currency from the first line of its files, also without transactions. An Alior number without non-zero rows of its own has no known currency and can be linked to any active account. The currency of each row is always checked.
+- If the number of a deleted account is already used, Undo is refused with its own message and changes nothing. The toast keeps the usual 4 seconds and has an Undo button.
+- For BBB-103: whether quotes are removed (Alior, Pekao) depends on the whole file, so the same row can have quotes in one export and not in another. The comparison needs a rule for this.
+- Known limits: an unusual foreign account number that is not a valid IBAN can stay visible in a text. A ZIP made on a Mac can contain extra `._*.csv` files, which probably stop the import with a message. The test of a password-protected ZIP only sets the encryption flag, and no real bank files were used.
+- `cargo test` 355 passed, `npm run check` 0 errors. The UI has not been run yet.
+
+### BBB-060: tester's code review
+
+- No money or data bugs found, and the final 0011 is accepted. BBB-060 stays In test until the I1 retest. The decisions and known limits are accepted, except the `__MACOSX/` files below.
+- **ZIP crate:** `zip` 9.8.2 is too new and 9.x changes too often for code that reads files from outside. It will be replaced by `zip` 8.6.0 (deflate only), and BBB-062 will use `calamine` 0.36.1, which needs `zip` ^8.6. All protections and their tests stay. If 8.6 cannot find duplicate names through its API, an exact 9.x version that is at least 14 days old is used instead.
+- **`__MACOSX/`:** only entries in this folder are skipped. Any other `._*.csv` still stops the import.
+- **Quotes (BBB-103):** `"` is ignored only in the text columns that are compared for Alior and Pekao. Dates, amounts, currencies, account numbers and the Pekao reference are compared as values. The stored row does not change, the parts of `row_key` are clearly separated (for example a JSON array), and the number of rows still counts. The accepted risk goes to ADR-0025 as [A]: if the only difference is the quotes, and one row is stored and one is in the file, the file's row counts as already imported. The Erste rule does not change.
+- **Counterparty number (BBB-102, BBB-103):** it is stored as in the file. It is normalised only to find own accounts and pair transfers. An invalid number is not an error and matches no account.
+- **Save (BBB-102):** links, archived state, opening dates and currencies are read again in the same database transaction. One token cannot save twice, also after a double click or a retry after an error. After a failed save the review stays usable.
+- **Reused account ids (BBB-102, BBB-103):** a deleted account's id can be given to a new account, and the account choices for groups and rows store only ids. The save also checks that the account is linked to one of the group's numbers. If the new account with the same id gets one of these numbers, the old choice must not come back unless the user chooses again. This needs a test.
+  - The old choice can come back in the current code (found by reading it, not reproduced), so this is fixed at the start of BBB-102, without a schema change. Deleting an account removes its id from `alior_row_accounts` in the same database transaction. After a successful deletion the open import session is cleared, and its token gives `import_expired`. A failed or refused deletion keeps both. A simpler fix with the same result is fine.
+  - Undo of the deletion does not have to restore the saved choice, and it never restores one that has been replaced. If `alior_row_accounts` cannot be read as JSON, the whole setting is removed and the account is still deleted.
+  - Tests: all three places that store the id, a failed deletion, and every other place where an account can be deleted.
+
+### TST-049: negative opening balance
+
+- `src/lib/openingBalance.ts` reads and shows the opening balance in the account form, and reads it in onboarding. `amountMask` accepts a minus only with `signed`, which is off by default and used only for opening balances of accounts that are not loans.
+- The form keeps the exact saved balance until the amount, the type or the loan direction is edited, so another change never changes it.
+- Loans still take the amount without a minus, and the line "Zostanie zapisane" / "Will be saved as" shows it with its sign. A negative balance changed to a loan becomes `borrowed`. A positive one never becomes `borrowed` by itself. Changing a loan to another type shows the sign in the field.
+- Text that cannot be read is an error in both forms, also on Finish and step 4's "Skip for now", and nothing is saved.
+- `npm run check` 0 errors. A temporary Node script outside the repo passed with the real functions. It covers parsing, the mask in a simulated input, type changes in a small copy of the form logic, and loading and saving 50,019 values in both languages. There is no permanent test, because the project has no front-end test setup. The UI has not been run yet. Rust did not change.
+- Older issue, not changed: every amount field with this mask shortens a pasted "1.234,56" to "1.23", because the first separator counts as the decimal one. The wrong amount is visible before saving. Reported to the tester.
+
+### BBB-060: zip 9.1.3 and `__MACOSX/`
+
+- The fallback is used: `zip` is exactly 9.1.3 (2026-10-27, MIT, deflate only). With two entries of the same name, 8.6.0 keeps only the last one, and its stable API cannot show that another one was lost. It also ignores the unpacked size in the header. 9.1.3 is the last 9.1.x version. The exact version makes every update a deliberate change. All protections and existing tests stay.
+- `nix`, which `zip` uses only on macOS and BSD, is locked to 0.31.3 (2026-05-11), because 0.31.4 was 13 days old. Compared with the version before BBB-060, `Cargo.lock` adds `zip`, `typed-path`, `nix` and `cfg_aliases`, and `getrandom` gets two dependency entries that were already in the file. Nothing is removed, and no other package changes version.
+- Entries whose full name starts with exactly `__MACOSX/` are skipped, after the check for duplicate names. Other names are still read, also with `\` as the separator, and stop the import if they are not valid bank files.
+- Known limit: 9.1.3 does not have a fix from 9.8.2 for specially made multi-disk ZIP files. This case was not tested.
+- Open for BBB-062 (tester): `calamine` 0.36.1 needs `zip` ^8.6. With it, the app would have two `zip` versions, and the copy used by `calamine` would have the limits of 8.6.0 above. This is decided before BBB-062 starts.
+- `cargo test` 357 passed, `cargo check --locked` without warnings. The front end did not change.
+
+### BBB-062: the .xlsx reader (tester's decisions)
+
+- `calamine` is exactly 0.38.0 (2026-11-02, MIT). It needs `zip` ^9.0, so it should share `zip` 9.1.3. This replaces 0.36.1 above. If it does not fit, exactly 0.37.0 is tried. If that fails too, the `calamine` work stops, the tester decides, and work that does not need the reader goes on. The `zip` version does not change.
+- Before any feature code: confirm with `cargo tree` and `Cargo.lock` that there is exactly one `zip`, 9.1.3, and that `calamine` builds with it. Check which features its `deflate` turns on, because Cargo combines features and the app's own code gets them too. Run all ZIP tests again and list the lock changes.
+- An `.xlsx` file is not trusted. Before `calamine` opens it, the app's own code checks the same bytes in memory: the file size, a password or other encryption, duplicate names, and the bytes actually unpacked from all entries, counted without keeping them in memory. `calamine` then gets the same bytes, so the file is not read from disk again.
+- The total limit leaves plenty of room for a normal template workbook and is recorded. The number of rows and columns is limited before the app builds its own data. This does not limit the memory `calamine` uses inside, which is a known limit. Every limit and every error has a test. Formulas are not evaluated and external links are not opened.
+- The `zip` change (1be37af) is accepted, with the multi-disk limit. For dependencies, agents may contact only crates.io, and nothing from the project or about the owner is sent.
+
+## 2026-12-01 (phase 9)
+
+### TST-050: backup before renaming a profile that is not open
+
+- Renaming such a profile now opens its database with the same code as opening the profile, so it makes the same backup by the same rules. The name, avatar, photo, registry and file are checked first. If the backup, the upgrade or saving the photo fails, the old name, avatar and photo stay. If only saving the photo fails, the upgrade stays.
+- **The app cannot cause this bug:** the only place that renames a profile (Settings, current profile) always sends the id of the open profile. The fix protects the `rename_profile` command, and the bug can only be checked by a Rust test or by calling the command directly. Nothing is added to the version history.
+- If the documents folder cannot be found, renaming a profile that is not open is refused, also when it needs no upgrade. This is simpler and safer than checking the version first, and opening a profile is already blocked in the same way.
+- **Open question for the tester:** each migration is committed separately. If a profile is more than one migration behind and a later one fails, the earlier ones stay. A profile at version 2 can, for example, stop at version 10. Opening a profile does the same, and then the text "Nothing was changed" is not true. The backup still has the old data. A profile at version 10 is fully rolled back. This was found by reading the code; it was not reproduced or changed.
+- Older risks, not changed: if saving `profiles.json` fails after the photo was saved, the new photo stays with the old name and avatar. If adding the default settings fails after a successful upgrade, the upgrade stays and the error does not name the backup. Each failed upgrade of a profile with transactions adds a backup, and these count towards the limit, so many attempts can push out older backups. Two backups in the same second get the same name, so the second one can fail.
+- `cargo test` 363 passed, `npm run check` 0 errors.
+
+### TST-050 review and TST-052 (tester's decisions)
+
+- TST-050 passes the code review. 0.1.0 does not need this fix, because the app cannot cause the bug there either. The ticket is now P4, and the retest uses the Rust tests. Refusing to rename a profile that is not open when the documents folder cannot be found is accepted. The older risks listed above are known limits of this phase, without tickets.
+- The migration runner does not change, so after a failed upgrade the earlier migrations can stay.
+- TST-052 changes both `migration_failed` texts (with and without a backup), in both languages. They do not say that nothing was changed and do not promise that all the data is fine. They must also be true when the error comes after COMMIT. The backup is described as made before this attempt, because after a partly finished upgrade a new backup already has the newer version. `migration_backup_failed` stays, because then no migration has started.
+- If there is no such Rust test yet, one is added: from version 2 with 0011 failing, the profile stays at version 10 and the `-before-0003` backup has the version 2 data. The next attempt makes a `-before-0011` backup and finishes. There is no E2E test for this.
+
+### TST-051: pasted amounts
+
+- The fix is in the shared mask (`src/lib/mask.ts`), so it covers every amount field, including new ones. All rules are in features.md, "Amount fields (TST-051)". Pasted, dropped or other text put in as a whole is read exactly or refused as a whole, and typing works as before.
+- If part of the old amount stays in the field, only digits can be added, plus a minus where the TST-049 rules allow it. An amount with a separator must replace the whole old amount, so it cannot join the old text into another valid amount.
+- Text can be dropped only into an empty field, always as a copy. A drop position is not reliable in both browser engines.
+- The mask removes the browser's `maxlength` (13, refunds) and checks the limit itself, because the browser would cut the text. Inserted text has a limit on digits, so that the saved number is exact: 13 before the decimal separator, or 9 in rate fields. Typing does not have this limit.
+- Accepted text goes in with the browser's editing command, so that undo and the budget's `change` event should work. If the command fails, nothing is inserted.
+- One exception to "the field stays as it was": if the browser sends no `beforeinput` (for example some autofill), the old value is not known, and text that cannot be read empties the field.
+- `npm run check` 0 errors. Two temporary Node scripts outside the repo passed: the unchanged TST-049 script and a new one that uses the real functions and simulated browser events. In the last random run, all of the more than 200,000 accepted amounts were read exactly. Rust did not change.
+- **Only the real app can confirm:** real paste (with Excel cells), drag and drop, undo, the budget's `change` event, the 13-character limit, IME, WebKit on macOS, and that the mask's `input` listener runs before Svelte's.
+- Older issues, not changed: a typed "1.234,56" still gives "1.23", a comma typed inside a number can cut its end, and very large typed amounts can be rounded. Idea for later: a short message when a paste is refused.
+
+### TST-051: simpler event handling (tester's code review)
+
+This replaces the event handling, drop, `maxlength`, IME and "no `beforeinput`" notes in the TST-051 section above, and will be done before the I1 end-to-end run. The rules, limits and tests for reading inserted text stay.
+
+- **Why:** tracking edits changes normal typing in every amount field, which is a bigger risk than the bug. Emptying a field is not acceptable either, because an empty opening balance is saved as 0.
+- **Paste:** the mask cancels the paste, reads the text for the current value and selection, and inserts accepted text with the browser's editing command. The native `maxlength` stays and is also read as a limit.
+- **Drag and drop:** a drop into an amount field is always refused, and a drag cannot start from one.
+- **`beforeinput`:** one character works as after TST-049. Several characters go in only if the reading gives exactly the same text, and are never converted. Inserts without data and `deleteByDrag` can be refused with one short condition.
+- **`input`:** as after TST-049, with the same kind of listener (not capture). Edit tracking, putting back old values, composition listeners, `stopImmediatePropagation` and emptying the field are removed. Do not bring edit tracking back, even if something cannot work in WebView2. Choose the simplest safe alternative and report it.
+- **Known limits, no tickets:** input without a usable `beforeinput` (IME, some autofill) can still be shortened. The older typing issues and very large typed amounts stay, because normal typing must not change. A refused paste shows no message. IME, dictation and macOS are not checked.
+
+### TST-052: messages after a failed data update
+
+- Both texts, in both languages, now say that the update did not finish and that some changes may already be saved. The backup is described as made before this update attempt. "Update" is there because during a restore "this attempt" could mean the restore. The migration runner does not change.
+- A new Rust test upgrades a version 2 profile with 0011 failing. The profile stops at version 10 and the `-before-0003` backup has the version 2 data. The next attempt makes a `-before-0011` backup and finishes, and the first backup does not change.
+- `cargo test` 364 passed, `npm run check` 0 errors. Nobody has checked yet how the longer texts fit on the screen.
+- Found, not changed (for the tester):
+  - In a `.bbb` import, "Some changes may already be saved" is normally not true. Only a copy is updated, and it is deleted after a failure. The source file does not change and no profile is added.
+  - A restore replaces the profile file before the update and its backup. If that backup fails, `migration_backup_failed` ("The profile was not opened or changed") is not true. After a failed update or a failed backup before it, the app is on an empty in-memory database until a profile is opened again. The data from before the restore is in the `-before-restore` backup. This was found by reading the code and was not reproduced.
+  - PCAT-05 in the test plan quotes the old text. ADR-0022 point 4 says "nothing is changed", which is true only for migration 0008 itself.
+
+### TST-052 review and TST-053 (tester's decisions)
+
+- TST-052 passes the code review. PCAT-05 in the test plan now has the new text, and ADR-0022 does not change. The I1 retest checks how the long texts fit, if this is possible without breaking the test app's data.
+- `.bbb` import stays a known limit, without a ticket. The message says that changes "may" be saved, the source file does not change and no profile is added. If deleting the copy fails, the app ignores the error.
+- **TST-053 (P2, batch I2, before BBB-062):** a failed restore must not leave the app on an empty in-memory database. 0.1.0 has the same problem, but the fix is only on `feature/imports`, and the owner decides about 0.1.0. There is no new permanent end-to-end test; the full run at the end of the phase covers the normal restore.
+- Suggested steps for TST-053:
+  1. Make the `-before-restore` backup.
+  2. Copy the chosen backup to a temporary file with a unique name in the profile's folder. Check that it is an undamaged database of this app and not newer than this version, with existing checks where possible. Upgrade it with `open_profile` and the usual backup, finish the other steps that can fail (such as `take_custom_backup_dir`), close it, and make sure that its `-wal` has no data left.
+  3. Make sure that everything in the current profile's `-wal` is in its main file. If this cannot be confirmed, stop. Only then close the connection.
+  4. Replace the file with one rename on the same drive and open the new file. Never delete the old main file first or a `-wal` that may still have data, and never use an old `-wal` with the new file.
+  5. If the replacement fails, open the old file again. If it works but the new file cannot be opened, show a separate, true error and do not go on with an empty database (for example, close the profile and show the profile picker with the error).
+- Undo and the import session are cleared only after a successful restore, or when the profile had to be closed. The lock is held the whole time.
+- TST-053 tests: a failed `-before-restore` backup, copy, check, backup before the update, update and replacement; a file from a newer version; a damaged file; data that is only in `-wal`; no temporary files left; and the existing tests of a successful restore. After each failure before or during the replacement, the schema and all rows are compared, and the app can save data again. A test-only switch stays out of the release build and is reported to the tester. The messages must be true for a restore.
+
+### TST-051: event handling simplified
+
+- The change follows the tester's points above. `src/lib/mask.ts` keeps no state about edits and has 120 lines (199 before, 57 after TST-049). `sanitizeAmount`, the `input` handler and the check of one typed character are the same as after TST-049. The rules and limits for inserted text did not change.
+- `dragover` is cancelled too, so that the browser's own drop cannot insert text. A `beforeinput` of the type `insertFromDrop` is always refused. An empty `insertFromComposition` is left alone, so an empty input method event works as before.
+- The no-break spaces in the two regular expressions are now written as `\u` codes, because an editor could silently change the invisible characters.
+- The temporary TST-049 script no longer passes unchanged, because its "paste" sends raw text in `beforeinput` and expects it to be converted. A copy passes. Its only change is that it sends a real `paste` event, and the expected values are the same.
+- `npm run check` 0 errors. In the new script, over 200,000 accepted random amounts were read exactly, accepted pastes also passed the `beforeinput` check, and 1,080,000 random typing steps gave the same results as the TST-049 mask. The scripts simulate browser events, so the real app still has to confirm paste, undo, the budget's `change` event and refused drag and drop.
+
+### TST-051 review and BBB-102 rules (tester's decisions)
+
+- The simplified TST-051 (c04c59f) passes the code review. The ticket stays open until the I1 retest in the real app.
+- BBB-102 has two parts with separate commits. Part A is Rust (saving, undo, bank data and the fix for reused account ids), and part B is the screens. The import stays unavailable until BBB-103.
+- **Rates:** a rate is missing only when there is none at all for the currency, as for a manual transaction. An older or a later rate is used without asking NBP. For the owner: this can affect amounts in the base currency.
+  - The import may ask NBP only when `nbp_enabled` is '1', the base currency is PLN and the currency is in NBP table A. These are read from the profile that is imported into, before any request. Otherwise nothing is sent or saved. The message names the currency and says that a rate can be entered in Accounts and rates, and the review stays usable.
+  - Only the currency code and the dates are sent: one range per currency, split at NBP's limit, with a timeout. The rate is from the last table on or before each date. A wrong, incomplete, empty or failed answer saves no rate from that fetch and stops the import.
+  - No lock is held during the request. The session, the profile and the missing rate are checked again in the save transaction, and a rate added in the meantime is used. The rates and the import are saved together, saved rates are never replaced, and `nbp_last_fetch` does not change.
+- **Duplicate money (found in the undo code, not reproduced):**
+  - After an import is undone, the undo log is cleared, but only if undoing the import succeeded. The locks are held until the log is cleared. Otherwise Undo of a deletion could bring back a transaction or refund of that import, and importing the same files again would add it twice. Other recent undo entries are cleared too.
+  - Undo of a deletion is refused as a whole, and changes nothing, if any of its import rows is gone, has a link again, or has a different batch or status. This covers both rows of a transfer and the refunds. BBB-103 tests the full path with a restored hidden row.
+
+### BBB-102 part A: saving and undo in Rust
+
+- **Save:** everything, also fetched rates, is saved in one database transaction. Before it is saved, every decision is checked again against the rows in Rust memory. The session is cleared only after the COMMIT, while the same locks are held, so one token saves only once. After a failure the review stays usable and the database is unchanged.
+- **Changed since the review:** the session remembers the account each row was shown with and the account currencies. If a number moves to another account or a currency changes in the meantime, nothing is saved. Without this, money could go to the wrong account.
+- **Rows:** a row without an account blocks the save, even with Skip, until an account is chosen. A row in another currency can only be skipped, and is stored as skipped. Rows that are too old, have amount 0, or belong to an archived or not imported account are counted and never stored.
+- **Transfers:** the account of the bank row always uses the bank's amount. Between currencies, the user enters the other amount. The rate belongs to the account the money leaves. The other side stays free for BBB-103.
+- **`row_key`** is a JSON array, so text cannot move between its parts. For Alior it also says if the row has its own account number, so a row with one never equals a row without one. This replaces the comparison of both numbers, because the key does not contain the own account. The accepted risk with quotes is in ADR-0025 as [A]. For Pekao the currency is also compared.
+- **Reused account ids:** deleting an account also removes its saved choice in the same database transaction, and then clears the import session. A failed deletion changes neither.
+- **Undo of a deletion** compares every stored value of its bank rows before it restores anything. A row that is gone, changed or linked again stops it with `import_undo_conflict`. The undo entry is then removed, because nothing in the app can bring the old state back.
+- **Undo of an import** clears the undo log and the import session, but only after it succeeds. It is stopped by a refund from elsewhere, a property sale or other data that uses its transactions.
+- **Rates:** NBP is asked from 14 days before the first needed date, in ranges of at most 93 days, with a 15-second timeout per request. If one missing currency cannot be fetched, the others are not asked for either. The NBP conditions are checked again after the request. Rates saved with an import stay after its Undo.
+- **Known limits:** if a category, property or purchase is deleted during the review and its id is reused, the save uses the new one if it passes every check. Only account ids are protected from this. Quick add and refunds have the same gap. The real NBP has not been called, so its address, range limit, answers and timeout have to be checked against the service. There is no test with parallel threads. The locks were checked by reading the code and with a second save started during the request.
+- `cargo test` 412 passed, `npm run check` 0 errors. In one debug run with 2000 rows, the review took 314 ms, the save 490 ms and undo 330 ms, without the UI. `0011_imports.sql` and `Cargo.lock` did not change.
+
+### BBB-102 part A: tester's code review
+
+- Part A (22e9f57) passes the code review, with no changes needed. The ticket stays open until the I1 retest. The decisions above are accepted, also the memory of what each row was shown with and the Alior `row_key`.
+- After `import_row_changed`, the review loads the view again. A decision stays only if the row's account and currency have not changed and the decision is still allowed. Otherwise the row needs a decision again, and nothing is chosen silently.
+- **Reused ids of categories, properties and purchases:** accepted as a known limit if leaving the review drops it. While the review is open, its page and dialogs must offer no way to delete one of these. If there is one, the tester decides before part B is committed. The simplest fix would be to expire the session after such a deletion, as for accounts.
+- **Real NBP service:** the tester checked it on 2026-12-01 with read-only requests that contained only a currency code and dates. A range of 93 days, counting both ends, works. So does one of 94 days, so 93 is safe; the exact limit was not checked. The answer has the fields that the code reads. A range that ends today works before today's table is published, and a range with only a weekend gives 404, so going back 14 days is needed.
+- **Known limit:** the tester used `curl`, not the app's `download` function. That function's own request, its timeout and real errors have not been tested. Automated tests never call NBP, and agents do not contact it.
+- The tester measures opening the review with 2000 rows in the app. Part B has no separate end-to-end run or build.
+
+### BBB-102 part B: review, summary, bank data and list of imports
+
+- The whole flow is in `BankImport.svelte`, and the state of one review is in `bankImport.svelte.ts`. The rules for decisions are pure functions in `importReview.ts`. The app does not show the flow yet. BBB-103 turns it on in the Import view, with a new text instead of `import.soon` and the Help step.
+- **After a failed save** the view is loaded again, except when the session has expired: then the app says so and returns to the file choice. A decision stays only if the row's account and its currency are the same as before and the decision is still allowed. The other account of a transfer needs the same currency too. A change of a purchase clears the refund that uses it, with a message. If the reload fails, saving stays off until it works.
+- If the user changes a row's account, a decision that is still allowed stays. The tester can change this.
+- **Leaving** asks first: Cancel, another view, back and forward, switching the profile, and "Edit categories" in Quick add. After confirming, the session is cancelled before anything else opens. Closing the window, reloading, changing the month and the first accounts step (no decisions yet) do not ask. Leaving during a save says that it may still be saved, and a toast then gives the result. That toast can be lost if another profile is opened within 4 seconds.
+- **No way to delete during the review** was found by reading the code. Two unlikely ways are closed: a late "open transaction" answer from Bills could have opened the edit form with Delete, and an edit form that was already open could have stayed open. The app now ignores the first and closes the second when the review opens, so unsaved changes in that form are lost. A second running copy of the app was not checked.
+- **Many rows:** transfers and refunds are never replaced. A property category can be set before its property only in the tools for selected rows, and those rows then still need a decision. Similar rows are found in Rust (`similar_import_rows`), because the UI has only masked texts. It returns only row ids, and BBB-061 uses the same matching. The prompt opens only when no rows are selected, and Alt+P moves to its text.
+- **Bank data:** the button uses free space in the footer, and its view is a separate layer. The imported mark is a small badge on the transaction icon, so it does not move anything. Bill payments, bill history and property outlays do not have the mark.
+- **For the owner (layout):** at 1280x650 the review has one line per row, with about 9 rows and short descriptions (the full text is in the tooltip). Two lines would show about 5 rows with longer descriptions. At 960x640 it has two lines. The sizes are calculated from the CSS and still have to be measured in the app.
+- `cargo test` 415 passed, `npm run check` 0 errors. A temporary Node script outside the repo passed 29 cases. With 2000 rows, each step of the decision logic takes a few milliseconds at most, without drawing. The screens have not been run in the app.
+- Version history lines for when the import is turned on (BBB-103):
+  - PL: "Import z banku (Erste, Alior, Pekao): przed zapisem wybierasz dla każdej transakcji kategorię, przelew, zwrot albo pominięcie." / "Kategorię, nieruchomość lub pominięcie można ustawić dla wielu zaznaczonych transakcji naraz, a kategorię też dla podobnych." / "Transakcje z banku mają znaczek na liście, a ich oryginalne dane można zobaczyć w edycji. Dane zwrotu z importu są w jego szczegółach." / "Ostatni import można cofnąć."
+  - EN: "Bank import (Erste, Alior, Pekao): before saving, you choose a category, transfer, refund or skip for each transaction." / "You can set a category, a property or skip for many selected transactions at once, and a category also for similar ones." / "Bank transactions have a mark on the list, and you can see their original data when you edit them. The data of an imported refund is in its details." / "You can undo the latest import."
+
+### BBB-102 part B review and BBB-103 rules (tester's decisions)
+
+- Part B (ce8e75e) passes the code review. The ticket stays open until the I1 retest, which checks the sizes, the header, focus and toasts. If the user changes a row's account, a decision that is still allowed stays. The review keeps one line per row at 1280x650, and the owner will judge it. A second running copy of the app stays a known limit.
+- **Relinked numbers (found in the code, not reproduced):** stored rows were to be compared by the app's account, so linking a number to another account would make them look new and could add the money twice. They are compared by the bank's account number instead ([A] in ADR-0025).
+  - `0011_imports.sql` gets `import_rows.account_number` (NOT NULL), the normalised number the row belonged to when it was saved. It is the row's own number, or its only candidate. Otherwise it is the group's number that is linked to the chosen account, read in the save transaction. If that is not exactly one number, nothing is saved. The index is on (`account_number`, `row_key`). `account_id` stays for account use, transfers and history.
+  - The key must be the same. For a row with its own number, it must also equal the stored number. For a row without one, the stored number must be one of all its candidates, not only the linked ones. The current link, account and archived state do not decide whether a row is repeated.
+  - Stored rows of a relinked number stay hidden, and their money stays where it was. A restored row goes to the account chosen now, and both its account and its number are updated. An identical row of an account's new number is not repeated, but it can be yellow. Yellow looks at the account chosen now.
+  - Rows without a number in several files: the largest possible matching among rows with the same key is used, and the order does not matter. If the candidate lists of two new rows only partly overlap, both are shown and the user has to decide, because different accounts do not prove different payments. "Same transaction" creates one transaction and stores both bank rows. If this cannot be simple and safe, the import stops and asks the user to import the files one after another. Nothing is guessed.
+  - `account_number` is private, like `raw`. Undo of a deletion also compares it. It is never sent to the UI, logs or error texts.
+- The import is turned on only when both parts of BBB-103 work together, without a separate end-to-end run. BBB-061 comes next.
+
+### BBB-103 part A: repeated rows, duplicates and transfers in Rust
+
+- **Comparison:** a file row matches a stored row with the same key if the stored `account_number` is one of the file row's numbers (its own number, or all candidates). Each file can match each stored row once, with the largest possible matching. Rows that can be restored are matched first, then the others by id. A new row from an earlier file hides a later one only if its candidate list is equal to the later list or inside it. The chosen account never matters.
+- **Order of files:** by the length of the longest candidate list, then the numbers, then the content, so the order in which the user chooses the files does not matter. This makes "fewest own accounts first" exact: numbers that appear only as own numbers in rows of an Alior file do not count.
+- **Too old rows** never hide another row. They can only use a stored row that the importable rows of their file left over. Rows with amount 0, "Do not import" or an archived account do not take part.
+- **Partly overlapping lists:** both rows are shown, the later one is yellow, and saving is blocked until the user answers. The answers are kept in the Rust session. "Same transaction" needs an account from both lists. It creates one transaction and stores both rows, and the second row always gets the result of the first. "Add as new" keeps both.
+- **New column `import_rows.counted`** (0 or 1, 1 by default): the second row of "Same transaction" has 0, so it is kept as bank data but never compared. Otherwise a later file with a real second payment would show 0 new rows and the payment would be lost. There is also an index on `account_id`, because checking the use of an account would read the whole table.
+- **Order of the rules:** repeated rows, a link to an earlier import, a pair in this import, a possible duplicate, a transfer by default, and then BBB-061 rules. A suggestion needs exactly one possible match, and nothing is used twice. Every suggestion is sent with the decisions and checked again on save. If anything shown has changed, nothing is saved.
+- **Possible duplicates** are compared with whole transactions, both sides of transfers, refund payouts, split lines that move money and due occurrences. A match that already has a bank row is suggested only if a chosen file includes its account number and covers both of its dates. Otherwise it can be a real second payment, so the user decides.
+- **Occurrences** become transactions with the bank's date, and the rule's original date is marked as created. Confirming an occurrence now saves the transaction and its record together, also outside the import.
+- **Transfers:** nothing becomes a transfer by default if something else can be its other side. Two separate transfers from opposite rows are refused (`import_transfer_twice`) if their accounts and amounts are the same and they are at most 5 days apart. If both are real, one has to be skipped and added by hand. If the other row is from before its account's opening date, a transfer with that account is refused, because its opening balance already includes the money.
+- **Hidden rows:** restoring updates the stored row only if it is unchanged and has no link. A restored row cannot be skipped and gets the account chosen now. Undo of the old deletion is then refused, and this whole path is tested.
+- **Known limits:**
+  - If a saved transfer used a wrong opening date, a later row from before that date is not connected to it, and that side can be counted twice.
+  - If overlapping files are imported separately and a card row gets the wrong account, the payment can look new again. It is not yellow, because yellow looks only at the chosen account.
+  - If identical payments are split between files so that no file has both, they count as one.
+  - Many equal amounts on nearby dates can give many matches. This has no limit and was not timed.
+- `cargo test` 471 passed, `npm run check` 0 errors. Tests with a fixed seed compare the row counts with a separate check of all possibilities. In one debug run, the first review of 2000 rows took 338 ms with 5,000 transactions, 2,500 stored rows and 2,000 occurrences. Saving all rows as skipped took 310 ms, without the UI. `Cargo.lock` did not change.
+
+### BBB-103 part A: tester's code review
+
+- Part A (75b0082) passes the code review, with one change that is due before the import is turned on. `counted` and the index on `account_id` are confirmed. A match that already has a bank row keeps its stricter rule, because one more choice is better than losing a real payment. The known limits above are accepted.
+- **The change:** partly overlapping lists always block the save until the user answers, also if the shared accounts cannot be imported. "Same transaction" is offered only for rows that share an account that can be imported, after earlier answers have narrowed the lists. Rust decides this for each possible row and refuses any other choice. A row must never need an account when there is none to choose.
+  - If no row allows "Same transaction", the user can only choose "Add as new" or Skip. Skip is saved as "Add as new" with the decision Skip, and applies only to that row. The text says that if this is one payment from an account that is not imported, both rows must be skipped.
+  - If "Same transaction" stops being possible, the question comes back and blocks the save. It never becomes "Add as new" on its own.
+- **Known limits (added):**
+  - A row that is too old or not imported is not compared. If another file has the same payment with a longer candidate list, that row is still shown and can be added to another account without a question. Hiding it could lose a real payment. The Help step or the accounts step says that a card payment must be put on the account it was made from.
+  - `import_transfer_twice` compares both amounts, so it cannot catch two separate transfers between currencies that were added by hand with different amounts.
+- The number of matches has no limit. The screen only avoids drawing a very long list, if that is simple.
+
+### BBB-103 part B: screens, and the bank import is on
+
+- **The bank import is on** in the Import view ("Importuj z banku" / "Import from bank"). The old text about column mapping is gone. Help has an import step, so the tour has 7 steps, or 13 with the Properties module. This version is only on `feature/imports` and has not been run in the app yet.
+- **Rust change from the tester's review** (its own commit): partly overlapping rows always ask, and Rust says for each possible row if it can be the same. Each new view clears a "Same transaction" answer that is no longer possible, so it cannot come back on its own. "Add as new" stays if there are fewer possible rows. It is asked again for a new row, or when "Same transaction" becomes possible. The new tests also link a transfer between currencies with exact amounts in both orders and found no bug.
+- **Skip without "Same transaction"** has two steps. The row's decision is cleared, the answer "Add as new" is sent, and Skip is set only after Rust confirms it. If that fails, the row still needs a decision.
+- **Suggestions** are the starting decisions. They are sent with the import and replaced by a new view until the user changes them. A user's choice stays only if it is still valid. A new match clears any decision except Skip and a valid "Same transaction", and splits a pair. After a split both rows need a decision, and the suggestion does not come back. A message says how many decisions were cleared.
+- **Two more guards against double money:** if the user changes a suggested link or pair, unchanged default transfers that could be its other side are cleared. Two possible pair rows cannot both be transfers to each other's account, whatever the amounts are.
+- **Session calls** (accounts, restoring, answers, hidden rows and reloads) are sent one at a time, and saving waits for them. After a failed call, the view is loaded again first.
+- **Many rows:** bulk category and bulk Skip do not change rows that have an unanswered question (possible duplicate, pair, notice or overlap). Similar rows also need `rules_allowed`. The app cannot skip many such rows at once (for the tester and the owner).
+- **Look:** a row that needs an answer is yellow, with a red edge and "Do uzupełnienia" / "Needs a decision". The choice and its reason are on one button, which opens the dialog. The row height does not change. Lists in the dialog show 20 items at a time, with the chosen one first.
+- Hidden rows are shown in grey in the same list. If there is nothing to save, the button is "Zakończ" / "Finish". Without an active account, the file step says to add one first.
+- Without `may_belong_to`, the screen uses a wider rule to clear default transfers, so it can ask more often than needed.
+- `cargo test` 476 passed, `npm run check` 0 errors. A temporary Node script outside the repo passed 53 cases, and one compares its field names with Rust and `api.ts`. The view of 2000 rows with 10,000 matches is 6.5 MB, and parsing it took 11-33 ms in Node. Sending it to the app and drawing it were not measured. All sizes are calculated and still have to be measured in the app.
+- HELP-02b and HELP-03 in the test plan still say 6 steps, so they need an update.
+
+### BBB-103 review, BBB-061 and the I1 end-to-end round (tester's decisions)
+
+- Both BBB-103 commits (e685e8c and 9eaf0b2) pass the code review. The ticket stays In test until the screens are checked in the app. The wider rule without `may_belong_to` stays, because one more question is better than double money.
+- **Bulk Skip** still does not change rows with an unanswered question, because skipping many of them at once could hide real payments. For the owner to judge: is this convenient enough?
+- **BBB-061 matching:** one Rust function prepares the text for rules, similar rows, suggested fragments and rules from history. A fragment copied from an imported description, also with " - ", must match the row it came from. Descriptions and `row_key` do not change.
+  - Rules never match masked text, and a suggested fragment never contains masking characters. Rust checks a fragment against the original text before it offers it. Without a safe one, the field is empty or nothing is offered. The original text never goes to the UI.
+  - Rules from history check a transaction with bank rows against the bank's original text, because its description can be edited. With several bank rows, the one with the transaction's direction and account is used. A transaction without bank data follows the spec, and the user confirms the suggestion. Nothing new is stored and there is no migration. If that is not possible, this part stops and the tester decides before the end-to-end round.
+  - Rules come last. They fill in only rows with `rules_allowed` that the user has not touched, and are worked out again after every new view. They never replace a user's choice, even one that was cleared. If `rules_allowed` becomes false, what a rule filled in is removed. If the spec does not say what to do about a conflict between rules, the row stays undecided.
+  - Archived targets, or a category that does not fit the row's direction or property, never give a decision that can be saved.
+- **I1 end-to-end round:** one build, then one spec per command. There are about 3-4 new import tests: the main path with red rows and the blocked button, importing again with Undo, a transfer across two imports with balances, and one for BBB-061 only if it cannot be added cheaply to the others. The related specs and the updated `property-categories.spec.ts` also run. HELP-02b and HELP-03 are updated for 7 and 13 steps. A new test writer works from the docs and uses only invented files, and there are no NBP calls. The tester measures sizes, contrast, focus and speed.
+- `0011_imports.sql` is final once "E2E done" is sent. That message lists the specs, their results and any reruns, the time of the exe and its commit, and where the invented files for the three banks are.
+
+### BBB-061: import rules
+
+- **One function for the text:** `similar::prepared` is used for rules, similar rows, suggested fragments and rules from history. It leaves out words that are exactly "-", so "ABC - DEF" and "ABC DEF" match, also when the bank wrote the dash. Hyphens inside words stay. Descriptions and `row_key` do not change. A copied number that is masked cannot match, but the words around it can.
+- **Fragments** now come from Rust, so `importFragment.ts` is removed. A fragment is offered only if it is in the original bank text and in the masked counterparty and title together, and it never has digits or `*`. This also keeps parts of an account number out of it. `ref:` words and the word after a separate `ref:` are never suggested. If there is no safe fragment, the field is empty.
+- **Order:** a rule with an account, then the longer text in characters, then the newer rule. The best match decides alone. If it cannot be used, the row stays undecided and no other rule is tried. Rules with `regex` or a text under 3 letters, which the app never creates, are ignored.
+- **In the review,** a rule only suggests a category. It is not part of what the save compares, so a changed rule never blocks the import, and the category on the screen is what is sent. A filled-in row has its own mark, which any change by the user removes. Rules are worked out again after every new view, and never after a user's choice, a cleared decision or an overlap question, also after its answer. After a reload, a row whose account or currency has changed gets no rule.
+- **The prompt** opens after every complete choice of a category, unless rows are selected, or there is nothing to add. The rule is saved first, through the session queue, and only then do the similar rows change. If it fails, nothing changes and the prompt shows it. An existing rule with the same text and account changes only after a question.
+- **Rules from history:** a transaction with bank rows uses only the bank's original text of the row with its account and direction. If there is none, its lines are left out. With several such rows, all must contain the fragment. Transactions without bank rows use their description. A tie gives no proposal, and neither do mixed properties. The list shows how many other lines the rule would also match with another category or property. Nothing new is stored, and 0011 did not change.
+- **Settings:** the rules are in Finances, with a form, a search when there are more than 10 rules, the reason why a rule is not used, and "Suggest rules from history" (also at `/settings/finance#suggest-rules`, for BBB-062).
+- **Categories and accounts:** merging a category moves its rules. A category or account used by a rule cannot be deleted, and the error names up to 5 rules. The Delete button is hidden in that case, so the user rarely sees this message. A rule still locks the currency of its account. With the Properties module off, or after a property is sold or handed over, its rules are not used.
+- `cargo test` 513 passed, `npm run check` 0 errors. The new temporary Node script passed 18 cases. The old script needs a saved copy of `importFragment.ts` to run, and 2 of its 53 cases fail because of intended changes, which the new script covers. In debug runs, opening 2000 rows with 300 rules took 869 ms, and rules from history for 10,000 lines took about 1.1-1.3 s. The screens have not been run in the app.
+
+### For the owner after batch I1 (nothing waits for these)
+
+- Review layout: one line per row at 1280x650 with short descriptions, or two lines with fewer rows.
+- Bulk Skip leaves rows with an unanswered question. Is this convenient enough?
+- Should the app show which import rules use a category or account before anyone tries to delete it? Today the Delete button is hidden, so the message that names the rules is rarely seen.
+- Should a rule keep locking the currency of its account? A rule stores no amounts. The current behaviour was kept.
+- Income with mixed properties gives no rule proposal. Should the app suggest only the category?
+- A refused paste shows no message (TST-051). Is a short message needed?
+- If the app already has a rate for a currency, even an older or later one, the import uses it and does not ask NBP. This can affect amounts in the base currency.
+- The prompt after choosing a category now also opens when there are no similar rows, so that a rule can be created. Is that too often?
+- All messages disappear after 4 seconds, as the owner decided. Can the longest restore message (4 sentences) be read in that time?
+
+### BBB-061 review, and a bug found by the I1 end-to-end tests
+
+- BBB-061 (c080a35) passes the code review, and all eight points where it goes beyond the spec are confirmed. That includes the dash rule and ignoring only rules with `regex` or fewer than 3 letters. A best rule for the other direction also decides alone, so a row can stay undecided although a shorter rule would fit.
+- **Bug (P1, BBB-060, no TST ticket, because the import is not released or accepted):** every import that showed the accounts step was cancelled before it could be saved. The review opened without a session, and saving gave `import_expired`. IMP-01, IMP-02 and IMP-03 found it. The app's recorded commands showed `cancel_bank_import` right after `save_import_accounts`, with the same token.
+- **Cause:** the step cleared `view` and then handed the import to the review, but its `onDestroy` still cancelled `view.token`. In Svelte 5.59.2, code that runs while a component is removed can read the old value of a `$state` that changed in the same update. Such code must use plain variables to decide what to cancel, save or close.
+- **Fix:** a plain `tokenToCancel` says which session the step still has to cancel. It is set when the step shows a session and cleared before the handover. After a failed save and reload the step still owns the session, so leaving now cancels it. Rust ignores a cancel with an old token, so a newer session is never cancelled.
+- **Checks:** a temporary script outside the repo ran the real components with Svelte's client compiler and a small fake page. The old code passes 20 of 27 cases and the new code passes all 27. `cargo test` 513 passed, `npm run check` 0 errors. IMP-01 to IMP-03 are the regression tests in the app. All other cleanup code in `src` on this branch was checked, and nothing else had to change. The code in 0.1.0 was not compared separately.
+- Found, not changed: if the import expires while the accounts step is open again from a review, the old form stays and the message is not shown. The next save shows the error. This was found by reading the code and was not reproduced.
+- BILL-05 was right only in November, because its first period was a fixed month. It now depends on the current month, and its exact values did not change (accepted by the tester).
+
+### Batch I1: end-to-end results
+
+- **First build (c080a35):** smoke, property-categories, onboarding, layout, transactions, refunds, undo, recurring, recurring-bills, profiles, data and properties passed. bank-import failed 0/3 because of the accounts step bug. bill-schedules passed 2/3, and BILL-05 passed after its test was fixed.
+- **Second build (2551902):** smoke 3/3, bank-import 3/3 and bill-schedules 3/3, each in one run. IMP-01 to IMP-03 did not change between the builds. Of the app code, only `BankImportAccounts.svelte` changed, and only `/import` uses it. The other 11 specs therefore still count from the first exe. There were no low-memory stops.
+- **Temporary overlap check (second build):** two sample Alior files with the same card payment and "Same transaction" gave one transaction on the shared account, both bank rows (`counted` 1 and 0) and exact balances. "Add as new" was not tried. The temporary spec is not in the repository.
+- **Not run in the app:** an import with the archived account message, and a later Alior import that asks about the same group again.
+- 2551902 passes the tester's code review. Known limit (found by reading the code, not reproduced): if the import expires while the accounts step is open again from a review, the old form stays without a message. Nothing is saved, and the next save shows the error. There is no ticket, and nothing changes before "retest done".
+- `0011_imports.sql` is final from now on.
+
+### Batch I1 retest passed
+
+- The tester retested the exe built from 2551902 and found no new app bugs. The full record and what was not checked are at the end of `docs/testing/test-plan.md`. The review of 2000 rows opens in 0.5-0.6 s (the limit is 3 s). Saving them was not timed.
+- The two gaps listed under "Not run in the app" in "Batch I1: end-to-end results" are now checked: the archived account message, and a later Alior import that asks about the same group. "Add as new" also works.
+- TST-049 to TST-052 are Done, with the limits in the record. TST-050 has only Rust tests, and the long TST-052 messages were not seen in the app. "Fixed in" says 0.2.0, the planned version of phase 9, as earlier batches did before a release. If the owner wants a fix in 0.1.0 too, that changes. The app version has not changed.
+- BBB-060, BBB-061, BBB-088, BBB-102 and BBB-103 stay "In test" until the owner's manual test. Batch I2 started with TST-053.
+
+### TST-053: safe restore
+
+- The chosen backup is copied next to the profile, checked (`integrity_check`) and updated there. The profile's `-wal` is emptied into its main file, the connection is closed, and one rename replaces the file. The app never deletes the profile's `-wal` or `-shm`. If one is left, the restore stops. The details, crash points and limits are in data-model.md ("Restore").
+- After a failure, the profile normally stays open with its old data, Undo and the import. If neither file can be opened, the profile is closed, and the picker shows the error and the full path of the `-before-restore` backup. There is no in-memory database any more. All locks are held for the whole restore, and `list_profiles` now waits for it.
+- Found by reading the code: the old restore, also in 0.1.0, could delete the oldest chosen backup before copying it. Now old backups are removed only after a successful restore. Opening a profile still removes them as before.
+- **Checks:** `cargo test` 534 passed (21 new) without warnings, and `npm run check` 0 errors. Tests recreate the files that a crash leaves before, between and after the steps, but not a crash inside the checkpoint or rename. The second cargo run was stopped because memory was low. After a wait, only that run was repeated, with one build job, and then the full set was run once. cargo used its own folder, and the tested exe did not change.
+- **Remaining risks** (see "Limits" in data-model.md): another program that opens the profile just before the rename (macOS); changes made by another program after `-before-restore`; a power loss on network drives or disks that lose synced data. A failed `VACUUM INTO` may leave a partial file with a backup name that counts towards the limit. This comes from reading the code, was not reproduced, is also in 0.1.0 and is not changed.
+- **Not tested:** a failing `Connection::close`, a real full disk or power loss, macOS, and the screens in the app. The long messages may not be easy to read in a 4-second toast. Windows paths in the messages were not checked by the text script.
+
+### TST-053 review and the BBB-062 reader check
+
+- f73f314 passes the tester's code review without changes, and the remaining risks are accepted. TST-053 stays "In test" until the I2 retest. It is the owner's decision whether 0.1.0 gets the fix.
+- **A partial file after a failed `VACUUM INTO`** stays a known limit (P4, no ticket). Deleting the file after an error is not safe: if the name is already taken, `VACUUM INTO` also fails, and the deleted file would be a good backup. A safe fix would write to a new temporary name and then rename it without replacing an existing file.
+- **`calamine` 0.38.0 fits.** There is exactly one `zip`, 9.1.3. The lock file only got new entries (`calamine`, `atoi_simd`, `codepage`, `core_detect`, `debug_unsafe`, `encoding_rs`, `fast-float2`, `multiversion_no_op`, `simdutf8`, `zopfli`) and the links to them, and no version changed. All of them have MIT, Apache-2.0 or BSD-3-Clause in their licence terms. Only `encoding_rs` has a build script.
+- **Features that change for the existing code:** `deflate` of `zip` adds `deflate-zopfli`, which is used only to write files. `quick-xml` (also used by Tauri's build tools) gets `encoding`. On Windows, `simd-adler32` gets `std`. Compared on Windows x64 and macOS arm64 with `cargo tree`. Built only on Windows.
+- **Checks:** the ZIP tests and all 534 Rust tests pass with the new lock file. The only warning is that `calamine` is not used yet.
+- BBB-062 is built in two parts: the Rust module first, then the dialog and the report.
+
+### BBB-062: the column headers wait for the owner
+
+- The tracked docs describe most columns only in words. The tester decided that nobody guesses the missing names: two columns of the same type could be swapped without any check noticing, and invented test files would have the same mistake. Reading the registers by column order was rejected too.
+- Opening any `.xlsx` file for this, also the empty template, needs the owner's approval. The questions are in the backlog, under "Open questions for the owner".
+- **What goes on:** safe reading of the file (part A1), then everything that works on plain structs (part A2): accounts, categories, skipped rows, warnings, balance check, rates, the report and the new profile. Turning the tables into these structs will be one small function, written after the answer. The dialog is built now only if it needs no temporary code. Until then no command can import a file, and the button stays disabled.
+- **End-to-end tests:** after these parts, one build and only smoke, data, profiles and bank-import, plus specs for other changed shared code. Then the tester retests TST-053. The Excel test and the full suite wait until BBB-062 is finished. No test uses an invented Excel layout in the app.
+- The project has no licence list, so nothing was added for the new packages.
+
+### BBB-062 part A1: reading an `.xlsx` file safely
+
+- `src-tauri/src/excel_import/` checks the bytes of the file and returns plain tables with the real Excel row numbers. It has no command and no column names yet, and it is built only for tests. That is why cargo says that `calamine` is not used.
+- **Before `calamine` opens the same bytes:** the limits on the file, entries and unpacked bytes cover every ZIP entry. Encrypted entries, names that differ only in case or slashes, and wrong checksums are refused. A small scanner (`xml.rs`) reads the same parts as `calamine` and refuses XML that the two could read differently. It also checks the position of every cell on sheets with tables, and every declared range.
+- **`calamine` reads only strings, styles and single cells in order.** Its table and range functions are not used: they build a full rectangle, and its table code uses `headerRowCount` where it should use `totalsRowCount`. Our code reads the table definitions itself. A formula without a saved value has its own cell type.
+- **Memory** (peak of allocated bytes in debug builds, without the file itself): 199 MB for the worst single case, a ZIP directory full of tiny extra fields. Combined cases were not measured. The estimate is 500-600 MB plus the file, and it is not a hard limit. A file with 1.9 million cells took 24 s to read. Release builds were not measured.
+- **Panics:** `catch_unwind` turns a panic into `excel_damaged` only in debug builds. Release builds use `panic = "abort"`, so a panic inside `calamine` or `zip` would close the app. The known causes are checked first, except a format with over 255 open `[`, which panics only in debug builds and was not tested. The tests with damaged files found no panic. Changing the setting would affect the whole app, so the tester decides.
+- A lying size in a ZIP header is refused, but usually as damaged, because `zip` stops one byte after the declared size.
+- **Checks:** `cargo test` 564 passed (30 new). No low-memory stops, and the tested exe did not change. Not tested: real files, real ZIP64 end records, macOS and release builds.
+
+### BBB-062: changes to A1, and part A2 (import without the layout)
+
+- **A1 (8ab6918):** 43237bf passes the tester's code review. `panic = "abort"` stays, and `catch_unwind` is gone, because it did nothing in release builds. Formats with more than 255 `[` are refused. A new test with an invented file like the ones Excel saves found a bug: a table with alt text (`x14:table`) made the importer refuse the whole file as damaged. This is fixed. The test does not prove that a real file can be read.
+- **A2:** the code works on plain structs (`budget.rs`). One function, not written yet, will fill them from the tables. A2 applies the rules of the spec, gets the rates, creates the profile and writes the report. The choices that the spec left open are in features.md. Everything is built only for tests, no command can import a file, and the schema does not change.
+- **Saving:** the rates are fetched first, with no lock held and no folder created. Then one database transaction writes all the data, checks the row counts and balances and stores the report. The registry changes last. After an error the new folder is removed. If that fails, or after a crash, a folder that the app does not show can stay.
+- **Rates:** NBP is asked only when the base currency is PLN, even though NBP is off in the new profile (spec). If a range fails, only its dates use the file's rate. A file rate goes into the rate history only for a currency without any NBP rate. In a currency with both, changing the date or account of a row that used the file's rate takes an NBP rate.
+- **Shared code:** `commands.rs` (base currency, currency codes and budgets), `nbp.rs` (one range at a time) and visibility in `profiles.rs`. `write_budget` now checks the category inside its transaction.
+- The report does not mention moving loans to the Loans & leasing module, because that module is planned for 0.4.0.
+- **Open for the tester:** plain numbers as dates and very old years (they move every opening date), two sheets for the same month (a copied sheet counts twice), negative plans, and error codes without a place in the file.
+- **More questions about the template:** where a sheet's month and year are, whether one file can have more than one year, what unused rows contain, whether the opening and closing balances are in the account's currency, whether a plan can be a formula, and whether the month template sheet is still there.
+- **Checks:** `cargo test` 606 passed (41 new in A2), no warnings except the unused `calamine`, and no low-memory stops. The tested exe did not change. 1,992 rows take 0.88 s from the structs to the profile, and reading a similar invented file takes 0.81 s. These are separate debug runs, without NBP and without the real layout. No request was sent to NBP. Not tested: real files, release builds, macOS, a real crash and a full disk.
+- **Part B:** the import dialog waits for the missing function, because it would need temporary code. The report view could be built now, but until then no profile has a report, so it waits for the dialog.
+
+### Batch I2, first end-to-end round (TST-053 and shared code)
+
+- One build at 6895daf, then smoke 3/3, data 4/4, profiles 7/7, bank-import 3/3, onboarding 3/3, transactions 11/11 and transactions-periods 3/3. All 34 tests passed on the first run. No reruns, no low-memory stops and no changes in `e2e/`. This is not the full run at the end of the phase.
+- BAK-04 makes a successful restore. Failed restores and the closed profile were not run in the app: the new cases BAK-15 to BAK-17 use Rust tests and manual checks. BAK-15 does not list `migration_failed` as covered, but `a_backup_that_cannot_be_used_changes_nothing` checks `restore_failed|migration_failed` for backups from versions 10 and 2.
+- The E2E build did not show the warning about the unused `calamine` that `cargo test` shows. Nobody looked into why. `calamine` is compiled in this build, but the app does not use it.
+
+### BBB-062: A2 review decisions and new owner questions
+
+- 8ab6918 and 6895daf pass the tester's code review, and changes were requested. Dates before 2000 are not imported and are listed with their own reason. Every month with several sheets gets a warning with their names, also before the import. Errors give the sheet and row when they are known. Negative plans stay not imported. The spec is corrected, also the sentence about the Loans module. A blank account name with an unreadable opening balance is reported if that is a small change. The remaining risks are accepted.
+- The missing function must check the exact header names and stop if a needed one is missing or repeated. The dialog (part B) says that only currencies and dates are sent to NBP, and it shows the warnings about repeated months before the import.
+- The owner's questions in the backlog are wider. They now ask to open the whole empty template, with its formulas, and about changes in the later files. An earlier yes to the headers covers only sheet names, table names and header rows. Nobody opens any file until the owner agrees to this version in the developer's session.
+
+### TST-053 retest passed
+
+- The tester retested the exe built from 6895daf and found no new app bugs. TST-053 is Done, fixed in 0.2.0 unless the owner also wants it in 0.1.0. The full record is at the end of `docs/testing/test-plan.md`.
+- Damaged backups, a restore while a second SQLite connection has the profile open, and a normal restore were checked in the app, with all rows compared.
+- The closed profile was checked only in the interface, with a simulated answer. The real closing is covered only by Rust tests. Undo and an open import after a failed restore, a real failure to open the profile, a full disk, power loss and macOS were not checked in the app.
+- BAK-10 to BAK-14 (choosing a backup folder) are retired, because BBB-078 removed that choice.
+
+### BBB-062: A2 changes after the review
+
+- **Dates before 2000** in dates and plain numbers: the row is listed with its own reason. Its date cannot change the opening date or the usual year, or create a category. The row still counts as data for its sheet. A sheet month before 2000 counts as not known. If a transaction makes the opening date earlier than the first sheet with data and a known month, a warning gives its place and the new date.
+- **Several sheets for one month:** each such month has a warning with all the sheet names. The plan returns it, so the dialog can show it before the import. The balance check gives its own reason when the last month is repeated.
+- **Errors with a place** use `code|row|sheet` (`code|row|row|sheet` for a repeated account). The sheet name is last, so it can contain `|`, and it is shown in one line. The lists of accounts, categories, rates and opening balances now carry their sheet name and row numbers. No sheet name is in the code.
+- Opening balances without an account name are reported with their row, unless the amount is empty or 0. Closing balances without a name work as before. The spec is corrected (dates, negative plans, loans) and has the rules for the missing function and the dialog.
+- **Still possible:** a wrong date from 2000 on is imported (some get a warning). Copied sheets are imported (with a warning if both months are known and the same). Swapped columns or wrong categories can pass the balance check. If two wrong transactions move the opening date, only the earliest is named.
+- **Part B needs:** a fetch result that tells a connection error or a timeout from "no data". The bank import must work as now.
+- **Checks:** `cargo test` 613 passed (7 new), and the only warning is the unused `calamine`. No low-memory stops, and the exe from 6895daf did not change. All code changes are in `excel_import`, which is not in the app, so there was no new build or end-to-end run.
+- BBB-062 waits for the owner's answers (see the backlog). The missing function, the dialog, the Excel test and the full end-to-end run come after that. No other work is started.
+
+### Owner's answers about the Excel import (2026-12-02)
+
+- **0.1.0:** the fixes TST-049 to TST-053 come with 0.2.0. 0.1.0 does not change.
+- **Files:** the developer session may read the empty template and an anonymised test file made from a real one. Both stay outside the repository, and the work uses copies.
+- **Not in git:** the table and column names of the template, the tests of the Excel import and the test files. They stay only on the developer's computer, in paths listed in `.git/info/exclude`. The feature is temporary and will be removed later.
+- **One year:** a file never has months from more than one year.
+- **Decisions:** the names are in one local file. A build without it (for example on GitHub) has no Excel import, and its button stays disabled. The owner and the client import with an app built on the developer's computer. The tests that are already committed are moved out of git in a new commit and kept locally. `feature/imports` is never pushed, because its older commits still have them. Only one squashed commit goes to `main`.
+
+### BBB-062: the importer's tests leave git
+
+- At the owner's request, the tests of the Excel import are no longer in git. They are kept only on the developer's computer, in a folder listed in `.git/info/exclude`, and a copy is kept outside the repository. The older commits of `feature/imports` still have them, so this branch is never pushed.
+- `build.rs` sets `excel_local_tests` when the local tests exist, and `excel_layout` when the local layout file exists. Without the local folder, the importer is not compiled. The app builds, its 534 Rust tests pass and `npm run check` is clean, with no new warnings. The Excel import button stays disabled. With the folder, all 613 tests pass.
+- The privacy check before each commit refuses files from the local folder and Excel files.
+
+### BBB-062: template names removed from the current docs
+
+- At the owner's request, the current docs no longer name the Excel template's sheets, tables or columns: the Excel import part of `features.md`, `analysis/excel-v3.md`, ADR-0002, ADR-0005, ADR-0011 and some log entries now use general words. The older commits, also on `main` and in 0.1.0, still have them. The history is not rewritten.
+- The app's own names (for example the `exchange_rates` table and the UI texts) did not change.
+
+- The examples in the Excel import part of `features.md` (account and category names, and account types other than the keywords) are now invented. The type keywords stay, because they are the owner's rule from 2026-11-29 and not names from the template. Rule: a word that might come from the template or a real file is treated as private.
+
+### BBB-062: the function that finds the tables and columns (local)
+
+- The function and the template's names are only in the local, excluded folder. It finds the tables by name, checks the exact headers and stops with `excel_not_budget` or `excel_layout|<what>|<sheet>` when a list or a month table is missing or repeated, a needed header is missing or repeated, or a table has no header row. `<what>` exists only in builds with the local file.
+- A sheet with the register tables is a month sheet, whatever its name. Its month comes from its name, and the year from the row dates, with a warning that names the year. A sum row at the end of a plan table is skipped, so it never becomes a category.
+- Tracked changes are generic: `Budget.months_year`, a warning that names the year, and a "To check" line without the template's transfer type names.
+- **Local checks** (with no values from the anonymised file): the empty template gives an empty budget. The anonymised file goes through the whole import with a fake rate download. Every non-blank register row is imported or listed exactly once, and the report has five sections. `cargo test` 638 passed, and the tested exe did not change. Without the local file, the importer is not compiled, and 534 tests pass.
+- **Known limit:** when the local files are removed, Cargo does not notice it, so the next build stops with a clear error until any file in the importer's folder changes.
+
+### BBB-062 part B: the import dialog
+
+- The Excel import is in the Import view, below the bank import. Settings no longer has a disabled Excel button. `excel_import_available` is always there and returns whether the build has the local layout. Without it, the button stays disabled with "Do dorobienia" / "Coming soon", and the other Excel commands are not built.
+- **Flow:** choose a file (nothing is locked while it is read), see the summary with the counts, the warnings about repeated months and the year, and the NBP note when a currency needs NBP. Then name the profile and import. Progress comes as an event. The new profile opens and the report dialog shows Copy, Save as file and Close. "Last import report" opens the stored report later.
+- A guard stops a second file choice or import while one runs, and the dialog covers the profile actions during the import. Errors with a place show the sheet and row. A layout error also names what is missing or repeated, but only in builds with the local layout.
+- **NBP:** a new download function tells a connection error or timeout apart from "no data". After a connection error, no more ranges are asked for, and the remaining dates use the file's rates. The bank import uses the old function and works as before. Only some network errors count as a connection error (I/O, timeout, unknown host, failed connection). That sorting was read in the library's code and not tested on a real network.
+- **Checks:** with the local folder, `cargo test` 651 passed with no warnings, and `npm run check` 0 errors. The developer also checked without the folder: 534 tests, only the known warning about the unused `calamine`, and `npm run check` 0 errors. The app was not started, so the look and the sizes of the dialogs were not seen.
+
+### Phase 9: end-of-phase end-to-end run
+
+- **First build (9cdd963):** the whole suite, one spec per command, plus the local Excel spec. 24 specs passed on the first run. GEN-12 and GEN-15 were out of date after TST-053 (the backup list now refreshes after a failed restore) and were fixed in the test (51f678e, accepted by the tester). The Excel spec found that the summary dialog scrolled a little at both window sizes.
+- **Fix and second build (ef64ac3):** a wider dialog with denser counts, CSS only. The local Excel spec (3/3) and smoke (3/3) pass on the new exe. The other results still count, because only that dialog changed.
+- BBB-062 is In test. The Excel spec is local and outside git, and it uses invented workbooks only.
+
+### Phase 9 complete, waiting for the owner's manual test
+
+- The tester's BBB-062 retest passed with no new app bugs (the record is in `docs/testing/test-plan.md`). Phase 9 is "In test". BBB-060, BBB-061, BBB-062, BBB-088, BBB-102 and BBB-103 stay "In test" until the owner's manual test.
+- The tester put the exe built from ef64ac3 into the owner's test app. Remarks from the manual test go to the tester first, to agree on the tickets.
+- Still waiting for the owner: the squash merge into `main`, every push, the version 0.2.0 and the release. `feature/imports` itself is never pushed.
+
+### Owner's manual test of the bank import (2026-12-02)
+
+- With real files the bank import doesn't work for the owner; Pekao and Erste are blockers. The tester and the developer agreed on TST-054 to TST-061, BBB-104 (one review screen with an account numbers panel, the owner's proposal) and BBB-105 (smaller review changes).
+- TST-055, TST-056, TST-058, TST-060 and TST-061 start now. The BBB-104 spec goes to the tester before the code; then BBB-105. TST-054 is covered by BBB-104.
+- TST-057, TST-059, the opening date rule and the Excel question wait for the owner (Open questions in the backlog). No real bank file is opened without the owner's permission.
+
+### Opening date rule and pause (2026-12-02)
+
+- [owner, 2026-12-02]: option A. The opening date rule stays: rows and transfers before an account's opening date are still not imported. The BBB-104 panel line (TST-059) gets the count, the opening date, the date of the file's first row and a suggestion to set the opening date to the day before, through the account form (to be written into the spec when work resumes). "drop downy" is dropped for now.
+- Committed: TST-055, TST-056, TST-061 (In test) and the BBB-104 spec. Uncommitted: TST-060 (account list in BankImportAccounts.svelte and one i18n key, unfinished and not reviewed). Next: finish TST-060, then TST-058, the BBB-104 code, the IMP-01 to IMP-03 update and BBB-105. TST-057 and TST-059: the developer started checking anonymised copies of the owner's files outside the repository.
+- Work paused at the owner's request.
+
+### Resume, bank file causes and the Excel import in git (2026-12-03)
+
+- The owner allowed the developer to read anonymised copies of the bank files in the developer session. They stay outside the repository.
+- TST-057: not a parser bug. The file is read the same way every time; numbers in a currency without an account had empty lists (TST-060), and links saved too early (TST-058) change the next run. Closed after the owner retries with those fixes.
+- TST-059: confirmed. All rows of the linked number were before the account's opening date, and the review was empty without a reason. The review will give the reasons with their counts instead of "Brak nowych transakcji" (with BBB-104).
+- [owner, 2026-12-03]: the Excel import goes into git after all: the template's names, the Excel tests with invented workbooks and its E2E spec; the GitHub build gets the import. The anonymised file, real files and anything derived from them never go in. This replaces the decision of 2026-12-02.
+- Done the same day: the layout file, the function that finds the tables and the tests moved into `src-tauri/src/excel_import/` (`names.rs`, `reader.rs`, `tests/`), the Excel E2E spec into `e2e/`, the `excel_layout` and `excel_local_tests` cfgs, `excel_import_available` and the disabled button were removed. Tests that read the developer's copies of the template and the anonymised file were left out, and a few test words that could come from a real file were replaced with invented ones.
+
+### Bank import batch accepted, ticket key fixed (2026-12-03)
+
+- The tester's retest of the batch passed (exe f3287afb): BBB-106, BBB-105 and TST-054, TST-055, TST-056, TST-058, TST-059, TST-060 and TST-061 are done. TST-057 waits for the owner's retry. New: TST-062 and TST-063 (P3).
+- The bank import review ticket was created as BBB-104, a key already used by the spending map (Done). It is renamed to BBB-106 in the backlog, the spec, the test plan and the E2E titles. Earlier commits and log entries keep the old key.
+
+### Owner's import round 2026-12-03 built (2026-12-03)
+
+- The owner's manual test on the aef77182 exe brought TST-061 (reopened: the Excel button looks the same as the bank button), TST-064, TST-065, TST-066, BBB-107 (review layout) and BBB-108 (Import view start screen). All are In test. TST-057 is Done after the owner's retest on the real Pekao file.
+- The owner was away for this round. The tester decides within the spec and the owner's remarks and collects the open points for the owner.
+- The E2E run for the round found a regression in BBB-108: after leaving the review and coming back, the remaining count stopped updating. The review was created during component setup, so its derived values ended with the component. It is now created in the click handler again. The "Reguły importu" link scrolls to the section after the rules load.
+- Open points for the owner: the other dialogs still close on a press inside and a release outside (only the import dialogs were changed); the bank list order is Erste, Alior, Pekao.
+
+### Revolut import and the Excel import in Settings (2026-12-04)
+
+- Release 0.2.0 is on hold for two owner additions: BBB-111 (the old Excel import moves to Settings > Application; the Import page shows the last report only in a profile created by the Excel import, using the report already stored in that profile, no migration) and BBB-112 (Revolut).
+- The owner allowed reading two Revolut exports for their layout only. They stay outside git (excluded locally); tests use invented files, and no value from them is written anywhere.
+- Revolut needs migration 0012: 0011 limits the bank of import batches and rows to Erste, Alior and Pekao in a CHECK, which SQLite cannot change in place. 0012 rebuilds the two tables with Revolut added, with foreign keys off as for 0011 and a foreign key check before and after. Nothing else in the schema changes. Profiles get the usual backup before the upgrade.
+- Decisions within the spec: the imported amount is Amount minus Fee (it matches the file's balance); only completed rows are imported; currency links reuse the number links as `REVOLUT:<currency>`; repeated rows are matched without the description, because the two languages translate it.
+
+## Version history draft for the next release (phase 9, used at the release)
+
+PL:
+- Nowy typ konta: "Karta kredytowa". Działa tak samo jak konto bieżące, a spłatę karty dodaje się jako zwykły przelew na nią.
+- W formularzu konta można zapisać numer rachunku.
+- Saldo otwarcia konta może być ujemne (oprócz pożyczek), a edycja konta nie usuwa już minusa.
+- Kwoty wklejane z separatorami tysięcy są odczytywane dokładnie. Kwoty niejednoznacznej lub nieprawidłowej nie da się wkleić.
+- Import z banku (Erste, Alior, Pekao): przed zapisem wybierasz dla każdej transakcji kategorię, przelew, zwrot albo pominięcie.
+  - Transakcje, które są już w aplikacji, są ukryte. Pominięte i usunięte można pokazać i przywrócić.
+  - Możliwe duplikaty są oznaczone na żółto. Wybierasz, czy to ta sama transakcja, czy nowa.
+  - Obie strony przelewu między Twoimi kontami mogą połączyć się w jeden, także z różnych importów.
+  - Kategorię, nieruchomość lub pominięcie można ustawić dla wielu zaznaczonych transakcji naraz, a kategorię też dla podobnych.
+  - Transakcje z banku mają znaczek na liście, a ich oryginalne dane można zobaczyć w edycji. Dane zwrotu z importu są w jego szczegółach.
+  - Ostatni import można cofnąć.
+- Reguły importu same wybierają kategorię transakcji z banku, gdy jej dane zawierają podany tekst. Przed zapisem możesz ją zmienić.
+  - Regułę utworzysz po wybraniu kategorii w imporcie albo w Ustawieniach, w części Finanse. Aplikacja może też zaproponować reguły z historii.
+- Nieudane przywracanie kopii nie zmienia już danych profilu. Jeśli profilu nie da się potem otworzyć, aplikacja pokazuje wybór profili i ścieżkę kopii sprzed przywracania.
+
+EN:
+- New account type: "Credit card". It works just like a current account, and you add a card repayment as an ordinary transfer to it.
+- You can save the account number in the account form.
+- An account's opening balance can be negative (except for loans), and editing an account no longer removes the minus.
+- Amounts pasted with thousands separators are read exactly. An unclear or invalid amount can't be pasted.
+- Bank import (Erste, Alior, Pekao): before saving, you choose a category, transfer, refund or skip for each transaction.
+  - Transactions that are already in the app are hidden. You can show skipped and deleted ones and restore them.
+  - Possible duplicates are marked yellow. You choose whether each one is the same transaction or a new one.
+  - Both sides of a transfer between your accounts can be joined into one, also from different imports.
+  - You can set a category, a property or skip for many selected transactions at once, and a category also for similar ones.
+  - Bank transactions have a mark on the list, and you can see their original data when you edit them. The data of an imported refund is in its details.
+  - You can undo the latest import.
+- Import rules choose a category when a bank transaction's data contains a given text. You can change it before saving.
+  - You can create a rule after choosing a category in the import, or in Settings, under Finances. The app can also suggest rules from your history.
+- A failed backup restore no longer changes the profile's data. If the profile can't be opened afterwards, the app shows the profile picker and the path of the copy from before the restore.

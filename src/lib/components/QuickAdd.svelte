@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { closeOnBackdrop } from '$lib/backdrop';
   import { tick } from 'svelte';
   import { api, type Account, type Asset, type BillSchedule, type Category, type Frequency, type Kind, type Suggestion } from '$lib/api';
   import { app, closeQuickAdd, forgetOpener, openCategoryEditor, openRefundDetails, openRefundForm, refresh, toastDeleted, type CategoryScope } from '$lib/app.svelte';
@@ -7,6 +8,8 @@
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
   import { amountMask } from '$lib/mask';
+  import { categoriesForLine, fitsLine, isActiveProperty } from '$lib/categoryRules';
+  import BankDataButton from './BankDataButton.svelte';
   import Icon from './Icon.svelte';
 
   const editing = app.quickAdd.editing;
@@ -129,7 +132,7 @@
   const keptAssetIds = new Set((source?.lines ?? []).map((l) => l.asset_id).filter((id) => id !== null));
   const assetOptions = $derived(
     assets
-      .filter((a) => (!a.archived && ['real_estate', 'other'].includes(a.kind) && a.role !== 'vehicle') || keptAssetIds.has(a.id))
+      .filter((a) => isActiveProperty(a) || keptAssetIds.has(a.id))
       .sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, intlLocale())),
   );
   const showAssets = $derived(propertiesOn && assetOptions.length > 0);
@@ -160,18 +163,12 @@
     billNames(paidBills.slice(0, listedBillsLimit)) + (paidBills.length > listedBillsLimit ? ` (+${paidBills.length - listedBillsLimit})` : ''),
   );
 
-  function scopeFor(lineAssetId: number | null) {
-    return kind === 'expense' && lineAssetId !== null ? 'property' : 'general';
-  }
-
   function categoriesFor(lineAssetId: number | null) {
-    const scope = scopeFor(lineAssetId);
-    return categories.filter((c) => c.kind === kind && !c.archived && c.scope === scope);
+    return categoriesForLine(categories, kind, lineAssetId);
   }
 
   function fitsAsset(lineCategoryId: number | null, lineAssetId: number | null) {
-    const category = categories.find((c) => c.id === lineCategoryId);
-    return !category || category.scope === scopeFor(lineAssetId);
+    return fitsLine(categories.find((c) => c.id === lineCategoryId), kind, lineAssetId);
   }
 
   async function onAssetChange() {
@@ -428,7 +425,7 @@
 
 <svelte:window onresize={placeSuggestions} onkeydown={onWindowKeydown} />
 
-<div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeQuickAdd()}>
+<div class="scrim" role="presentation" {...closeOnBackdrop(closeQuickAdd)}>
   <div class="dialog" bind:this={dialog} role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
     <div class="head">
       <h2>{title}</h2>
@@ -636,6 +633,7 @@
     </div>
 
     <div class="foot" data-dialog-footer={loadFinished ? '' : undefined}>
+      {#if editing}<BankDataButton load={api.transactionBankData} id={editing.id} />{/if}
       <div class="actions">
         {#if rule}
           <button class="btn danger" type="button" onclick={removeRule}><Icon name="trash" size={16} />{t('common.delete')}</button>
@@ -761,12 +759,14 @@
 
   .refund-banner {
     display: flex;
+    align-items: flex-end;
     gap: 8px;
     height: calc(1lh + 46px);
     font-size: 12px;
   }
 
   .refund-banner button {
+    height: 40px;
     min-width: 0;
     border-radius: var(--radius-s);
     font-weight: 700;

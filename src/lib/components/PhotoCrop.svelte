@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { closeOnBackdrop } from '$lib/backdrop';
   import { onMount } from 'svelte';
   import { t } from '$lib/i18n/index.svelte';
   import { renderPhoto } from '$lib/photo';
@@ -93,7 +94,7 @@
   }
 </script>
 
-<div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && oncancel()}>
+<div class="scrim" role="presentation" {...closeOnBackdrop(oncancel)}>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="{uid}-title" tabindex="-1" onkeydown={onDialogKeydown}>
     <h2 id="{uid}-title">{t('photo.crop_title')}</h2>
     <p class="muted hint" id="{uid}-hint">{t('photo.crop_hint')}</p>

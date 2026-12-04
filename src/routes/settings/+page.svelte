@@ -1,12 +1,14 @@
 <script lang="ts">
   import { api, photoAvatar, type Avatar, type BackupFile } from '$lib/api';
-  import { app, loadAppState, loadProfiles, refresh, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
+  import { app, loadAppState, loadProfiles, refresh, showRestoreError, updateProfile, updateSetting, updateShowPicker } from '$lib/app.svelte';
   import { errorText, getLocale, locales, t } from '$lib/i18n/index.svelte';
   import AvatarPicker from '$lib/components/AvatarPicker.svelte';
   import DeleteProfileDialog from '$lib/components/DeleteProfileDialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import ExcelImport from '$lib/components/ExcelImport.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
+  import { confirmEndImport } from '$lib/importSession.svelte';
 
   let backups = $state<BackupFile[]>([]);
   let showAllBackups = $state(false);
@@ -87,6 +89,7 @@
   }
 
   async function restore(name: string) {
+    if (!(await confirmEndImport())) return;
     if (!(await ask({ title: t('confirm.restore_backup_title'), message: t('confirm.restore_backup_message'), names: { name }, confirmLabel: t('common.restore'), danger: true }))) return;
     try {
       await api.restoreBackup(name);
@@ -97,7 +100,7 @@
       toast.success(t('settings.restored', { name }));
       refresh();
     } catch (e) {
-      toast.error(errorText(e));
+      showRestoreError(e);
     }
   }
 
@@ -224,11 +227,10 @@
       <button class="btn primary" type="button" onclick={exportCsv}><Icon name="export" size={16} />{t('settings.export')}</button>
       <button class="btn" type="button" onclick={() => api.openFolder('export')}>{t('settings.open_folder')}</button>
     </div>
-    <div class="row">
-      <span data-tooltip={t('common.coming_soon')}><button class="btn" type="button" disabled>{t('settings.import_excel')}</button></span>
-    </div>
   </section>
 </div>
+
+<ExcelImport />
 
 <style>
   .two {

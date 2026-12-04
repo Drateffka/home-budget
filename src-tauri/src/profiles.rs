@@ -3,6 +3,7 @@ use crate::{db, maintenance};
 use rusqlite::{Connection, OpenFlags, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -109,7 +110,7 @@ fn base36(mut value: u128) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
-fn new_id(base: &Path, registry: &Registry, name: &str) -> String {
+pub(crate) fn new_id(base: &Path, registry: &Registry, name: &str) -> String {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let mut counter: u128 = 0;
     loop {
@@ -123,7 +124,7 @@ fn new_id(base: &Path, registry: &Registry, name: &str) -> String {
     }
 }
 
-fn now(conn: &Connection) -> rusqlite::Result<String> {
+pub(crate) fn now(conn: &Connection) -> rusqlite::Result<String> {
     conn.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%S', 'now', 'localtime')", [], |r| r.get(0))
 }
 
@@ -131,7 +132,7 @@ fn default_name(locale: &str) -> &'static str {
     if locale == "en" { "My budget" } else { "Mój budżet" }
 }
 
-fn check(name: &str, avatar: &str, photo: Option<&[u8]>) -> Res<String> {
+pub(crate) fn check(name: &str, avatar: &str, photo: Option<&[u8]>) -> Res<String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("name_required".into());
@@ -145,7 +146,7 @@ fn check(name: &str, avatar: &str, photo: Option<&[u8]>) -> Res<String> {
     Ok(name.to_string())
 }
 
-fn shown_photo<'a>(avatar: &str, photo: Option<&'a [u8]>) -> Option<&'a [u8]> {
+pub(crate) fn shown_photo<'a>(avatar: &str, photo: Option<&'a [u8]>) -> Option<&'a [u8]> {
     photo.filter(|_| avatar == PHOTO_AVATAR)
 }
 
@@ -295,7 +296,15 @@ pub fn open(base: &Path, id: &str, backups: Option<&Path>) -> Res<Active> {
     Ok(Active { id: id.to_string(), path, conn })
 }
 
-pub fn rename(base: &Path, id: &str, name: &str, avatar: &str, photo: Option<&[u8]>, active: Option<&Active>) -> Res<Profile> {
+pub fn rename(
+    base: &Path,
+    root: Res<PathBuf>,
+    id: &str,
+    name: &str,
+    avatar: &str,
+    photo: Option<&[u8]>,
+    active: Option<&Active>,
+) -> Res<Profile> {
     let photo = shown_photo(avatar, photo);
     let name = check(name, avatar, photo)?;
     let mut registry = load_registry(base)?;
@@ -307,7 +316,8 @@ pub fn rename(base: &Path, id: &str, name: &str, avatar: &str, photo: Option<&[u
             if !path.is_file() {
                 return Err("profile_missing".into());
             }
-            write_photo(&db::open(&path).map_err(err)?, photo)?;
+            let backups = maintenance::folder_in(&root?, id, "backups");
+            write_photo(&db::open_profile(&path, Some(&backups))?, photo)?;
         }
     }
     profile.name = name;
@@ -326,7 +336,7 @@ fn invalid_file() -> String {
     "invalid_profile_file".into()
 }
 
-fn read_only(path: &Path) -> Res<Connection> {
+pub(crate) fn read_only(path: &Path) -> Res<Connection> {
     Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)
 }
 
@@ -374,11 +384,7 @@ pub struct ImportCandidate {
     photo: Option<String>,
 }
 
-pub fn inspect(path: &Path) -> Res<ImportCandidate> {
-    if !path.is_file() {
-        return Err(invalid_file());
-    }
-    let conn = read_only(path).map_err(|_| invalid_file())?;
+pub(crate) fn check_database(conn: &Connection) -> Res<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(|_| invalid_file())?;
     if version > db::schema_version() {
         return Err("profile_file_too_new".into());
@@ -393,6 +399,15 @@ pub fn inspect(path: &Path) -> Res<ImportCandidate> {
     if version < 1 || found != EXPECTED_TABLES.len() as i64 {
         return Err(invalid_file());
     }
+    Ok(())
+}
+
+pub fn inspect(path: &Path) -> Res<ImportCandidate> {
+    if !path.is_file() {
+        return Err(invalid_file());
+    }
+    let conn = read_only(path).map_err(|_| invalid_file())?;
+    check_database(&conn)?;
     let settings = read_settings(&conn).map_err(|_| invalid_file())?;
     let stem = path.file_stem().map(|s| s.to_string_lossy().trim().to_string()).unwrap_or_default();
     let name = settings.get(STORED_NAME).map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or(stem);
@@ -467,27 +482,50 @@ pub fn delete(base: &Path, root: &Path, id: &str, active: &mut Option<Active>) -
     Ok(backup)
 }
 
-pub fn e2e_dialog_path() -> Option<PathBuf> {
+fn e2e_dialog_value() -> Option<OsString> {
     db::data_dir_override()?;
-    std::env::var_os("BBB_E2E_DIALOG_PATH").filter(|p| !p.is_empty()).map(PathBuf::from)
+    std::env::var_os("BBB_E2E_DIALOG_PATH").filter(|p| !p.is_empty())
 }
 
-type PickedFile = Pin<Box<dyn Future<Output = Option<rfd::FileHandle>> + Send>>;
+pub fn e2e_dialog_path() -> Option<PathBuf> {
+    e2e_dialog_value().map(PathBuf::from)
+}
 
-fn file_dialog(app: &AppHandle, directory: PathBuf, save_as: Option<String>) -> Res<Option<PathBuf>> {
+pub fn e2e_dialog_paths() -> Option<Vec<PathBuf>> {
+    e2e_dialog_value().map(|value| std::env::split_paths(&value).collect())
+}
+
+pub enum FileChoice {
+    Save(String),
+    Open,
+    OpenMany,
+}
+
+type FileFilter = (&'static str, &'static [&'static str]);
+type PickedFiles = Pin<Box<dyn Future<Output = Option<Vec<rfd::FileHandle>>> + Send>>;
+
+const PROFILE_FILTER: FileFilter = ("Bad Boy Budget", &[EXPORT_EXTENSION]);
+
+fn one_file(picked: impl Future<Output = Option<rfd::FileHandle>> + Send + 'static) -> PickedFiles {
+    Box::pin(async move { picked.await.map(|file| vec![file]) })
+}
+
+pub fn file_dialog(app: &AppHandle, directory: PathBuf, (filter, extensions): FileFilter, choice: FileChoice) -> Res<Vec<PathBuf>> {
     let (sender, receiver) = std::sync::mpsc::channel();
     let window = app.get_webview_window("main");
     app.run_on_main_thread(move || {
-        let mut dialog = rfd::AsyncFileDialog::new().set_directory(&directory).add_filter("Bad Boy Budget", &[EXPORT_EXTENSION]);
+        let mut dialog = rfd::AsyncFileDialog::new().set_directory(&directory).add_filter(filter, extensions);
         if let Some(window) = &window {
             dialog = dialog.set_parent(window);
         }
-        let picked: PickedFile = match save_as {
-            Some(name) => Box::pin(dialog.set_file_name(name).save_file()),
-            None => Box::pin(dialog.pick_file()),
+        let picked: PickedFiles = match choice {
+            FileChoice::Save(name) => one_file(dialog.set_file_name(name).save_file()),
+            FileChoice::Open => one_file(dialog.pick_file()),
+            FileChoice::OpenMany => Box::pin(dialog.pick_files()),
         };
         std::thread::spawn(move || {
-            let _ = sender.send(tauri::async_runtime::block_on(picked).map(|file| file.path().to_path_buf()));
+            let files = tauri::async_runtime::block_on(picked).unwrap_or_default();
+            let _ = sender.send(files.iter().map(|file| file.path().to_path_buf()).collect());
         });
     })
     .map_err(err)?;
@@ -526,7 +564,8 @@ fn photos(base: &Path, profiles: &[Profile]) -> HashMap<String, String> {
 pub fn list_profiles(state: State<Db>) -> Res<ProfilesState> {
     let registry = load_registry(&state.base)?;
     let last_profile = registry.last_profile.filter(|id| registry.profiles.iter().any(|p| &p.id == id));
-    let active = state.active.lock().map_err(err)?.as_ref().map(|a| a.id.clone());
+    let open_profile = state.active.lock().map_err(err)?;
+    let active = open_profile.as_ref().map(|a| a.id.clone());
     let last_locale = last_profile.as_deref().and_then(|id| profile_locale(&state.base, id));
     let photos = photos(&state.base, &registry.profiles);
     Ok(ProfilesState { profiles: registry.profiles, last_profile, show_picker: registry.show_picker, active, last_locale, photos })
@@ -539,20 +578,24 @@ pub fn create_profile(state: State<Db>, name: String, avatar: String, locale: St
 
 #[tauri::command]
 pub fn open_profile(app: AppHandle, state: State<Db>, id: String) -> Res<maintenance::DailyBackup> {
-    let mut active = state.active.lock().map_err(err)?;
+    open_active(&state, &maintenance::files_root(&app)?, &id)
+}
+
+pub(crate) fn open_active(db: &Db, root: &Path, id: &str) -> Res<maintenance::DailyBackup> {
+    let mut active = db.active.lock().map_err(err)?;
     *active = None;
-    state.undo.lock().map_err(err)?.clear();
-    let backups = maintenance::folder_in(&maintenance::files_root(&app)?, &id, "backups");
-    let opened = open(&state.base, &id, Some(&backups))?;
-    let backup = maintenance::daily_backup(&app, &opened.id, &opened.conn);
+    db.clear_undo_and_import()?;
+    let opened = open(&db.base, id, Some(&maintenance::folder_in(root, id, "backups")))?;
+    let backup = maintenance::daily_backup_in(root, &opened.id, &opened.conn);
     *active = Some(opened);
     Ok(backup)
 }
 
 #[tauri::command]
-pub fn rename_profile(state: State<Db>, id: String, name: String, avatar: String, photo: Option<Vec<u8>>) -> Res<Profile> {
+pub fn rename_profile(app: AppHandle, state: State<Db>, id: String, name: String, avatar: String, photo: Option<Vec<u8>>) -> Res<Profile> {
+    let root = maintenance::files_root(&app);
     let active = state.active.lock().map_err(err)?;
-    rename(&state.base, &id, &name, &avatar, photo.as_deref(), active.as_ref())
+    rename(&state.base, root, &id, &name, &avatar, photo.as_deref(), active.as_ref())
 }
 
 #[tauri::command]
@@ -570,7 +613,7 @@ pub async fn export_profile(app: AppHandle, state: State<'_, Db>, id: String) ->
         Some(path) => path,
         None => {
             let directory = maintenance::app_folder(&app, &id, "export")?;
-            match file_dialog(&app, directory, Some(file_name_for(&profile.name)))? {
+            match file_dialog(&app, directory, PROFILE_FILTER, FileChoice::Save(file_name_for(&profile.name)))?.pop() {
                 Some(path) => with_extension(path),
                 None => return Ok(None),
             }
@@ -589,7 +632,7 @@ pub async fn pick_import_file(app: AppHandle) -> Res<Option<ImportCandidate>> {
             let root = maintenance::files_root(&app)?;
             let exports = root.join("Bad Boy Budget").join("export");
             let directory = if exports.is_dir() { exports } else { root };
-            match file_dialog(&app, directory, None)? {
+            match file_dialog(&app, directory, PROFILE_FILTER, FileChoice::Open)?.pop() {
                 Some(path) => path,
                 None => return Ok(None),
             }
@@ -605,27 +648,35 @@ pub fn import_profile(state: State<Db>, path: String, name: String, avatar: Stri
 
 #[tauri::command]
 pub fn delete_profile(app: AppHandle, state: State<Db>, id: String) -> Res<Option<String>> {
-    let root = maintenance::files_root(&app)?;
-    let mut active = state.active.lock().map_err(err)?;
-    let backup = delete(&state.base, &root, &id, &mut active)?;
+    delete_active(&state, &maintenance::files_root(&app)?, &id)
+}
+
+pub(crate) fn delete_active(db: &Db, root: &Path, id: &str) -> Res<Option<String>> {
+    let mut active = db.active.lock().map_err(err)?;
+    db.import.lock().map_err(err)?.clear();
+    let backup = delete(&db.base, root, id, &mut active)?;
     if active.is_none() {
-        state.undo.lock().map_err(err)?.clear();
+        db.undo.lock().map_err(err)?.clear();
     }
     Ok(backup.map(|p| p.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
 pub fn close_profile(state: State<Db>) -> Res<()> {
-    let mut active = state.active.lock().map_err(err)?;
+    close_active(&state)
+}
+
+pub(crate) fn close_active(db: &Db) -> Res<()> {
+    let mut active = db.active.lock().map_err(err)?;
     *active = None;
-    state.undo.lock().map_err(err)?.clear();
-    Ok(())
+    db.clear_undo_and_import()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::commands::needs_onboarding;
+    use crate::db::upgrade_tests::{foreign_keys_on, schema, snapshot, upgraded, version, version_ten};
 
     fn temp_base(name: &str) -> PathBuf {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
@@ -765,7 +816,7 @@ mod tests {
         assert_eq!(create(&base, "  ", "odi-sage", "pl", None).err().as_deref(), Some("name_required"));
         assert_eq!(create(&base, "Ola", "photo", "pl", None).err().as_deref(), Some("invalid_avatar"));
         let ola = create(&base, "Ola", "odi-sage", "pl", None).unwrap();
-        let renamed = rename(&base, &ola.id, "Aleksandra", "odi-mustard", None, None).unwrap();
+        let renamed = rename(&base, Ok(base.clone()), &ola.id, "Aleksandra", "odi-mustard", None, None).unwrap();
         assert_eq!(renamed.id, ola.id);
         assert_eq!(load_registry(&base).unwrap().profiles[0].name, "Aleksandra");
         assert_eq!(load_registry(&base).unwrap().profiles[0].avatar, "odi-mustard");
@@ -873,6 +924,30 @@ mod tests {
         let categories: i64 = conn.query_row("SELECT COUNT(*) FROM categories", [], |r| r.get(0)).unwrap();
         assert!(categories > 0);
         drop(conn);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn importing_a_version_ten_file_upgrades_it_with_its_data() {
+        let base = temp_base("import-ten");
+        let file = base.join("Budget.bbb");
+        let old_rows = upgraded(&snapshot(&version_ten(&file)));
+        let profile = import(&base, &file, "Imported", "odi-sage", None).unwrap();
+        let stored = Connection::open(profile_db_path(&base, &profile.id)).unwrap();
+        assert_eq!(version(&stored), db::schema_version());
+        drop(stored);
+        let active = open(&base, &profile.id, None).unwrap();
+        assert!(foreign_keys_on(&active.conn));
+        for (before, after) in old_rows.iter().zip(snapshot(&active.conn)) {
+            if before.0 == "profile_photo" {
+                assert!(after.1.is_empty());
+            } else {
+                assert_eq!(*before, after);
+            }
+        }
+        assert_eq!(old_rows.len(), snapshot(&active.conn).len());
+        assert_eq!(version(&Connection::open(&file).unwrap()), 10);
+        drop(active);
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -1017,26 +1092,26 @@ mod tests {
         let listed = photos(&base, &registry.profiles);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed.get(&anna.id), Some(&data_url(&photo, "image/jpeg")));
-        assert_eq!(rename(&base, &anna.id, "Anna", "photo", None, None).err().as_deref(), Some("invalid_avatar"));
-        assert_eq!(rename(&base, &anna.id, "Anna", "photo", Some(b"text"), None).err().as_deref(), Some("photo_invalid"));
+        assert_eq!(rename(&base, Ok(base.clone()), &anna.id, "Anna", "photo", None, None).err().as_deref(), Some("invalid_avatar"));
+        assert_eq!(rename(&base, Ok(base.clone()), &anna.id, "Anna", "photo", Some(b"text"), None).err().as_deref(), Some("photo_invalid"));
         assert_eq!(stored_photo(&base, &anna.id), Some(data_url(&photo, "image/jpeg")));
-        let odi = rename(&base, &anna.id, "Anna", "odi-plum", Some(&photo), None).unwrap();
+        let odi = rename(&base, Ok(base.clone()), &anna.id, "Anna", "odi-plum", Some(&photo), None).unwrap();
         assert_eq!(odi.avatar, "odi-plum");
         assert_eq!(stored_photo(&base, &anna.id), None);
-        rename(&base, &anna.id, "Anna", "photo", Some(&photo), None).unwrap();
+        rename(&base, Ok(base.clone()), &anna.id, "Anna", "photo", Some(&photo), None).unwrap();
         assert!(stored_photo(&base, &anna.id).is_some());
-        rename(&base, &anna.id, "Anna", "initials", None, None).unwrap();
+        rename(&base, Ok(base.clone()), &anna.id, "Anna", "initials", None, None).unwrap();
         assert_eq!(stored_photo(&base, &anna.id), None);
         let plain = create(&base, "Ola", "odi-sage", "pl", Some(&photo)).unwrap();
         assert_eq!(stored_photo(&base, &plain.id), None);
         let active = open(&base, &jan.id, None).unwrap();
-        let renamed = rename(&base, &jan.id, "Jan", "photo", Some(&png()), Some(&active)).unwrap();
+        let renamed = rename(&base, Ok(base.clone()), &jan.id, "Jan", "photo", Some(&png()), Some(&active)).unwrap();
         assert_eq!(renamed.avatar, PHOTO_AVATAR);
         assert_eq!(read_photo(&active.conn), Some(data_url(&png(), "image/png")));
         assert_eq!(stored_photo(&base, &jan.id), Some(data_url(&png(), "image/png")));
         assert_eq!(load_registry(&base).unwrap().profiles[1].avatar, PHOTO_AVATAR);
         drop(active);
-        assert_eq!(rename(&base, "nobody", "X", "odi-sage", None, None).err().as_deref(), Some("not_found"));
+        assert_eq!(rename(&base, Ok(base.clone()), "nobody", "X", "odi-sage", None, None).err().as_deref(), Some("not_found"));
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -1102,6 +1177,168 @@ mod tests {
         let candidate = inspect(&old).unwrap();
         assert_eq!(candidate.photo, None);
         assert_eq!(candidate.avatar, "odi-sage");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    fn version_ten_profile(base: &Path) -> (String, PathBuf) {
+        let profile = Profile { id: "old-profile".into(), name: "Old".into(), avatar: PHOTO_AVATAR.into(), created: String::new() };
+        let id = profile.id.clone();
+        let path = profile_db_path(base, &id);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        version_ten(&path);
+        save_registry(base, &Registry { profiles: vec![profile], ..Registry::default() }).unwrap();
+        (id, path)
+    }
+
+    fn backups_of(root: &Path, id: &str) -> Vec<PathBuf> {
+        fs::read_dir(maintenance::folder_in(root, id, "backups")).map(|files| files.map(|f| f.unwrap().path()).collect()).unwrap_or_default()
+    }
+
+    #[test]
+    fn renaming_a_closed_older_profile_backs_it_up_before_the_upgrade() {
+        let base = temp_base("rename-old");
+        let root = base.join("documents");
+        let (id, path) = version_ten_profile(&base);
+        let old_rows = snapshot(&Connection::open(&path).unwrap());
+        let updated = rename(&base, Ok(root.clone()), &id, " Renamed ", "photo", Some(&png()), None).unwrap();
+        assert_eq!((updated.name.as_str(), updated.avatar.as_str()), ("Renamed", PHOTO_AVATAR));
+        assert_eq!(load_registry(&base).unwrap().profiles, vec![updated]);
+        assert_eq!(stored_photo(&base, &id), Some(data_url(&png(), "image/png")));
+        let files = backups_of(&root, &id);
+        assert_eq!(files.len(), 1);
+        let name = files[0].file_name().unwrap().to_string_lossy();
+        assert!(name.starts_with("backup-") && name.ends_with("-before-0011.db"), "{name}");
+        let copy = Connection::open(&files[0]).unwrap();
+        assert_eq!(version(&copy), 10);
+        assert_eq!(snapshot(&copy), old_rows);
+        let conn = Connection::open(&path).unwrap();
+        assert_eq!(version(&conn), db::schema_version());
+        let (mut rows, mut expected) = (snapshot(&conn), upgraded(&old_rows));
+        rows.retain(|(table, _)| table != "profile_photo");
+        expected.retain(|(table, _)| table != "profile_photo");
+        assert_eq!(rows, expected);
+        drop((conn, copy));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn renaming_a_closed_older_profile_without_transactions_makes_no_backup() {
+        let base = temp_base("rename-old-empty");
+        let root = base.join("documents");
+        let (id, path) = version_ten_profile(&base);
+        fs::remove_file(&path).unwrap();
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(include_str!("../migrations/0001_initial.sql")).unwrap();
+        conn.execute_batch("PRAGMA user_version = 1;").unwrap();
+        drop(conn);
+        rename(&base, Ok(root.clone()), &id, "Renamed", "photo", Some(&png()), None).unwrap();
+        assert_eq!(version(&Connection::open(&path).unwrap()), db::schema_version());
+        assert_eq!(load_registry(&base).unwrap().profiles[0].name, "Renamed");
+        assert!(stored_photo(&base, &id).is_some());
+        assert!(!root.exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_rename_refused_before_the_upgrade_changes_nothing() {
+        let base = temp_base("rename-refused");
+        let root = base.join("documents");
+        let (id, path) = version_ten_profile(&base);
+        let state = || {
+            let conn = Connection::open(&path).unwrap();
+            (fs::read(registry_path(&base)).unwrap(), version(&conn), schema(&conn), snapshot(&conn))
+        };
+        let before = state();
+        assert_eq!(before.1, 10);
+        let refused =
+            |id: &str, name: &str, avatar: &str, photo: Option<&[u8]>| rename(&base, Ok(root.clone()), id, name, avatar, photo, None).unwrap_err();
+        assert_eq!(refused(&id, " ", "odi-blue", None), "name_required");
+        assert_eq!(refused(&id, "New", "unknown", None), "invalid_avatar");
+        assert_eq!(refused(&id, "New", "photo", None), "invalid_avatar");
+        assert_eq!(refused(&id, "New", "photo", Some(b"text")), "photo_invalid");
+        assert_eq!(refused(&id, "New", "photo", Some(&jpeg(PHOTO_MAX_BYTES + 1))), "photo_too_large");
+        assert_eq!(refused("nobody", "New", "odi-blue", None), "not_found");
+        assert_eq!(rename(&base, Err("no_root".into()), &id, "New", "odi-blue", None, None).unwrap_err(), "no_root");
+        assert!(!root.exists());
+        assert_eq!(state(), before);
+
+        let backups = maintenance::folder_in(&root, &id, "backups");
+        fs::create_dir_all(backups.parent().unwrap()).unwrap();
+        fs::write(&backups, "not a folder").unwrap();
+        for (avatar, photo) in [("photo", Some(png())), ("odi-blue", None)] {
+            let error = refused(&id, "New", avatar, photo.as_deref());
+            assert!(error.starts_with("migration_backup_failed|"), "{error}");
+            assert_eq!(state(), before);
+        }
+
+        fs::rename(&path, base.join("moved.db")).unwrap();
+        assert_eq!(refused(&id, "New", "odi-blue", None), "profile_missing");
+        assert!(!path.exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_rename_whose_upgrade_fails_changes_nothing_and_keeps_the_backup() {
+        let base = temp_base("rename-failed-upgrade");
+        let root = base.join("documents");
+        let (id, path) = version_ten_profile(&base);
+        Connection::open(&path).unwrap().execute_batch("CREATE TABLE accounts_new (id INTEGER); INSERT INTO accounts_new VALUES (1);").unwrap();
+        let state = || {
+            let conn = Connection::open(&path).unwrap();
+            (fs::read(registry_path(&base)).unwrap(), version(&conn), schema(&conn), snapshot(&conn))
+        };
+        let before = state();
+        let error = rename(&base, Ok(root.clone()), &id, "New", "photo", Some(&png()), None).unwrap_err();
+        let files = backups_of(&root, &id);
+        assert_eq!(files.len(), 1);
+        assert!(error.starts_with(&format!("migration_failed|{}|", files[0].to_string_lossy())), "{error}");
+        assert!(error.contains("accounts_new"), "{error}");
+        assert_eq!(state(), before);
+        let copy = Connection::open(&files[0]).unwrap();
+        assert_eq!(version(&copy), 10);
+        assert_eq!(snapshot(&copy), before.3);
+        drop(copy);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn renaming_a_profile_on_the_latest_version_makes_no_backup() {
+        let base = temp_base("rename-latest");
+        let root = base.join("documents");
+        let (id, _) = version_ten_profile(&base);
+        drop(open(&base, &id, None).unwrap());
+        rename(&base, Ok(root.clone()), &id, "Closed", "photo", Some(&png()), None).unwrap();
+        assert_eq!(load_registry(&base).unwrap().profiles[0].name, "Closed");
+        assert_eq!(stored_photo(&base, &id), Some(data_url(&png(), "image/png")));
+        let active = open(&base, &id, None).unwrap();
+        rename(&base, Err("no_root".into()), &id, "Open", "photo", Some(&jpeg(100)), Some(&active)).unwrap();
+        assert_eq!(load_registry(&base).unwrap().profiles[0].name, "Open");
+        assert_eq!(read_photo(&active.conn), Some(data_url(&jpeg(100), "image/jpeg")));
+        assert!(!root.exists());
+        drop(active);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_photo_that_cannot_be_saved_keeps_the_old_photo_and_name() {
+        let base = temp_base("rename-failed-photo");
+        let root = base.join("documents");
+        let (id, path) = version_ten_profile(&base);
+        let conn = db::open_profile(&path, None).unwrap();
+        write_photo(&conn, Some(&png())).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER refuse_insert AFTER INSERT ON profile_photo BEGIN SELECT RAISE(ABORT, 'refused'); END;
+             CREATE TRIGGER refuse_delete AFTER DELETE ON profile_photo BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+        )
+        .unwrap();
+        drop(conn);
+        let registry = load_registry(&base).unwrap();
+        for (avatar, photo) in [("photo", Some(jpeg(100))), ("odi-blue", None)] {
+            let error = rename(&base, Ok(root.clone()), &id, "New", avatar, photo.as_deref(), None).unwrap_err();
+            assert!(error.contains("refused"), "{error}");
+            assert_eq!(stored_photo(&base, &id), Some(data_url(&png(), "image/png")));
+            assert_eq!(load_registry(&base).unwrap(), registry);
+        }
         fs::remove_dir_all(base).unwrap();
     }
 }

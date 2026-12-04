@@ -5,7 +5,7 @@
 
 ## Context
 
-In Excel each month is a copy of the "Miesiąc" sheet. The opening balance comes from the previous sheet's closing balance via `INDIRECT` and the sheet name. This is fragile:
+In Excel each month is a copy of a month template sheet. The opening balance comes from the previous sheet's closing balance via `INDIRECT` and the sheet name. This is fragile:
 
 - a typo in a sheet name breaks the balance,
 - only one year is supported,

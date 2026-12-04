@@ -5,6 +5,8 @@ import { test, expect, type App } from './fixtures';
 import { acceptConfirm, addTransaction, cancelConfirm, confirmation, fillTransaction, goTo, isoDate, kpi, lastProfile, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
+const latestVersion = readdirSync('src-tauri/migrations').filter((file) => /^\d{4}_.+\.sql$/.test(file)).length;
+
 type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
 
 async function invoke<T>(page: Page, command: string, args: Record<string, unknown> = {}): Promise<T> {
@@ -109,13 +111,48 @@ SELECT l.to_account_id, t.date, l.amount
 FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
 WHERE l.to_account_id IS NOT NULL;`;
 
+const accountColumns = 'id, name, type, loan_direction, counterparty, due_date, currency, opening_balance, opening_date, notes, sort_order, archived_at';
+
+const undoVersion11 = `DROP VIEW account_movements;
+DROP VIEW line_values;
+DROP TABLE import_rows;
+DROP TABLE import_batches;
+DROP TABLE bank_accounts;
+CREATE TABLE accounts_v7 (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    type TEXT NOT NULL CHECK (type IN ('current', 'savings', 'cash', 'investment', 'loan')),
+    loan_direction TEXT CHECK (loan_direction IN ('lent', 'borrowed')),
+    counterparty TEXT,
+    due_date TEXT,
+    currency TEXT NOT NULL REFERENCES currencies(code),
+    opening_balance INTEGER NOT NULL DEFAULT 0,
+    opening_date TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    archived_at TEXT
+);
+INSERT INTO accounts_v7 (${accountColumns}) SELECT ${accountColumns} FROM accounts ORDER BY id;
+DROP TABLE accounts;
+ALTER TABLE accounts_v7 RENAME TO accounts;
+CREATE TABLE import_profiles (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    delimiter TEXT NOT NULL DEFAULT ';',
+    encoding TEXT NOT NULL DEFAULT 'utf-8',
+    date_format TEXT NOT NULL DEFAULT '%Y-%m-%d',
+    column_map TEXT NOT NULL
+);`;
+
 function downgradeToVersion7(path: string, asset: number, descriptions: string[]) {
   const db = new DatabaseSync(path);
   try {
     const placeholders = descriptions.map(() => '?').join(', ');
     db.prepare(`UPDATE transaction_lines SET asset_id = ? WHERE transaction_id IN (SELECT id FROM transactions WHERE description IN (${placeholders}))`).run(asset, ...descriptions);
-    db.exec(`DROP VIEW account_movements;
-      DROP VIEW line_values;
+    db.exec(`PRAGMA foreign_keys = OFF;
+      ${undoVersion11}
+      PRAGMA foreign_keys = ON;
       DROP TABLE refund_payouts;
       DROP TABLE refund_lines;
       DROP TABLE refunds;
@@ -125,6 +162,7 @@ function downgradeToVersion7(path: string, asset: number, descriptions: string[]
       ${accountMovementsV7}
       ${lineValuesV7}
       PRAGMA user_version = 7;`);
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   } finally {
     db.close();
   }
@@ -297,7 +335,7 @@ test('PCAT-04 an existing version 7 profile opens after the update: a before-000
   const created = readdirSync(backups).filter((f) => /^backup-.+-before-0008\.db$/.test(f));
   expect(created).toHaveLength(1);
   expect(readVersion(join(backups, created[0]))).toEqual({ version: 7, transactions: 3 });
-  expect(readVersion(path)).toEqual({ version: 10, transactions: 3 });
+  expect(readVersion(path)).toEqual({ version: latestVersion, transactions: 3 });
   expect(storedLines(path)).toEqual([
     { description: 'Bread', amount: 4_000, category: 'Food', scope: 'general' },
     { description: 'Fees', amount: 5_000, category: 'Bills', scope: 'property' },

@@ -1,4 +1,6 @@
-use rusqlite::{Connection, OptionalExtension, params};
+use crate::maintenance;
+use rusqlite::{Connection, MAIN_DB, OpenFlags, OptionalExtension, ffi, params};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 const MIGRATIONS: &[&str] = &[
@@ -12,7 +14,11 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0008_property_categories.sql"),
     include_str!("../migrations/0009_bill_acknowledgements.sql"),
     include_str!("../migrations/0010_refunds.sql"),
+    include_str!("../migrations/0011_imports.sql"),
+    include_str!("../migrations/0012_revolut_bank.sql"),
 ];
+
+const REBUILD_MIGRATION_VERSIONS: [usize; 2] = [11, 12];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[
     ("locale", "pl"),
@@ -90,16 +96,48 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
 
 fn connect(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
-    conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
+    set_modes(&conn)?;
     Ok(conn)
 }
 
+fn set_modes(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")
+}
+
+pub fn open_upgraded(path: &Path) -> Result<Connection, String> {
+    let open = || -> rusqlite::Result<(Connection, bool)> {
+        let conn = Connection::open_with_flags(path, OpenFlags::default() - OpenFlags::SQLITE_OPEN_CREATE)?;
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let usable = version == schema_version() && !conn.is_readonly(MAIN_DB)?;
+        if usable {
+            set_modes(&conn)?;
+        }
+        Ok((conn, usable))
+    };
+    match open() {
+        Ok((conn, true)) => Ok(conn),
+        Ok((_, false)) => Err("wrong database version or read-only file".into()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 pub fn open_profile(path: &Path, backups: Option<&Path>) -> Result<Connection, String> {
+    open_and_upgrade(path, backups, true)
+}
+
+pub fn upgrade_restored_copy(path: &Path, backups: &Path) -> Result<Connection, String> {
+    open_and_upgrade(path, Some(backups), false)
+}
+
+fn open_and_upgrade(path: &Path, backups: Option<&Path>, remove_old: bool) -> Result<Connection, String> {
     let conn = connect(path).map_err(|e| e.to_string())?;
     let backup = match backups {
         Some(dir) => backup_before_migration(&conn, dir)?,
         None => None,
     };
+    if let (true, Some(dir), Some(_)) = (remove_old, backups, &backup) {
+        maintenance::remove_old_backups(dir, maintenance::backups_to_keep(&conn));
+    }
     if let Err(error) = migrate(&conn) {
         let detail = crate::property_categories::unplaced_detail(&error).unwrap_or_else(|| error.to_string());
         let shown = backup.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -120,23 +158,85 @@ fn backup_before_migration(conn: &Connection, dir: &Path) -> Result<Option<PathB
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("migration_backup_failed|{e}"))?;
     let suffix = format!("-before-{:04}", version + 1);
-    crate::maintenance::write_backup(conn, dir, &suffix).map(Some).map_err(|e| format!("migration_backup_failed|{e}"))
+    maintenance::create_backup(conn, dir, &suffix).map(Some).map_err(|e| format!("migration_backup_failed|{e}"))
 }
 
 pub fn migrate(conn: &Connection) -> rusqlite::Result<()> {
+    run_migrations(conn, MIGRATIONS)
+}
+
+fn run_migrations(conn: &Connection, migrations: &[&str]) -> rusqlite::Result<()> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    for (index, sql) in MIGRATIONS.iter().enumerate().skip(version as usize) {
+    for (index, sql) in migrations.iter().enumerate().skip(version as usize) {
         let number = index + 1;
-        conn.execute_batch("BEGIN;")?;
-        let applied = conn.execute_batch(sql).and_then(|_| {
-            if number == crate::property_categories::MIGRATION_VERSION {
-                crate::property_categories::migrate_existing(conn)?;
+        if REBUILD_MIGRATION_VERSIONS.contains(&number) {
+            without_foreign_keys(conn, || in_transaction(conn, number, || run_checking_foreign_keys(conn, sql)))?;
+        } else {
+            in_transaction(conn, number, || conn.execute_batch(sql))?;
+        }
+    }
+    Ok(())
+}
+
+fn in_transaction(conn: &Connection, number: usize, apply: impl FnOnce() -> rusqlite::Result<()>) -> rusqlite::Result<()> {
+    conn.execute_batch("BEGIN;")?;
+    let applied = apply().and_then(|_| {
+        if number == crate::property_categories::MIGRATION_VERSION {
+            crate::property_categories::migrate_existing(conn)?;
+        }
+        conn.execute_batch(&format!("PRAGMA user_version = {number}; COMMIT;"))
+    });
+    if let Err(error) = applied {
+        let _ = conn.execute_batch("ROLLBACK;");
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn without_foreign_keys(conn: &Connection, run: impl FnOnce() -> rusqlite::Result<()>) -> rusqlite::Result<()> {
+    let enabled = foreign_keys_enabled(conn)?;
+    let result = set_foreign_keys(conn, false).and_then(|_| run());
+    let restored = set_foreign_keys(conn, enabled);
+    result.and(restored)
+}
+
+fn foreign_keys_enabled(conn: &Connection) -> rusqlite::Result<bool> {
+    conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+}
+
+fn set_foreign_keys(conn: &Connection, enabled: bool) -> rusqlite::Result<()> {
+    conn.execute_batch(&format!("PRAGMA foreign_keys = {};", i32::from(enabled)))?;
+    if foreign_keys_enabled(conn)? == enabled {
+        return Ok(());
+    }
+    Err(migration_error(ffi::SQLITE_ERROR, format!("foreign_keys could not be set to {}", i32::from(enabled))))
+}
+
+fn migration_error(code: i32, message: String) -> rusqlite::Error {
+    rusqlite::Error::SqliteFailure(ffi::Error::new(code), Some(message))
+}
+
+type Violation = (String, Option<i64>, String, i64);
+
+fn foreign_key_violations(conn: &Connection) -> rusqlite::Result<Vec<Violation>> {
+    let mut stmt = conn.prepare("PRAGMA foreign_key_check")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+    rows.collect()
+}
+
+fn run_checking_foreign_keys(conn: &Connection, sql: &str) -> rusqlite::Result<()> {
+    let mut known: HashMap<Violation, usize> = HashMap::new();
+    for violation in foreign_key_violations(conn)? {
+        *known.entry(violation).or_default() += 1;
+    }
+    conn.execute_batch(sql)?;
+    for violation in foreign_key_violations(conn)? {
+        match known.get_mut(&violation) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ => {
+                let (table, _, parent, _) = violation;
+                return Err(migration_error(ffi::SQLITE_CONSTRAINT_FOREIGNKEY, format!("foreign_key_check: {table} -> {parent}")));
             }
-            conn.execute_batch(&format!("PRAGMA user_version = {number}; COMMIT;"))
-        });
-        if let Err(error) = applied {
-            let _ = conn.execute_batch("ROLLBACK;");
-            return Err(error);
         }
     }
     Ok(())
@@ -207,3 +307,6 @@ pub fn rate_to_base(conn: &Connection, currency: &str, date: &str) -> rusqlite::
     )
     .optional()
 }
+
+#[cfg(test)]
+pub(crate) mod upgrade_tests;

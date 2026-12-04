@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { closeOnBackdrop } from '$lib/backdrop';
   import type { Snippet } from 'svelte';
   import { t } from '$lib/i18n/index.svelte';
   import Icon from './Icon.svelte';
@@ -40,7 +41,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-<div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
+<div class="scrim" role="presentation" {...closeOnBackdrop(onclose)}>
   <div class="dialog" bind:this={dialog} role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
     <div class="head">
       <h2>{title}</h2>

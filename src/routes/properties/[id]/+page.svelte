@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { closeOnBackdrop } from '$lib/backdrop';
   import { tick } from 'svelte';
   import { page } from '$app/state';
   import { api, type Account, type Asset, type BillCell, type BillFrequency, type BillSchedule, type Category, type Disposal, type PropertyDetail } from '$lib/api';
@@ -670,7 +671,7 @@
 </div>
 
 {#if billEditor}
-  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeBill()}>
+  <div class="scrim" role="presentation" {...closeOnBackdrop(closeBill)}>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bill-dialog-title" aria-describedby="bill-dialog-subtitle">
       <form onsubmit={(e) => { e.preventDefault(); saveBill(); }}>
         <div class="dialog-head">
@@ -728,7 +729,7 @@
 
 {#if disposer}
   {@const sold = disposer.disposal === 'sold'}
-  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeDisposer()}>
+  <div class="scrim" role="presentation" {...closeOnBackdrop(closeDisposer)}>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="disposal-dialog-title" aria-describedby="disposal-dialog-hint">
       <form onsubmit={(e) => { e.preventDefault(); dispose(); }}>
         <div class="dialog-head">

@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
+import { today } from './format';
 
 export type Kind = 'income' | 'expense' | 'transfer';
-export type AccountType = 'current' | 'savings' | 'cash' | 'investment' | 'loan';
+export type AccountType = 'current' | 'credit_card' | 'savings' | 'cash' | 'investment' | 'loan';
 export type PropertyScope = number | 'any' | null;
 
 const anyPropertyId = 0;
@@ -94,7 +95,252 @@ export interface Account {
   in_use: boolean;
 }
 
-export type AccountInput = Omit<Account, 'id' | 'archived' | 'balance' | 'current_balance' | 'base_balance' | 'month_change' | 'in_use'>;
+export type AccountInput = Omit<Account, 'id' | 'archived' | 'balance' | 'current_balance' | 'base_balance' | 'month_change' | 'in_use'> & { number?: string };
+
+export const banks = ['erste', 'alior', 'pekao', 'revolut'] as const;
+
+export type Bank = (typeof banks)[number];
+
+export interface BankImportNumber {
+  id: number;
+  last_four: string;
+  files: string[];
+  currencies: string[];
+  rows: number;
+  status: 'new' | 'linked' | 'skipped' | 'archived';
+  account_id: number | null;
+  account_name: string | null;
+  saved: boolean;
+  locked: boolean;
+  pending: boolean;
+  lost: boolean;
+  first_date: string | null;
+  before_opening: number;
+}
+
+export interface BankImportGroup {
+  id: number;
+  number_ids: number[];
+  rows: number;
+  account_id: number | null;
+}
+
+export type BankImportAllowed = 'category' | 'transfer' | 'refund' | 'same' | 'pair' | 'skip';
+
+export type BankImportSame =
+  | { decision: 'same_transaction'; transaction_id: number }
+  | { decision: 'same_refund'; refund_id: number }
+  | { decision: 'same_occurrence'; rule_id: number; occurrence_date: string };
+
+export type BankImportSuggestion =
+  | BankImportSame
+  | { decision: 'pair'; pair_row_id: number }
+  | { decision: 'transfer'; other_account_id: number; other_amount: null };
+
+export type BankImportMatch = BankImportSame & {
+  kind: 'expense' | 'income' | 'transfer' | 'refund';
+  date: string;
+  description: string;
+  account_id: number;
+  account_name: string;
+  other_account_id: number | null;
+  other_account_name: string | null;
+  amount: number;
+  currency: string;
+  difference: number;
+  has_bank_data: boolean;
+  automatic: boolean;
+  blocked: 'import_account_unavailable' | 'import_transfer_before_opening' | 'import_other_side_too_old' | null;
+};
+
+export type BankImportOverlapAnswer = { answer: 'same_transaction'; row_id: number } | { answer: 'add_as_new' };
+
+export interface BankImportPossibleRow {
+  row_id: number;
+  can_be_same: boolean;
+}
+
+export interface BankImportRule {
+  id: number;
+  pattern: string;
+  category_id: number;
+  asset_id: number | null;
+}
+
+export interface BankImportRow {
+  id: number;
+  file: string;
+  line: number;
+  booking_date: string;
+  transaction_date: string;
+  amount: number;
+  currency: string;
+  counterparty: string;
+  counterparty_number: string;
+  title: string;
+  description: string;
+  reference: string | null;
+  operation_amount: number | null;
+  operation_currency: string | null;
+  fields: string[];
+  account_id: number | null;
+  account_choices: number[];
+  number_id: number | null;
+  group_id: number | null;
+  problem: 'number_required' | 'account_required' | 'before_opening' | 'other_currency' | null;
+  category_kind: 'income' | 'expense';
+  allowed: BankImportAllowed[];
+  restored: boolean;
+  suggested_fragment: string | null;
+  rule: BankImportRule | null;
+  state: 'new' | 'possible_duplicate' | 'possible_pair' | 'paired' | 'linked';
+  matches: BankImportMatch[];
+  pairs: number[];
+  suggestion: BankImportSuggestion | null;
+  notice: 'other_side_before_opening' | 'transfer_before_opening' | null;
+  closed_transfer_accounts: number[];
+  overlap: { rows: BankImportPossibleRow[]; answer: BankImportOverlapAnswer | null } | null;
+  rules_allowed: boolean;
+}
+
+export interface BankImportHiddenRow {
+  reason: 'skipped' | 'deleted';
+  can_restore: boolean;
+  row: BankImportRow;
+}
+
+export interface BankImportSummary {
+  zero_amount: number;
+  not_completed: number;
+  repeated: number;
+  not_imported: { number_ids: number[]; rows: number }[];
+  before_opening: { account_id: number; account_name: string; rows: number }[];
+}
+
+export interface BankImport {
+  token: number;
+  bank: Bank;
+  files: string[];
+  accounts: { id: number; name: string; currency: string; opening_date: string; last_four: string | null }[];
+  numbers: BankImportNumber[];
+  groups: BankImportGroup[];
+  review: { rows: BankImportRow[]; hidden: number; summary: BankImportSummary };
+}
+
+export interface BankImportChoices {
+  numbers: { number_id: number; account_id: number | null }[];
+  groups: { group_id: number; account_id: number }[];
+}
+
+export interface BankRefundOption {
+  transaction_id: number | null;
+  row_id: number | null;
+  date: string;
+  description: string;
+  account_id: number;
+  account_name: string;
+  amount: number;
+  currency: string;
+  lines: { line_id: number; category_name: string | null; asset_name: string | null; amount: number; left: number }[];
+  suggested: boolean;
+}
+
+export type BankImportDecision = { row_id: number; description: string } & (
+  | { decision: 'category'; category_id: number; asset_id: number | null }
+  | { decision: 'transfer'; other_account_id: number; other_amount: number | null }
+  | { decision: 'refund'; transaction_id: number; line_id: number }
+  | { decision: 'refund_of_row'; purchase_row_id: number }
+  | { decision: 'pair'; pair_row_id: number }
+  | BankImportSame
+  | { decision: 'skip' }
+);
+
+export interface SavedBankImport {
+  batch_id: number | null;
+  expenses: number;
+  income: number;
+  transfers: number;
+  refunds: number;
+  linked: number;
+  skipped: number;
+  numbers_linked: number;
+  summary: BankImportSummary;
+}
+
+export interface BankImportBatch {
+  id: number;
+  date: string;
+  bank: Bank;
+  files: string[];
+  created: number;
+  can_undo: boolean;
+}
+
+export interface BankData {
+  bank: Bank;
+  imported_on: string;
+  account_name: string;
+  booking_date: string;
+  transaction_date: string;
+  amount: number;
+  currency: string;
+  counterparty: string;
+  counterparty_number: string;
+  title: string;
+  columns: { name: string | null; value: string }[];
+}
+
+export function bankImportErrorRow(error: unknown): number | null {
+  const [name, row] = String(error).split('|');
+  return name === 'import_row' ? Number(row) : null;
+}
+
+export function bankImportErrorNumber(error: unknown): number | null {
+  const [name, number] = String(error).split('|');
+  return name === 'import_number' ? Number(number) : null;
+}
+
+export interface ImportRuleInput {
+  pattern: string;
+  account_id: number | null;
+  category_id: number;
+  asset_id: number | null;
+}
+
+interface ImportRuleNames {
+  account_name: string | null;
+  category_name: string;
+  asset_name: string | null;
+}
+
+export interface ImportRule extends ImportRuleInput, ImportRuleNames {
+  id: number;
+  problem:
+    | 'regex'
+    | 'too_short'
+    | 'account_archived'
+    | 'category_archived'
+    | 'category_not_allowed'
+    | 'properties_off'
+    | 'property_archived'
+    | 'not_a_property'
+    | 'property_required'
+    | 'property_category_required'
+    | null;
+}
+
+export interface ImportRuleProposal extends ImportRuleInput, ImportRuleNames {
+  lines: number;
+  different: number;
+  has_other_kind: boolean;
+}
+
+export function existingImportRule(error: unknown): { id: number; pattern: string; category: string } | null {
+  const [name, ...details] = String(error).split('|');
+  if (name !== 'import_rule_exists') return null;
+  const [id, pattern, category] = JSON.parse(details.join('|'));
+  return { id, pattern, category };
+}
 
 export type AssetKind = 'real_estate' | 'vehicle' | 'precious_metal' | 'securities' | 'other';
 export type AssetRole = 'own_use' | 'rental' | 'vehicle';
@@ -344,6 +590,7 @@ export interface Category {
   plans: number;
   rules: number;
   bills: number;
+  import_rules: number;
 }
 
 export interface Line {
@@ -377,6 +624,7 @@ export interface Transaction {
   net_base_amount: number;
   recurring_id: number | null;
   sale_asset_id: number | null;
+  imported: boolean;
   lines: Line[];
 }
 
@@ -568,6 +816,35 @@ export const api = {
   updateAccount: (id: number, input: AccountInput) => invoke<void>('update_account', { id, input }),
   setAccountArchived: (id: number, archived: boolean) => invoke<void>('set_account_archived', { id, archived }),
   deleteAccount: (id: number) => invoke<number>('delete_account', { id }),
+  accountNumber: (id: number) => invoke<string | null>('account_number', { id }),
+  startBankImport: (bank: Bank) => invoke<BankImport | null>('start_bank_import', { bank, today: today() }),
+  bankImport: (token: number) => invoke<BankImport>('bank_import', { token, today: today() }),
+  saveImportAccounts: (token: number, choices: BankImportChoices) => invoke<BankImport>('save_import_accounts', { token, choices, today: today() }),
+  changeImportRowAccount: (token: number, rowId: number, accountId: number) =>
+    invoke<BankImport>('change_import_row_account', { token, rowId, accountId, today: today() }),
+  hiddenImportRows: (token: number) => invoke<BankImportHiddenRow[]>('hidden_import_rows', { token }),
+  restoreImportRow: (token: number, rowId: number, restored: boolean) =>
+    invoke<BankImport>('restore_import_row', { token, rowId, restored, today: today() }),
+  answerImportOverlap: (token: number, rowId: number, answer: BankImportOverlapAnswer | null) =>
+    invoke<BankImport>('answer_import_overlap', { token, rowId, answer, today: today() }),
+  importRefundOptions: (token: number, rowId: number, query: string, today: string, limit: number) =>
+    invoke<BankRefundOption[]>('import_refund_options', { token, rowId, query, today, limit }),
+  similarImportRows: (token: number, rowId: number, text: string) =>
+    invoke<number[] | null>('similar_import_rows', { token, rowId, text }),
+  saveRuleInImport: (token: number, id: number | null, rule: ImportRuleInput) =>
+    invoke<{ row_id: number; rule: BankImportRule }[]>('save_rule_in_import', { token, id, rule }),
+  saveBankImport: (token: number, decisions: BankImportDecision[], today: string) =>
+    invoke<SavedBankImport>('save_bank_import', { token, decisions, today }),
+  cancelBankImport: (token: number) => invoke<void>('cancel_bank_import', { token }),
+  listBankImports: () => invoke<BankImportBatch[]>('list_bank_imports'),
+  undoBankImport: (id: number) => invoke<void>('undo_bank_import', { id }),
+  transactionBankData: (transactionId: number) => invoke<BankData[]>('transaction_bank_data', { transactionId }),
+  refundBankData: (refundId: number) => invoke<BankData[]>('refund_bank_data', { refundId }),
+  listImportRules: () => invoke<ImportRule[]>('list_import_rules'),
+  createImportRules: (rules: ImportRuleInput[]) => invoke<void>('create_import_rules', { rules }),
+  updateImportRule: (id: number, rule: ImportRuleInput) => invoke<void>('update_import_rule', { id, rule }),
+  deleteImportRule: (id: number) => invoke<void>('delete_import_rule', { id }),
+  suggestImportRules: () => invoke<{ proposals: ImportRuleProposal[]; unclear_kinds: number }>('suggest_import_rules'),
   listAssets: (includeArchived: boolean) => invoke<Asset[]>('list_assets', { includeArchived }),
   createAsset: (input: AssetInput) => invoke<number>('create_asset', { input }),
   listPropertyTypes: () => invoke<PropertyType[]>('list_property_types'),

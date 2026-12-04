@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { closeOnBackdrop } from '$lib/backdrop';
   import { onMount } from 'svelte';
   import { t } from '$lib/i18n/index.svelte';
   import { answerConfirm, confirmDialog, emphasiseNames } from '$lib/confirm.svelte';
@@ -31,7 +32,7 @@
   });
 </script>
 
-<div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && answerConfirm(false)}>
+<div class="scrim" role="presentation" {...closeOnBackdrop(() => answerConfirm(false))}>
   <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby={message.length ? 'confirm-message' : undefined}>
     <h2 id="confirm-title">{#each title as part, index (index)}{#if part.emphasis}<strong>{part.text}</strong>{:else}{part.text}{/if}{/each}</h2>
     {#if message.length}

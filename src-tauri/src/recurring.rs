@@ -1,4 +1,4 @@
-use crate::commands::{Db, LineInput, Res, TransactionInput, ensure_category_scopes, ensure_value_increases_allowed, err, validate_transaction, with_conn, with_db, write_transaction};
+use crate::commands::{Db, LineInput, Res, TransactionInput, ensure_category_scopes, ensure_value_increases_allowed, err, validate_transaction, with_conn, with_db, write_transaction_in};
 use crate::dates;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -111,10 +111,40 @@ fn record(conn: &Connection, rule: &mut Rule, date: &str, status: &str, transact
 fn generate(conn: &mut Connection, rule: &mut Rule, date: &str) -> Res<i64> {
     let mut input = rule.template.clone();
     input.date = date.to_string();
-    let id = write_transaction(conn, None, &input)?;
-    conn.execute("UPDATE transactions SET recurring_id = ?1 WHERE id = ?2", params![rule.id, id]).map_err(err)?;
-    record(conn, rule, date, "created", Some(id)).map_err(err)?;
+    let tx = conn.transaction().map_err(err)?;
+    let id = create_occurrence(&tx, rule, date, &input)?;
+    tx.commit().map_err(err)?;
     Ok(id)
+}
+
+fn create_occurrence(tx: &Connection, rule: &mut Rule, date: &str, input: &TransactionInput) -> Res<i64> {
+    let id = write_transaction_in(tx, None, input)?;
+    tx.execute("UPDATE transactions SET recurring_id = ?1 WHERE id = ?2", params![rule.id, id]).map_err(err)?;
+    record(tx, rule, date, "created", Some(id)).map_err(err)?;
+    Ok(id)
+}
+
+pub(crate) fn confirm_in(tx: &Connection, rule_id: i64, date: &str, input: &TransactionInput) -> Res<i64> {
+    if handled(tx, rule_id, date)?.is_some() {
+        return Err("already_handled".into());
+    }
+    create_occurrence(tx, &mut find_rule(tx, rule_id)?, date, input)
+}
+
+pub(crate) struct DueOccurrence {
+    pub rule_id: i64,
+    pub date: String,
+    pub template: TransactionInput,
+}
+
+pub(crate) fn due_occurrences(conn: &Connection, from: &str, until: &str, today: &str) -> Res<Vec<DueOccurrence>> {
+    let mut found = Vec::new();
+    for rule in load_rules(conn).map_err(err)? {
+        for date in due_dates(&rule, today).into_iter().filter(|date| date.as_str() >= from && date.as_str() <= until) {
+            found.push(DueOccurrence { rule_id: rule.id, date, template: rule.template.clone() });
+        }
+    }
+    Ok(found)
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]

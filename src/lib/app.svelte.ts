@@ -4,6 +4,8 @@ import { api, photoAvatar, type AccountInput, type Asset, type DailyBackup, type
 import { currentMonth, today } from './format';
 import { photoBytes } from './photo';
 import { errorText, setLocale, t, type Locale } from './i18n/index.svelte';
+import { confirmEndImport, endImport } from './importSession.svelte';
+import { confirmLeaving, isLeavingGuarded } from './leaving';
 import { clearToasts, toast } from './toast.svelte';
 import { version as appVersion } from '../../package.json';
 
@@ -82,7 +84,7 @@ async function undoDelete(token: number) {
     refresh();
     toast.success(t('common.undo_done'));
   } catch (e) {
-    toast.error(errorText(e), ['undo_blocked', 'refund_undo_conflict'].includes(String(e)) ? { action: undoAction(token) } : undefined);
+    toast.error(errorText(e), ['undo_blocked', 'refund_undo_conflict', 'account_number_undo_conflict'].includes(String(e)) ? { action: undoAction(token) } : undefined);
   }
 }
 
@@ -122,11 +124,15 @@ export async function startApp() {
 }
 
 export async function openProfile(id: string) {
-  const backup = await api.openProfile(id);
+  await showOpenedProfile(id, await api.openProfile(id));
+}
+
+export async function showOpenedProfile(id: string, backup: DailyBackup) {
   resetTransactionDialogs();
   closeHelp();
   clearToasts();
   app.startupError = '';
+  app.pickerError = '';
   app.month = currentMonth();
   app.wholeYear = false;
   resetSharedFilters();
@@ -177,12 +183,33 @@ export function closeHelp() {
 }
 
 export async function switchProfile() {
+  if (!(await confirmLeaving()) || !(await confirmEndImport())) return;
   resetTransactionDialogs();
   closeHelp();
   clearToasts();
   await api.closeProfile();
   resetSharedFilters();
   await loadProfiles();
+  app.phase = 'picker';
+}
+
+export function showRestoreError(error: unknown) {
+  if (!/^restore_(not_opened|profile_closed)\|/.test(String(error))) {
+    toast.error(errorText(error));
+    refresh();
+    return;
+  }
+  showPickerWithError(error);
+}
+
+export function showPickerWithError(error: unknown) {
+  endImport();
+  resetTransactionDialogs();
+  closeHelp();
+  clearToasts();
+  resetSharedFilters();
+  app.profile = null;
+  app.pickerError = errorText(error);
   app.phase = 'picker';
 }
 
@@ -199,6 +226,7 @@ export async function deleteProfile(id: string) {
   const backup = await api.deleteProfile(id);
   const wasActive = app.profile?.id === id;
   if (wasActive) {
+    endImport();
     resetTransactionDialogs();
     clearToasts();
   }
@@ -290,6 +318,7 @@ function resetTransactionDialogs() {
 }
 
 export function openQuickAdd(editing: Transaction | null = null) {
+  if (editing && isLeavingGuarded()) return;
   rememberOpener();
   app.refund = null;
   app.quickAdd = { open: true, editing, rule: null };
@@ -340,6 +369,7 @@ export async function openPurchaseFromRefund(purchaseId: number) {
 export type CategoryScope = 'general' | 'property';
 
 export async function openCategoryEditor(scope: CategoryScope) {
+  if (!(await confirmLeaving())) return;
   const id = scope === 'property' ? 'property-categories' : 'categories';
   refundWasOpen = false;
   closeQuickAdd();

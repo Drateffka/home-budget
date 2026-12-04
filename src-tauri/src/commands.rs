@@ -1,4 +1,8 @@
+use crate::bank_import::links::RowLinks;
+use crate::bank_import::numbers;
+use crate::bank_import::session::{ImportSessions, ROW_ACCOUNTS_KEY, forget_row_account};
 use crate::db;
+use crate::import_rules;
 use crate::property_categories;
 use crate::refunds::{self, UndoCheck};
 use rusqlite::types::Value;
@@ -18,6 +22,19 @@ pub struct Db {
     pub base: std::path::PathBuf,
     pub active: Mutex<Option<Active>>,
     pub undo: Mutex<UndoLog>,
+    pub import: Mutex<ImportSessions>,
+}
+
+impl Db {
+    pub fn new(base: std::path::PathBuf) -> Db {
+        Db { base, active: Mutex::default(), undo: Mutex::default(), import: Mutex::default() }
+    }
+
+    pub fn clear_undo_and_import(&self) -> Res<()> {
+        self.undo.lock().map_err(err)?.clear();
+        self.import.lock().map_err(err)?.clear();
+        Ok(())
+    }
 }
 
 pub type Res<T> = Result<T, String>;
@@ -27,6 +44,7 @@ pub fn err<E: ToString>(error: E) -> String {
 }
 
 const UNDO_LIMIT: usize = 10;
+const KEPT_AFTER_UNDO_ERROR: &[&str] = &["undo_blocked", "refund_undo_conflict", "account_number_undo_conflict"];
 
 #[derive(Debug)]
 pub(crate) struct Rows {
@@ -41,6 +59,7 @@ pub struct Deleted {
     rows: Vec<Rows>,
     occurrences: Vec<(i64, String, i64)>,
     check: Option<UndoCheck>,
+    pub(crate) import_links: RowLinks,
 }
 
 struct UndoEntry {
@@ -72,7 +91,7 @@ impl UndoLog {
     pub(crate) fn undo(&mut self, conn: &mut Connection, profile: &str, token: u64) -> Res<&'static str> {
         let index = self.position(profile, token)?;
         let result = restore(conn, &self.entries[index].deleted);
-        if !matches!(&result, Err(e) if e == "undo_blocked" || e == "refund_undo_conflict") {
+        if !matches!(&result, Err(e) if KEPT_AFTER_UNDO_ERROR.contains(&e.as_str())) {
             self.entries.remove(index);
         }
         result
@@ -109,9 +128,11 @@ fn undo_error(error: rusqlite::Error) -> String {
 
 fn restore(conn: &mut Connection, deleted: &Deleted) -> Res<&'static str> {
     let tx = conn.transaction().map_err(err)?;
+    deleted.import_links.ensure_unchanged(&tx)?;
     if let Some(check) = &deleted.check {
         check.ensure_restorable(&tx)?;
     }
+    ensure_numbers_free(&tx, deleted)?;
     for rows in deleted.rows.iter().filter(|r| r.table == "accounts") {
         let name = rows.columns.iter().position(|c| c == "name").ok_or("undo_expired")?;
         for values in &rows.values {
@@ -134,8 +155,23 @@ fn restore(conn: &mut Connection, deleted: &Deleted) -> Res<&'static str> {
         )
         .map_err(err)?;
     }
+    deleted.import_links.restore(&tx)?;
     tx.commit().map_err(err)?;
     Ok(deleted.kind)
+}
+
+fn ensure_numbers_free(conn: &Connection, deleted: &Deleted) -> Res<()> {
+    for rows in deleted.rows.iter().filter(|r| r.table == "bank_accounts") {
+        let column = rows.columns.iter().position(|c| c == "number").ok_or("undo_expired")?;
+        for values in &rows.values {
+            if let Value::Text(number) = &values[column]
+                && numbers::is_saved(conn, number)?
+            {
+                return Err("account_number_undo_conflict".into());
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn deleted_rows(kind: &'static str, table: &'static str, columns: &[&str], values: Vec<Vec<Value>>) -> Deleted {
@@ -144,7 +180,7 @@ pub(crate) fn deleted_rows(kind: &'static str, table: &'static str, columns: &[&
 }
 
 pub(crate) fn deleted(kind: &'static str, rows: Vec<Rows>, check: Option<UndoCheck>) -> Deleted {
-    Deleted { kind, rows, occurrences: Vec::new(), check }
+    Deleted { kind, rows, occurrences: Vec::new(), check, import_links: RowLinks::default() }
 }
 
 pub(crate) fn delete_with_undo(state: &State<Db>, remove: impl FnOnce(&mut Connection) -> Res<Deleted>) -> Res<u64> {
@@ -209,15 +245,14 @@ pub fn read_settings(conn: &Connection) -> rusqlite::Result<HashMap<String, Stri
 
 #[tauri::command]
 pub fn app_state(state: State<Db>) -> Res<AppState> {
-    with_db(&state, |conn| {
-        let count: i64 = conn.query_row("SELECT COUNT(*) FROM categories", [], |r| r.get(0))?;
-        Ok(AppState {
-            initialized: count > 0,
-            settings: read_settings(conn)?,
-            base_currency: db::base_currency(conn)?,
-            onboarding: needs_onboarding(conn)?,
-        })
-    })
+    with_db(&state, |conn| read_app_state(conn))
+}
+
+pub(crate) fn read_app_state(conn: &Connection) -> rusqlite::Result<AppState> {
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM categories", [], |r| r.get(0))?;
+    let mut settings = read_settings(conn)?;
+    settings.remove(ROW_ACCOUNTS_KEY);
+    Ok(AppState { initialized: count > 0, settings, base_currency: db::base_currency(conn)?, onboarding: needs_onboarding(conn)? })
 }
 
 pub fn needs_onboarding(conn: &Connection) -> rusqlite::Result<bool> {
@@ -248,12 +283,17 @@ fn change_base_currency(conn: &mut Connection, code: &str) -> Res<()> {
         return Err("base_currency_locked".into());
     }
     let tx = conn.transaction().map_err(err)?;
+    write_base_currency_in(&tx, code)?;
+    tx.commit().map_err(err)
+}
+
+pub(crate) fn write_base_currency_in(tx: &Connection, code: &str) -> Res<()> {
     tx.execute("UPDATE currencies SET is_base = CASE WHEN code = ?1 THEN 1 ELSE 0 END", params![code]).map_err(err)?;
     tx.execute("DELETE FROM exchange_rates", []).map_err(err)?;
     if code != "PLN" {
         tx.execute("UPDATE settings SET value = '0' WHERE key = 'nbp_enabled'", []).map_err(err)?;
     }
-    tx.commit().map_err(err)
+    Ok(())
 }
 
 #[tauri::command]
@@ -333,11 +373,13 @@ pub fn add_currency(state: State<Db>, code: String, name: String) -> Res<String>
     with_conn(&state, |conn| insert_currency(conn, &code, &name))
 }
 
-fn insert_currency(conn: &Connection, code: &str, name: &str) -> Res<String> {
-    let code = code.trim().to_uppercase();
-    if code.len() != 3 || !code.chars().all(|c| c.is_ascii_uppercase()) {
-        return Err("invalid_currency_code".into());
-    }
+pub(crate) fn currency_code(text: &str) -> Option<String> {
+    let code = text.trim().to_uppercase();
+    (code.len() == 3 && code.chars().all(|c| c.is_ascii_uppercase())).then_some(code)
+}
+
+pub(crate) fn insert_currency(conn: &Connection, code: &str, name: &str) -> Res<String> {
+    let code = currency_code(code).ok_or("invalid_currency_code")?;
     let name = name.trim();
     if name.is_empty() {
         return Err("name_required".into());
@@ -407,16 +449,17 @@ pub struct Account {
 
 #[derive(Deserialize)]
 pub struct AccountInput {
-    name: String,
+    pub(crate) name: String,
     #[serde(rename = "type")]
-    account_type: String,
-    loan_direction: Option<String>,
-    counterparty: Option<String>,
-    due_date: Option<String>,
-    currency: String,
-    opening_balance: i64,
-    opening_date: String,
-    notes: String,
+    pub(crate) account_type: String,
+    pub(crate) loan_direction: Option<String>,
+    pub(crate) counterparty: Option<String>,
+    pub(crate) due_date: Option<String>,
+    pub(crate) currency: String,
+    pub(crate) opening_balance: i64,
+    pub(crate) opening_date: String,
+    pub(crate) notes: String,
+    pub(crate) number: Option<String>,
 }
 
 pub(crate) fn account_balance(conn: &Connection, id: i64, until: &str) -> rusqlite::Result<i64> {
@@ -432,7 +475,7 @@ const ACCOUNT_USES: &str = "(SELECT COUNT(*) FROM transactions WHERE account_id 
      + (SELECT COUNT(*) FROM transaction_lines WHERE to_account_id = a.id)
      + (SELECT COUNT(*) FROM refund_payouts WHERE account_id = a.id)
      + (SELECT COUNT(*) FROM goals WHERE account_id = a.id)
-     + (SELECT COUNT(*) FROM import_profiles WHERE account_id = a.id)
+     + (SELECT COUNT(*) FROM import_rows WHERE account_id = a.id)
      + (SELECT COUNT(*) FROM import_rules WHERE account_id = a.id)
      + (SELECT COUNT(*) FROM recurring_rules r WHERE json_extract(r.template, '$.account_id') = a.id OR json_extract(r.template, '$.to_account_id') = a.id)";
 
@@ -523,7 +566,7 @@ pub(crate) fn write_account(conn: &Connection, id: Option<i64>, input: &AccountI
     if let Some(id) = id {
         ensure_account_currency_kept(conn, id, &input.currency)?;
     }
-    match id {
+    let id = match id {
         Some(id) => {
             conn.execute(
                 "UPDATE accounts SET name = ?2, type = ?3, loan_direction = ?4, counterparty = ?5, due_date = ?6, currency = ?7,
@@ -534,7 +577,7 @@ pub(crate) fn write_account(conn: &Connection, id: Option<i64>, input: &AccountI
                 ],
             )
             .map_err(account_error)?;
-            Ok(id)
+            id
         }
         None => {
             conn.execute(
@@ -546,19 +589,30 @@ pub(crate) fn write_account(conn: &Connection, id: Option<i64>, input: &AccountI
                 ],
             )
             .map_err(account_error)?;
-            Ok(conn.last_insert_rowid())
+            conn.last_insert_rowid()
         }
+    };
+    if let Some(number) = &input.number {
+        numbers::save_number(conn, id, number)?;
     }
+    Ok(id)
+}
+
+pub(crate) fn save_account(conn: &mut Connection, id: Option<i64>, input: &AccountInput) -> Res<i64> {
+    let tx = conn.transaction().map_err(err)?;
+    let id = write_account(&tx, id, input)?;
+    tx.commit().map_err(err)?;
+    Ok(id)
 }
 
 #[tauri::command]
 pub fn create_account(state: State<Db>, input: AccountInput) -> Res<i64> {
-    with_conn(&state, |conn| write_account(conn, None, &input))
+    with_conn(&state, |conn| save_account(conn, None, &input))
 }
 
 #[tauri::command]
 pub fn update_account(state: State<Db>, id: i64, input: AccountInput) -> Res<()> {
-    with_conn(&state, |conn| write_account(conn, Some(id), &input).map(|_| ()))
+    with_conn(&state, |conn| save_account(conn, Some(id), &input).map(|_| ()))
 }
 
 #[tauri::command]
@@ -574,7 +628,17 @@ pub fn set_account_archived(state: State<Db>, id: i64, archived: bool) -> Res<()
 
 #[tauri::command]
 pub fn delete_account(state: State<Db>, id: i64) -> Res<u64> {
-    delete_with_undo(&state, |conn| remove_account(conn, id))
+    delete_account_and_import(&state, id)
+}
+
+pub(crate) fn delete_account_and_import(db: &Db, id: i64) -> Res<u64> {
+    let mut active = db.active.lock().map_err(err)?;
+    let active = active.as_mut().ok_or("no_profile")?;
+    let mut sessions = db.import.lock().map_err(err)?;
+    let mut undo = db.undo.lock().map_err(err)?;
+    let deleted = remove_account(&mut active.conn, id)?;
+    sessions.clear();
+    Ok(undo.push(&active.id, deleted))
 }
 
 pub(crate) fn remove_account(conn: &mut Connection, id: i64) -> Res<Deleted> {
@@ -583,11 +647,18 @@ pub(crate) fn remove_account(conn: &mut Connection, id: i64) -> Res<Deleted> {
         .optional()
         .map_err(err)?
         .ok_or("not_found")?;
+    import_rules::ensure_account_has_no_rules(conn, id)?;
     if used > 0 {
         return Err("account_in_use".into());
     }
     let tx = conn.transaction().map_err(err)?;
-    let rows = vec![rows_of(&tx, "accounts", "id", id)?, rows_of(&tx, "account_valuations", "account_id", id)?];
+    let rows = vec![
+        rows_of(&tx, "accounts", "id", id)?,
+        rows_of(&tx, "account_valuations", "account_id", id)?,
+        rows_of(&tx, "bank_accounts", "account_id", id)?,
+    ];
+    forget_row_account(&tx, id)?;
+    tx.execute("DELETE FROM bank_accounts WHERE account_id = ?1", params![id]).map_err(err)?;
     tx.execute("DELETE FROM account_valuations WHERE account_id = ?1", params![id]).map_err(err)?;
     tx.execute("DELETE FROM accounts WHERE id = ?1", params![id]).map_err(err)?;
     tx.commit().map_err(err)?;
@@ -608,6 +679,7 @@ pub struct Category {
     plans: i64,
     rules: i64,
     bills: i64,
+    import_rules: i64,
 }
 
 const RULES_USING_CATEGORY: &str =
@@ -623,7 +695,8 @@ pub(crate) fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Catego
         "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.scope, c.archived_at IS NOT NULL,
                 (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id),
                 (SELECT COUNT(*) FROM budgets b WHERE b.category_id = c.id), {RULES_USING_CATEGORY},
-                (SELECT COUNT(*) FROM bill_schedules s WHERE s.category_id = c.id)
+                (SELECT COUNT(*) FROM bill_schedules s WHERE s.category_id = c.id),
+                (SELECT COUNT(*) FROM import_rules i WHERE i.category_id = c.id)
          FROM categories c ORDER BY c.scope, c.kind, c.archived_at IS NOT NULL, c.sort_order, c.name"
     ))?;
     let rows = stmt.query_map([], |r| {
@@ -640,6 +713,7 @@ pub(crate) fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Catego
             plans: r.get(9)?,
             rules: r.get(10)?,
             bills: r.get(11)?,
+            import_rules: r.get(12)?,
         })
     })?;
     rows.collect()
@@ -730,6 +804,7 @@ pub(crate) fn remove_category(conn: &mut Connection, id: i64) -> Res<Deleted> {
     if category_scope(conn, id)? == "property_group" {
         return Err("category_group_locked".into());
     }
+    import_rules::ensure_category_has_no_rules(conn, id)?;
     if used > 0 {
         return Err("category_in_use".into());
     }
@@ -764,6 +839,7 @@ fn move_category(conn: &mut Connection, from_id: i64, into_id: i64) -> rusqlite:
     tx.execute("UPDATE transaction_lines SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
     tx.execute("DELETE FROM budgets WHERE category_id = ?1", params![from_id])?;
     tx.execute("UPDATE bill_schedules SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
+    tx.execute("UPDATE import_rules SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
     let rules: Vec<(i64, String)> =
         tx.prepare("SELECT id, template FROM recurring_rules")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (rule_id, json) in rules {
@@ -800,6 +876,7 @@ pub struct TransactionRow {
     net_base_amount: i64,
     recurring_id: Option<i64>,
     sale_asset_id: Option<i64>,
+    imported: bool,
     lines: Vec<LineRow>,
 }
 
@@ -925,7 +1002,7 @@ fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option
         "SELECT t.id, t.kind, t.date, t.description, t.account_id, a.name, a.currency, t.to_account_id, b.name, b.currency,
                 t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER), t.recurring_id,
                 (SELECT s.id FROM assets s WHERE s.sale_transaction_id = t.id), t.refunded,
-                CAST(ROUND((t.amount - t.refunded) * t.rate_to_base) AS INTEGER)
+                CAST(ROUND((t.amount - t.refunded) * t.rate_to_base) AS INTEGER), t.import_batch_id IS NOT NULL
          FROM (SELECT x.*, COALESCE((SELECT SUM(l.amount) FROM refunds r JOIN refund_lines l ON l.refund_id = r.id WHERE r.transaction_id = x.id), 0) AS refunded
                FROM transactions x) t
          JOIN accounts a ON a.id = t.account_id
@@ -956,6 +1033,7 @@ fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option
             sale_asset_id: r.get(14)?,
             refunded: r.get(15)?,
             net_base_amount: r.get(16)?,
+            imported: r.get(17)?,
             lines: Vec::new(),
         })
     })?;
@@ -1040,7 +1118,7 @@ pub(crate) fn validate_transaction(conn: &Connection, input: &TransactionInput) 
     }
 }
 
-fn line_ids(conn: &Connection, transaction_id: i64) -> Res<Vec<i64>> {
+pub(crate) fn line_ids(conn: &Connection, transaction_id: i64) -> Res<Vec<i64>> {
     conn.prepare("SELECT id FROM transaction_lines WHERE transaction_id = ?1 ORDER BY id")
         .and_then(|mut stmt| stmt.query_map(params![transaction_id], |r| r.get(0))?.collect())
         .map_err(err)
@@ -1071,12 +1149,17 @@ fn ensure_edit_allowed(conn: &Connection, id: Option<i64>, input: &TransactionIn
     }
 }
 
+#[cfg(test)]
 pub fn write_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
     let tx = conn.transaction().map_err(err)?;
-    ensure_edit_allowed(&tx, id, input)?;
-    let id = store_transaction(&tx, id, input)?;
+    let id = write_transaction_in(&tx, id, input)?;
     tx.commit().map_err(err)?;
     Ok(id)
+}
+
+pub(crate) fn write_transaction_in(tx: &Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
+    ensure_edit_allowed(tx, id, input)?;
+    store_transaction(tx, id, input)
 }
 
 fn store_transaction(tx: &Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
@@ -1198,7 +1281,7 @@ pub(crate) fn ensure_value_increases_allowed(conn: &Connection, input: &Transact
     Ok(())
 }
 
-fn ensure_not_sale(conn: &Connection, id: i64) -> Res<()> {
+pub(crate) fn ensure_not_sale(conn: &Connection, id: i64) -> Res<()> {
     let sale: bool = conn
         .query_row("SELECT EXISTS (SELECT 1 FROM assets WHERE sale_transaction_id = ?1)", params![id], |r| r.get(0))
         .map_err(err)?;
@@ -1233,17 +1316,21 @@ pub(crate) fn ensure_category_scopes(conn: &Connection, input: &TransactionInput
 
 pub fn save_transaction(conn: &mut Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
     let tx = conn.transaction().map_err(err)?;
-    if let Some(id) = id {
-        ensure_not_sale(&tx, id)?;
-    }
-    ensure_edit_allowed(&tx, id, input)?;
-    ensure_assets_assignable(&tx, id, input)?;
-    ensure_value_increases_allowed(&tx, input)?;
-    validate_transaction(&tx, input)?;
-    ensure_category_scopes(&tx, input)?;
-    let id = store_transaction(&tx, id, input)?;
+    let id = save_transaction_in(&tx, id, input)?;
     tx.commit().map_err(err)?;
     Ok(id)
+}
+
+pub(crate) fn save_transaction_in(tx: &Connection, id: Option<i64>, input: &TransactionInput) -> Res<i64> {
+    if let Some(id) = id {
+        ensure_not_sale(tx, id)?;
+    }
+    ensure_edit_allowed(tx, id, input)?;
+    ensure_assets_assignable(tx, id, input)?;
+    ensure_value_increases_allowed(tx, input)?;
+    validate_transaction(tx, input)?;
+    ensure_category_scopes(tx, input)?;
+    store_transaction(tx, id, input)
 }
 
 #[tauri::command]
@@ -1281,10 +1368,16 @@ pub(crate) fn remove_transaction(conn: &mut Connection, id: i64) -> Res<Deleted>
         .and_then(|mut stmt| stmt.query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>())
         .map_err(err)?;
     let check = refunds::check_for_deleted_purchase(&tx, id)?;
-    tx.execute("DELETE FROM refunds WHERE transaction_id = ?1", params![id]).map_err(err)?;
-    tx.execute("DELETE FROM transactions WHERE id = ?1", params![id]).map_err(err)?;
+    let import_links = RowLinks::of_transaction(&tx, id)?;
+    delete_with_refunds(&tx, id).map_err(err)?;
     tx.commit().map_err(err)?;
-    Ok(Deleted { kind: "transaction", rows, occurrences, check })
+    Ok(Deleted { kind: "transaction", rows, occurrences, check, import_links })
+}
+
+pub(crate) fn delete_with_refunds(tx: &Connection, transaction_id: i64) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM refunds WHERE transaction_id = ?1", params![transaction_id])?;
+    tx.execute("DELETE FROM transactions WHERE id = ?1", params![transaction_id])?;
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -1678,15 +1771,20 @@ pub fn set_budget(state: State<Db>, month: String, category_id: i64, planned: Op
 }
 
 fn write_budget(conn: &mut Connection, month: &str, category_id: i64, planned: Option<i64>) -> Res<()> {
-    if category_scope(conn, category_id)? == "property" {
+    let tx = conn.transaction().map_err(err)?;
+    write_budget_in(&tx, month, category_id, planned)?;
+    tx.commit().map_err(err)
+}
+
+pub(crate) fn write_budget_in(tx: &Connection, month: &str, category_id: i64, planned: Option<i64>) -> Res<()> {
+    if category_scope(tx, category_id)? == "property" {
         return Err("invalid_category".into());
     }
-    let tx = conn.transaction().map_err(err)?;
     tx.execute("DELETE FROM budgets WHERE month = ?1 AND category_id = ?2", params![month, category_id]).map_err(err)?;
     if let Some(value) = planned {
         tx.execute("INSERT INTO budgets (month, category_id, planned) VALUES (?1, ?2, ?3)", params![month, category_id, value]).map_err(err)?;
     }
-    tx.commit().map_err(err)
+    Ok(())
 }
 
 #[tauri::command]
@@ -1772,6 +1870,31 @@ mod tests {
         assert_eq!(s.result, 920000 - 18640);
         assert_eq!(s.cash_flow, 920000 - 18640 - 150000);
         assert_eq!(s.net_worth_change, 920000 - 18640 - 150000);
+    }
+
+    #[test]
+    fn a_credit_card_behaves_like_a_current_account() {
+        for account_type in ["current", "credit_card"] {
+            let mut conn = setup();
+            let food = category(&conn, "Jedzenie");
+            let card = write_account(&conn, None, &AccountInput { account_type: account_type.into(), ..account_input("Card") }).unwrap();
+
+            add(&mut conn, "expense", "2026-02-10", card, None, 25000, None, Some(food)).unwrap();
+            assert_eq!(account_balance(&conn, card, "2026-02-28").unwrap(), -25000);
+            assert_eq!(net_worth(&conn, "2026-02-28").unwrap(), (75000, false));
+
+            add(&mut conn, "transfer", "2026-03-05", 1, Some(card), 10000, None, None).unwrap();
+            assert_eq!(account_balance(&conn, card, "2026-03-31").unwrap(), -15000);
+            assert_eq!(account_balance(&conn, 1, "2026-03-31").unwrap(), 90000);
+            assert_eq!(net_worth(&conn, "2026-03-31").unwrap(), (75000, false));
+
+            let february = summary(&conn, "2026-02").unwrap();
+            assert_eq!((february.operating_expenses, february.net_worth_change), (25000, -25000));
+            let march = summary(&conn, "2026-03").unwrap();
+            assert_eq!((march.income, march.operating_expenses, march.net_worth_change), (0, 0, 0));
+            let listed = query_accounts(&conn, "2026-03", None).unwrap().into_iter().find(|a| a.id == card).unwrap();
+            assert_eq!((listed.account_type.as_str(), listed.balance, listed.base_balance, listed.month_change), (account_type, -15000, Some(-15000), 10000));
+        }
     }
 
     #[test]
@@ -1996,6 +2119,7 @@ mod tests {
             opening_balance: 0,
             opening_date: "2026-01-01".into(),
             notes: String::new(),
+            number: None,
         }
     }
 

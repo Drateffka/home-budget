@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { closeOnBackdrop } from '$lib/backdrop';
   import { tick } from 'svelte';
   import { api, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type PropertyMonth, type PropertyMonthRow, type PropertyType, type Valuation } from '$lib/api';
   import { app, refresh, toastDeleted, transactionDialogOpen } from '$lib/app.svelte';
@@ -491,7 +492,7 @@
 </div>
 
 {#if typesOpen}
-  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeTypes()}>
+  <div class="scrim" role="presentation" {...closeOnBackdrop(closeTypes)}>
     <div class="dialog" role="dialog" aria-modal="true" aria-label={t('property_types.title')} tabindex="-1" bind:this={typesDialog}>
       <PropertyTypes />
       <div class="types-actions" data-dialog-footer>
@@ -502,7 +503,7 @@
 {/if}
 
 {#if costCategoriesOpen}
-  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeCostCategories()}>
+  <div class="scrim" role="presentation" {...closeOnBackdrop(closeCostCategories)}>
     <div class="dialog wide" role="dialog" aria-modal="true" aria-label={t('property_categories.title')} tabindex="-1" bind:this={costCategoriesDialog}>
       <CategoryEditor scope="property" />
       <div class="types-actions" data-dialog-footer>
@@ -513,7 +514,7 @@
 {/if}
 
 {#if editor}
-  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeEditor()}>
+  <div class="scrim" role="presentation" {...closeOnBackdrop(closeEditor)}>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="property-dialog-title">
       <form onsubmit={(e) => { e.preventDefault(); save(); }}>
         <h2 id="property-dialog-title">{editor.id === null ? t('properties.new') : t('properties.edit')}</h2>
@@ -552,7 +553,7 @@
 {/if}
 
 {#if history}
-  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && closeHistory()}>
+  <div class="scrim" role="presentation" {...closeOnBackdrop(closeHistory)}>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="valuations-dialog-title">
       <div class="history">
         <h2 id="valuations-dialog-title">{t('properties.valuations_named', { name: history.asset.name })}</h2>

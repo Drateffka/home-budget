@@ -31,6 +31,16 @@ export function signedMoney(minor: number, currency = 'PLN', decimals = 0): stri
   return text;
 }
 
+export function shortNumber(lastFour: string): string {
+  return /^[A-Z]{3}$/.test(lastFour) ? lastFour : `••${lastFour}`;
+}
+
+export function accountNumberText(number: string): string {
+  const prefix = /^\d/.test(number) ? number.slice(0, 2) : '';
+  const groups = number.slice(prefix.length).match(/.{1,4}/g) ?? [];
+  return [prefix, ...groups].filter(Boolean).join(' ');
+}
+
 export function percent(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '–';
   return new Intl.NumberFormat(intlLocale(), { style: 'percent', maximumFractionDigits: 0 }).format(value);
@@ -62,6 +72,11 @@ export function shiftMonth(month: string, delta: number): string {
   const [year, mon] = month.split('-').map(Number);
   const index = year * 12 + (mon - 1) + delta;
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+}
+
+export function dayBefore(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day - 1)).toISOString().slice(0, 10);
 }
 
 function capitalize(text: string): string {

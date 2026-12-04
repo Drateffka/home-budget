@@ -5,6 +5,7 @@
   import { ask } from '$lib/confirm.svelte';
   import { amountInput, dateLabel, money } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
+  import BankDataButton from './BankDataButton.svelte';
   import Icon from './Icon.svelte';
   import ReadOnlyField from './ReadOnlyField.svelte';
   import RefundFrame from './RefundFrame.svelte';
@@ -185,6 +186,7 @@
   {/snippet}
 
   {#snippet actions()}
+    {#if refund}<BankDataButton load={api.refundBankData} id={refund.id} />{/if}
     {#if loadFailed}<button class="btn" type="button" onclick={retry} disabled={busy}>{t('common.retry')}</button>{/if}
     <button class="btn danger" type="button" onclick={remove} disabled={busy || !refund}><Icon name="trash" size={16} />{t('refund.delete')}</button>
     <button class="btn" type="button" onclick={openPurchase} disabled={busy}>{t('refund.open_purchase')}</button>

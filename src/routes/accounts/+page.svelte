@@ -1,23 +1,44 @@
 <script lang="ts">
+  import { closeOnBackdrop } from '$lib/backdrop';
   import { api, type Account, type AccountInput, type AccountType, type Currency } from '$lib/api';
   import { app, refresh, toastDeleted } from '$lib/app.svelte';
   import { tick } from 'svelte';
-  import { amountInput, currencyName, money, moneyShort, parseAmount, signedMoney, today } from '$lib/format';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
+  import { accountNumberText, currencyName, dateLabel, money, moneyShort, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
+  import { openingBalanceForType, openingBalanceText, parseOpeningBalance } from '$lib/openingBalance';
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
+  import { endImport, importSession } from '$lib/importSession.svelte';
+
+  interface Editor {
+    id: number | null;
+    inUse: boolean;
+    form: AccountInput;
+    balanceText: string;
+    unchangedBalance: number | null;
+    savedNumber: string;
+    numberText: string;
+    fromImport: boolean;
+    openingHint: boolean;
+  }
 
   let accounts = $state<Account[]>([]);
   let currencies = $state<Currency[]>([]);
   let showArchived = $state(false);
-  let editor = $state<{ id: number | null; inUse: boolean; form: AccountInput; balanceText: string } | null>(null);
+  let editor = $state<Editor | null>(null);
+  let editorRequest = 0;
   let error = $state('');
   let rateInputs = $state<Record<string, { rate: string; date: string }>>({});
+  let linkedEdit: { id: number; openingDate: string | null } | null = linkFromUrl();
 
-  const types: AccountType[] = ['current', 'savings', 'cash', 'investment', 'loan'];
+  const types: AccountType[] = ['current', 'credit_card', 'savings', 'cash', 'investment', 'loan'];
   const loansEnabled = $derived(app.settings.module_loans === '1');
+  const isLoan = $derived(editor?.form.type === 'loan');
+  const loanBalanceToSave = $derived(editor?.form.type === 'loan' && editor.form.loan_direction ? openingBalance(editor) : null);
   const availableTypes = $derived(types.filter((type) => type !== 'loan' || loansEnabled || editor?.form.type === 'loan'));
 
   $effect(() => {
@@ -29,8 +50,35 @@
       rateInputs = Object.fromEntries(
         c.filter((x) => !x.is_base).map((x) => [x.code, savedRate(x)]),
       );
+      openLinkedEdit();
     });
   });
+
+  function linkFromUrl() {
+    const id = Number(page.url.searchParams.get('edit'));
+    const openingDate = page.url.searchParams.get('opening_date');
+    return id > 0 ? { id, openingDate } : null;
+  }
+
+  async function openLinkedEdit() {
+    const link = linkedEdit;
+    const account = accounts.find((a) => a.id === link?.id);
+    linkedEdit = null;
+    if (!link || !account) return;
+    await openEditor(account);
+    if (editor?.id !== account.id) return;
+    if (link.openingDate) {
+      editor.form.opening_date = link.openingDate;
+      editor.openingHint = true;
+    }
+    editor.fromImport = true;
+  }
+
+  function closeEditor() {
+    const fromImport = editor?.fromImport;
+    editor = null;
+    if (fromImport) void goto('/import');
+  }
 
   const visible = $derived(accounts.filter((a) => showArchived || !a.archived));
   const archivedCount = $derived(accounts.filter((a) => a.archived).length);
@@ -48,7 +96,18 @@
   const rateCurrencies = $derived(currencies.filter((c) => !c.is_base && (usedCurrencies.has(c.code) || added.includes(c.code) || !c.nbp)));
   const otherCurrencies = $derived(currencies.filter((c) => !c.is_base && !rateCurrencies.includes(c)));
 
-  function openEditor(account: Account | null) {
+  async function openEditor(account: Account | null) {
+    const request = ++editorRequest;
+    let savedNumber = '';
+    if (account) {
+      try {
+        savedNumber = accountNumberText((await api.accountNumber(account.id)) ?? '');
+      } catch (e) {
+        toast.error(errorText(e));
+        return;
+      }
+      if (request !== editorRequest) return;
+    }
     error = '';
     editor = account
       ? {
@@ -65,21 +124,53 @@
             opening_date: account.opening_date,
             notes: account.notes,
           },
-          balanceText: amountInput(Math.abs(account.opening_balance)),
+          balanceText: openingBalanceText(account.opening_balance, account.type),
+          unchangedBalance: account.opening_balance,
+          savedNumber,
+          numberText: savedNumber,
+          fromImport: false,
+          openingHint: false,
         }
       : {
           id: null,
           inUse: false,
           form: { name: '', type: 'current', loan_direction: null, counterparty: null, due_date: null, currency: app.baseCurrency, opening_balance: 0, opening_date: today(), notes: '' },
           balanceText: '',
+          unchangedBalance: null,
+          savedNumber,
+          numberText: '',
+          fromImport: false,
+          openingHint: false,
         };
+  }
+
+  function openingBalance({ form, balanceText, unchangedBalance }: Editor): number | null {
+    return unchangedBalance ?? parseOpeningBalance(balanceText, form.type, form.loan_direction);
+  }
+
+  function changeType(type: AccountType) {
+    if (!editor) return;
+    const next = openingBalanceForType(openingBalance(editor), editor.balanceText, editor.form.loan_direction, editor.form.type, type);
+    editor.form.type = type;
+    editor.form.loan_direction = next.direction;
+    editor.balanceText = next.text;
+    editor.unchangedBalance = null;
+  }
+
+  function markBalanceChanged() {
+    if (editor) editor.unchangedBalance = null;
   }
 
   async function saveAccount() {
     if (!editor) return;
-    const amount = parseAmount(editor.balanceText) ?? 0;
-    const form = { ...editor.form };
-    form.opening_balance = form.type === 'loan' && form.loan_direction === 'borrowed' ? -Math.abs(amount) : amount;
+    const balance = openingBalance(editor);
+    if (balance === null) {
+      error = t('error.invalid_opening_balance');
+      return;
+    }
+    const form: AccountInput = { ...editor.form };
+    if (editor.numberText !== editor.savedNumber) form.number = editor.numberText;
+    form.opening_balance = balance;
     if (form.type !== 'loan') {
       form.loan_direction = null;
       form.counterparty = null;
@@ -88,7 +179,7 @@
     try {
       if (editor.id === null) await api.createAccount(form);
       else await api.updateAccount(editor.id, form);
-      editor = null;
+      closeEditor();
       toast.success(t('accounts.saved'));
       refresh();
     } catch (e) {
@@ -110,9 +201,14 @@
   }
 
   async function deleteAccount(account: Account) {
-    if (!(await ask({ title: t('confirm.delete_account_title'), names: { name: account.name }, confirmLabel: t('common.delete'), danger: true }))) return;
+    const open = importSession.review;
+    const endsImport = open !== null && (!open.nothingToSave || open.saving);
+    const message = endsImport ? t('confirm.delete_account_ends_import') : undefined;
+    if (!(await ask({ title: t('confirm.delete_account_title'), message, names: { name: account.name }, confirmLabel: t('common.delete'), danger: true }))) return;
     try {
-      toastDeleted(t('accounts.deleted_done', { name: account.name }), await api.deleteAccount(account.id));
+      const token = await api.deleteAccount(account.id);
+      endImport();
+      toastDeleted(t('accounts.deleted_done', { name: account.name }), token);
       refresh();
     } catch (e) {
       toast.error(errorText(e));
@@ -292,7 +388,7 @@
         {#if rateInputs[currency.code]}
           <div class="rate-row">
             <strong>{currency.code}</strong>
-            <input class="input num" data-rate-for={currency.code} aria-label={t('accounts.rate_for', { code: currency.code, base: app.baseCurrency })} bind:value={rateInputs[currency.code].rate} use:amountMask={6} inputmode="decimal" />
+            <input class="input num" data-rate-for={currency.code} aria-label={t('accounts.rate_for', { code: currency.code, base: app.baseCurrency })} bind:value={rateInputs[currency.code].rate} use:amountMask={{ decimals: 6 }} inputmode="decimal" />
             <input class="input" type="date" aria-label={t('accounts.rate_date', { code: currency.code })} bind:value={rateInputs[currency.code].date} />
             <button class="btn small-btn" type="button" onclick={() => saveRate(currency.code)}>{t('common.save')}</button>
             {#if !currency.nbp && !currency.in_use}
@@ -329,13 +425,13 @@
 </div>
 
 {#if editor}
-  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && (editor = null)}>
+  <div class="scrim" role="presentation" {...closeOnBackdrop(closeEditor)}>
     <form class="dialog" aria-label={editor.id === null ? t('accounts.new') : t('accounts.edit')} onsubmit={(e) => { e.preventDefault(); saveAccount(); }}>
       <h2>{editor.id === null ? t('accounts.new') : t('accounts.edit')}</h2>
       <label class="field">{t('accounts.name')}<input class="input" bind:value={editor.form.name} required /></label>
       <div class="two">
         <label class="field">{t('accounts.type')}
-          <select class="input" bind:value={editor.form.type}>
+          <select class="input" bind:value={() => editor?.form.type ?? 'current', changeType}>
             {#each availableTypes as type (type)}<option value={type}>{t(`accounts.type.${type}`)}</option>{/each}
           </select>
         </label>
@@ -348,7 +444,7 @@
       {#if editor.inUse}<p class="muted small locked-note" id="currency-locked">{t('accounts.currency_locked')}</p>{/if}
       {#if editor.form.type === 'loan'}
         <label class="field">{t('accounts.loan_direction')}
-          <select class="input" bind:value={editor.form.loan_direction}>
+          <select class="input" bind:value={editor.form.loan_direction} onchange={markBalanceChanged}>
             <option value="lent">{t('accounts.loan.lent')}</option>
             <option value="borrowed">{t('accounts.loan.borrowed')}</option>
           </select>
@@ -359,13 +455,18 @@
         </div>
       {/if}
       <div class="two">
-        <label class="field">{t('accounts.opening_balance')}<input class="input num" bind:value={editor.balanceText} use:amountMask inputmode="decimal" /></label>
+        <label class="field">{t('accounts.opening_balance')}<input class="input num" bind:value={editor.balanceText} oninput={markBalanceChanged} use:amountMask={{ signed: !isLoan }} inputmode="decimal" aria-describedby={[editor.openingHint ? 'opening-hint' : '', loanBalanceToSave ? 'balance-to-save' : ''].join(' ').trim() || undefined} /></label>
         <label class="field">{t('accounts.opening_date')}<input class="input" type="date" bind:value={editor.form.opening_date} /></label>
       </div>
-      <label class="field">{t('accounts.notes')}<input class="input" bind:value={editor.form.notes} /></label>
+      {#if editor.openingHint}<p class="muted small locked-note" id="opening-hint">{t('accounts.opening_balance_hint', { date: editor.form.opening_date ? dateLabel(editor.form.opening_date) : '' })}</p>{/if}
+      {#if loanBalanceToSave}<p class="muted small locked-note num" id="balance-to-save">{t('accounts.balance_to_save', { amount: money(loanBalanceToSave, editor.form.currency) })}</p>{/if}
+      <div class="two number-and-notes">
+        <label class="field">{t('accounts.number')}<input class="input num" bind:value={editor.numberText} autocomplete="off" spellcheck="false" /></label>
+        <label class="field">{t('accounts.notes')}<input class="input" bind:value={editor.form.notes} /></label>
+      </div>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="dialog-actions" data-dialog-footer>
-        <button class="btn" type="button" onclick={() => (editor = null)}>{t('common.cancel')}</button>
+        <button class="btn" type="button" onclick={closeEditor}>{t('common.cancel')}</button>
         <button class="btn primary" type="submit">{t('common.save')}</button>
       </div>
     </form>
@@ -551,7 +652,7 @@
   }
 
   .dialog {
-    width: 520px;
+    width: 560px;
     max-width: 100%;
     min-height: 0;
     overflow-y: auto;
@@ -580,6 +681,10 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
+  }
+
+  .number-and-notes {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   }
 
   .dialog-actions {

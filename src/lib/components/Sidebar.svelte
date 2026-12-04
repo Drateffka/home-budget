@@ -4,6 +4,7 @@
   import { today } from '$lib/format';
   import { t } from '$lib/i18n/index.svelte';
   import { app, helpHasNews, openHelp, openQuickAdd, switchProfile } from '$lib/app.svelte';
+  import { importSession } from '$lib/importSession.svelte';
   import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
@@ -80,6 +81,10 @@
         {#if item.href === '/bills' && bills.attention > 0}
           <span class="badge" aria-hidden="true">{bills.attention}</span>
           <span class="visually-hidden">({t(bills.attention === 1 ? 'nav.bills_attention_one' : 'nav.bills_attention', { count: bills.attention })})</span>
+        {/if}
+        {#if item.href === '/import' && importSession.review}
+          <span class="session" aria-hidden="true"></span>
+          <span class="visually-hidden">({t('nav.import_open')})</span>
         {/if}
       </a>
     {/each}
@@ -274,6 +279,14 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .session {
+    margin-left: auto;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
   }
 
   .visually-hidden {

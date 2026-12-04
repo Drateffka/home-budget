@@ -38,9 +38,13 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (if month <= 2 { yoe + era * 400 + 1 } else { yoe + era * 400 }, month, day)
 }
 
+pub fn day_number(date: &str) -> i64 {
+    let (year, month, day) = parse(date);
+    days_from_civil(year, month, day)
+}
+
 pub fn add_days(date: &str, days: i64) -> String {
-    let (y, m, d) = parse(date);
-    let (y, m, d) = civil_from_days(days_from_civil(y, m, d) + days);
+    let (y, m, d) = civil_from_days(day_number(date) + days);
     format(y, m, d)
 }
 
