@@ -497,6 +497,7 @@ fn schedule_payments(conn: &Connection, schedule: &BoardSchedule, from: &str, to
              WHERE v.asset_id = ?1 AND v.category_id = ?2 AND v.category_kind = 'expense' AND v.expense_class = 'operating'
                AND (v.date BETWEEN ?3 AND ?4 OR v.transaction_id IN (SELECT transaction_id FROM bill_payment_overrides WHERE schedule_id = ?5))
              GROUP BY v.transaction_id
+             HAVING SUM(v.base_amount) > 0
              ORDER BY MIN(v.date), v.transaction_id",
         )
         .map_err(err)?;
@@ -883,8 +884,8 @@ fn set_payment_period(conn: &Connection, schedule_id: i64, transaction_id: i64, 
     let month = start_of_month(period)?[0..7].to_string();
     let pays: bool = conn
         .query_row(
-            "SELECT EXISTS (SELECT 1 FROM line_values WHERE transaction_id = ?1 AND asset_id = ?2 AND category_id = ?3
-                              AND category_kind = 'expense' AND expense_class = 'operating')",
+            "SELECT COALESCE(SUM(base_amount), 0) > 0 FROM line_values WHERE transaction_id = ?1 AND asset_id = ?2 AND category_id = ?3
+               AND category_kind = 'expense' AND expense_class = 'operating'",
             params![transaction_id, schedule.asset_id, schedule.category_id],
             |r| r.get(0),
         )
@@ -1015,6 +1016,7 @@ pub fn history(conn: &Connection, asset_id: i64, category_id: i64, today: &str) 
              FROM line_values v JOIN transactions t ON t.id = v.transaction_id
              WHERE v.asset_id = ?1 AND v.category_id = ?2 AND v.category_kind = 'expense' AND v.expense_class = 'operating'
              GROUP BY v.transaction_id
+             HAVING SUM(v.base_amount) > 0
              ORDER BY MIN(v.date) DESC, v.transaction_id DESC",
         )
         .map_err(err)?;
@@ -2076,6 +2078,38 @@ mod tests {
         let on_board = board(&conn, "2026-11", 4, "2026-11-17", None).unwrap();
         assert_eq!(payments_of(&on_board, id, "2026-11"), vec![(ahead, false)]);
         assert_eq!(payments_of(&on_board, id, "2026-08"), vec![(moved, true)]);
+    }
+
+    #[test]
+    fn negative_and_zero_expenses_are_never_bill_payments() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let pln = account(&conn, "PLN");
+        let id = schedule(&conn, BillScheduleInput { expected_amount: Some(10000), ..bill(flat, gas) });
+        let paid = spend(&conn, "2026-09-05", pln, 1.0, 10000, gas, Some(flat));
+        let shown_before = board(&conn, "2026-10", 2, "2026-10-20", None).unwrap();
+        let history_before = history(&conn, flat, gas, "2026-10-20").unwrap();
+
+        let returned = spend(&conn, "2026-09-12", pln, 1.0, -4000, gas, Some(flat));
+        let zero = spend(&conn, "2026-10-08", pln, 1.0, 0, gas, Some(flat));
+        let shown = board(&conn, "2026-10", 2, "2026-10-20", None).unwrap();
+        assert_eq!(statuses(&shown, id), statuses(&shown_before, id));
+        assert_eq!(statuses(&shown, id), vec!["paid", "missing"]);
+        assert_eq!(cell(&shown, id, "2026-09").paid, Some(10000));
+        assert_eq!(cell(&shown, id, "2026-10").paid, None);
+        assert_eq!(payments_of(&shown, id, "2026-09"), vec![(paid, false)]);
+        assert!(payments_of(&shown, id, "2026-10").is_empty());
+        let listed: Vec<i64> = history(&conn, flat, gas, "2026-10-20").unwrap().iter().map(|p| p.transaction_id).collect();
+        assert_eq!(listed, history_before.iter().map(|p| p.transaction_id).collect::<Vec<_>>());
+        assert_eq!(listed, vec![paid]);
+        for transaction in [returned, zero] {
+            assert_eq!(set_payment_period(&conn, id, transaction, Some("2026-10")).unwrap_err(), "bill_payment_invalid");
+        }
+        let spent: i64 = conn
+            .query_row("SELECT SUM(base_amount) FROM line_values WHERE category_id = ?1 AND asset_id = ?2", params![gas, flat], |r| r.get(0))
+            .unwrap();
+        assert_eq!(spent, 6000);
     }
 
     fn payments_of(board: &BillsBoard, schedule_id: i64, month: &str) -> Vec<(i64, bool)> {
