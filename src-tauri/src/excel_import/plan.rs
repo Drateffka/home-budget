@@ -292,7 +292,7 @@ impl Planner {
     }
 
     fn entry(&mut self, kind: Kind, row: &EntryRow) -> Result<Movement, Reason> {
-        let amount = positive(&row.amount)?;
+        let amount = signed(&row.amount)?;
         let date = self.date(&row.date)?;
         let account = self.account(&row.account, FROM_ACCOUNT)?;
         let category = self.category(kind, &row.category)?;
@@ -482,14 +482,20 @@ fn is_blank_transfer(row: &TransferRow) -> bool {
     has_no_amount_to && [&row.description, &row.date, &row.from, &row.to, &row.amount].into_iter().all(is_blank)
 }
 
-fn positive(cell: &Cell) -> Result<i64, Reason> {
+fn signed(cell: &Cell) -> Result<i64, Reason> {
     match fields::amount(cell) {
         Amount::Empty => Err(Reason::AmountMissing),
         Amount::Unreadable => Err(Reason::AmountUnreadable),
         Amount::TooLarge => Err(Reason::AmountTooLarge),
-        Amount::Value(0) => Err(Reason::AmountZero),
-        Amount::Value(amount) if amount < 0 => Err(Reason::AmountNegative),
         Amount::Value(amount) => Ok(amount),
+    }
+}
+
+fn positive(cell: &Cell) -> Result<i64, Reason> {
+    match signed(cell)? {
+        0 => Err(Reason::AmountZero),
+        amount if amount < 0 => Err(Reason::AmountNegative),
+        amount => Ok(amount),
     }
 }
 

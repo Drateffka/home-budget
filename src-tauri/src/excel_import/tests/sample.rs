@@ -96,7 +96,7 @@ pub fn example() -> Budget {
             entry(5, "2030-01-12", " account a", "Expense A", 100.255),
             entry(6, "2030-02-02", "Account E", "expense a ", 10.0),
             EntryRow { description: word(" Line
-break "), ..entry(7, "2030-01-13", "Account A", "Expense A", 0.0) },
+break "), ..entry(7, "2030-01-13", "Account A", "Expense A", -2.5) },
             entry(8, "2029-01-15", "Account A", "New category", 1.0),
         ],
         transfers: vec![
@@ -114,7 +114,7 @@ break "), ..entry(7, "2030-01-13", "Account A", "Expense A", 0.0) },
             entry(6, "2030-02-15", "Account E", "Expense A", 20.0),
         ],
         closing_balances: vec![
-            account_amount("account a", 1153.73),
+            account_amount("account a", 1156.23),
             account_amount("Account B", 12_345.0),
             AccountAmount { number: 3, account: word("Account E"), amount: Cell::FormulaWithoutValue },
             account_amount("Old account", 7.0),

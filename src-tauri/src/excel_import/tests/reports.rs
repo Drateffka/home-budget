@@ -18,12 +18,11 @@ Raport importu starego pliku Excel
 - Waluty: 2
 - Miesiące: 2
 - Przychody: 1
-- Wydatki: 5
+- Wydatki: 6
 - Przelewy: 2
 - Plany w budżecie: 2
 
 2. Nie zaimportowano
-- Sheet A, wiersz 7, wydatek | Line break | 0,00 | kwota po zaokrągleniu to 0
 - Sheet A, wiersz 7, przelew | Row 7 | 10,00 | przelew na to samo konto
 
 3. Ostrzeżenia
@@ -67,12 +66,11 @@ Old Excel file import report
 - Currencies: 2
 - Months: 2
 - Income: 1
-- Expenses: 5
+- Expenses: 6
 - Transfers: 2
 - Budget plans: 2
 
 2. Not imported
-- Sheet A, row 7, expense | Line break | 0.00 | the rounded amount is 0
 - Sheet A, row 7, transfer | Row 7 | 10.00 | a transfer to the same account
 
 3. Warnings

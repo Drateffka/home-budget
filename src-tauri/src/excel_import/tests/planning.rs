@@ -226,10 +226,6 @@ fn every_problem_of_a_row_has_its_own_reason_and_the_first_one_is_reported() {
         (day(DATE), Reason::AmountUnreadable),
         (num(1e15), Reason::AmountTooLarge),
         (num(-1e300), Reason::AmountTooLarge),
-        (num(0.0), Reason::AmountZero),
-        (num(0.004), Reason::AmountZero),
-        (num(-0.004), Reason::AmountZero),
-        (num(-0.005), Reason::AmountNegative),
     ];
     let amounts = amounts.into_iter().chain(bad_values().map(|cell| (cell, Reason::AmountUnreadable)));
     let days = [(word("2030-01-15"), Reason::DateUnreadable), (num(60.0), Reason::DateUnreadable), (num(0.0), Reason::DateUnreadable)];
@@ -265,6 +261,32 @@ fn every_problem_of_a_row_has_its_own_reason_and_the_first_one_is_reported() {
         assert_reason(&broken, reason);
         assert_reason(&EntryRow { amount, ..good() }, reason);
     }
+}
+
+#[test]
+fn income_and_expense_rows_keep_a_negative_or_zero_amount_but_transfers_do_not() {
+    let mut sheet = month_sheet(SHEET, MONTH);
+    sheet.income = vec![entry(3, DATE, "Account A", "Income A", -12.5), entry(4, DATE, "Account B", "Income A", 0.004)];
+    sheet.expenses = vec![entry(5, DATE, "Account A", "Expense A", -0.005), entry(6, DATE, "Account B", "Expense A", 0.0)];
+    sheet.transfers = vec![
+        transfer(7, DATE, "Account A", "Account B", 0.0, Cell::Empty),
+        transfer(8, DATE, "Account A", "Account B", -0.004, Cell::Empty),
+        transfer(9, DATE, "Account A", "Account B", -1.0, Cell::Empty),
+        transfer(10, DATE, "Account A", "Account E", 10.0, num(0.0)),
+    ];
+    sheet.expense_plans = vec![plan_row(3, "Expense A", num(-1.0))];
+    let plan = made(&budget(sheet));
+    let imported: Vec<_> = plan.transactions.iter().map(|t| (t.place.row, t.movement.account, t.movement.amount, t.movement.details.clone())).collect();
+    let entry = |kind, category| Details::Entry { kind, category };
+    assert_eq!(imported, [
+        (3, 0, -1250, entry(Kind::Income, 0)),
+        (4, 1, 0, entry(Kind::Income, 0)),
+        (5, 0, -1, entry(Kind::Expense, 1)),
+        (6, 1, 0, entry(Kind::Expense, 1)),
+    ]);
+    assert_eq!(reasons(&plan), [(7, Reason::AmountZero), (8, Reason::AmountZero), (9, Reason::AmountNegative), (10, Reason::ToAmount), (3, Reason::AmountNegative)]);
+    let summary = plan.summary();
+    assert_eq!((summary.income, summary.expenses, summary.transfers, summary.plans), (2, 2, 0, 0));
 }
 
 #[test]

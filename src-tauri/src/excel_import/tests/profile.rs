@@ -87,6 +87,8 @@ fn the_new_profile_has_exactly_the_data_of_the_file() {
             "income|2030-01-10|Row 5|Account A|50000|1.0|50000|Income A",
             "expense|2030-01-12|Row 5|Account A|10026|1.0|10026|Expense A",
             "expense|2030-02-02|Row 6|Account E|1000|4.2|1000|Expense A",
+            "expense|2030-01-13|Line
+break|Account A|-250|1.0|-250|Expense A",
             "expense|2029-01-15|Row 8|Account A|100|1.0|100|New category",
             "transfer|2030-01-20|Row 5|Account A|Account B|20000|20000|1.0",
             "transfer|2030-01-21|Row 6|Account A|Account E|4500|1000|1.0",
@@ -98,13 +100,13 @@ fn the_new_profile_has_exactly_the_data_of_the_file() {
     );
     let balances_on = |date| [1, 2, 3].map(|id| account_balance(&conn, id, date).unwrap());
     assert_eq!(balances_on("2028-12-31"), [100_000, 0, 20_000]);
-    assert_eq!(balances_on("2030-02-28"), [115_374, 20_000, 18_000]);
-    assert_eq!(balances_on("9999-12-31"), [115_374, 19_500, 18_000]);
+    assert_eq!(balances_on("2030-02-28"), [115_624, 20_000, 18_000]);
+    assert_eq!(balances_on("9999-12-31"), [115_624, 19_500, 18_000]);
     let spent = "SELECT CAST(SUM(base_amount) AS TEXT) FROM line_values WHERE kind = 'expense'";
-    assert_eq!(texts(&conn, spent), ["23826"]);
+    assert_eq!(texts(&conn, spent), ["23576"]);
     let summary = plan.summary();
     assert_eq!((summary.accounts, summary.categories, summary.currencies, summary.months), (3, 3, 2, 2));
-    assert_eq!((summary.income, summary.expenses, summary.transfers, summary.plans), (1, 5, 2, 2));
+    assert_eq!((summary.income, summary.expenses, summary.transfers, summary.plans), (1, 6, 2, 2));
     assert!(foreign_keys_on(&conn));
     assert!(texts(&conn, "SELECT \"table\" FROM pragma_foreign_key_check").is_empty());
     let settings = "SELECT key || '=' || value FROM settings WHERE key <> 'excel_import_report' ORDER BY key";
