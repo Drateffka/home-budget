@@ -30,6 +30,7 @@
 | 4 | 0.1.0 | Assets and properties | Done |
 | 5 | 0.1.0 | Bills control | Done |
 | 9 | 0.2.0 | Imports (bank CSV, old Excel) | Done |
+| - | 0.2.2 | Fixes: negative amounts | In progress |
 | 6 | 0.3.0 | Vehicles | To do |
 | 7 | 0.4.0 | Loans, leasing and net worth | To do |
 | 8 | 0.5.0 | Goals and reporting | To do |
@@ -161,6 +162,12 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-110 | Bank import: clearer possible duplicates | S | Owner manual test 2026-12-03 (round 3). The choice "To ta sama" becomes "Potwierdzam duplikat" / "Confirm duplicate" everywhere it shows; "Dodaj jako nową" stays. A switch "Tylko duplikaty" / "Only duplicates" next to "Tylko do uzupełnienia", in the same style, shown only when the review has a possible duplicate; decided rows stay visible until the switch is turned off. Fits at 1280x650 and 960x640 (spec: Bank import) | Done |
 | BBB-111 | Old Excel import moves to Settings | S | Owner decision 2026-12-04. "Importuj stary plik Excel" with its note and dialogs moves from the Import page to Settings > Application, in a section "Import ze starego pliku Excel" / "Old Excel file import" with the same card layout. The Import page shows "Ostatni raport importu" only in a profile created by the Excel import; other profiles have no Excel section there. Help and tour texts follow (spec: Excel import) | Done |
 | BBB-112 | Bank import: Revolut | M | Owner decision 2026-12-04. Revolut in the Bank list (Erste, Alior, Pekao, Revolut). One CSV holds all accounts, one per currency, with no account numbers: the panel shows the currency ("EUR (12)") and links it to an account in that currency, saved per profile with the import, locked once linked, changeable while "Nie importuj". English and Polish exports, chosen by the header row. Only completed rows are imported, with reasons for the others; fees and exchanges between own currency accounts follow the spec; repeated rows are hidden across overlapping exports. Same review, rules, duplicates, refunds and opening date rule as the other banks (spec: Bank import) | Done |
+## Fixes 0.2.2
+
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-113 | Negative and zero income and expense amounts | M | Owner decision 2026-12-05, a client request: a refund that cannot be matched to one purchase is entered as a negative expense in the same category, so the year sums to the right total. Income and expense transactions (also each split line) accept a negative amount and 0 in Add, Edit and Quick add; transfers, recurring templates, plans, refunds, assets and account fields keep their rules. A new migration lifts the `amount > 0` checks on transactions and their lines only, keeping all data. A negative expense raises the account balance and lowers its category's total; a negative income does the opposite. The transaction list shows such a row with the sign of its effect (an expense of -50 shows as +50,00). Totals, budgets, plan vs actual, dashboard and reports net them; a chart of shares leaves out a category whose total is 0 or below and does not break. A negative expense cannot get a refund ("Zwrot" hidden or disabled). CSV export and backups keep the sign. Fits at 1280x650 and 960x640; Quick add does not scroll (spec: Transactions) | To do |
+
 ## Phase 6: Vehicles, v0.3.0
 
 | Key | Title | Size | Done when | Status |
@@ -278,6 +285,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-069 | The import start screen still shows an Erste hint | phase 9 | 0.2.0 | Done |
 | TST-070 | The Excel import button is not placed like the bank import button | phase 9 | 0.2.0 | Done |
 | TST-071 | Transfer names are cut off in the transaction list | 0.2.0 | 0.2.1 | Done |
+| TST-072 | The Excel import skips income and expense rows with a negative or zero amount | 0.2.1 | 0.2.2 | To do |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -767,6 +775,12 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Found by:** owner, after the 0.2.0 build, 2026-12-04. Fixed in 0.2.1.
 - **Expected:** in the transaction list, the account name or names of a row sit on the right next to the amount, and the description gets the freed width. If the text is still cut off, a tooltip shows the full text, only when it is really truncated. Ordinary transactions in the same list stay consistent. No sideways scroll at 1280x650 and 960x640, the amounts stay aligned, and a long account name does not push the amount out.
 - **Actual:** a transfer's description is often cut off with an ellipsis and no tooltip, while there is unused space between the account name and the amount.
+
+### TST-072 (P2, BBB-062, needs BBB-113)
+
+- **Found by:** owner, 2026-12-05. The analysis of the old Excel file assumed income and expense amounts are always above 0.
+- **Expected:** income and expense rows with a negative or zero amount are imported as transactions with that amount, in their category and account, like other rows; they count in the report as imported. Transfer rows and plan (budget) rows keep their current rules. The report reasons "kwota jest ujemna" and "kwota po zaokrągleniu to 0" stay only where they still apply.
+- **Actual:** such rows are skipped with the reason "kwota jest ujemna" or "kwota po zaokrągleniu to 0".
 ### TST-032, round 4
 
 - **Owner:** the toasts should be on the right, not on the left. The left side was the developer's choice in batch E, accepted by the tester; the owner did not ask for it.
