@@ -89,7 +89,7 @@
             use:amountMask
           />
           <div class="usage">
-            <div class="bar-track"><div class="bar-fill" class:over={share !== null && share > 1 && row.kind === 'expense'} style:width="{Math.min(100, (share ?? 0) * 100)}%"></div></div>
+            <div class="bar-track"><div class="bar-fill" class:over={share !== null && share > 1 && row.kind === 'expense'} style:width="{Math.min(100, Math.max(0, (share ?? 0) * 100))}%"></div></div>
             <span class="num">{moneyShort(row.actual, app.baseCurrency)}</span>
           </div>
         </div>

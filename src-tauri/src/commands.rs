@@ -1068,14 +1068,14 @@ fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option
 }
 
 pub(crate) fn validate_transaction(conn: &Connection, input: &TransactionInput) -> Res<(String, Option<i64>)> {
-    if input.amount <= 0 {
-        return Err("amount_positive".into());
-    }
     let currency: String = conn
         .query_row("SELECT currency FROM accounts WHERE id = ?1", params![input.account_id], |r| r.get(0))
         .map_err(|_| "account_required".to_string())?;
     match input.kind.as_str() {
         "transfer" => {
+            if input.amount <= 0 {
+                return Err("amount_positive".into());
+            }
             let to = input.to_account_id.ok_or("to_account_required")?;
             if to == input.account_id {
                 return Err("same_account".into());
@@ -1090,7 +1090,7 @@ pub(crate) fn validate_transaction(conn: &Connection, input: &TransactionInput) 
             Ok((currency, Some(amount_to)))
         }
         "income" | "expense" => {
-            if input.lines.is_empty() || input.lines.iter().any(|l| l.amount <= 0 || l.category_id.is_none()) {
+            if input.lines.is_empty() || input.lines.iter().any(|l| l.category_id.is_none()) {
                 return Err("category_required".into());
             }
             if input.lines.iter().map(|l| l.amount).sum::<i64>() != input.amount {
@@ -1850,6 +1850,73 @@ mod tests {
             lines,
         };
         write_transaction(conn, None, &input)
+    }
+
+    #[test]
+    fn negative_and_zero_amounts_net_in_every_total_and_transfers_stay_positive() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        let salary = category(&conn, "Wynagrodzenie");
+        let bought = add(&mut conn, "expense", "2026-02-10", 1, None, 30000, None, Some(food)).unwrap();
+        let returned = add(&mut conn, "expense", "2026-02-12", 1, None, -5000, None, Some(food)).unwrap();
+        add(&mut conn, "expense", "2026-02-13", 1, None, 0, None, Some(food)).unwrap();
+        add(&mut conn, "income", "2026-02-14", 1, None, -2000, None, Some(salary)).unwrap();
+        let split = TransactionInput {
+            kind: "expense".into(),
+            date: "2026-02-15".into(),
+            description: String::new(),
+            account_id: 1,
+            to_account_id: None,
+            amount: 5000,
+            amount_to: None,
+            lines: [8000, -3000].map(|amount| LineInput { id: None, amount, category_id: Some(food), asset_id: None, increases_asset_value: false }).to_vec(),
+        };
+        write_transaction(&mut conn, None, &split).unwrap();
+
+        assert_eq!(account_balance(&conn, 1, "2026-02-28").unwrap(), 100000 - 30000 + 5000 - 2000 - 5000);
+        let month = summary(&conn, "2026-02").unwrap();
+        assert_eq!((month.income, month.operating_expenses, month.net_worth_change), (-2000, 30000, -32000));
+        let budget = budget_rows(&conn, "2026-02").unwrap();
+        let actual = |id: i64| budget.iter().find(|row| row.category_id == id).unwrap().actual;
+        assert_eq!((actual(food), actual(salary)), (30000, -2000));
+        let totals: Vec<(i64, i64)> =
+            query_category_months(&conn, "2026-02", "2026-02", &LineFilter::default()).unwrap().iter().map(|row| (row.category_id, row.total)).collect();
+        assert!(totals.contains(&(food, 30000)) && totals.contains(&(salary, -2000)));
+
+        for amount in [0, -100] {
+            assert_eq!(add(&mut conn, "transfer", "2026-02-20", 1, Some(3), amount, None, None).unwrap_err(), "amount_positive");
+        }
+        let refused = conn.execute(
+            "INSERT INTO transactions (kind, date, account_id, to_account_id, amount, amount_to, rate_to_base) VALUES ('transfer', '2026-02-20', 1, 3, -100, -100, 1)",
+            [],
+        );
+        assert_eq!(refused.unwrap_err().sqlite_extended_error_code(), Some(rusqlite::ffi::SQLITE_CONSTRAINT_CHECK));
+
+        let refund = |conn: &Connection, transaction_id: i64| refunds::RefundInput {
+            transaction_id,
+            line_id: line_ids(&conn, transaction_id).unwrap()[0],
+            date: "2026-02-20".into(),
+            payouts: vec![refunds::RefundPayoutInput { account_id: 1, amount: 1000, received: None }],
+        };
+        let negative = refund(&conn, returned);
+        assert_eq!(refunds::add_refund(&mut conn, &negative, "2026-03-01").unwrap_err(), "refund_negative_purchase");
+        let positive = refund(&conn, bought);
+        refunds::add_refund(&mut conn, &positive, "2026-03-01").unwrap();
+        let mut edited = TransactionInput {
+            kind: "expense".into(),
+            date: "2026-02-10".into(),
+            description: String::new(),
+            account_id: 1,
+            to_account_id: None,
+            amount: -100,
+            amount_to: None,
+            lines: vec![LineInput { id: Some(positive.line_id), amount: -100, category_id: Some(food), asset_id: None, increases_asset_value: false }],
+        };
+        assert_eq!(save_transaction(&mut conn, Some(bought), &edited).unwrap_err(), "refunded_amount_positive");
+        edited.amount = 20000;
+        edited.lines[0].amount = 20000;
+        save_transaction(&mut conn, Some(bought), &edited).unwrap();
+        assert_eq!(crate::recurring::create(&conn, returned, "monthly", 1, false, None).unwrap_err(), "amount_positive");
     }
 
     #[test]

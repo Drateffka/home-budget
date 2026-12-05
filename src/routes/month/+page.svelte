@@ -292,11 +292,16 @@
     filtersPanel?.clear();
   }
 
+  function amountEffect(tx: Transaction): number {
+    if (tx.kind === 'transfer') return 0;
+    return tx.kind === 'expense' ? -shownAmount(tx) : shownAmount(tx);
+  }
+
   function amountLabel(tx: Transaction): string {
-    const value = money(shownAmount(tx), tx.currency);
-    if (tx.kind === 'expense') return `−${value}`;
-    if (tx.kind === 'income') return `+${value}`;
-    return value;
+    if (tx.kind === 'transfer') return money(shownAmount(tx), tx.currency);
+    const change = amountEffect(tx);
+    const sign = change < 0 ? '−' : change > 0 ? '+' : '';
+    return `${sign}${money(Math.abs(change), tx.currency)}`;
   }
 
   function subLabel(tx: Transaction): string {
@@ -466,7 +471,7 @@
     {#if shownRefunded(tx) > 0}<small class="num refunded">{t('refund.done_of', { refunded: money(shownRefunded(tx), tx.currency), amount: money(shownAmount(tx), tx.currency) })}</small>{/if}
   </span>
   <span class="amt">
-    <strong class="num" class:income={tx.kind === 'income'} class:expense={tx.kind === 'expense'}>{amountLabel(tx)}</strong>
+    <strong class="num" class:income={amountEffect(tx) > 0} class:expense={amountEffect(tx) < 0}>{amountLabel(tx)}</strong>
     {#if subLabel(tx)}<small class="muted num">{subLabel(tx)}</small>{/if}
     {#if isPart(tx)}<small class="muted num part">{t('month.part_of', { amount: money(tx.amount, tx.currency) })}</small>{/if}
   </span>
@@ -669,7 +674,7 @@
                     <span>{row.name}</span>
                     <span class="num" class:expense={share > 1}><strong>{moneyShort(row.actual, app.baseCurrency)}</strong> <span class="muted">/ {moneyShort(row.planned ?? 0, app.baseCurrency)}</span></span>
                   </div>
-                  <div class="bar-track thin"><div class="bar-fill" class:over={share > 1} style:width="{Math.min(100, share * 100)}%"></div></div>
+                  <div class="bar-track thin"><div class="bar-fill" class:over={share > 1} style:width="{Math.min(100, Math.max(0, share * 100))}%"></div></div>
                 </div>
               {/each}
             {/if}

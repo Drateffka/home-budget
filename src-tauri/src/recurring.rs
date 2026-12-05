@@ -447,8 +447,13 @@ fn check_schedule(frequency: &str, interval: i64, start_date: &str, end_date: Op
     Ok(())
 }
 
+fn ensure_positive(template: &TransactionInput) -> Res<()> {
+    if template.amount <= 0 || template.lines.iter().any(|line| line.amount <= 0) { Err("amount_positive".into()) } else { Ok(()) }
+}
+
 pub(crate) fn create(conn: &Connection, transaction_id: i64, frequency: &str, interval: i64, auto_confirm: bool, end_date: Option<String>) -> Res<i64> {
     let template = template_of(conn, transaction_id).map_err(err)?;
+    ensure_positive(&template)?;
     let end_date = end_date.filter(|d| !d.is_empty());
     check_schedule(frequency, interval, &template.date, end_date.as_deref())?;
     ensure_category_scopes(conn, &template)?;
@@ -518,6 +523,7 @@ pub(crate) fn update_rule(conn: &mut Connection, id: i64, input: RuleInput, toda
     }
     let end_date = input.end_date.filter(|d| !d.is_empty());
     check_schedule(&input.frequency, input.interval, &template.date, end_date.as_deref())?;
+    ensure_positive(&template)?;
     validate_transaction(conn, &template)?;
     ensure_category_scopes(conn, &template)?;
     ensure_kept_assets(conn, &old.template, &template)?;

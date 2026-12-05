@@ -25,6 +25,7 @@ pub struct RefundPayoutInput {
 
 struct Purchase {
     kind: String,
+    amount: i64,
     date: String,
     currency: String,
 }
@@ -38,9 +39,9 @@ struct PurchaseLine {
 
 fn purchase(conn: &Connection, id: i64) -> Res<Option<Purchase>> {
     conn.query_row(
-        "SELECT t.kind, t.date, a.currency FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?1",
+        "SELECT t.kind, t.amount, t.date, a.currency FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?1",
         params![id],
-        |r| Ok(Purchase { kind: r.get(0)?, date: r.get(1)?, currency: r.get(2)? }),
+        |r| Ok(Purchase { kind: r.get(0)?, amount: r.get(1)?, date: r.get(2)?, currency: r.get(3)? }),
     )
     .optional()
     .map_err(err)
@@ -129,6 +130,9 @@ pub(crate) fn add_refund_in(tx: &Connection, input: &RefundInput, today: &str) -
     if purchase.kind != "expense" {
         return Err("refund_only_expenses".into());
     }
+    if purchase.amount <= 0 {
+        return Err("refund_negative_purchase".into());
+    }
     if purchase.date.as_str() > today {
         return Err("refund_purchase_in_future".into());
     }
@@ -163,6 +167,9 @@ pub(crate) fn ensure_refunds_kept(conn: &Connection, transaction_id: i64, input:
     let Some(earliest) = earliest else { return Ok(()) };
     if input.kind != "expense" {
         return Err("refund_kind_locked".into());
+    }
+    if input.amount <= 0 {
+        return Err("refunded_amount_positive".into());
     }
     let currency = purchase(conn, transaction_id)?.ok_or("not_found")?.currency;
     if account_currency(conn, input.account_id)?.is_some_and(|chosen| chosen != currency) {

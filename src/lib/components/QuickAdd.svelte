@@ -288,7 +288,14 @@
     if (saving) return;
     error = '';
     const amount = parseAmount(amountText);
-    if (!amount || amount <= 0) {
+    const repeating = repeat !== 'none' && !editing?.recurring_id;
+    const mustBePositive = kind === 'transfer' || !!rule || repeating;
+    const lineAmounts = splitting ? splitLines.map((l) => parseAmount(l.amountText) ?? 0) : [];
+    if (amount === null) {
+      error = t('error.amount_required');
+      return;
+    }
+    if (mustBePositive && (amount <= 0 || lineAmounts.some((lineAmount) => lineAmount <= 0))) {
       error = t('error.amount_positive');
       return;
     }
@@ -322,7 +329,6 @@
       error = t('error.lines_sum_mismatch');
       return;
     }
-    const repeating = repeat !== 'none' && !editing?.recurring_id;
     const until = repeating && repeatUntil ? repeatUntil : null;
     if (until && until < date) {
       error = t('error.end_before_start');
@@ -442,7 +448,7 @@
 
       <div class="columns" class:splitting>
         <div class="column">
-          {#if savedExpense}
+          {#if savedExpense && (savedExpense.amount > 0 || hasRefunds)}
             <div class="refund-banner">
               <button class="refund-button" type="button" disabled={refundBlocked !== ''} aria-describedby={refundBlocked ? 'refund-blocked' : undefined} onclick={() => openRefunds(openRefundForm)}>
                 <Icon name="refund" size={18} stroke={2.2} />
@@ -490,7 +496,7 @@
                       <option value={null}>–</option>
                       {#each categoriesFor(line.assetId) as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
                     </select>
-                    <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask inputmode="decimal" autocomplete="off" />
+                    <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask={{ signed: !rule }} inputmode="decimal" autocomplete="off" />
                     <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} disabled={isRefunded(line.id)} title={isRefunded(line.id) ? t('refund.line_locked') : undefined} onclick={() => removeLine(i)}><Icon name="close" size={16} /></button>
                     {#if showAssets && canIncreaseValue(line.categoryId, line.assetId)}
                       <label class="check line-check">
@@ -615,7 +621,7 @@
 
           <label class="amount" class:income={kind === 'income'} class:expense={kind === 'expense'}>
             <span class="sr">{t('tx.amount')}</span>
-            <input bind:this={amountField} bind:value={amountText} use:amountMask inputmode="decimal" placeholder="0,00" autocomplete="off" />
+            <input bind:this={amountField} bind:value={amountText} use:amountMask={{ signed: kind !== 'transfer' && !rule }} inputmode="decimal" placeholder="0,00" autocomplete="off" />
             <span class="currency">{fromAccount?.currency ?? app.baseCurrency}</span>
           </label>
 

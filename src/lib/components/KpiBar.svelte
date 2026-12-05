@@ -29,7 +29,7 @@
 
   const usedShare = $derived(
     summary && summary.planned_expenses > 0
-      ? Math.min(100, Math.round(((summary.operating_expenses + summary.capital_expenses) / summary.planned_expenses) * 100))
+      ? Math.min(100, Math.max(0, Math.round(((summary.operating_expenses + summary.capital_expenses) / summary.planned_expenses) * 100)))
       : 0,
   );
 

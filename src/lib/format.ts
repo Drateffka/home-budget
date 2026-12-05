@@ -52,7 +52,7 @@ export function amountInput(minor: number | null | undefined): string {
 }
 
 export function parseAmount(text: string): number | null {
-  const cleaned = text.replace(/[\s ]/g, '').replace(',', '.');
+  const cleaned = text.replace(/[\s ]/g, '').replace(',', '.').replace('−', '-');
   if (cleaned === '') return null;
   const value = Number(cleaned);
   if (!Number.isFinite(value)) return null;

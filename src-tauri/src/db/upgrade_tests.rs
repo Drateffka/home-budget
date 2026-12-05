@@ -135,7 +135,7 @@ pub(crate) fn upgraded(old_rows: &Snapshot) -> Snapshot {
 pub(crate) fn schema(conn: &Connection) -> Schema {
     conn.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name")
         .unwrap()
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, Option<String>>(3)?.map(|sql| sql.replace(char::from(13), "")))))
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap()
@@ -242,6 +242,18 @@ fn upgrading_from_version_ten_keeps_everything_and_allows_credit_cards() {
         if kind == "table" && name == "accounts" {
             let text = sql.as_ref().unwrap();
             *sql = Some(text.replace("CREATE TABLE accounts", "CREATE TABLE \"accounts\"").replace("('current', ", "('current', 'credit_card', "));
+        }
+        if kind == "table" && name == "transactions" {
+            let text = sql.as_ref().unwrap();
+            *sql = Some(text.replace("CREATE TABLE transactions", "CREATE TABLE \"transactions\"").replace("CHECK (amount > 0)", "CHECK (kind <> 'transfer' OR amount > 0)"));
+        }
+        if kind == "table" && name == "transaction_lines" {
+            let text = sql.as_ref().unwrap();
+            *sql = Some(text.replace("CREATE TABLE transaction_lines", "CREATE TABLE \"transaction_lines\"").replace(" CHECK (amount > 0)", ""));
+        }
+        if kind == "view" && name == "line_values" {
+            let text = sql.as_ref().unwrap();
+            *sql = Some(text.replace("l.amount > COALESCE(r.refunded, 0)", "l.amount <> COALESCE(r.refunded, 0)"));
         }
     }
     let (added, kept): (Schema, Schema) =
@@ -665,4 +677,42 @@ fn foreign_keys_are_off_only_during_the_rebuild() {
     let expected: Vec<(i64, bool)> = (3..=list.len() as i64).map(|number| (number, !REBUILD_MIGRATION_VERSIONS.contains(&(number as usize)))).collect();
     assert_eq!(seen, expected);
     assert!(foreign_keys_on(&conn));
+}
+
+#[test]
+fn the_signed_amounts_migration_keeps_every_row_and_allows_negative_income_and_expense() {
+    let dir = temp_dir("signed-amounts");
+    let path = dir.join("budget.db");
+    let backups = dir.join("backups");
+    let (old_rows, old_balances, old_worth) = {
+        let conn = version_ten(&path);
+        run_migrations(&conn, &MIGRATIONS[..12]).unwrap();
+        assert_eq!(version(&conn), 12);
+        (snapshot(&conn), balances(&conn), worth(&conn))
+    };
+    let conn = open_profile(&path, Some(&backups)).unwrap();
+    assert_eq!(version(&conn), schema_version());
+    assert!(foreign_keys_on(&conn));
+    assert!(rows(&conn, "PRAGMA foreign_key_check").is_empty());
+    assert_eq!(rows(&conn, "PRAGMA integrity_check"), vec![vec![Value::Text("ok".into())]]);
+    assert_eq!(snapshot(&conn), old_rows);
+    assert_eq!((balances(&conn), worth(&conn)), (old_balances.clone(), old_worth));
+    let names = files(&backups);
+    assert_eq!(names.len(), 1);
+    assert!(names[0].to_string_lossy().ends_with("-before-0013.db"), "{}", names[0].display());
+
+    let food = category(&conn, "Jedzenie");
+    conn.execute_batch(&format!(
+        "INSERT INTO transactions (id, kind, date, account_id, amount, rate_to_base) VALUES (50, 'expense', '2026-05-10', 1, -2500, 1.0), (51, 'income', '2026-05-11', 1, 0, 1.0);
+         INSERT INTO transaction_lines (transaction_id, amount, category_id) VALUES (50, -2500, {food}), (51, 0, {food});"
+    ))
+    .unwrap();
+    assert_eq!(balances(&conn).last().unwrap()[0], old_balances.last().unwrap()[0] + 2500);
+    let refused = conn.execute(
+        "INSERT INTO transactions (kind, date, account_id, to_account_id, amount, amount_to, rate_to_base) VALUES ('transfer', '2026-05-12', 1, 3, -100, -100, 1.0)",
+        [],
+    );
+    assert_eq!(refused.unwrap_err().sqlite_extended_error_code(), Some(ffi::SQLITE_CONSTRAINT_CHECK));
+    drop(conn);
+    std::fs::remove_dir_all(dir).unwrap();
 }

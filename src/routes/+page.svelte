@@ -111,8 +111,8 @@
   const bars = $derived(
     summaries.map((s) => ({
       label: monthShort(s.month),
-      income: (s.income / barMax) * 100,
-      expenses: ((s.operating_expenses + s.capital_expenses) / barMax) * 100,
+      income: Math.max(0, (s.income / barMax) * 100),
+      expenses: Math.max(0, ((s.operating_expenses + s.capital_expenses) / barMax) * 100),
       title: `${moneyShort(s.income, app.baseCurrency)} / ${moneyShort(s.operating_expenses + s.capital_expenses, app.baseCurrency)}`,
     })),
   );
@@ -140,7 +140,7 @@
       entry.months.set(row.month, row.total);
       map.set(row.category_id, entry);
     }
-    return [...map.values()].sort((a, b) => b.total - a.total);
+    return [...map.values()].filter((entry) => entry.total > 0).sort((a, b) => b.total - a.total);
   }
 
   const expenseCategories = $derived(categoryTotals('expense'));
@@ -179,7 +179,7 @@
                 <td
                   class="num"
                   title={moneyShort(value, app.baseCurrency)}
-                  style:background="color-mix(in srgb, {color} {value ? Math.round(8 + (value / max) * 40) : 0}%, var(--surface))"
+                  style:background="color-mix(in srgb, {color} {value > 0 ? Math.round(8 + (value / max) * 40) : 0}%, var(--surface))"
                 >{value ? Math.round(value / 100).toLocaleString(intlLocale()) : '–'}</td>
               {/each}
             </tr>
@@ -312,7 +312,7 @@
               <span>{category.name}</span>
               <div class="bar-track"><div class="bar-fill" style:width="{(category.total / categoryMax) * 100}%" style:background="var(--expense)"></div></div>
               <span class="num strong">{moneyShort(category.total, app.baseCurrency)}</span>
-              <span class="num muted">{percent(totals.expenses ? category.total / totals.expenses : null)}</span>
+              <span class="num muted">{percent(totals.expenses > 0 ? category.total / totals.expenses : null)}</span>
             </div>
           {/each}
         </div>

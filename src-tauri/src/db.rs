@@ -16,9 +16,10 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010_refunds.sql"),
     include_str!("../migrations/0011_imports.sql"),
     include_str!("../migrations/0012_revolut_bank.sql"),
+    include_str!("../migrations/0013_signed_amounts.sql"),
 ];
 
-const REBUILD_MIGRATION_VERSIONS: [usize; 2] = [11, 12];
+const REBUILD_MIGRATION_VERSIONS: [usize; 3] = [11, 12, 13];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[
     ("locale", "pl"),

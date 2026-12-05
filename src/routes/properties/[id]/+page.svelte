@@ -591,7 +591,7 @@
                       <a class="line-name" href="/properties/{row.asset_id}">{row.name}</a>
                     {/if}
                     <span class="muted small block">{t(`properties.role.${row.role}`)}</span>
-                    <span class="bar" aria-hidden="true"><span style:width="{Math.round((row.average / compareMax) * 100)}%"></span></span>
+                    <span class="bar" aria-hidden="true"><span style:width="{Math.max(0, Math.round((row.average / compareMax) * 100))}%"></span></span>
                   </th>
                   <td class="num num-col">{base(row.average)}</td>
                   <td class="num num-col">{base(row.costs)}</td>
