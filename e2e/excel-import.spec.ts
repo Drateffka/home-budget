@@ -216,7 +216,7 @@ function storedData(app: App) {
   }
 }
 
-const expectedCounts = { Accounts: '3', Categories: '3', Currencies: '2', Months: '3', Income: '1', Expenses: '4', Transfers: '1', 'Budget plans': '4' };
+const expectedCounts = { Accounts: '3', Categories: '3', Currencies: '2', Months: '3', Income: '1', Expenses: '5', Transfers: '1', 'Budget plans': '4' };
 const repeatedMonthWarning = 'Several sheets are for the same month (01/2025): "Styczeń", "Styczen". The import includes all of them, so a copied sheet counts twice.';
 const yearWarning = 'The year of the months in the sheet names was taken from the row dates: 2025';
 
@@ -243,7 +243,7 @@ test('EXI-01 an invented workbook imports into a new profile: summary with the r
   const sections = text.split('\n').filter((line) => /^\d\. /.test(line));
   expect(sections).toEqual(['1. Summary', '2. Not imported', '3. Warnings', '4. Balance check', '5. To check']);
   expect(text).toContain('- File: budget-copy.xlsx');
-  expect(text).toMatch(/^- .*Zero row.*$/m);
+  expect(text.slice(text.indexOf('2. Not imported'), text.indexOf('3. Warnings'))).not.toContain('Zero row');
   expect(text).toContain(`- ${repeatedMonthWarning}`);
   expect(text).toContain('No differences larger than 0.01.');
 
@@ -298,7 +298,7 @@ test('EXI-01 an invented workbook imports into a new profile: summary with the r
     rates: [['XTS', '2025-01-01', 2.5, 'manual']],
     transfers: [['2025-01-20', 'Account A', 'Account X', 25_000, 10_000, 1]],
     counts: [
-      ['expense', 4],
+      ['expense', 5],
       ['income', 1],
       ['transfer', 1],
     ],

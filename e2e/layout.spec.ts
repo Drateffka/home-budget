@@ -341,7 +341,7 @@ async function quickAddNeverScrolls(page: Page, size: { width: number; height: n
   const save = dialog.getByRole('button', { name: 'Zapisz', exact: true });
   const amount = amountField(dialog);
   const valueCheckbox = dialog.getByRole('checkbox', { name: /^Zwiększa wartość nieruchomości/ });
-  const amountError = 'Kwota musi być większa od zera.';
+  const amountError = 'Podaj kwotę.';
 
   await openPolishQuickAdd(page);
   await dialog.getByRole('combobox', { name: /^Nieruchomość/ }).selectOption({ label: propertyName });
