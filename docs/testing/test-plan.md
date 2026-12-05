@@ -1428,3 +1428,19 @@ The developer's E2E batch passed on this exe: the related specs and the temporar
 ### 2026-12-05, retest of TST-073 (tester, code review of 195bf7e, cargo 662)
 
 - **Pass:** TST-073. On the bills board, in the history and in moving a payment to a period, only a transaction whose total in the bill's category and property is above 0 counts as a payment; the others get `bill_payment_invalid`. The Rust test `negative_and_zero_expenses_are_never_bill_payments` covers all three. The bills-board, bill-schedules and bill-trends specs passed on exe de56cfe9.
+
+### 2026-12-06, retest of BBB-116 (tester, code review of 637cf1f, developer's local updater test)
+
+- **Pass:** BBB-116.
+  - Code: `updates_allowed` is false in a debug build, with `BBB_DATA_DIR`, and with the placeholder key. Only the check and download-and-install permissions are granted. The release workflow stops with a placeholder key or a missing secret.
+  - The developer's local test, with a throwaway key, a separate identifier and a 127.0.0.1 server, passed:
+    - the offer dialog;
+    - "Później" asking again at the next start;
+    - install and restart into 0.2.3;
+    - a refused bad signature;
+    - a quiet start with no network;
+    - no request with `BBB_DATA_DIR` set or in a debug build.
+  - The owner's install and data folders were unchanged.
+- **Not covered:** the Settings check error in the UI (it needs a profile); the real GitHub flow can only be seen when updating to 0.2.3.
+- **Open for the owner:** the update installer asks for the language once if the app was installed silently or from an MSI. An ordinary setup.exe install remembers the choice.
+- **Owner's test app:** build 1c264634 from 6c85cfd, smoke 3/3.
