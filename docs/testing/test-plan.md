@@ -1424,3 +1424,7 @@ The developer's E2E batch passed on this exe: the related specs and the temporar
   - BBB-114 on the dashboard: dates typed across the year (03.02 to 20.11) work. A "to" date before "from" pushes "from" back. The chip shows the range, and the panel fits at 1280x650 and 960x640.
 - **Fail, new ticket TST-073:** on the bills board, a negative expense in a bill's category and property counts as a payment of that bill.
 - **Accepted as is:** BillTrend can draw a negative payment below the axis. A 0 line is left out of `line_values`, which changes no total.
+
+### 2026-12-05, retest of TST-073 (tester, code review of 195bf7e, cargo 662)
+
+- **Pass:** TST-073. On the bills board, in the history and in moving a payment to a period, only a transaction whose total in the bill's category and property is above 0 counts as a payment; the others get `bill_payment_invalid`. The Rust test `negative_and_zero_expenses_are_never_bill_payments` covers all three. The bills-board, bill-schedules and bill-trends specs passed on exe de56cfe9.

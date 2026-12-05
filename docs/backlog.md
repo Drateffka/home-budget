@@ -289,7 +289,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-070 | The Excel import button is not placed like the bank import button | phase 9 | 0.2.0 | Done |
 | TST-071 | Transfer names are cut off in the transaction list | 0.2.0 | 0.2.1 | Done |
 | TST-072 | The Excel import skips income and expense rows with a negative or zero amount | 0.2.1 | 0.2.2 | Done |
-| TST-073 | A negative expense in a bill category counts as a bill payment | 0.2.2 | 0.2.2 | In test |
+| TST-073 | A negative expense in a bill category counts as a bill payment | 0.2.2 | 0.2.2 | Done |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
