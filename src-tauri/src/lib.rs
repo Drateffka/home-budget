@@ -13,6 +13,7 @@ mod property_categories;
 mod property_types;
 mod recurring;
 mod refunds;
+mod updates;
 
 use commands::Db;
 use tauri::{LogicalSize, Manager, PhysicalPosition};
@@ -61,6 +62,7 @@ fn fit_main_window(app: &tauri::App) -> tauri::Result<()> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = match db::data_dir_override() {
                 Some(dir) => dir,
@@ -74,6 +76,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            updates::updates_allowed,
+            updates::restart_app,
             profiles::list_profiles,
             profiles::create_profile,
             profiles::open_profile,

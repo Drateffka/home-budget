@@ -20,6 +20,8 @@
   import RefundForm from '$lib/components/RefundForm.svelte';
   import Sidebar from '$lib/components/Sidebar.svelte';
   import Toasts from '$lib/components/Toasts.svelte';
+  import UpdateDialog from '$lib/components/UpdateDialog.svelte';
+  import { checkAtStart, updates } from '$lib/updates.svelte';
 
   let { children } = $props();
   let chosen = $state<Locale>('pl');
@@ -30,7 +32,10 @@
   let busy = $state(false);
   const profileName = $derived(customName ?? t('profile.default_name'));
 
-  onMount(startApp);
+  onMount(() => {
+    startApp();
+    checkAtStart();
+  });
 
   $effect(() => {
     if (app.phase === 'welcome') chosen = getLocale();
@@ -120,6 +125,10 @@
   {#key confirmDialog.request}
     <ConfirmDialog />
   {/key}
+{/if}
+
+{#if updates.offer}
+  <UpdateDialog />
 {/if}
 
 <Toasts />

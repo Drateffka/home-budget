@@ -50,7 +50,17 @@ Setting `BBB_DATA_DIR` makes the app keep its registry, profile databases, backu
 
 ## Releases
 
-Push a version tag (for example `git tag v0.2.1 && git push origin v0.2.1`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows and macOS installers into a draft release. Builds are unsigned (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
+Push a version tag (for example `git tag v0.2.2 && git push origin v0.2.2`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows installers into a draft release. The macOS build is off since 0.2.1. The installers are not code-signed (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
+
+### Updates (BBB-116)
+
+The app updates itself with the official Tauri updater (`tauri-plugin-updater`, `@tauri-apps/plugin-updater`). It reads `https://github.com/Drateffka/home-budget/releases/latest/download/latest.json`, so only a published release is offered, never a draft. On Windows the NSIS installer runs with `installMode: "passive"`: a progress window, no questions.
+
+- **Signing:** update files are signed with a minisign key pair made for the updater (not a code-signing certificate). The owner makes it once with `npm run tauri signer generate -- -w <path outside the repo>`, keeps the private key and its password safe, and adds two repository secrets: `TAURI_SIGNING_PRIVATE_KEY` (the content of the private key file) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The public key (the content of the `.pub` file) replaces `REPLACE_WITH_UPDATER_PUBLIC_KEY` in `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`. Never commit the private key. Losing it means installed apps can no longer be updated and the next version has to be installed by hand.
+- **Placeholder:** while `pubkey` is the placeholder, the `updates_allowed` command returns false, so the app never checks (Settings says updates are off in this build). The release workflow stops at its first step when the placeholder is still there or `TAURI_SIGNING_PRIVATE_KEY` is missing, so no release is built that could never be updated.
+- **Release files:** `bundle.createUpdaterArtifacts` is on, so the build signs the installers (`.sig` files) and `tauri-action` uploads them with `latest.json` (`includeUpdaterJson`, the NSIS installer preferred). Publish the draft to make it the update.
+- **Local builds:** with `createUpdaterArtifacts` on, `npm run tauri build` needs `TAURI_SIGNING_PRIVATE_KEY` (and the password) in the environment. Without the key, build with `npm run tauri build -- --config "{\"bundle\":{\"createUpdaterArtifacts\":false}}"`. `npm run build:e2e` makes no bundle and is not affected.
+- **Never checked:** in debug builds (`cfg!(debug_assertions)`) and when `BBB_DATA_DIR` is set (E2E and the owner's test app), so tests never reach GitHub.
 
 ## Build requirements
 

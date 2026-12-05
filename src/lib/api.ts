@@ -928,4 +928,6 @@ export const api = {
   backupFolder: () => invoke<string>('backup_folder'),
   exportCsv: (year: number | null) => invoke<string>('export_csv', { year }),
   fetchNbpRates: () => invoke<string>('fetch_nbp_rates'),
+  updatesAllowed: () => invoke<boolean>('updates_allowed'),
+  restartApp: () => invoke<void>('restart_app'),
 };

@@ -9,6 +9,8 @@
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
   import { confirmEndImport } from '$lib/importSession.svelte';
+  import { checkNow } from '$lib/updates.svelte';
+  import { version as appVersion } from '../../../package.json';
 
   let backups = $state<BackupFile[]>([]);
   let showAllBackups = $state(false);
@@ -122,6 +124,26 @@
   }
 
   const modules = ['properties', 'vehicles', 'loans', 'goals'];
+
+  let updatesAllowed = $state<boolean | null>(null);
+  let checking = $state(false);
+  let updateStatus = $state<'latest' | 'failed' | null>(null);
+
+  api.updatesAllowed().then((allowed) => (updatesAllowed = allowed)).catch(() => (updatesAllowed = false));
+
+  async function checkForUpdates() {
+    if (!updatesAllowed || checking) return;
+    checking = true;
+    updateStatus = null;
+    try {
+      updateStatus = (await checkNow()) === 'latest' ? 'latest' : null;
+    } catch (e) {
+      console.warn('update check failed', e);
+      updateStatus = 'failed';
+    } finally {
+      checking = false;
+    }
+  }
 </script>
 
 <div class="two">
@@ -183,6 +205,13 @@
       </span>
       <input type="checkbox" checked={app.settings.nbp_enabled === '1'} onchange={(e) => saveSetting('nbp_enabled', e.currentTarget.checked ? '1' : '0')} />
     </label>
+    <h2 class="sub">{t('settings.updates')}</h2>
+    <div class="updates">
+      <span>{t('settings.current_version')}: <strong class="num">{appVersion}</strong></span>
+      <button class="btn" type="button" disabled={updatesAllowed !== true || checking} onclick={checkForUpdates}>{checking ? t('settings.checking_updates') : t('settings.check_updates')}</button>
+    </div>
+    <p class="muted hint" role="status">{#if updatesAllowed === false}{t('settings.updates_off')}{:else if updateStatus === 'latest'}{t('settings.up_to_date')}{/if}</p>
+    {#if updateStatus === 'failed'}<p class="error" role="alert">{t('settings.update_check_failed')}</p>{/if}
   </section>
 </div>
 
@@ -293,6 +322,15 @@
 
   .sub {
     margin-top: 8px;
+  }
+
+  .updates {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 14px;
   }
 
   .folder {
