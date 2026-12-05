@@ -1414,3 +1414,13 @@ One temporary test on the "E2E done" exe, Polish UI, with an invented Polish Rev
   - BBB-112: the Bank list is Erste, Alior, Pekao, Revolut. The panel shows "PLN (3)" and "EUR (2)" with accounts of the right currency and the others disabled "(inna waluta)". The fee is part of the amount (-21,00 zł). The exchange pair is one "Jeden przelew" with both amounts. The single exchange is an ordinary row. The reverted row is counted, not shown.
 - **Nit, not a ticket:** at 960x640 the line "1 wiersz nie został zrealizowany (cofnięty lub oczekujący)." is cut with an ellipsis in the tools line.
 - **Known limits (developer, in the spec):** the account form of an account linked to a Revolut currency shows an empty number field, and typing a number replaces the currency link. A single exchange row to a currency outside the file is decided like any row.
+
+### 2026-12-05, retest of BBB-113, TST-072 and BBB-114 (tester, exe a3d97043 from f08c2e8)
+
+The developer's E2E batch passed on this exe: the related specs and the temporary `e2e/tmp-0.2.2.spec.ts` (TMP-01 to TMP-03). I ran one more temporary test of my own (dashboard filters), then removed it. The exe hash was unchanged. I also reviewed migration 0013 and the code that reads signed amounts.
+
+- **Pass:** BBB-113, TST-072 and BBB-114.
+  - Migration 0013 keeps every column, index and foreign key. The views are unchanged except `line_values`, which now keeps lines whose amount is not 0 (it was: above 0).
+  - BBB-114 on the dashboard: dates typed across the year (03.02 to 20.11) work. A "to" date before "from" pushes "from" back. The chip shows the range, and the panel fits at 1280x650 and 960x640.
+- **Fail, new ticket TST-073:** on the bills board, a negative expense in a bill's category and property counts as a payment of that bill.
+- **Accepted as is:** BillTrend can draw a negative payment below the axis. A 0 line is left out of `line_values`, which changes no total.
