@@ -178,6 +178,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-045 | Vehicle page | M | Costs by category per month and year, cost per km, fuel charts | To do |
 | BBB-046 | Vehicle reminders | M | Insurance, inspection, oil service, tyres by date and/or mileage; overdue and upcoming shown on the dashboard | To do |
 | BBB-047 | Vehicle comparison | S | Two or more vehicles side by side: monthly cost, cost per km, consumption | To do |
+| BBB-115 | Analytical Excel export with monthly summaries | M | Owner request 2026-12-05. An export to an Excel file for analysis, with a summary of each month. The layout and contents are agreed with the owner when the phase starts | To do |
 
 ## Phase 7: Loans, leasing and net worth, v0.4.0
 
