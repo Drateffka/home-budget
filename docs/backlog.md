@@ -30,7 +30,7 @@
 | 4 | 0.1.0 | Assets and properties | Done |
 | 5 | 0.1.0 | Bills control | Done |
 | 9 | 0.2.0 | Imports (bank CSV, old Excel) | Done |
-| - | 0.2.2 | Fixes: negative amounts | In progress |
+| 11 | 0.2.2 | Fixes: negative amounts, typed filter dates | In progress |
 | 6 | 0.3.0 | Vehicles | To do |
 | 7 | 0.4.0 | Loans, leasing and net worth | To do |
 | 8 | 0.5.0 | Goals and reporting | To do |
@@ -162,11 +162,12 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-110 | Bank import: clearer possible duplicates | S | Owner manual test 2026-12-03 (round 3). The choice "To ta sama" becomes "Potwierdzam duplikat" / "Confirm duplicate" everywhere it shows; "Dodaj jako nową" stays. A switch "Tylko duplikaty" / "Only duplicates" next to "Tylko do uzupełnienia", in the same style, shown only when the review has a possible duplicate; decided rows stay visible until the switch is turned off. Fits at 1280x650 and 960x640 (spec: Bank import) | Done |
 | BBB-111 | Old Excel import moves to Settings | S | Owner decision 2026-12-04. "Importuj stary plik Excel" with its note and dialogs moves from the Import page to Settings > Application, in a section "Import ze starego pliku Excel" / "Old Excel file import" with the same card layout. The Import page shows "Ostatni raport importu" only in a profile created by the Excel import; other profiles have no Excel section there. Help and tour texts follow (spec: Excel import) | Done |
 | BBB-112 | Bank import: Revolut | M | Owner decision 2026-12-04. Revolut in the Bank list (Erste, Alior, Pekao, Revolut). One CSV holds all accounts, one per currency, with no account numbers: the panel shows the currency ("EUR (12)") and links it to an account in that currency, saved per profile with the import, locked once linked, changeable while "Nie importuj". English and Polish exports, chosen by the header row. Only completed rows are imported, with reasons for the others; fees and exchanges between own currency accounts follow the spec; repeated rows are hidden across overlapping exports. Same review, rules, duplicates, refunds and opening date rule as the other banks (spec: Bank import) | Done |
-## Fixes 0.2.2
+## Phase 11: Fixes, v0.2.2
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
 | BBB-113 | Negative and zero income and expense amounts | M | Owner decision 2026-12-05, a client request: a refund that cannot be matched to one purchase is entered as a negative expense in the same category, so the year sums to the right total. Income and expense transactions (also each split line) accept a negative amount and 0 in Add, Edit and Quick add; transfers, recurring templates, plans, refunds, assets and account fields keep their rules. A new migration lifts the `amount > 0` checks on transactions and their lines only, keeping all data. A negative expense raises the account balance and lowers its category's total; a negative income does the opposite. The transaction list shows such a row with the sign of its effect (an expense of -50 shows as +50,00). Totals, budgets, plan vs actual, dashboard and reports net them; a chart of shares leaves out a category whose total is 0 or below and does not break. A negative expense cannot get a refund ("Zwrot" hidden or disabled). CSV export and backups keep the sign. Fits at 1280x650 and 960x640; Quick add does not scroll (spec: Transactions) | To do |
+| BBB-114 | Filters: type the dates | S | Owner request 2026-12-05: with a long period the sliders are hard to use. In the Filters panel (month view and dashboard, both use the shared panel), "Od" and "Do" each get a date field (`type="date"`, as in Quick add) next to its slider. The field and the slider show the same date and update each other. A typed date outside the period is moved to its nearest end; a "from" after "to" (or the other way) moves the other date to match, as the sliders do now; an empty or unfinished date changes nothing. The chip and "Wyczyść" work as before. Fits at 1280x650 and 960x640 (spec: Filters) | To do |
 
 ## Phase 6: Vehicles, v0.3.0
 
