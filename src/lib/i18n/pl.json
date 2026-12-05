@@ -138,6 +138,8 @@
   "month.filter_dates": "Zakres dat",
   "month.filter_from": "Data od",
   "month.filter_to": "Data do",
+  "month.filter_from_date": "Wpisz datę od",
+  "month.filter_to_date": "Wpisz datę do",
   "month.filter_dates_all_years": "Zakres dat działa w miesiącu i w roku, nie w wynikach ze wszystkich lat.",
   "month.filter_expense_categories": "Kategorie wydatków",
   "month.filter_property_categories": "Kategorie wydatków dla nieruchomości",

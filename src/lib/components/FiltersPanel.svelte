@@ -114,6 +114,15 @@
     range = from === 0 && to === lastDay ? null : { from: dayDate(from), to: dayDate(to) };
   }
 
+  function typeDate(input: HTMLInputElement, end: 'from' | 'to') {
+    const value = input.value;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number(value.slice(0, 4)) < 1900) return;
+    const index = Math.min(Math.max(dayIndex(value), 0), lastDay);
+    if (end === 'from') setRange(index, Math.max(index, rangeTo));
+    else setRange(Math.min(index, rangeFrom), index);
+    input.value = dayDate(end === 'from' ? rangeFrom : rangeTo);
+  }
+
   const groups = $derived(
     [
       { key: 'month.filter_expense_categories', items: categories.filter((c) => c.kind === 'expense' && !(propertiesOn && c.scope !== 'general')) },
@@ -274,20 +283,26 @@
         {:else}
           <fieldset>
             <legend>{t('month.filter_dates')}</legend>
-            <label class="range">
-              <span>{t('month.filter_from')}: <strong class="num">{dateLabel(dayDate(rangeFrom))}</strong></span>
+            <div class="range">
+              <div class="range-head">
+                <span>{t('month.filter_from')}:</span>
+                <input class="input date" type="date" min={dayDate(0)} max={dayDate(lastDay)} value={dayDate(rangeFrom)} aria-label={t('month.filter_from_date')} oninput={(e) => typeDate(e.currentTarget, 'from')} onblur={(e) => (e.currentTarget.value = dayDate(rangeFrom))} />
+              </div>
               <input type="range" min="0" max={lastDay} step="1" value={rangeFrom} aria-label={t('month.filter_from')} aria-valuetext={dateLabel(dayDate(rangeFrom))} oninput={(e) => {
                   setRange(Math.min(Number(e.currentTarget.value), rangeTo), rangeTo);
                   e.currentTarget.value = String(rangeFrom);
                 }} />
-            </label>
-            <label class="range">
-              <span>{t('month.filter_to')}: <strong class="num">{dateLabel(dayDate(rangeTo))}</strong></span>
+            </div>
+            <div class="range">
+              <div class="range-head">
+                <span>{t('month.filter_to')}:</span>
+                <input class="input date" type="date" min={dayDate(0)} max={dayDate(lastDay)} value={dayDate(rangeTo)} aria-label={t('month.filter_to_date')} oninput={(e) => typeDate(e.currentTarget, 'to')} onblur={(e) => (e.currentTarget.value = dayDate(rangeTo))} />
+              </div>
               <input type="range" min="0" max={lastDay} step="1" value={rangeTo} aria-label={t('month.filter_to')} aria-valuetext={dateLabel(dayDate(rangeTo))} oninput={(e) => {
                   setRange(rangeFrom, Math.max(Number(e.currentTarget.value), rangeFrom));
                   e.currentTarget.value = String(rangeTo);
                 }} />
-            </label>
+            </div>
           </fieldset>
         {/if}
         {#each groups as group (group.key)}
@@ -420,8 +435,22 @@
     font-size: 13px;
   }
 
-  .range input {
+  .range input[type='range'] {
     width: 100%;
+  }
+
+  .range-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .range-head .date {
+    width: 150px;
+    height: 28px;
+    padding: 0 8px;
+    font-size: 13px;
   }
 
   .check {

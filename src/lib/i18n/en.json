@@ -138,6 +138,8 @@
   "month.filter_dates": "Date range",
   "month.filter_from": "Date from",
   "month.filter_to": "Date to",
+  "month.filter_from_date": "Type the from date",
+  "month.filter_to_date": "Type the to date",
   "month.filter_dates_all_years": "The date range works in a month or a year, not in results from all years.",
   "month.filter_expense_categories": "Expense categories",
   "month.filter_property_categories": "Expense categories for properties",
