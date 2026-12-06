@@ -26,7 +26,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVDODJFRTU5MTI3RUQ4OTMKUldTVDJINFNXZTZDWFAvR3Z2OGVQWmZ2YldXQ2xkeUVlSjBxdHBHc3djRUhYNW1ob2tKUi9hQ2QK",
       "endpoints": ["https://github.com/Drateffka/home-budget/releases/latest/download/latest.json"],
       "windows": {
         "installMode": "passive"

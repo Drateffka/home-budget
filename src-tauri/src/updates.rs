@@ -36,10 +36,11 @@ mod tests {
     }
 
     #[test]
-    fn the_config_keeps_the_placeholder_until_the_owner_adds_a_key() {
+    fn the_config_has_the_owners_public_key() {
         let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
         let updater = &config["plugins"]["updater"];
-        assert_eq!(updater["pubkey"], PUBKEY_PLACEHOLDER);
+        assert_ne!(updater["pubkey"], PUBKEY_PLACEHOLDER);
+        assert!(updater["pubkey"].as_str().unwrap().starts_with("dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6"));
         assert_eq!(updater["endpoints"][0], "https://github.com/Drateffka/home-budget/releases/latest/download/latest.json");
         assert_eq!(updater["windows"]["installMode"], "passive");
         assert_eq!(config["bundle"]["createUpdaterArtifacts"], true);
