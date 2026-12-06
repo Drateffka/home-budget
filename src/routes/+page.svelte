@@ -3,7 +3,7 @@
   import { app, matchesProperty, propertyFilter } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import FiltersPanel from '$lib/components/FiltersPanel.svelte';
-  import { dateLabel, moneyShort, monthLabel, monthShort, percent, signedMoney, today } from '$lib/format';
+  import { dateLabel, monthInText, moneyShort, monthLabel, monthShort, percent, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
 
@@ -23,6 +23,14 @@
     void year;
     return null;
   });
+  const rangeMonth = $derived.by<string | null>(() => {
+    if (!dateRange) return null;
+    const month = dateRange.from.slice(0, 7);
+    const [y, m] = month.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    return dateRange.from === `${month}-01` && dateRange.to === lastDay ? month : null;
+  });
+  const periodLabel = $derived(rangeMonth ? monthInText(rangeMonth) : null);
   const lineFilter = $derived<LineFilter>({ scope: assetId, categoryIds: app.categoryFilter, accountIds: app.accountFilter, range: dateRange });
 
   $effect(() => {
@@ -150,7 +158,7 @@
 
   function emptyText(): string {
     if (!filtered) return t('dashboard.empty');
-    if (assetId === null || app.categoryFilter.length > 0 || app.accountFilter.length > 0 || dateRange) return t('dashboard.empty_filters', { year });
+    if (assetId === null || app.categoryFilter.length > 0 || app.accountFilter.length > 0 || dateRange) return t(dateRange ? 'dashboard.empty_filters_period' : 'dashboard.empty_filters', { year });
     return t(assetId === 'any' ? 'dashboard.empty_properties' : 'dashboard.empty_property', { year });
   }
 </script>
@@ -214,20 +222,20 @@
   {:else if summaries.length > 0}
     <div class="kpis" class:filtered>
       <div class="card kpi">
-        <span class="muted">{t('dashboard.income_year', { year })}</span>
+        <span class="muted">{periodLabel ? t('dashboard.income_month', { month: periodLabel }) : dateRange ? t('dashboard.income_period') : t('dashboard.income_year', { year })}</span>
         <span class="big num income">{moneyShort(totals.income, app.baseCurrency)}</span>
-        <span class="small muted">{t('dashboard.avg', { amount: moneyShort(totals.avgIncome, app.baseCurrency) })}</span>
+        {#if !periodLabel}<span class="small muted">{t('dashboard.avg', { amount: moneyShort(totals.avgIncome, app.baseCurrency) })}</span>{/if}
       </div>
       <div class="card kpi">
-        <span class="muted">{t('dashboard.expenses_year', { year })}</span>
+        <span class="muted">{periodLabel ? t('dashboard.expenses_month', { month: periodLabel }) : dateRange ? t('dashboard.expenses_period') : t('dashboard.expenses_year', { year })}</span>
         <span class="big num expense">{moneyShort(totals.expenses, app.baseCurrency)}</span>
         <span class="small muted">
-          {t('dashboard.avg', { amount: moneyShort(totals.avgExpenses, app.baseCurrency) })}
-          {#if totals.capital > 0}<br />{t('dashboard.capex', { amount: moneyShort(totals.capital, app.baseCurrency) })}{/if}
+          {#if !periodLabel}{t('dashboard.avg', { amount: moneyShort(totals.avgExpenses, app.baseCurrency) })}{/if}
+          {#if totals.capital > 0}{#if !periodLabel}<br />{/if}{t('dashboard.capex', { amount: moneyShort(totals.capital, app.baseCurrency) })}{/if}
         </span>
       </div>
       <div class="card kpi">
-        <span class="muted">{t('dashboard.result_year')}</span>
+        <span class="muted">{periodLabel ? t('dashboard.result_month', { month: periodLabel }) : dateRange ? t('dashboard.result_period') : t('dashboard.result_year')}</span>
         <span class="big num">{signedMoney(totals.result, app.baseCurrency)}</span>
         <span class="small muted">{t(filtered ? 'dashboard.margin' : 'dashboard.savings_rate', { rate: percent(savingsRate) })}</span>
       </div>
@@ -303,7 +311,7 @@
     {#if expenseCategories.length > 0}
       <section class="card">
         <div class="section-head">
-          <h2>{t('dashboard.by_category', { year })}</h2>
+          <h2>{dateRange && !periodLabel ? t('dashboard.by_category_period') : t('dashboard.by_category', { year: periodLabel ?? year })}</h2>
           <span class="muted small">{t('dashboard.share')}</span>
         </div>
         <div class="cats">
