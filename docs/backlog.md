@@ -290,6 +290,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-071 | Transfer names are cut off in the transaction list | 0.2.0 | 0.2.1 | Done |
 | TST-072 | The Excel import skips income and expense rows with a negative or zero amount | 0.2.1 | 0.2.2 | Done |
 | TST-073 | A negative expense in a bill category counts as a bill payment | 0.2.2 | 0.2.2 | Done |
+| TST-074 | Dashboard headings say the year when the filters cover a shorter range | 0.2.2 | 0.2.2 | To do |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -791,6 +792,16 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Found by:** tester, retest of BBB-113, 2026-12-05 (code review of `bills.rs`, exe a3d97043).
 - **Expected:** on the bills board and in a bill's payment history, only transactions whose total in the bill's category and property is above 0 count as payments. A negative or zero expense there (an unmatched refund) does not mark a period as paid or unusual and is not listed as a payment; it still lowers the category totals elsewhere.
 - **Actual:** `schedule_payments` and `history` take every expense line of the category and property, so a negative expense is assigned to a period as a payment: the period shows paid or unusual with a lowered or negative amount.
+
+### TST-074 (P2, BBB-099, BBB-114)
+
+- **Found by:** owner, manual test of 0.2.2, 2026-12-06. A screenshot of a filtered dashboard says something untrue.
+- **Expected:** the dashboard texts that name the year of the shown data ("Przychody 2026", "Wydatki 2026", "Bilans roku", "Wydatki według kategorii · 2026", the empty texts "... w 2026") follow the date range of the filters:
+  - no date range (the whole year): as now;
+  - exactly one whole calendar month: the month and year, e.g. "Przychody · grudzień 2026", "Wydatki · grudzień 2026", "Bilans · grudzień 2026" ("Income · December 2026", "Balance · December 2026"); the "średnio ... / mies." line is hidden, because it would repeat the total;
+  - any other range: "Przychody w okresie", "Wydatki w okresie", "Bilans w okresie" ("Income in the period", "Expenses in the period", "Balance in the period"), and "w tym okresie" in the other texts; the chip already shows the dates.
+  The year selector ("Rok 2026") and the top bar stay as they are. Both languages. Fits at 1280x650 and 960x640.
+- **Actual:** with a date range of one month or a few days, the cards still say "Przychody 2026", "Wydatki 2026" and "Bilans roku".
 ### TST-032, round 4
 
 - **Owner:** the toasts should be on the right, not on the left. The left side was the developer's choice in batch E, accepted by the tester; the owner did not ask for it.
