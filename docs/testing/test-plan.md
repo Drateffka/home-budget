@@ -1444,3 +1444,14 @@ The developer's E2E batch passed on this exe: the related specs and the temporar
 - **Not covered:** the Settings check error in the UI (it needs a profile); the real GitHub flow can only be seen when updating to 0.2.3.
 - **Open for the owner:** the update installer asks for the language once if the app was installed silently or from an MSI. An ordinary setup.exe install remembers the choice.
 - **Owner's test app:** build 1c264634 from 6c85cfd, smoke 3/3.
+
+### 2026-12-06, retest of TST-074 (tester, exe ded6da1b from e446f8a)
+
+One temporary test of my own, English UI, removed afterwards. The exe hash was unchanged.
+
+- **Pass:** TST-074.
+  - No date range: "Income 2026", "Expenses 2026", "Balance of the year".
+  - 01.02 to 28.02: "Income · February 2026", "Expenses · February 2026", "Balance · February 2026", with no average line.
+  - 01.02 to 15.03: "... in the period", and "Nothing matches the filters in this period."
+  - Clearing the chip brings the year texts back. Fits at 1280x650 and 960x640.
+- **Accepted:** with a whole-month range the empty text says "w tym okresie" (the locative month name is not available).
