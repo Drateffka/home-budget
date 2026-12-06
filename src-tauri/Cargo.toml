@@ -1,6 +1,6 @@
 [package]
 name = "bad-boy-budget"
-version = "0.2.1"
+version = "0.2.2"
 description = "Bad Boy Budget - a local household budget app"
 authors = ["home-budget"]
 edition = "2024"

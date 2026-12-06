@@ -1805,6 +1805,13 @@ This replaces the event handling, drop, `maxlength`, IME and "no `beforeinput`" 
 - One version history entry for 0.2.1 holds all the 0.2.0 changes, because "What's new" shows only the entry of the current version.
 - The owner confirmed the release steps in the developer session: the release commit on fix/0.2.1, main moved to it with --ff-only, main and the tag v0.2.1 pushed. fix/0.2.1 is never pushed. The draft is not published until the owner tests the update from 0.1.0 on a clean Windows account.
 
+### Release 0.2.2 (2026-12-06)
+
+- 0.2.2 holds BBB-113 (negative and zero amounts, migration 0013), BBB-114 (typed filter dates), BBB-116 (updates from inside the app) and the fixes TST-072, TST-073 and TST-074. BBB-115 moves to phase 6.
+- The owner passed the manual test of 0.2.2 on 2026-12-06, after TST-074. She generated the updater key pair, keeps the private key and its password as GitHub secrets, and sent the public key (minisign ID 5C82EE59127ED893), committed in the config with the config test.
+- The owner approved the release in the developer session: the release commit on fix/0.2.2, main moved to it with --ff-only, main and the tag v0.2.2 pushed. fix/0.2.2 is never pushed. Windows only. The draft is not published until the owner tests the update on a clean Windows account.
+- Open for the owner: the installer may ask for the language during an update after a silent or MSI install; the v0.2.0 draft is deleted in the GitHub UI.
+
 ## Version history draft for the next release (phase 9, used at the release)
 
 PL:

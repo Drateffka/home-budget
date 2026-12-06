@@ -1,6 +1,22 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
+Version 0.2.2 (06.12.2026)
+--------------------------
+Important when updating:
+- Backup before the update: the first time you open a profile that has transactions, the app first backs it up and then updates its data.
+- This is the last version you install by hand. From now on the app checks for a new version when it starts and offers to install it.
+
+New features:
+- Income and expenses can have a negative amount or 0. A refund that cannot be matched to one purchase can be entered as a negative expense in the same category: it raises the account balance and lowers the category total.
+- The import of the old Excel file keeps income and expense rows with a negative or zero amount.
+- The dates in the Filters panel can be typed, next to the sliders.
+- Updates from inside the app: a check at start and a "Check for updates" button in Settings > App > Updates.
+
+Fixes and changes:
+- Bills control no longer counts a negative expense as a bill payment.
+- When the dashboard date filter covers less than a year, the cards and headings name the month or say "in the period" instead of the year.
+
 Version 0.2.1 (04.12.2026)
 --------------------------
 Important when updating from version 0.1.0 (version 0.2.0 was not released; all its changes are here):

@@ -1,6 +1,22 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
+Wersja 0.2.2 (06.12.2026)
+-------------------------
+Ważne przy aktualizacji:
+- Kopia przed aktualizacją: gdy pierwszy raz otworzysz profil, w którym są transakcje, aplikacja najpierw zrobi jego kopię zapasową, a potem zaktualizuje dane.
+- To ostatnia wersja instalowana ręcznie. Od teraz aplikacja przy starcie sprawdza, czy jest nowa wersja, i proponuje jej instalację.
+
+Nowe funkcje:
+- Przychody i wydatki mogą mieć kwotę ujemną albo 0. Zwrot, którego nie da się przypisać do jednego zakupu, można wpisać jako ujemny wydatek w tej samej kategorii: podnosi saldo konta i zmniejsza sumę kategorii.
+- Import starego pliku Excel zachowuje wiersze przychodów i wydatków z kwotą ujemną albo zerową.
+- Daty w panelu Filtry można wpisać, obok suwaków.
+- Aktualizacje z aplikacji: sprawdzenie przy starcie i przycisk "Sprawdź aktualizacje" w Ustawieniach > Aplikacja > Aktualizacje.
+
+Poprawki i zmiany:
+- Kontrola rachunków nie liczy już ujemnego wydatku jako zapłaty rachunku.
+- Gdy filtr dat na panelu obejmuje krótszy okres niż rok, karty i nagłówki podają miesiąc albo "w okresie" zamiast roku.
+
 Wersja 0.2.1 (04.12.2026)
 -------------------------
 Ważne przy aktualizacji z wersji 0.1.0 (wersja 0.2.0 nie została wydana; wszystkie jej zmiany są tutaj):

@@ -15,7 +15,8 @@ Technical overview of Bad Boy Budget for developers. End-user installation steps
 - Version 0.0.3: profiles, profile export/import, onboarding, backup folder choice (removed in 0.1.0), Polish installer.
 - Version 0.1.0: properties, bills control, refunds, filters, a whole-year view, in-app help, profile photos.
 - Version 0.2.0: tagged but not released; its changes are part of 0.2.1.
-- Version 0.2.1 (current): bank import (Erste, Alior, Pekao, Revolut), import rules, old Excel import, credit card accounts, wider descriptions in the transaction list. See [version-history.txt](version-history.txt).
+- Version 0.2.1: bank import (Erste, Alior, Pekao, Revolut), import rules, old Excel import, credit card accounts, wider descriptions in the transaction list.
+- Version 0.2.2 (current): negative and zero income and expense amounts, typed dates in the filters, updates from inside the app. See [version-history.txt](version-history.txt).
 
 See [spec/features.md](spec/features.md#implementation-status) for the detailed status and [backlog.md](backlog.md) for what is next.
 
