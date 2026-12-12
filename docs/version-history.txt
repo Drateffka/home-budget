@@ -1,6 +1,26 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
+Wersja 0.3.0 (12.12.2026)
+-------------------------
+Ważne przy aktualizacji:
+- Kopia przed aktualizacją: gdy pierwszy raz otworzysz profil, w którym są transakcje, aplikacja najpierw zrobi jego kopię zapasową, a potem zaktualizuje dane.
+
+Nowe funkcje:
+- Pojazdy: nowy moduł (włączasz go w Ustawieniach > Moduły).
+  - Lista pojazdów z kosztem w wybranym okresie, archiwum i porównanie pojazdów.
+  - Własne kategorie wydatków na pojazdy: Paliwo, Ubezpieczenie, Serwis, Opony, Parkingi i Autostrady, z możliwością dodania kolejnych.
+  - Tankowania: przy wydatku na paliwo można wpisać litry, przebieg i "do pełna". Aplikacja liczy cenę litra i spalanie.
+  - Strona pojazdu: koszty według kategorii, koszt na kilometr, wykresy paliwa i przebiegu, wybór okresu od roku pierwszej transakcji.
+  - Przebieg można też wpisać w oknie pojazdu.
+  - Przypomnienia (np. przegląd, ubezpieczenie, wymiana oleju) według daty albo przebiegu. Liczba nowych przypomnień jest przy "Pojazdy" w menu, a pulpit ma kartę przypomnień.
+- Filtr "Pojazd" na pulpicie i w Transakcjach, a wyszukiwanie znajduje też nazwy pojazdów.
+- Import z banku: wydatek można od razu przypisać do pojazdu.
+- Eksport do Excela z pulpitu: podsumowanie i lista transakcji za wybrany okres, w folderze Pobrane.
+
+Poprawki i zmiany:
+- Karta majątku netto na pulpicie pokazuje wybrany miesiąc, a nie zawsze bieżący.
+
 Wersja 0.2.2 (06.12.2026)
 -------------------------
 Ważne przy aktualizacji:

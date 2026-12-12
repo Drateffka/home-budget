@@ -1839,6 +1839,11 @@ This replaces the event handling, drop, `maxlength`, IME and "no `beforeinput`" 
 - Excel export (BBB-115, BBB-121): the save dialog opens in the Downloads folder, falling back to the profile's export folder; the Settings CSV export is unchanged (owner feedback).
 - Owner decision (BBB-045, BBB-047): the vehicle period is one dropdown with "Ostatnie 12 mies." and every year from the vehicle's first transaction to the selected year (the comparison uses the earliest active vehicle); purchase date, `created_at`, readings and done dates no longer set the start. This replaces the period-years rule above; migration 0016 stays as applied.
 
+## 2026-12-12 (release 0.3.0)
+
+- The owner passed the manual test of phase 6 (BBB-043..047, BBB-115, BBB-117..121, TST-075..077) and wants to release 0.3.0 and test the update from 0.2.2 inside the app.
+- The owner approved all release actions in the developer session: version 0.3.0, feature/vehicles squash-merged into main with a separate release commit, main and the tag v0.3.0 pushed. feature/vehicles is never pushed. The owner publishes the draft herself after checking that it has latest.json and the .sig.
+
 ## Version history draft for the next release (phase 9, used at the release)
 
 PL:

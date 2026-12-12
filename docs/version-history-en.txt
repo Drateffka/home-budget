@@ -1,6 +1,26 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
+Version 0.3.0 (12.12.2026)
+--------------------------
+Important when updating:
+- Backup before the update: the first time you open a profile that has transactions, the app first backs it up and then updates its data.
+
+New features:
+- Vehicles: a new module (turn it on in Settings > Modules).
+  - A list of vehicles with their cost in the chosen period, an archive and a comparison of vehicles.
+  - Separate expense categories for vehicles: Fuel, Insurance, Service, Tyres, Parking and Motorways, and you can add more.
+  - Fuel fills: an expense for fuel can have litres, the odometer reading and "full tank". The app works out the price per litre and the consumption.
+  - Vehicle page: costs by category, cost per kilometre, fuel and mileage charts, a period choice from the year of the first transaction.
+  - The odometer reading can also be entered in the vehicle dialog.
+  - Reminders (for example inspection, insurance, oil change) by date or by mileage. The number of new reminders shows next to "Vehicles" in the menu, and the dashboard has a reminders card.
+- A "Vehicle" filter on the dashboard and in Transactions, and the search also finds vehicle names.
+- Bank import: an expense can be assigned to a vehicle straight away.
+- Excel export from the dashboard: a summary and the list of transactions for the chosen period, saved in Downloads.
+
+Fixes and changes:
+- The net worth card on the dashboard shows the selected month instead of always the current one.
+
 Version 0.2.2 (06.12.2026)
 --------------------------
 Important when updating:
