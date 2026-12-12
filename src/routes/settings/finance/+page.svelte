@@ -85,6 +85,12 @@
   </section>
 {/if}
 
+{#if app.settings.module_vehicles === '1'}
+  <section class="card block">
+    <CategoryEditor scope="vehicle" />
+  </section>
+{/if}
+
 <section class="card block">
   <h2 tabindex="-1" bind:this={recurringHeading}>{t('settings.recurring')}</h2>
   {#if recurringError}

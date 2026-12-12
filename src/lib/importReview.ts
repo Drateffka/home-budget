@@ -9,6 +9,7 @@ export interface ReviewLists {
   accounts: Map<number, ImportAccount>;
   categories: Map<number, Category>;
   properties: Map<number, Asset>;
+  vehicles: Map<number, Asset>;
 }
 
 export interface RefundPurchase {
@@ -64,24 +65,40 @@ export function newestFirst(rows: BankImportRow[]): BankImportRow[] {
   );
 }
 
+const groupScopes = ['property_group', 'vehicle_group'];
+
+function vehicleIds(lists: ReviewLists): ReadonlySet<number> {
+  return new Set(lists.vehicles.keys());
+}
+
+function knownAsset(assetId: number | null, lists: ReviewLists): boolean {
+  return assetId === null || lists.properties.has(assetId) || lists.vehicles.has(assetId);
+}
+
 function usableCategory(row: BankImportRow, categoryId: number | null, lists: ReviewLists): Category | undefined {
   const category = categoryId === null ? undefined : lists.categories.get(categoryId);
-  return category && !category.archived && category.kind === row.category_kind && category.scope !== 'property_group' ? category : undefined;
+  return category && !category.archived && category.kind === row.category_kind && !groupScopes.includes(category.scope) ? category : undefined;
+}
+
+export function isOnVehicle(draft: Draft, lists: ReviewLists): boolean {
+  return draft.kind === 'category' && draft.assetId !== null && lists.vehicles.has(draft.assetId);
 }
 
 export function categoryChoices(row: BankImportRow, draft: CategoryDraft, lists: ReviewLists): Category[] {
-  const choices = categoriesForLine([...lists.categories.values()], row.category_kind, draft.assetId);
+  const choices = categoriesForLine([...lists.categories.values()], row.category_kind, draft.assetId, vehicleIds(lists));
   const chosen = usableCategory(row, draft.categoryId, lists);
   return chosen && !choices.includes(chosen) ? [chosen, ...choices] : choices;
 }
 
-export function needsProperty(row: BankImportRow, draft: Draft, lists: ReviewLists): boolean {
-  return draft.kind === 'category' && draft.assetId === null && usableCategory(row, draft.categoryId, lists)?.scope === 'property';
+export function missingAsset(row: BankImportRow, draft: Draft, lists: ReviewLists): 'property' | 'vehicle' | null {
+  if (draft.kind !== 'category' || draft.assetId !== null) return null;
+  const scope = usableCategory(row, draft.categoryId, lists)?.scope;
+  return scope === 'property' || scope === 'vehicle' ? scope : null;
 }
 
 export function withProperty(row: BankImportRow, draft: CategoryDraft, assetId: number | null, lists: ReviewLists): CategoryDraft {
   const category = usableCategory(row, draft.categoryId, lists);
-  return { ...draft, categoryId: category && fitsLine(category, row.category_kind, assetId) ? category.id : null, assetId };
+  return { ...draft, categoryId: category && fitsLine(category, row.category_kind, assetId, vehicleIds(lists)) ? category.id : null, assetId };
 }
 
 export function transferBlock(row: BankImportRow, account: ImportAccount | undefined): 'unavailable' | 'already_included' | 'opens_later' | null {
@@ -98,8 +115,7 @@ function isComplete(row: BankImportRow, draft: Draft, lists: ReviewLists): boole
   if (isAsked(row) || !row.allowed.includes(draft.kind)) return false;
   if (draft.kind === 'category') {
     const category = usableCategory(row, draft.categoryId, lists);
-    const knownProperty = draft.assetId === null || lists.properties.has(draft.assetId);
-    return !!category && knownProperty && fitsLine(category, row.category_kind, draft.assetId);
+    return !!category && knownAsset(draft.assetId, lists) && fitsLine(category, row.category_kind, draft.assetId, vehicleIds(lists));
   }
   if (draft.kind === 'transfer') {
     return transferBlock(row, lists.accounts.get(draft.accountId)) === null && (draft.hasAmount || !needsOtherAmount(row, draft, lists));
@@ -262,7 +278,7 @@ export function keepAllowed(row: BankImportRow, draft: Draft, lists: ReviewLists
   if (draft.kind === 'same') return usableMatch(row, draft.match) ? draft : undecided;
   if (draft.kind === 'transfer') return transferBlock(row, lists.accounts.get(draft.accountId)) === null ? draft : undecided;
   if (draft.kind !== 'category') return draft;
-  if (draft.assetId !== null && !lists.properties.has(draft.assetId)) return withProperty(row, draft, null, lists);
+  if (!knownAsset(draft.assetId, lists)) return withProperty(row, draft, null, lists);
   return draft.categoryId === null || usableCategory(row, draft.categoryId, lists) ? draft : { ...draft, categoryId: null };
 }
 
@@ -293,8 +309,8 @@ function bulkDraft(row: BankImportRow, draft: Draft, change: BulkChange, lists: 
   const categoryId = change.categoryId ?? current.categoryId;
   const category = usableCategory(row, categoryId, lists);
   if (categoryId !== null && !category) return null;
-  const propertyComesLater = category?.scope === 'property' && assetId === null && change.categoryId !== null && change.assetId === undefined;
-  return propertyComesLater || fitsLine(category, row.category_kind, assetId) ? { ...current, categoryId, assetId } : null;
+  const assetComesLater = (category?.scope === 'property' || category?.scope === 'vehicle') && assetId === null && change.categoryId !== null && change.assetId === undefined;
+  return assetComesLater || fitsLine(category, row.category_kind, assetId, vehicleIds(lists)) ? { ...current, categoryId, assetId } : null;
 }
 
 export function bulkChanges(rows: BankImportRow[], drafts: Drafts, change: BulkChange, lists: ReviewLists): Drafts {

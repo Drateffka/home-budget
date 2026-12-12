@@ -368,7 +368,7 @@ fn the_mark_stays_after_edits_and_the_bank_data_is_masked_and_complete() {
         to_account_id: None,
         amount: 700,
         amount_to: None,
-        lines: vec![LineInput { id: None, amount: 700, category_id: Some(home.food), asset_id: None, increases_asset_value: false }],
+        lines: vec![LineInput { id: None, amount: 700, category_id: Some(home.food), asset_id: None, increases_asset_value: false, ..Default::default() }],
     };
     home.with(|conn| save_transaction(conn, Some(created), &edit)).unwrap();
     let marks = |rows: Vec<crate::commands::TransactionRow>| serde_json::to_value(rows).unwrap().as_array().unwrap().iter().map(|row| row["imported"].clone()).collect::<Vec<_>>();
@@ -501,4 +501,16 @@ fn two_thousand_rows_are_reviewed_and_saved() {
     crate::bank_import::batches::undo_import(&home.db, 1).unwrap();
     println!("2000 rows: import undone in {:?}", started.elapsed());
     assert_eq!(home.number("SELECT COUNT(*) FROM transactions"), 0);
+}
+
+#[test]
+fn a_row_is_saved_on_a_vehicle_only_with_a_vehicle_category() {
+    let home = Household::new("save-vehicle");
+    home.run("INSERT INTO assets (id, kind, role, name, currency) VALUES (50, 'vehicle', 'vehicle', 'Car', 'PLN')");
+    let fuel = home.number("SELECT id FROM categories WHERE scope = 'vehicle' ORDER BY sort_order LIMIT 1");
+    let token = home.pekao(&[main_line("04", "-10,00", "Fuel station")]);
+    assert_eq!(home.decide(token, &[on_property(0, home.food, 50)]).unwrap_err(), row(0, "vehicle_category_required"));
+    assert_eq!(home.decide(token, &[category(0, fuel)]).unwrap_err(), row(0, "vehicle_required"));
+    assert_eq!(home.decide(token, &[on_property(0, fuel, 50)]).unwrap().expenses, 1);
+    assert_eq!(home.texts("SELECT concat_ws(' ', category_id, asset_id) FROM transaction_lines ORDER BY id DESC LIMIT 1"), [format!("{fuel} 50")]);
 }

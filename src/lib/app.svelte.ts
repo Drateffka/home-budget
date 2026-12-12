@@ -28,23 +28,44 @@ export const app = $state({
   month: currentMonth(),
   wholeYear: false,
   assetFilter: null as PropertyScope,
+  assetGroups: { properties: [] as number[], vehicles: [] as number[] },
   categoryFilter: [] as number[],
   accountFilter: [] as number[],
   version: 0,
-  quickAdd: { open: false, editing: null as Transaction | null, rule: null as RecurringRule | null },
+  quickAdd: { open: false, editing: null as Transaction | null, rule: null as RecurringRule | null, preset: null as QuickAddPreset | null },
   refund: null as RefundView | null,
   helpOpen: false,
   startupError: '',
   pickerError: '',
 });
 
+export type ScopeKind = 'property' | 'properties' | 'vehicle' | 'vehicles';
+
+export function scopeKind(scope: PropertyScope): ScopeKind | null {
+  if (scope === null) return null;
+  if (scope === 'any') return 'properties';
+  if (scope === 'vehicles') return 'vehicles';
+  return app.assetGroups.vehicles.includes(scope) ? 'vehicle' : 'property';
+}
+
 export function propertyFilter(): PropertyScope {
-  return app.settings.module_properties === '1' ? app.assetFilter : null;
+  const kind = scopeKind(app.assetFilter);
+  if (kind === 'property' || kind === 'properties') return app.settings.module_properties === '1' ? app.assetFilter : null;
+  if (kind === 'vehicle' || kind === 'vehicles') return app.settings.module_vehicles === '1' ? app.assetFilter : null;
+  return null;
+}
+
+export function billsFilter(): PropertyScope {
+  const scope = propertyFilter();
+  const kind = scopeKind(scope);
+  return kind === 'property' || kind === 'properties' ? scope : null;
 }
 
 export function matchesProperty(scope: PropertyScope, assetId: number | null): boolean {
   if (scope === null) return true;
-  if (scope === 'any') return assetId !== null;
+  if (assetId === null) return false;
+  if (scope === 'any') return app.assetGroups.properties.includes(assetId);
+  if (scope === 'vehicles') return app.assetGroups.vehicles.includes(assetId);
   return assetId === scope;
 }
 
@@ -54,8 +75,15 @@ export function resetSharedFilters() {
   app.accountFilter = [];
 }
 
-export function dropMissingProperty(properties: Asset[]) {
-  const known = app.assetFilter === 'any' ? properties.length > 0 : properties.some((p) => p.id === app.assetFilter);
+export function rememberAssetGroups(properties: Asset[], vehicles: Asset[]) {
+  app.assetGroups = { properties: properties.map((a) => a.id), vehicles: vehicles.map((a) => a.id) };
+}
+
+export function dropMissingAsset(properties: Asset[], vehicles: Asset[]) {
+  const scope = app.assetFilter;
+  if (scope === null) return;
+  const known =
+    scope === 'any' ? properties.length > 0 : scope === 'vehicles' ? vehicles.length > 0 : [...properties, ...vehicles].some((asset) => asset.id === scope);
   if (!known) app.assetFilter = null;
 }
 
@@ -317,20 +345,22 @@ function resetTransactionDialogs() {
   closeQuickAdd();
 }
 
-export function openQuickAdd(editing: Transaction | null = null) {
+export type QuickAddPreset = { assetId: number; categoryId: number | null };
+
+export function openQuickAdd(editing: Transaction | null = null, preset: QuickAddPreset | null = null) {
   if (editing && isLeavingGuarded()) return;
   rememberOpener();
   app.refund = null;
-  app.quickAdd = { open: true, editing, rule: null };
+  app.quickAdd = { open: true, editing, rule: null, preset };
 }
 
 export function openRuleEdit(rule: RecurringRule) {
   rememberOpener();
-  app.quickAdd = { open: true, editing: null, rule };
+  app.quickAdd = { open: true, editing: null, rule, preset: null };
 }
 
 export function closeQuickAdd() {
-  app.quickAdd = { open: false, editing: null, rule: null };
+  app.quickAdd = { open: false, editing: null, rule: null, preset: null };
   returnFocus();
 }
 
@@ -338,7 +368,7 @@ function showRefund(view: RefundView) {
   rememberOpener();
   refundWasOpen = true;
   app.refund = view;
-  app.quickAdd = { open: false, editing: null, rule: null };
+  app.quickAdd = { open: false, editing: null, rule: null, preset: null };
 }
 
 export function openRefundForm(purchaseId: number) {
@@ -366,11 +396,11 @@ export async function openPurchaseFromRefund(purchaseId: number) {
   }
 }
 
-export type CategoryScope = 'general' | 'property';
+export type CategoryScope = 'general' | 'property' | 'vehicle';
 
 export async function openCategoryEditor(scope: CategoryScope) {
   if (!(await confirmLeaving())) return;
-  const id = scope === 'property' ? 'property-categories' : 'categories';
+  const id = scope === 'general' ? 'categories' : `${scope}-categories`;
   refundWasOpen = false;
   closeQuickAdd();
   await goto('/settings/finance');

@@ -1,7 +1,7 @@
 # ADR-0016: Vehicles module
 
 - **Date:** 2026-11-27
-- **Status:** Accepted (2026-11-27)
+- **Status:** Accepted (2026-11-27); vehicle cost categories in ADR-0026 (2026-12-06)
 
 ## Context
 

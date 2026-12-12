@@ -9,6 +9,7 @@ const ACCOUNT_IDS: [i64; 8] = [1, 2, 3, 4, 5, 6, 7, 40];
 const FINAL_BALANCES: [i64; 8] = [31775813, 59947, 50000, 400, 40000, -70000, 0, 123456];
 const DROPPED_TABLE: &str = "import_profiles";
 const NEW_TABLES: [&str; 3] = ["bank_accounts", "import_batches", "import_rows"];
+const VEHICLE_TABLES: [&str; 4] = ["assets", "categories", "vehicle_readings", "vehicle_reminders"];
 
 type Rows = Vec<Vec<Value>>;
 type Snapshot = Vec<(String, Rows)>;
@@ -29,7 +30,7 @@ pub(crate) fn version_ten(path: &Path) -> Connection {
     let conn = connect(path).unwrap();
     run_migrations(&conn, &MIGRATIONS[..10]).unwrap();
     seed_defaults(&conn).unwrap();
-    seed_categories(&conn, "pl").unwrap();
+    seed_categories_before_vehicles(&conn, "pl").unwrap();
     let [food, salary, power] = ["Jedzenie", "Wynagrodzenie", "Prąd"].map(|name| category(&conn, name));
     conn.execute_batch(&format!(
         "INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2025-01-01', 4.0), ('EUR', '2026-03-01', 4.2537), ('USD', '2025-01-01', 3.5);
@@ -129,7 +130,50 @@ pub(crate) fn upgraded(old_rows: &Snapshot) -> Snapshot {
     expected.extend(NEW_TABLES.map(|name| (name.to_string(), Rows::new())));
     expected.sort_by(|a, b| a.0.cmp(&b.0));
     expected.extend(others.iter().cloned());
-    expected
+    with_vehicle_columns(expected)
+}
+
+pub(crate) fn with_vehicle_columns(mut rows: Snapshot) -> Snapshot {
+    for (name, table) in rows.iter_mut() {
+        let added = match name.as_str() {
+            "assets" => vec![Value::Null],
+            "categories" => vec![Value::Integer(0)],
+            "vehicle_reminders" => vec![Value::Null, Value::Null, Value::Text(String::new()), Value::Null],
+            _ => continue,
+        };
+        for row in table.iter_mut() {
+            row.extend(added.iter().cloned());
+        }
+        if name == "categories" && !table.is_empty() {
+            table.extend(seeded_vehicle_categories(table));
+            table.sort_by_key(|row| format!("{row:?}"));
+        }
+    }
+    if !rows.iter().any(|(name, _)| name == "vehicle_readings") {
+        let at = rows.iter().position(|(name, _)| name.as_str() > "vehicle_readings" || ["account_movements", "line_values"].contains(&name.as_str())).unwrap_or(rows.len());
+        rows.insert(at, ("vehicle_readings".to_string(), Rows::new()));
+    }
+    rows
+}
+
+fn seeded_vehicle_categories(table: &Rows) -> Rows {
+    let last = table.iter().filter_map(|row| if let Value::Integer(id) = row[0] { Some(id) } else { None }).max().unwrap_or(0);
+    let text = |s: &str| Value::Text(s.into());
+    let mut seeded = vec![vec![Value::Integer(last + 1), text("expense"), Value::Null, text("Pojazdy"), Value::Null, Value::Integer(-1), Value::Null, text("vehicle_group"), Value::Integer(0)]];
+    for (i, name) in ["Paliwo", "Ubezpieczenie", "Serwis", "Opony", "Parkingi", "Autostrady"].iter().enumerate() {
+        seeded.push(vec![
+            Value::Integer(last + 2 + i as i64),
+            text("expense"),
+            text("operating"),
+            text(name),
+            Value::Null,
+            Value::Integer(i as i64),
+            Value::Null,
+            text("vehicle"),
+            Value::Integer(i64::from(i == 0)),
+        ]);
+    }
+    seeded
 }
 
 pub(crate) fn schema(conn: &Connection) -> Schema {
@@ -237,7 +281,8 @@ fn upgrading_from_version_ten_keeps_everything_and_allows_credit_cards() {
         assert!(used > 0, "{table}.{column}");
     }
 
-    let mut expected_schema: Schema = old_schema.into_iter().filter(|(_, _, table, _)| table != DROPPED_TABLE).collect();
+    let mut expected_schema: Schema =
+        old_schema.into_iter().filter(|(_, _, table, _)| table != DROPPED_TABLE && !VEHICLE_TABLES.contains(&table.as_str())).collect();
     for (kind, name, _, sql) in expected_schema.iter_mut() {
         if kind == "table" && name == "accounts" {
             let text = sql.as_ref().unwrap();
@@ -256,8 +301,13 @@ fn upgrading_from_version_ten_keeps_everything_and_allows_credit_cards() {
             *sql = Some(text.replace("l.amount > COALESCE(r.refunded, 0)", "l.amount <> COALESCE(r.refunded, 0)"));
         }
     }
+    let (vehicle_schema, current_schema): (Schema, Schema) = schema(&conn).into_iter().partition(|(_, _, table, _)| VEHICLE_TABLES.contains(&table.as_str()));
+    let fresh = Connection::open_in_memory().unwrap();
+    migrate(&fresh).unwrap();
+    let fresh_vehicle_schema: Schema = schema(&fresh).into_iter().filter(|(_, _, table, _)| VEHICLE_TABLES.contains(&table.as_str())).collect();
+    assert_eq!(vehicle_schema, fresh_vehicle_schema);
     let (added, kept): (Schema, Schema) =
-        schema(&conn).into_iter().partition(|(_, _, table, _)| NEW_TABLES.contains(&table.as_str()) || table == "sqlite_sequence");
+        current_schema.into_iter().partition(|(_, _, table, _)| NEW_TABLES.contains(&table.as_str()) || table == "sqlite_sequence");
     assert_eq!(kept, expected_schema);
     let added: Vec<(&str, &str)> = added.iter().filter(|(_, _, _, sql)| sql.is_some()).map(|(_, name, table, _)| (name.as_str(), table.as_str())).collect();
     let expected_added = [
@@ -695,7 +745,7 @@ fn the_signed_amounts_migration_keeps_every_row_and_allows_negative_income_and_e
     assert!(foreign_keys_on(&conn));
     assert!(rows(&conn, "PRAGMA foreign_key_check").is_empty());
     assert_eq!(rows(&conn, "PRAGMA integrity_check"), vec![vec![Value::Text("ok".into())]]);
-    assert_eq!(snapshot(&conn), old_rows);
+    assert_eq!(snapshot(&conn), with_vehicle_columns(old_rows));
     assert_eq!((balances(&conn), worth(&conn)), (old_balances.clone(), old_worth));
     let names = files(&backups);
     assert_eq!(names.len(), 1);
@@ -715,4 +765,80 @@ fn the_signed_amounts_migration_keeps_every_row_and_allows_negative_income_and_e
     assert_eq!(refused.unwrap_err().sqlite_extended_error_code(), Some(ffi::SQLITE_CONSTRAINT_CHECK));
     drop(conn);
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_vehicles_migration_copies_reminders_clears_broken_repeats_and_checks_new_rows() {
+    let dir = temp_dir("vehicles");
+    let path = dir.join("budget.db");
+    {
+        let conn = connect(&path).unwrap();
+        run_migrations(&conn, &MIGRATIONS[..13]).unwrap();
+        conn.execute_batch(
+            "INSERT OR IGNORE INTO currencies (code, name, is_base) VALUES ('PLN', 'zloty', 1);
+             INSERT INTO assets (id, kind, role, name, currency) VALUES (1, 'vehicle', 'vehicle', 'Car A', 'PLN');
+             INSERT INTO categories (id, kind, expense_class, name) VALUES (1, 'expense', 'operating', 'Fuel'), (2, 'expense', 'operating', 'Diesel');
+             INSERT INTO vehicle_reminders (id, asset_id, kind, title, due_date, due_odometer_km, repeat_months, repeat_km, done_at) VALUES
+                (1, 1, 'insurance', 'Policy', '2027-01-31', NULL, 12, NULL, NULL),
+                (2, 1, 'oil_service', 'Oil', NULL, 15000, NULL, 15000, '2026-05-01'),
+                (3, 1, 'inspection', 'Inspection', NULL, 20000, 12, 0, NULL),
+                (4, 1, 'tyres', 'Tyres', '2026-10-01', NULL, 0, 5000, NULL),
+                (5, 1, 'other', 'Both', '2026-11-01', 30000, 240, 10000, NULL),
+                (6, 1, 'other', 'Below zero', NULL, -5, NULL, NULL, NULL);",
+        )
+        .unwrap();
+    }
+    let conn = open_profile(&path, None).unwrap();
+    assert_eq!(version(&conn), schema_version());
+    assert!(foreign_keys_on(&conn));
+    assert!(rows(&conn, "PRAGMA foreign_key_check").is_empty());
+    let int = Value::Integer;
+    let text = |s: &str| Value::Text(s.into());
+    let empty = text("");
+    assert_eq!(
+        rows(&conn, "SELECT id, asset_id, kind, title, due_date, due_odometer_km, repeat_months, repeat_km, done_at, done_odometer_km, previous_id, notes FROM vehicle_reminders ORDER BY id"),
+        vec![
+            vec![int(1), int(1), text("insurance"), text("Policy"), text("2027-01-31"), Value::Null, int(12), Value::Null, Value::Null, Value::Null, Value::Null, empty.clone()],
+            vec![int(2), int(1), text("oil_service"), text("Oil"), Value::Null, int(15000), Value::Null, int(15000), text("2026-05-01"), Value::Null, Value::Null, empty.clone()],
+            vec![int(3), int(1), text("inspection"), text("Inspection"), Value::Null, int(20000), Value::Null, Value::Null, Value::Null, Value::Null, Value::Null, empty.clone()],
+            vec![int(4), int(1), text("tyres"), text("Tyres"), text("2026-10-01"), Value::Null, Value::Null, Value::Null, Value::Null, Value::Null, Value::Null, empty.clone()],
+            vec![int(5), int(1), text("other"), text("Both"), text("2026-11-01"), int(30000), Value::Null, int(10000), Value::Null, Value::Null, Value::Null, empty.clone()],
+            vec![int(6), int(1), text("other"), text("Below zero"), Value::Null, int(0), Value::Null, Value::Null, Value::Null, Value::Null, Value::Null, empty],
+        ]
+    );
+    assert_eq!(texts(&conn, "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'vehicle_reminders'"), ["idx_vehicle_reminders_asset"]);
+    assert_eq!(rows(&conn, "SELECT fuel FROM categories WHERE id IN (1, 2) ORDER BY id"), vec![vec![int(0)], vec![int(0)]]);
+
+    let refused = [
+        "INSERT INTO vehicle_reminders (asset_id, kind, title) VALUES (1, 'other', 'No trigger')",
+        "INSERT INTO vehicle_reminders (asset_id, kind, title, due_date) VALUES (1, 'wash', 'Wash', '2027-01-01')",
+        "INSERT INTO vehicle_reminders (asset_id, kind, title, due_odometer_km) VALUES (1, 'other', 'Negative', -1)",
+        "INSERT INTO vehicle_reminders (asset_id, kind, title, due_date, repeat_months) VALUES (1, 'other', 'Zero months', '2027-01-01', 0)",
+        "INSERT INTO vehicle_reminders (asset_id, kind, title, due_date, repeat_months) VALUES (1, 'other', 'Too many months', '2027-01-01', 121)",
+        "INSERT INTO vehicle_reminders (asset_id, kind, title, due_odometer_km, repeat_km) VALUES (1, 'other', 'Zero km', 1000, 0)",
+        "INSERT INTO vehicle_reminders (asset_id, kind, title, due_odometer_km, repeat_months) VALUES (1, 'other', 'Months without date', 1000, 6)",
+        "INSERT INTO vehicle_reminders (asset_id, kind, title, due_date, repeat_km) VALUES (1, 'other', 'Km without odometer', '2027-01-01', 1000)",
+        "INSERT INTO vehicle_reminders (asset_id, kind, title, due_date, done_odometer_km) VALUES (1, 'other', 'Negative done', '2027-01-01', -1)",
+    ];
+    for sql in refused {
+        let error = conn.execute(sql, []).unwrap_err();
+        assert_eq!(error.sqlite_extended_error_code(), Some(rusqlite::ffi::SQLITE_CONSTRAINT_CHECK), "{sql}");
+    }
+    let missing_vehicle = conn.execute("INSERT INTO vehicle_reminders (asset_id, kind, title, due_date) VALUES (99, 'other', 'Ghost', '2027-01-01')", []).unwrap_err();
+    assert_eq!(missing_vehicle.sqlite_extended_error_code(), Some(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY));
+
+    conn.execute(
+        "INSERT INTO vehicle_reminders (id, asset_id, kind, title, due_date, repeat_months, previous_id, notes) VALUES (7, 1, 'insurance', 'Policy', '2028-01-31', 12, 1, 'Renewed')",
+        [],
+    )
+    .unwrap();
+    conn.execute("DELETE FROM vehicle_reminders WHERE id = 1", []).unwrap();
+    assert_eq!(rows(&conn, "SELECT previous_id, notes FROM vehicle_reminders WHERE id = 7"), vec![vec![Value::Null, text("Renewed")]]);
+
+    conn.execute("UPDATE categories SET fuel = 0", []).unwrap();
+    conn.execute("UPDATE categories SET fuel = 1 WHERE id = 1", []).unwrap();
+    let second = conn.execute("UPDATE categories SET fuel = 1 WHERE id = 2", []).unwrap_err();
+    assert_eq!(second.sqlite_extended_error_code(), Some(rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE));
+    drop(conn);
+    let _ = std::fs::remove_dir_all(dir);
 }

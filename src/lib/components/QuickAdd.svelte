@@ -1,14 +1,14 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
   import { tick } from 'svelte';
-  import { api, type Account, type Asset, type BillSchedule, type Category, type Frequency, type Kind, type Suggestion } from '$lib/api';
+  import { api, type Account, type Asset, type BillSchedule, type Category, type Frequency, type Kind, type Line, type Suggestion } from '$lib/api';
   import { app, closeQuickAdd, forgetOpener, openCategoryEditor, openRefundDetails, openRefundForm, refresh, toastDeleted, type CategoryScope } from '$lib/app.svelte';
   import { amountInput, billNames, currentMonth, money, parseAmount, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
   import { amountMask } from '$lib/mask';
-  import { categoriesForLine, fitsLine, isActiveProperty } from '$lib/categoryRules';
+  import { categoriesForLine, fitsLine, isActiveProperty, isActiveVehicle, isVehicle, vehicleIdsOf } from '$lib/categoryRules';
   import BankDataButton from './BankDataButton.svelte';
   import Icon from './Icon.svelte';
 
@@ -19,6 +19,19 @@
   const hasRefunds = (savedExpense?.refunded ?? 0) > 0;
   const refundBlocked = savedExpense && savedExpense.refunded >= savedExpense.amount ? 'refund.all_refunded' : savedExpense && savedExpense.date > today() ? 'refund.in_future' : '';
 
+  type FuelState = { litresText: string; odometerText: string; fullTank: boolean };
+  type FuelMode = 'none' | 'odometer' | 'fill';
+  const emptyFuel = (): FuelState => ({ litresText: '', odometerText: '', fullTank: false });
+  const fuelOf = (line: Line | undefined): FuelState =>
+    !editing || !line
+      ? emptyFuel()
+      : {
+          litresText: line.fuel_litres == null ? '' : amountInput(Math.round(line.fuel_litres * 100)),
+          odometerText: line.odometer_km == null ? '' : String(line.odometer_km),
+          fullTank: !!line.full_tank,
+        };
+  const originalLines = new Map((editing?.lines ?? []).filter((l) => l.id != null).map((l) => [l.id as number, l]));
+
   let accounts = $state<Account[]>([]);
   let categories = $state<Category[]>([]);
   let assets = $state<Asset[]>([]);
@@ -26,11 +39,13 @@
   let kind = $state<Kind>(source?.kind ?? 'expense');
   let amountText = $state(source ? amountInput(source.amount) : '');
   let amountToText = $state(source?.amount_to ? amountInput(source.amount_to) : '');
-  let categoryId = $state<number | null>(source?.lines[0]?.category_id ?? null);
-  let assetId = $state<number | null>(source?.lines[0]?.asset_id ?? null);
+  const preset = source ? null : app.quickAdd.preset;
+  let categoryId = $state<number | null>(source?.lines[0]?.category_id ?? preset?.categoryId ?? null);
+  let assetId = $state<number | null>(source?.lines[0]?.asset_id ?? preset?.assetId ?? null);
   let lineId = $state<number | null>(editing?.lines[0]?.id ?? null);
+  let fuel = $state<FuelState>(source && source.lines.length === 1 ? fuelOf(source.lines[0]) : emptyFuel());
   let increasesValue = $state(source?.lines.length === 1 && !!source.lines[0].increases_asset_value);
-  let assetTouched = $state(source?.lines.some((l) => l.asset_id !== null) ?? false);
+  let assetTouched = $state(source?.lines.some((l) => l.asset_id !== null) ?? !!preset);
   let accountId = $state<number | null>(source?.account_id ?? null);
   let toAccountId = $state<number | null>(source?.to_account_id ?? null);
   let date = $state(source?.date ?? (app.month === currentMonth() ? today() : `${app.month}-01`));
@@ -45,9 +60,16 @@
   let dialog: HTMLDivElement | undefined = $state();
   let splitList: HTMLDivElement | undefined = $state();
   let suggestionsStyle = $state('');
-  let splitLines = $state<{ id: number | null; categoryId: number | null; assetId: number | null; increasesValue: boolean; amountText: string }[]>(
+  let splitLines = $state<{ id: number | null; categoryId: number | null; assetId: number | null; increasesValue: boolean; amountText: string; fuel: FuelState }[]>(
     source && source.lines.length > 1
-      ? source.lines.map((l) => ({ id: editing ? (l.id ?? null) : null, categoryId: l.category_id, assetId: l.asset_id, increasesValue: !!l.increases_asset_value, amountText: amountInput(l.amount) }))
+      ? source.lines.map((l) => ({
+          id: editing ? (l.id ?? null) : null,
+          categoryId: l.category_id,
+          assetId: l.asset_id,
+          increasesValue: !!l.increases_asset_value,
+          amountText: amountInput(l.amount),
+          fuel: fuelOf(l),
+        }))
       : [],
   );
   let repeat = $state(rule ? `${rule.frequency}.${rule.interval}` : 'none');
@@ -71,7 +93,7 @@
   }
 
   function formState() {
-    return JSON.stringify({ kind, amountText, amountToText, categoryId, assetId, increasesValue, toAccountId, date, description, splitLines, repeat, repeatAuto, repeatUntil });
+    return JSON.stringify({ kind, amountText, amountToText, categoryId, assetId, increasesValue, fuel, toAccountId, date, description, splitLines, repeat, repeatAuto, repeatUntil });
   }
 
   function isTouched() {
@@ -93,8 +115,8 @@
   function startSplit() {
     const amount = parseAmount(amountText);
     splitLines = [
-      { id: lineId, categoryId, assetId, increasesValue, amountText: amount ? amountInput(amount) : '' },
-      { id: null, categoryId: null, assetId: null, increasesValue: false, amountText: '' },
+      { id: lineId, categoryId, assetId, increasesValue, amountText: amount ? amountInput(amount) : '', fuel: { ...fuel } },
+      { id: null, categoryId: null, assetId: null, increasesValue: false, amountText: '', fuel: emptyFuel() },
     ];
   }
 
@@ -104,13 +126,14 @@
     categoryId = splitLines[0]?.categoryId ?? null;
     assetId = splitLines[0]?.assetId ?? null;
     increasesValue = splitLines[0]?.increasesValue ?? false;
+    fuel = splitLines[0] ? { ...splitLines[0].fuel } : emptyFuel();
     splitLines = [];
     await tick();
     amountField?.focus();
   }
 
   async function addLine() {
-    splitLines.push({ id: null, categoryId: null, assetId: null, increasesValue: false, amountText: remaining > 0 ? amountInput(remaining) : '' });
+    splitLines.push({ id: null, categoryId: null, assetId: null, increasesValue: false, amountText: remaining > 0 ? amountInput(remaining) : '', fuel: emptyFuel() });
     await tick();
     splitList?.scrollTo(0, splitList.scrollHeight);
   }
@@ -126,16 +149,28 @@
 
   const usable = $derived(accounts.filter((a) => (!a.archived || a.id === rule?.template.account_id) && (!hasRefunds || a.currency === savedExpense?.currency)));
   const propertiesOn = $derived(app.settings.module_properties === '1');
+  const vehiclesOn = $derived(app.settings.module_vehicles === '1');
+  const vehicleIds = $derived(vehicleIdsOf(assets));
+  const lineAssetIds = $derived(kind !== 'expense' ? [] : splitting ? splitLines.map((l) => l.assetId) : [assetId]);
   const editorScope = $derived<CategoryScope>(
-    propertiesOn && kind === 'expense' && (splitting ? splitLines.some((l) => l.assetId !== null) : assetId !== null) ? 'property' : 'general',
+    vehiclesOn && lineAssetIds.some((id) => id !== null && vehicleIds.has(id))
+      ? 'vehicle'
+      : propertiesOn && lineAssetIds.some((id) => id !== null && !vehicleIds.has(id))
+        ? 'property'
+        : 'general',
   );
   const keptAssetIds = new Set((source?.lines ?? []).map((l) => l.asset_id).filter((id) => id !== null));
-  const assetOptions = $derived(
-    assets
-      .filter((a) => isActiveProperty(a) || keptAssetIds.has(a.id))
-      .sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, intlLocale())),
+  const byArchivedAndName = (a: Asset, b: Asset) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, intlLocale());
+  const propertyOptions = $derived(
+    propertiesOn ? assets.filter((a) => !isVehicle(a) && (isActiveProperty(a) || keptAssetIds.has(a.id))).sort(byArchivedAndName) : [],
   );
-  const showAssets = $derived(propertiesOn && assetOptions.length > 0);
+  const vehicleOptions = $derived(vehiclesOn ? assets.filter((a) => isVehicle(a) && (isActiveVehicle(a) || keptAssetIds.has(a.id))).sort(byArchivedAndName) : []);
+  const assetOptions = $derived([...propertyOptions, ...vehicleOptions]);
+  const showAssets = $derived(assetOptions.length > 0);
+  const assetGroups = $derived(propertyOptions.length > 0 && vehicleOptions.length > 0);
+  const assetLabelKey = $derived(assetGroups ? 'tx.asset_or_vehicle' : vehicleOptions.length > 0 ? 'tx.vehicle' : 'tx.asset');
+  const assetNoneKey = $derived(assetGroups ? 'tx.asset_or_vehicle_none' : vehicleOptions.length > 0 ? 'tx.vehicle_none' : 'tx.asset_none');
+  const lineAssetKey = $derived(assetGroups ? 'tx.line_asset_or_vehicle' : vehicleOptions.length > 0 ? 'tx.line_vehicle' : 'tx.line_asset');
   function canIncreaseValue(lineCategoryId: number | null, lineAssetId: number | null) {
     return (
       kind === 'expense' &&
@@ -164,11 +199,11 @@
   );
 
   function categoriesFor(lineAssetId: number | null) {
-    return categoriesForLine(categories, kind, lineAssetId);
+    return categoriesForLine(categories, kind, lineAssetId, vehicleIds);
   }
 
   function fitsAsset(lineCategoryId: number | null, lineAssetId: number | null) {
-    return fitsLine(categories.find((c) => c.id === lineCategoryId), kind, lineAssetId);
+    return fitsLine(categories.find((c) => c.id === lineCategoryId), kind, lineAssetId, vehicleIds);
   }
 
   async function onAssetChange() {
@@ -186,6 +221,59 @@
     await tick();
     dialog?.querySelectorAll<HTMLSelectElement>('.split-row .line-category')[index]?.focus();
   }
+
+  const fuelCategoryId = $derived(categories.find((c) => c.fuel)?.id ?? null);
+
+  function fuelMode(lineCategoryId: number | null, lineAssetId: number | null): FuelMode {
+    if (rule || !vehiclesOn || kind !== 'expense' || lineAssetId === null || !vehicleIds.has(lineAssetId)) return 'none';
+    return lineCategoryId !== null && lineCategoryId === fuelCategoryId ? 'fill' : 'odometer';
+  }
+
+  function readLitres(state: FuelState): number | null {
+    const value = parseAmount(state.litresText);
+    return value === null ? null : value / 100;
+  }
+
+  function readOdometer(state: FuelState): number | null {
+    const value = parseAmount(state.odometerText);
+    return value === null ? null : value / 100;
+  }
+
+  function fuelError(state: FuelState, mode: FuelMode, amount: number): string {
+    if (mode === 'none') return '';
+    const litres = mode === 'fill' ? readLitres(state) : null;
+    const odometer = readOdometer(state);
+    const fullTank = mode === 'fill' && state.fullTank;
+    if (litres === null && odometer === null && !fullTank) return '';
+    if (litres !== null && (litres <= 0 || litres > 500)) return 'fuel_litres_invalid';
+    if (odometer !== null && (!Number.isInteger(odometer) || odometer < 0 || odometer > 2_000_000)) return 'odometer_invalid';
+    if (fullTank && litres === null) return 'full_tank_needs_litres';
+    if (amount <= 0) return 'fuel_amount_positive';
+    return '';
+  }
+
+  function fuelFields(state: FuelState, lineCategoryId: number | null, lineAssetId: number | null, id: number | null) {
+    if (rule) return {};
+    const original = id === null ? undefined : originalLines.get(id);
+    if (!vehiclesOn) {
+      const changed = !!original && (original.category_id !== lineCategoryId || original.asset_id !== lineAssetId || kind !== 'expense');
+      return changed ? { fuel_litres: null, odometer_km: null, full_tank: false } : {};
+    }
+    const mode = fuelMode(lineCategoryId, lineAssetId);
+    return {
+      fuel_litres: mode === 'fill' ? readLitres(state) : null,
+      odometer_km: mode === 'none' ? null : readOdometer(state),
+      full_tank: mode === 'fill' && state.fullTank,
+    };
+  }
+
+  const pricePerLitre = $derived.by(() => {
+    if (splitting || fuelMode(categoryId, assetId) !== 'fill') return '';
+    const litres = readLitres(fuel);
+    const amount = parseAmount(amountText);
+    if (litres === null || litres <= 0 || litres > 500 || amount === null || amount <= 0) return '';
+    return money(Math.round(amount / litres), fromAccount?.currency ?? app.baseCurrency, 2);
+  });
 
   const kindCategories = $derived(categoriesFor(assetId));
   const frequent = $derived([...kindCategories].sort((a, b) => b.usage - a.usage || a.sort_order - b.sort_order).slice(0, 8));
@@ -258,7 +346,7 @@
   function applySuggestion(s: Suggestion) {
     description = s.description;
     if (s.kind !== kind) kind = s.kind;
-    if (!assetTouched) assetId = propertiesOn && assetOptions.some((a) => a.id === s.asset_id && !a.archived) ? s.asset_id : null;
+    if (!assetTouched) assetId = assetOptions.some((a) => a.id === s.asset_id && !a.archived) ? s.asset_id : null;
     categoryId = categoriesFor(assetId).some((c) => c.id === s.category_id) ? s.category_id : null;
     accountId = s.account_id;
     if (!amountText) amountText = amountInput(s.amount);
@@ -274,6 +362,7 @@
     categoryId = null;
     assetId = null;
     increasesValue = false;
+    fuel = emptyFuel();
     assetTouched = false;
     splitLines = [];
     repeat = 'none';
@@ -303,6 +392,13 @@
       error = t('error.account_required');
       return;
     }
+    const fuelProblem = splitting
+      ? splitLines.map((l) => fuelError(l.fuel, fuelMode(l.categoryId, l.assetId), parseAmount(l.amountText) ?? 0)).find((code) => code !== '')
+      : fuelError(fuel, fuelMode(categoryId, assetId), amount);
+    if (fuelProblem) {
+      error = t(`error.${fuelProblem}`);
+      return;
+    }
     const savedId = (id: number | null) => (editing && id !== null ? { id } : {});
     const input = {
       kind,
@@ -322,8 +418,18 @@
                 category_id: l.categoryId,
                 asset_id: l.assetId,
                 increases_asset_value: l.increasesValue && canIncreaseValue(l.categoryId, l.assetId),
+                ...fuelFields(l.fuel, l.categoryId, l.assetId, editing ? l.id : null),
               }))
-            : [{ ...savedId(lineId), amount, category_id: categoryId, asset_id: assetId, increases_asset_value: increasesValue && canIncreaseValue(categoryId, assetId) }],
+            : [
+                {
+                  ...savedId(lineId),
+                  amount,
+                  category_id: categoryId,
+                  asset_id: assetId,
+                  increases_asset_value: increasesValue && canIncreaseValue(categoryId, assetId),
+                  ...fuelFields(fuel, categoryId, assetId, editing ? lineId : null),
+                },
+              ],
     };
     if (splitting && remaining !== 0) {
       error = t('error.lines_sum_mismatch');
@@ -407,6 +513,7 @@
   }
 
   function assetLabel(asset: Asset) {
+    if (isVehicle(asset)) return asset.archived ? t('tx.vehicle_archived', { name: asset.name }) : asset.name;
     return asset.archived ? t(asset.disposal === 'sold' ? 'tx.asset_sold' : 'tx.asset_handed_over', { name: asset.name }) : asset.name;
   }
 
@@ -428,6 +535,47 @@
     return true;
   }
 </script>
+
+{#snippet fuelRow(state: FuelState, mode: FuelMode, n: number | null)}
+  <div class="fuel-row" class:line-fuel={n !== null} class:fill={mode === 'fill'}>
+    {#if mode === 'fill'}
+      <label class="field">
+        {#if n === null}{t('tx.litres')}{/if}
+        <span class="unit-input">
+          <input class="input num" aria-label={n === null ? undefined : t('tx.line_litres', { n })} bind:value={state.litresText} use:amountMask inputmode="decimal" autocomplete="off" />
+          <span class="unit" aria-hidden="true">l</span>
+        </span>
+      </label>
+    {/if}
+    <label class="field">
+      {#if n === null}{t('tx.odometer')}{/if}
+      <span class="unit-input">
+        <input class="input num" aria-label={n === null ? undefined : t('tx.line_odometer', { n })} bind:value={state.odometerText} use:amountMask={{ decimals: 0 }} inputmode="numeric" autocomplete="off" />
+        <span class="unit" aria-hidden="true">km</span>
+      </span>
+    </label>
+    {#if mode === 'fill'}
+      <label class="check">
+        <input type="checkbox" aria-label={n === null ? undefined : t('tx.line_full_tank', { n })} bind:checked={state.fullTank} />
+        <span aria-hidden={n !== null}>{t('tx.full_tank')}</span>
+      </label>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet assetChoices()}
+  <option value={null}>{t(assetNoneKey)}</option>
+  {#if assetGroups}
+    <optgroup label={t('tx.group_properties')}>
+      {#each propertyOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
+    </optgroup>
+    <optgroup label={t('tx.group_vehicles')}>
+      {#each vehicleOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
+    </optgroup>
+  {:else}
+    {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
+  {/if}
+{/snippet}
 
 <svelte:window onresize={placeSuggestions} onkeydown={onWindowKeydown} />
 
@@ -487,9 +635,8 @@
                 {#each splitLines as line, i (i)}
                   <div class="split-row" class:with-asset={showAssets}>
                     {#if showAssets}
-                      <select class="input" aria-label={t('tx.line_asset', { n: i + 1 })} bind:value={line.assetId} onchange={() => onLineAssetChange(i)}>
-                        <option value={null}>{t('tx.asset_none')}</option>
-                        {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
+                      <select class="input" aria-label={t(lineAssetKey, { n: i + 1 })} bind:value={line.assetId} onchange={() => onLineAssetChange(i)}>
+                        {@render assetChoices()}
                       </select>
                     {/if}
                     <select class="input line-category" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
@@ -504,6 +651,9 @@
                         <span aria-hidden="true">{t('tx.increases_value')}</span>
                       </label>
                     {/if}
+                    {#if fuelMode(line.categoryId, line.assetId) !== 'none'}
+                      {@render fuelRow(line.fuel, fuelMode(line.categoryId, line.assetId), i + 1)}
+                    {/if}
                   </div>
                 {/each}
               </div>
@@ -516,10 +666,9 @@
           {:else if kind !== 'transfer'}
             {#if showAssets}
               <label class="field">
-                {t('tx.asset')}
+                {t(assetLabelKey)}
                 <select class="input" bind:value={assetId} onchange={onAssetChange}>
-                  <option value={null}>{t('tx.asset_none')}</option>
-                  {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
+                  {@render assetChoices()}
                 </select>
               </label>
             {/if}
@@ -551,6 +700,9 @@
                 {/if}
               </div>
             </div>
+            {#if fuelMode(categoryId, assetId) !== 'none'}
+              {@render fuelRow(fuel, fuelMode(categoryId, assetId), null)}
+            {/if}
             {#if showAssets && canIncreaseValue(categoryId, assetId)}
               <label class="check">
                 <input type="checkbox" aria-describedby="increases-value-hint" bind:checked={increasesValue} />
@@ -624,6 +776,7 @@
             <input bind:this={amountField} bind:value={amountText} use:amountMask={{ signed: kind !== 'transfer' && !rule }} inputmode="decimal" placeholder="0,00" autocomplete="off" />
             <span class="currency">{fromAccount?.currency ?? app.baseCurrency}</span>
           </label>
+          {#if pricePerLitre}<p class="hint price-per-litre num">{t('tx.price_per_litre', { price: pricePerLitre })}</p>{/if}
 
           {#if needsAmountTo}
             <label class="field amount-to">
@@ -1000,6 +1153,58 @@
 
   .split-row .btn.icon {
     width: 100%;
+  }
+
+  .fuel-row {
+    display: grid;
+    grid-template-columns: minmax(0, 220px);
+    gap: 8px;
+    align-items: end;
+  }
+
+  .fuel-row.fill {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  }
+
+  .fuel-row .check {
+    min-height: 40px;
+  }
+
+  .line-fuel {
+    grid-column: 1 / -1;
+  }
+
+  .line-fuel .input {
+    height: 34px;
+  }
+
+  .line-fuel .check {
+    min-height: 34px;
+    font-size: 12px;
+  }
+
+  .unit-input {
+    position: relative;
+    display: block;
+  }
+
+  .unit-input .input {
+    width: 100%;
+    padding-right: 36px;
+  }
+
+  .unit {
+    position: absolute;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 13px;
+    color: var(--muted);
+    pointer-events: none;
+  }
+
+  .price-per-litre {
+    margin: 0;
   }
 
   .line-check {

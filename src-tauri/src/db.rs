@@ -17,9 +17,12 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0011_imports.sql"),
     include_str!("../migrations/0012_revolut_bank.sql"),
     include_str!("../migrations/0013_signed_amounts.sql"),
+    include_str!("../migrations/0014_vehicles.sql"),
+    include_str!("../migrations/0015_vehicle_categories.sql"),
+    include_str!("../migrations/0016_vehicle_readings.sql"),
 ];
 
-const REBUILD_MIGRATION_VERSIONS: [usize; 3] = [11, 12, 13];
+const REBUILD_MIGRATION_VERSIONS: [usize; 4] = [11, 12, 13, 15];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[
     ("locale", "pl"),
@@ -185,6 +188,9 @@ fn in_transaction(conn: &Connection, number: usize, apply: impl FnOnce() -> rusq
         if number == crate::property_categories::MIGRATION_VERSION {
             crate::property_categories::migrate_existing(conn)?;
         }
+        if number == crate::vehicles::categories::MIGRATION_VERSION {
+            crate::vehicles::categories::migrate_existing(conn)?;
+        }
         conn.execute_batch(&format!("PRAGMA user_version = {number}; COMMIT;"))
     });
     if let Err(error) = applied {
@@ -257,9 +263,16 @@ pub(crate) fn seed_defaults(conn: &Connection) -> rusqlite::Result<()> {
 }
 
 pub fn seed_categories(conn: &Connection, locale: &str) -> rusqlite::Result<()> {
+    if seed_categories_before_vehicles(conn, locale)? {
+        crate::vehicles::categories::seed(conn, locale)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn seed_categories_before_vehicles(conn: &Connection, locale: &str) -> rusqlite::Result<bool> {
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM categories", [], |r| r.get(0))?;
     if count > 0 {
-        return Ok(());
+        return Ok(false);
     }
     crate::property_types::localize_defaults(conn, locale)?;
     let (expenses, incomes) = if locale == "en" {
@@ -280,7 +293,7 @@ pub fn seed_categories(conn: &Connection, locale: &str) -> rusqlite::Result<()> 
         )?;
     }
     crate::property_categories::seed(conn, locale)?;
-    Ok(())
+    Ok(true)
 }
 
 pub fn base_currency(conn: &Connection) -> rusqlite::Result<String> {
@@ -311,3 +324,7 @@ pub fn rate_to_base(conn: &Connection, currency: &str, date: &str) -> rusqlite::
 
 #[cfg(test)]
 pub(crate) mod upgrade_tests;
+#[cfg(test)]
+mod vehicle_category_tests;
+#[cfg(test)]
+mod vehicle_reading_tests;

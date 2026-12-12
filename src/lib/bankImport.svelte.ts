@@ -17,7 +17,7 @@ import {
   type SavedBankImport,
 } from './api';
 import { app, refresh, updateSetting } from './app.svelte';
-import { isActiveProperty } from './categoryRules';
+import { isActiveProperty, isActiveVehicle } from './categoryRules';
 import { ask } from './confirm.svelte';
 import { parseAmount, today } from './format';
 import { errorText, intlLocale, t } from './i18n/index.svelte';
@@ -29,6 +29,7 @@ import {
   canSelect,
   changeDrafts,
   draftOf,
+  isOnVehicle,
   keepAllowedDrafts,
   missingRows,
   needsDecision,
@@ -132,7 +133,23 @@ export class BankImportReview {
   properties = $derived(
     app.settings.module_properties === '1' ? this.assets.filter(isActiveProperty).sort((a, b) => a.name.localeCompare(b.name, intlLocale())) : [],
   );
-  lists = $derived({ accounts: byId(this.view.accounts), categories: byId(this.categories), properties: byId(this.properties) });
+  vehicles = $derived(
+    app.settings.module_vehicles === '1' ? this.assets.filter(isActiveVehicle).sort((a, b) => a.name.localeCompare(b.name, intlLocale())) : [],
+  );
+  assetsOn = $derived(this.properties.length > 0 || this.vehicles.length > 0);
+  assetKeys = $derived(
+    this.vehicles.length === 0
+      ? { none: 'tx.asset_none', field: 'tx.asset', row: 'import.row.property', bulk: 'import.review.bulk_property' }
+      : this.properties.length === 0
+        ? { none: 'tx.vehicle_none', field: 'tx.vehicle', row: 'import.row.vehicle', bulk: 'import.review.bulk_vehicle' }
+        : { none: 'tx.asset_or_vehicle_none', field: 'tx.asset_or_vehicle', row: 'import.row.asset', bulk: 'import.review.bulk_asset' },
+  );
+  lists = $derived({
+    accounts: byId(this.view.accounts),
+    categories: byId(this.categories),
+    properties: byId(this.properties),
+    vehicles: byId(this.vehicles),
+  });
   missing = $derived(missingRows(this.rows, this.drafts, this.lists));
   repeated = $derived(repeatedTransfers(this.rows, this.drafts));
   joined = $derived(joinedRows(this.drafts));
@@ -379,9 +396,10 @@ export class BankImportReview {
     const hasRule = !!source.rule && source.rule.category_id === chosen.categoryId && source.rule.asset_id === chosen.assetId;
     if ((text === '' || hasRule) && undecidedLike(source, chosen, this.rows, this.drafts).length === 0) return;
     const prompt = { source, chosen, text };
+    const onVehicle = isOnVehicle(chosen, this.lists);
     this.#searchSimilar(prompt, choiceDelay, () => {
       this.similar = prompt;
-      if (hasRule && this.similarMatches.status === 'found' && this.similarIds.length === 0) this.similar = null;
+      if ((hasRule || onVehicle) && this.similarMatches.status === 'found' && this.similarIds.length === 0) this.similar = null;
     });
   }
 
@@ -445,7 +463,7 @@ export class BankImportReview {
 
   #targetName({ categoryId, assetId }: CategoryDraft): string {
     const category = this.lists.categories.get(categoryId ?? 0)?.name ?? '';
-    const property = this.lists.properties.get(assetId ?? 0)?.name;
+    const property = (this.lists.properties.get(assetId ?? 0) ?? this.lists.vehicles.get(assetId ?? 0))?.name;
     return property ? `${category} (${property})` : category;
   }
 

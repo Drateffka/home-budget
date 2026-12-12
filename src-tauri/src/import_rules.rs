@@ -36,6 +36,7 @@ pub enum Problem {
     NotAProperty,
     PropertyRequired,
     PropertyCategoryRequired,
+    VehicleRequired,
 }
 
 impl Problem {
@@ -50,6 +51,7 @@ impl Problem {
             Problem::NotAProperty => "unknown_asset",
             Problem::PropertyRequired => "property_required",
             Problem::PropertyCategoryRequired => "property_category_required",
+            Problem::VehicleRequired => "vehicle_required",
         }
     }
 
@@ -113,7 +115,7 @@ impl Targets {
         if account_id.is_some_and(|id| self.accounts.get(&id).is_none_or(|account| account.archived)) {
             problems.push(Problem::AccountArchived);
         }
-        let category = self.categories.get(&category_id).filter(|category| category.scope != "property_group");
+        let category = self.categories.get(&category_id).filter(|category| !["property_group", "vehicle_group"].contains(&category.scope.as_str()));
         match category {
             None => problems.push(Problem::CategoryNotAllowed),
             Some(category) if category.archived => problems.push(Problem::CategoryArchived),
@@ -129,6 +131,7 @@ impl Targets {
         }
         match category {
             Some(category) if category.scope == "property" && asset_id.is_none() => problems.push(Problem::PropertyRequired),
+            Some(category) if category.scope == "vehicle" => problems.push(Problem::VehicleRequired),
             Some(category) if category.scope == "general" && category.kind == "expense" && asset_id.is_some() => {
                 problems.push(Problem::PropertyCategoryRequired);
             }

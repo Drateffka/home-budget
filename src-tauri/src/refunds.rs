@@ -334,7 +334,8 @@ pub struct RefundRow {
 }
 
 fn read_refunds(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, transaction_id: Option<i64>) -> rusqlite::Result<Vec<RefundRow>> {
-    let mut stmt = conn.prepare(
+    let asset = crate::commands::asset_matches("l.asset_id", "?2");
+    let mut stmt = conn.prepare(&format!(
         "SELECT r.id, r.transaction_id, r.date, (SELECT SUM(amount) FROM refund_lines WHERE refund_id = r.id), a.currency, t.description, t.date, t.amount,
                 (SELECT SUM(l.amount) FROM refunds o JOIN refund_lines l ON l.refund_id = o.id WHERE o.transaction_id = t.id)
          FROM refunds r
@@ -343,10 +344,10 @@ fn read_refunds(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, 
          WHERE (?1 IS NULL OR substr(r.date, 1, length(?1)) = ?1)
            AND (?2 IS NULL OR EXISTS (
                 SELECT 1 FROM refund_lines x JOIN transaction_lines l ON l.id = x.line_id
-                WHERE x.refund_id = r.id AND (l.asset_id = ?2 OR (?2 = 0 AND l.asset_id IS NOT NULL))))
+                WHERE x.refund_id = r.id AND {asset}))
            AND (?3 IS NULL OR r.transaction_id = ?3)
-         ORDER BY r.date DESC, r.id DESC",
-    )?;
+         ORDER BY r.date DESC, r.id DESC"
+    ))?;
     let mut refunds: Vec<RefundRow> = stmt
         .query_map(params![period, asset_id, transaction_id], |r| {
             Ok(RefundRow {

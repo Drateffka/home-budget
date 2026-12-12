@@ -9,6 +9,7 @@
     [
       { label: 'month.filter_expense_categories', items: review.categories.filter((c) => c.kind === 'expense' && c.scope === 'general') },
       { label: 'month.filter_property_categories', items: review.properties.length > 0 ? review.categories.filter((c) => c.scope === 'property') : [] },
+      { label: 'month.filter_vehicle_categories', items: review.vehicles.length > 0 ? review.categories.filter((c) => c.scope === 'vehicle') : [] },
       { label: 'month.filter_income_categories', items: review.categories.filter((c) => c.kind === 'income') },
     ]
       .map(({ label, items }) => ({ label, items: items.filter((c) => !c.archived) }))
@@ -38,11 +39,20 @@
       </optgroup>
     {/each}
   </select>
-  {#if review.properties.length > 0}
-    <select class="input" aria-label={t('import.review.bulk_property')} disabled={nothingSelected} value="" onchange={(e) => applyProperty(e.currentTarget)}>
-      <option value="">{t('tx.asset')}</option>
-      <option value="none">{t('tx.asset_none')}</option>
-      {#each review.properties as asset (asset.id)}<option value={String(asset.id)}>{asset.name}</option>{/each}
+  {#if review.assetsOn}
+    <select class="input" aria-label={t(review.assetKeys.bulk)} disabled={nothingSelected} value="" onchange={(e) => applyProperty(e.currentTarget)}>
+      <option value="">{t(review.assetKeys.field)}</option>
+      <option value="none">{t(review.assetKeys.none)}</option>
+      {#if review.properties.length > 0 && review.vehicles.length > 0}
+        <optgroup label={t('tx.group_properties')}>
+          {#each review.properties as asset (asset.id)}<option value={String(asset.id)}>{asset.name}</option>{/each}
+        </optgroup>
+        <optgroup label={t('tx.group_vehicles')}>
+          {#each review.vehicles as asset (asset.id)}<option value={String(asset.id)}>{asset.name}</option>{/each}
+        </optgroup>
+      {:else}
+        {#each [...review.properties, ...review.vehicles] as asset (asset.id)}<option value={String(asset.id)}>{asset.name}</option>{/each}
+      {/if}
     </select>
   {/if}
   <button class="btn" type="button" disabled={nothingSelected} onclick={() => review.applyToSelected({ kind: 'skip' })}>{t('month.skip')}</button>

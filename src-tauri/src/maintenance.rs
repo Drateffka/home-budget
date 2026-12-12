@@ -52,7 +52,7 @@ fn active_backup_folder(app: &AppHandle, state: &State<Db>) -> Res<PathBuf> {
     backup_folder_in(&root, &id)
 }
 
-fn active_folder(app: &AppHandle, state: &State<Db>, name: &str) -> Res<PathBuf> {
+pub(crate) fn active_folder(app: &AppHandle, state: &State<Db>, name: &str) -> Res<PathBuf> {
     let id = state.active.lock().map_err(err)?.as_ref().map(|a| a.id.clone()).ok_or("no_profile")?;
     app_folder(app, &id, name)
 }

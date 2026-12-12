@@ -64,7 +64,7 @@ fn setup() -> World {
 }
 
 fn line(amount: i64, category_id: i64) -> LineInput {
-    LineInput { id: None, amount, category_id: Some(category_id), asset_id: None, increases_asset_value: false }
+    LineInput { id: None, amount, category_id: Some(category_id), asset_id: None, increases_asset_value: false, ..Default::default() }
 }
 
 fn transaction(kind: &str, date: &str, account_id: i64, lines: Vec<LineInput>) -> TransactionInput {
@@ -628,9 +628,9 @@ fn edits_without_refunds_keep_line_ids_and_the_columns_the_form_does_not_know() 
     let World { mut conn, food, health, .. } = setup();
     conn.execute_batch("INSERT INTO goals (id, name, target_amount) VALUES (4, 'Trip', 1000);").unwrap();
     let (purchase, lines) = buy(&mut conn, "2026-03-10", PKO, &[(6000, food), (3000, health), (1000, food)]);
-    conn.execute("UPDATE transaction_lines SET goal_id = 4, fuel_litres = 41.5, odometer_km = 120000, full_tank = 1", []).unwrap();
+    conn.execute("UPDATE transaction_lines SET goal_id = 4", []).unwrap();
     let stored_line = |conn: &Connection, id: i64| rows(conn, &format!("SELECT amount, category_id, goal_id, fuel_litres, odometer_km, full_tank FROM transaction_lines WHERE id = {id}"));
-    let hidden = [SqlValue::Integer(4), SqlValue::Real(41.5), SqlValue::Integer(120000), SqlValue::Integer(1)];
+    let hidden = [SqlValue::Integer(4), SqlValue::Null, SqlValue::Null, SqlValue::Null];
 
     let mut input = edit_of(&conn, purchase);
     input.amount = 9500;

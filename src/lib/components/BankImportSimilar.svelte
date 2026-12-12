@@ -23,9 +23,10 @@
   const accountLabel = $derived(t('import.similar.only_account', { name: account }));
   const status = $derived(review.similarMatches.status);
   const count = $derived(review.similarIds.length);
+  const onVehicle = $derived(prompt.chosen.assetId !== null && review.lists.vehicles.has(prompt.chosen.assetId));
 
   $effect.pre(() => {
-    if (status === 'found') createsRule = count === 0;
+    if (status === 'found') createsRule = count === 0 && !onVehicle;
   });
 
   function finish(action: () => void) {
@@ -36,7 +37,7 @@
   }
 
   async function apply() {
-    if (!createsRule && !saveAsRule) {
+    if (onVehicle || (!createsRule && !saveAsRule)) {
       finish(() => review.applyToSimilar());
       return;
     }
@@ -70,7 +71,10 @@
     oninput={(e) => review.setSimilarText(e.currentTarget.value)}
     onkeydown={onKeydown}
   />
-  <div class="rule" title={t('import.similar.rule_hint')}>
+  <div class="rule" title={onVehicle ? undefined : t('import.similar.rule_hint')}>
+    {#if onVehicle}
+      <span></span>
+    {:else}
     {#if !createsRule}
       <label>
         <input type="checkbox" bind:checked={saveAsRule} onkeydown={onKeydown} />
@@ -81,6 +85,7 @@
       <input type="checkbox" bind:checked={onlyForAccount} onkeydown={onKeydown} />
       <span title={accountLabel}>{accountLabel}</span>
     </label>
+    {/if}
   </div>
   <button class="btn primary" type="button" disabled={status !== 'found' || (!createsRule && count === 0)} onkeydown={onKeydown} onclick={apply}>
     <span class="labels">

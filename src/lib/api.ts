@@ -3,12 +3,14 @@ import { today } from './format';
 
 export type Kind = 'income' | 'expense' | 'transfer';
 export type AccountType = 'current' | 'credit_card' | 'savings' | 'cash' | 'investment' | 'loan';
-export type PropertyScope = number | 'any' | null;
+export type PropertyScope = number | 'any' | 'vehicles' | null;
 
 const anyPropertyId = 0;
+const anyVehicleId = -1;
 
 function scopeParam(scope: PropertyScope): number | null {
-  return scope === 'any' ? anyPropertyId : scope;
+  if (scope === 'any') return anyPropertyId;
+  return scope === 'vehicles' ? anyVehicleId : scope;
 }
 
 export type DateRange = { from: string; to: string };
@@ -575,7 +577,7 @@ export interface RemovedSchedule {
   ended: string | null;
 }
 
-export type CategoryScope = 'general' | 'property' | 'property_group';
+export type CategoryScope = 'general' | 'property' | 'property_group' | 'vehicle' | 'vehicle_group';
 
 export interface Category {
   id: number;
@@ -586,6 +588,7 @@ export interface Category {
   sort_order: number;
   scope: CategoryScope;
   archived: boolean;
+  fuel: boolean;
   usage: number;
   plans: number;
   rules: number;
@@ -604,6 +607,125 @@ export interface Line {
   base_amount?: number;
   refunded?: number;
   net_base_amount?: number;
+  fuel_litres?: number | null;
+  odometer_km?: number | null;
+  full_tank?: boolean;
+}
+
+export interface FuelFill {
+  line_id: number;
+  transaction_id: number;
+  date: string;
+  litres: number | null;
+  odometer_km: number | null;
+  full_tank: boolean;
+  base_amount: number | null;
+  price_per_litre: number | null;
+  lower_reading: boolean;
+}
+
+export interface FuelSegment {
+  start_line_id: number;
+  end_line_id: number;
+  start_date: string;
+  end_date: string;
+  litres: number;
+  km: number;
+  consumption: number | null;
+  skipped: 'lower_reading' | 'missing_litres' | 'no_distance' | null;
+}
+
+export interface FuelLog {
+  fills: FuelFill[];
+  segments: FuelSegment[];
+  litres: number;
+  km: number;
+  consumption: number | null;
+  price_per_litre: number | null;
+  months: { month: string; litres: number; base_amount: number; price_per_litre: number }[];
+  lower_readings: FuelReading[];
+}
+
+export interface FuelReading {
+  date: string;
+  odometer_km: number;
+  line_id: number | null;
+  reminder_id: number | null;
+  reading_id: number | null;
+}
+
+export interface VehicleLine {
+  transaction_id: number;
+  line_id: number;
+  date: string;
+  description: string;
+  category: string;
+  amount: number;
+}
+
+export interface VehicleDetail {
+  asset_id: number;
+  month: string;
+  months: string[];
+  rows: { category_id: number; name: string; values: number[]; total: number }[];
+  costs: number[];
+  total_costs: number;
+  average_costs: number;
+  avg_months: number;
+  capital_lines: VehicleLine[];
+  total_capital: number;
+  income_lines: VehicleLine[];
+  income: number[];
+  total_income: number;
+  distance: { start: FuelReading | null; end: FuelReading | null; km: number | null };
+  cost_per_km: number | null;
+  fuel: FuelLog;
+  readings: FuelReading[];
+  start_date: string | null;
+}
+
+export type ReminderKind = 'insurance' | 'inspection' | 'oil_service' | 'tyres' | 'other';
+
+export interface ReminderInput {
+  asset_id: number;
+  kind: ReminderKind;
+  title: string;
+  due_date: string | null;
+  due_odometer_km: number | null;
+  repeat_months: number | null;
+  repeat_km: number | null;
+  notes: string;
+}
+
+export interface VehicleReminder extends ReminderInput {
+  id: number;
+  asset_name: string;
+  done_at: string | null;
+  done_odometer_km: number | null;
+  previous_id: number | null;
+  status: 'overdue' | 'upcoming' | 'scheduled' | null;
+  latest_odometer_km: number | null;
+  can_undo: boolean;
+  seen: boolean;
+}
+
+export interface ReminderAlerts {
+  unseen: number;
+  reminders: VehicleReminder[];
+}
+
+export interface VehicleComparison {
+  asset_id: number;
+  name: string;
+  total_costs: number;
+  fuel_costs: number;
+  average_monthly_cost: number;
+  avg_months: number;
+  km: number | null;
+  cost_per_km: number | null;
+  litres: number;
+  consumption: number | null;
+  start_date: string | null;
 }
 
 export interface Transaction {
@@ -846,12 +968,14 @@ export const api = {
   deleteImportRule: (id: number) => invoke<void>('delete_import_rule', { id }),
   suggestImportRules: () => invoke<{ proposals: ImportRuleProposal[]; unclear_kinds: number }>('suggest_import_rules'),
   listAssets: (includeArchived: boolean) => invoke<Asset[]>('list_assets', { includeArchived }),
-  createAsset: (input: AssetInput) => invoke<number>('create_asset', { input }),
+  createAsset: (input: AssetInput, odometerKm: number | null = null, today: string | null = null) => invoke<number>('create_asset', { input, odometerKm, today }),
   listPropertyTypes: () => invoke<PropertyType[]>('list_property_types'),
   createPropertyType: (name: string) => invoke<number>('create_property_type', { name }),
   renamePropertyType: (id: number, name: string) => invoke<void>('rename_property_type', { id, name }),
   deletePropertyType: (id: number) => invoke<number>('delete_property_type', { id }),
-  updateAsset: (id: number, input: AssetInput) => invoke<void>('update_asset', { id, input }),
+  updateAsset: (id: number, input: AssetInput, odometerKm: number | null = null, today: string | null = null) =>
+    invoke<void>('update_asset', { id, input, odometerKm, today }),
+  vehicleOdometer: (assetId: number, today: string) => invoke<number | null>('vehicle_odometer', { assetId, today }),
   disposeProperty: (id: number, input: DisposalInput, today: string) => invoke<void>('dispose_property', { id, input, today }),
   undoPropertyDisposal: (id: number) => invoke<void>('undo_property_disposal', { id }),
   listAssetValuations: (assetId: number) => invoke<Valuation[]>('list_asset_valuations', { assetId }),
@@ -878,13 +1002,27 @@ export const api = {
   billHistory: (assetId: number, categoryId: number, today: string) =>
     invoke<BillHistoryPayment[]>('bill_history', { assetId, categoryId, today }),
   listCategories: () => invoke<Category[]>('list_categories'),
-  createCategory: (kind: string, name: string, expenseClass: string | null, scope: 'general' | 'property' = 'general') =>
+  createCategory: (kind: string, name: string, expenseClass: string | null, scope: 'general' | 'property' | 'vehicle' = 'general') =>
     invoke<number>('create_category', { kind, name, expenseClass, scope }),
   updateCategory: (id: number, name: string, expenseClass: string | null) =>
     invoke<void>('update_category', { id, name, expenseClass }),
   setCategoryArchived: (id: number, archived: boolean) => invoke<void>('set_category_archived', { id, archived }),
   deleteCategory: (id: number) => invoke<number>('delete_category', { id }),
   mergeCategory: (fromId: number, intoId: number) => invoke<void>('merge_category', { fromId, intoId }),
+  setFuelCategory: (categoryId: number) => invoke<void>('set_fuel_category', { categoryId }),
+  setVehicleArchived: (id: number, archived: boolean) => invoke<void>('set_vehicle_archived', { id, archived }),
+  vehicleDetail: (assetId: number, month: string) => invoke<VehicleDetail>('vehicle_detail', { assetId, month }),
+  listVehicleReminders: (assetId: number, today: string) =>
+    invoke<{ latest_odometer_km: number | null; reminders: VehicleReminder[] }>('list_vehicle_reminders', { assetId, today }),
+  saveVehicleReminder: (id: number | null, input: ReminderInput) => invoke<number>('save_vehicle_reminder', { id, input }),
+  deleteVehicleReminder: (id: number) => invoke<number>('delete_vehicle_reminder', { id }),
+  completeVehicleReminder: (id: number, date: string | null, odometerKm: number | null, today: string) =>
+    invoke<number | null>('complete_vehicle_reminder', { id, date, odometerKm, today }),
+  undoVehicleReminderDone: (id: number) => invoke<void>('undo_vehicle_reminder_done', { id }),
+  reminderAlerts: (today: string) => invoke<ReminderAlerts>('reminder_alerts', { today }),
+  markVehicleRemindersSeen: (today: string) => invoke<void>('mark_vehicle_reminders_seen', { today }),
+  vehicleComparison: (fromMonth: string, toMonth: string) => invoke<VehicleComparison[]>('vehicle_comparison', { fromMonth, toMonth }),
+  fuelLog: (assetId: number, fromMonth: string, toMonth: string) => invoke<FuelLog>('fuel_log', { assetId, fromMonth, toMonth }),
   listTransactions: (period: string, scope: PropertyScope = null) => invoke<Transaction[]>('list_transactions', { month: period, assetId: scopeParam(scope) }),
   searchTransactions: (query: string, limit: number, scope: PropertyScope = null) =>
     invoke<Transaction[]>('search_transactions', { query, limit, assetId: scopeParam(scope) }),
@@ -927,6 +1065,8 @@ export const api = {
   openFolder: (name: 'backups' | 'export') => invoke<void>('open_folder', { name }),
   backupFolder: () => invoke<string>('backup_folder'),
   exportCsv: (year: number | null) => invoke<string>('export_csv', { year }),
+  pickAnalysisPath: (from: string, to: string) => invoke<string | null>('pick_analysis_path', { from, to }),
+  exportAnalysis: (from: string, to: string, path: string) => invoke<string>('export_analysis', { from, to, path }),
   fetchNbpRates: () => invoke<string>('fetch_nbp_rates'),
   updatesAllowed: () => invoke<boolean>('updates_allowed'),
   restartApp: () => invoke<void>('restart_app'),

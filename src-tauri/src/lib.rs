@@ -1,3 +1,4 @@
+mod analysis_export;
 mod assets;
 mod bank_import;
 mod bills;
@@ -14,6 +15,7 @@ mod property_types;
 mod recurring;
 mod refunds;
 mod updates;
+mod vehicles;
 
 use commands::Db;
 use tauri::{LogicalSize, Manager, PhysicalPosition};
@@ -78,6 +80,18 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             updates::updates_allowed,
             updates::restart_app,
+            vehicles::set_fuel_category,
+            vehicles::set_vehicle_archived,
+            vehicles::fuel::fuel_log,
+            vehicles::detail::vehicle_detail,
+            vehicles::reminders::list_vehicle_reminders,
+            vehicles::reminders::save_vehicle_reminder,
+            vehicles::reminders::delete_vehicle_reminder,
+            vehicles::reminders::complete_vehicle_reminder,
+            vehicles::reminders::undo_vehicle_reminder_done,
+            vehicles::reminders::reminder_alerts,
+            vehicles::reminders::mark_vehicle_reminders_seen,
+            vehicles::comparison::vehicle_comparison,
             profiles::list_profiles,
             profiles::create_profile,
             profiles::open_profile,
@@ -190,6 +204,9 @@ pub fn run() {
             maintenance::open_folder,
             maintenance::backup_folder,
             maintenance::export_csv,
+            analysis_export::pick_analysis_path,
+            vehicles::vehicle_odometer,
+            analysis_export::export_analysis,
             maintenance::fetch_nbp_rates,
             excel_import::commands::choose_excel_file,
             excel_import::commands::import_excel_file,

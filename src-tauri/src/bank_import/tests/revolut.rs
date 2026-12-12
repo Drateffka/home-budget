@@ -222,6 +222,7 @@ fn the_revolut_migration_keeps_every_import_and_then_takes_revolut_rows() {
     let refused = home.with(|conn| conn.execute("INSERT INTO import_batches (bank, files) VALUES ('revolut', '[]')", []).unwrap_err());
     assert_eq!(refused.sqlite_extended_error_code(), Some(rusqlite::ffi::SQLITE_CONSTRAINT_CHECK));
     assert!(home.everything() == before);
+    home.run("DROP INDEX idx_categories_fuel; ALTER TABLE categories DROP COLUMN fuel; DROP TABLE vehicle_readings; ALTER TABLE assets DROP COLUMN created_at;");
 
     let profile = home.profile();
     crate::profiles::open_active(&home.db, &home.root, &profile).unwrap();
@@ -231,6 +232,7 @@ fn the_revolut_migration_keeps_every_import_and_then_takes_revolut_rows() {
     assert_eq!(home.number("PRAGMA user_version"), crate::db::schema_version());
     assert_eq!(home.number("SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
     assert_eq!(home.texts("PRAGMA integrity_check"), ["ok"]);
+    home.run("UPDATE categories SET fuel = 1 WHERE scope = 'vehicle' AND sort_order = 0;");
     assert!(home.everything() == before);
     let indexes = home.texts("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'import_rows' ORDER BY name");
     assert_eq!(indexes, ["idx_import_rows_account", "idx_import_rows_batch", "idx_import_rows_key", "idx_import_rows_refund", "idx_import_rows_transaction"]);

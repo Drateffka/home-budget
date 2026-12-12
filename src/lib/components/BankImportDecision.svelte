@@ -5,7 +5,7 @@
   import { dateLabel, shortNumber, signedMoney } from '$lib/format';
   import { t } from '$lib/i18n/index.svelte';
   import { hasQuestion, rowMode } from '$lib/importLinks';
-  import { addedAsNew, categoryChoices, draftOf, needsOtherAmount, needsProperty, ruleOf, transferBlock, undecided, withProperty, type Draft } from '$lib/importReview';
+  import { addedAsNew, categoryChoices, draftOf, missingAsset, needsOtherAmount, ruleOf, transferBlock, undecided, withProperty, type Draft } from '$lib/importReview';
   import { amountMask } from '$lib/mask';
   import Icon from './Icon.svelte';
 
@@ -24,7 +24,11 @@
   const draft = $derived(draftOf(review.drafts, row.id));
   const mode = $derived(rowMode(row, draft));
   const isBusy = $derived(review.busyRows.has(row.id));
-  const propertyMissing = $derived(needsProperty(row, draft, review.lists));
+  const assetMissing = $derived(missingAsset(row, draft, review.lists));
+  const propertyMissing = $derived(assetMissing !== null);
+  const emptyAsset = $derived(assetMissing === 'vehicle' ? 'import.row.choose_vehicle' : assetMissing === 'property' ? 'import.row.choose_property' : review.assetKeys.none);
+  const assetTitle = $derived(assetMissing === 'vehicle' ? t('error.vehicle_required') : assetMissing === 'property' ? t('error.property_required') : undefined);
+  const chosenAsset = $derived(draft.kind === 'category' && draft.assetId !== null ? (review.lists.properties.get(draft.assetId) ?? review.lists.vehicles.get(draft.assetId)) : undefined);
   const decision = $derived(decisionValue(draft));
   const rule = $derived(ruleOf(draft));
   const otherCurrency = $derived(draft.kind === 'transfer' && needsOtherAmount(row, draft, review.lists) ? review.lists.accounts.get(draft.accountId)?.currency : undefined);
@@ -33,7 +37,7 @@
   const emptyChoice = $derived(t(row.overlap || row.matches.length > 0 ? 'import.row.choose_as_new' : 'import.accounts.choose'));
   const summary = $derived(mode === 'normal' ? null : linkSummary());
   const filled = $derived(
-    row.problem === 'other_currency' || (draft.kind === 'category' && review.properties.length > 0) || (!!otherCurrency && draft.kind === 'transfer') || draft.kind === 'refund',
+    row.problem === 'other_currency' || (draft.kind === 'category' && review.assetsOn) || (!!otherCurrency && draft.kind === 'transfer') || draft.kind === 'refund',
   );
 
   function accountName(id: number | null): string {
@@ -215,12 +219,12 @@
   <div class="extra" class:filled>
     {#if row.problem === 'other_currency'}
       <span class="note">{t('import.row.other_currency')}</span>
-    {:else if draft.kind === 'category' && review.properties.length > 0}
+    {:else if draft.kind === 'category' && review.assetsOn}
       <select
         class="input"
-        aria-label={t('import.row.property', { name })}
+        aria-label={t(review.assetKeys.row, { name })}
         aria-invalid={propertyMissing}
-        title={propertyMissing ? t('error.property_required') : undefined}
+        title={assetTitle}
         value={String(draft.assetId ?? '')}
         onpointerdown={() => (openList = 'property')}
         onfocus={() => (openList = 'property')}
@@ -228,12 +232,21 @@
         onchange={(e) => chooseProperty(e.currentTarget.value)}
       >
         {#if openList === 'property'}
-          <option value="">{t(propertyMissing ? 'import.row.choose_property' : 'tx.asset_none')}</option>
-          {#each review.properties as property (property.id)}<option value={String(property.id)}>{property.name}</option>{/each}
+          <option value="">{t(emptyAsset)}</option>
+          {#if review.properties.length > 0 && review.vehicles.length > 0}
+            <optgroup label={t('tx.group_properties')}>
+              {#each review.properties as property (property.id)}<option value={String(property.id)}>{property.name}</option>{/each}
+            </optgroup>
+            <optgroup label={t('tx.group_vehicles')}>
+              {#each review.vehicles as vehicle (vehicle.id)}<option value={String(vehicle.id)}>{vehicle.name}</option>{/each}
+            </optgroup>
+          {:else}
+            {#each [...review.properties, ...review.vehicles] as asset (asset.id)}<option value={String(asset.id)}>{asset.name}</option>{/each}
+          {/if}
         {:else if draft.assetId === null}
-          <option value="">{t(propertyMissing ? 'import.row.choose_property' : 'tx.asset_none')}</option>
+          <option value="">{t(emptyAsset)}</option>
         {:else}
-          <option value={String(draft.assetId)}>{review.lists.properties.get(draft.assetId)?.name}</option>
+          <option value={String(draft.assetId)}>{chosenAsset?.name}</option>
         {/if}
       </select>
     {:else if otherCurrency && draft.kind === 'transfer'}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { api, type BillCell, type BillHistoryPayment, type BillPayment, type BillsBoard, type BillsBoardRow, type BillStatus as Status } from '$lib/api';
-  import { app, matchesProperty, openQuickAdd, propertyFilter, refresh, transactionDialogOpen } from '$lib/app.svelte';
+  import { app, billsFilter, matchesProperty, openQuickAdd, refresh, transactionDialogOpen } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import BillTrend from '$lib/components/BillTrend.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -24,7 +24,7 @@
   let historyHeading = $state<HTMLHeadingElement | null>(null);
 
   const enabled = $derived(app.settings.module_properties === '1');
-  const assetId = $derived(propertyFilter());
+  const assetId = $derived(billsFilter());
 
   $effect(() => {
     void app.version;

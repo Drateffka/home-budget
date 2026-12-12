@@ -153,6 +153,9 @@ function downgradeToVersion7(path: string, asset: number, descriptions: string[]
     db.exec(`PRAGMA foreign_keys = OFF;
       ${undoVersion11}
       PRAGMA foreign_keys = ON;
+      DROP INDEX idx_categories_fuel;
+      ALTER TABLE categories DROP COLUMN fuel;
+      ALTER TABLE vehicle_reminders DROP COLUMN acknowledged_status;
       DROP TABLE refund_payouts;
       DROP TABLE refund_lines;
       DROP TABLE refunds;

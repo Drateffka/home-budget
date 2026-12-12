@@ -1762,7 +1762,7 @@ mod tests {
             to_account_id: None,
             amount: 54000,
             amount_to: None,
-            lines: vec![crate::commands::LineInput { id: None, amount: 54000, category_id: Some(category_id), asset_id: Some(asset_id), increases_asset_value: false }],
+            lines: vec![crate::commands::LineInput { id: None, amount: 54000, category_id: Some(category_id), asset_id: Some(asset_id), increases_asset_value: false, ..Default::default() }],
         };
         conn.execute(
             "INSERT INTO recurring_rules (template, frequency, interval, day, start_date, auto_confirm, last_generated)
@@ -2227,7 +2227,7 @@ mod tests {
             to_account_id: None,
             amount: 50000,
             amount_to: None,
-            lines: vec![crate::commands::LineInput { id: None, amount: 50000, category_id: Some(gas), asset_id: Some(flat), increases_asset_value: false }],
+            lines: vec![crate::commands::LineInput { id: None, amount: 50000, category_id: Some(gas), asset_id: Some(flat), increases_asset_value: false, ..Default::default() }],
         };
         crate::commands::save_transaction(&mut conn, Some(payment), &edited).unwrap();
         let rebuilt = board(&conn, "2026-11", 2, "2026-11-29", None).unwrap();
@@ -2683,6 +2683,7 @@ mod tests {
                 category_id: Some(gas),
                 asset_id: Some(studio),
                 increases_asset_value: false,
+                ..Default::default()
             }],
         };
         crate::commands::save_transaction(&mut conn, Some(payment), &input).unwrap();

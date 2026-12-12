@@ -7,7 +7,7 @@
   import { ask } from '$lib/confirm.svelte';
   import Icon from './Icon.svelte';
 
-  let { scope = 'general', headingLevel = 2 }: { scope?: 'general' | 'property'; headingLevel?: 2 | 3 } = $props();
+  let { scope = 'general', headingLevel = 2 }: { scope?: 'general' | 'property' | 'vehicle'; headingLevel?: 2 | 3 } = $props();
 
   let categories = $state<Category[]>([]);
   let kind = $state<'expense' | 'income'>('expense');
@@ -23,12 +23,20 @@
     api.listCategories().then((c) => (categories = c));
   });
 
-  const shownKind = $derived(scope === 'property' ? 'expense' : kind);
+  const shownKind = $derived(scope === 'general' ? kind : 'expense');
   const inScope = $derived(categories.filter((c) => c.scope === scope && c.kind === shownKind));
   const activeList = $derived(inScope.filter((c) => !c.archived));
   const archivedList = $derived(inScope.filter((c) => c.archived));
-  const group = $derived(scope === 'property' ? categories.find((c) => c.scope === 'property_group') : undefined);
-  const title = $derived(scope === 'property' ? t('property_categories.title') : t('settings.categories'));
+  const group = $derived(scope === 'general' ? undefined : categories.find((c) => c.scope === `${scope}_group`));
+  const title = $derived(scope === 'general' ? t('settings.categories') : t(`${scope}_categories.title`));
+  const fuelCategory = $derived(scope === 'vehicle' ? activeList.find((c) => c.fuel) : undefined);
+
+  function chooseFuel(select: HTMLSelectElement) {
+    const id = Number(select.value);
+    run(() => api.setFuelCategory(id), t('settings.saved')).then((done) => {
+      if (!done) select.value = String(fuelCategory?.id ?? '');
+    });
+  }
 
   async function run(action: () => Promise<unknown>, success = '') {
     try {
@@ -128,7 +136,7 @@
 <div class="editor">
   <div class="cat-head">
     <div class="cat-title">
-      <svelte:element this={`h${headingLevel}`} id={scope === 'property' ? 'property-categories' : 'categories'} tabindex="-1" bind:this={heading}>{title}</svelte:element>
+      <svelte:element this={`h${headingLevel}`} id={scope === 'general' ? 'categories' : `${scope}-categories`} tabindex="-1" bind:this={heading}>{title}</svelte:element>
       {#if scope === 'general'}
         <div class="segmented" role="tablist" aria-label={t('settings.cat_kind')}>
           <button type="button" role="tab" aria-selected={kind === 'expense'} onclick={() => (kind = 'expense')}>{t('budget.expenses')}</button>
@@ -141,6 +149,16 @@
       <button class="btn" type="submit"><Icon name="plus" size={16} stroke={2} />{t('settings.new_category')}</button>
     </form>
   </div>
+
+  {#if scope === 'vehicle'}
+    <label class="fuel">
+      {t('vehicle_categories.fuel')}
+      <select class="input" value={fuelCategory?.id ?? ''} onchange={(e) => chooseFuel(e.currentTarget)}>
+        {#if !fuelCategory}<option value="">–</option>{/if}
+        {#each activeList as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
+      </select>
+    </label>
+  {/if}
 
   {#if group}
     <div class="cat group">
@@ -160,7 +178,7 @@
         {#if renaming?.id === category.id}
           {@render renameForm(category.id)}
         {:else}
-          <span class="name">{category.name}</span>
+          <span class="name">{category.name}{#if category.fuel}<span class="fuel-mark">{t('vehicle_categories.fuel_mark')}</span>{/if}</span>
           {#if shownKind === 'expense'}
             <select class="input class-select" aria-label={category.name} value={category.expense_class ?? 'operating'} onchange={(e) => run(() => api.updateCategory(category.id, category.name, e.currentTarget.value), t('settings.saved'))}>
               <option value="operating">{t('settings.class_operating')}</option>
@@ -186,7 +204,13 @@
             {:else}
               <button class="btn icon ghost" type="button" bind:this={mergeButtons[category.id]} aria-label="{t('settings.merge')}: {category.name}" aria-haspopup="listbox" data-tooltip={t('settings.merge_tooltip')} onclick={() => (mergingId = category.id)}><Icon name="merge" size={16} /></button>
             {/if}
-            <button class="btn icon ghost" type="button" aria-label="{t('common.archive')}: {category.name}" data-tooltip={t('common.archive')} onclick={() => run(() => api.setCategoryArchived(category.id, true))}><Icon name="archive" size={16} /></button>
+            {#if category.fuel}
+              <span class="icon-gap" aria-hidden="true"></span>
+            {:else}
+              <button class="btn icon ghost" type="button" aria-label="{t('common.archive')}: {category.name}" data-tooltip={t('common.archive')} onclick={() => run(() => api.setCategoryArchived(category.id, true))}><Icon name="archive" size={16} /></button>
+            {/if}
+          {:else if category.fuel}
+            <span class="icon-gap" aria-hidden="true"></span>
           {:else}
             <button class="btn icon ghost" type="button" aria-label="{t('common.delete')}: {category.name}" data-tooltip={t('common.delete')} onclick={() => run(async () => toastDeleted(t('settings.category_deleted', { name: category.name }), await api.deleteCategory(category.id)))}><Icon name="trash" size={16} /></button>
           {/if}
@@ -207,7 +231,7 @@
       {/each}
     </div>
   {/if}
-  <p class="muted hint">{scope === 'property' ? t('property_categories.hint') : t('settings.categories_hint')}</p>
+  {#if scope !== 'vehicle'}<p class="muted hint">{scope === 'property' ? t('property_categories.hint') : t('settings.categories_hint')}</p>{/if}
 </div>
 
 <style>
@@ -275,6 +299,31 @@
 
   .small {
     font-size: 12px;
+  }
+
+  .fuel {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .fuel .input {
+    width: 220px;
+  }
+
+  .fuel-mark {
+    margin-left: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+  }
+
+  .icon-gap {
+    width: 36px;
+    flex: none;
   }
 
   .class-select {

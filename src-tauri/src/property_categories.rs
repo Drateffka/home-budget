@@ -72,7 +72,7 @@ pub(crate) fn folded(name: &str) -> String {
         .collect()
 }
 
-fn unplaced(what: &str) -> rusqlite::Error {
+pub(crate) fn unplaced(what: &str) -> rusqlite::Error {
     rusqlite::Error::InvalidParameterName(format!("migration_unplaced:{what}"))
 }
 
@@ -83,12 +83,17 @@ pub fn unplaced_detail(error: &rusqlite::Error) -> Option<String> {
     }
 }
 
-struct Mover<'a> {
+pub(crate) struct Mover<'a> {
     conn: &'a Connection,
+    scope: &'static str,
     moved: HashMap<i64, i64>,
 }
 
-impl Mover<'_> {
+impl<'a> Mover<'a> {
+    pub(crate) fn new(conn: &'a Connection, scope: &'static str) -> Mover<'a> {
+        Mover { conn, scope, moved: HashMap::new() }
+    }
+
     fn target(&mut self, category_id: Option<i64>, what: &str) -> rusqlite::Result<i64> {
         let category_id = category_id.ok_or_else(|| unplaced(what))?;
         if let Some(target) = self.moved.get(&category_id) {
@@ -104,16 +109,16 @@ impl Mover<'_> {
             return Err(unplaced(what));
         };
         let class = class.unwrap_or_else(|| "operating".into());
-        let mut stmt = self.conn.prepare("SELECT id, name FROM categories WHERE scope = 'property' AND expense_class = ?1 ORDER BY sort_order, id")?;
-        let candidates: Vec<(i64, String)> = stmt.query_map(params![class], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let mut stmt = self.conn.prepare("SELECT id, name FROM categories WHERE scope = ?2 AND expense_class = ?1 ORDER BY sort_order, id")?;
+        let candidates: Vec<(i64, String)> = stmt.query_map(params![class, self.scope], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
         let wanted = folded(&name);
         let target = match candidates.into_iter().find(|(_, n)| folded(n) == wanted) {
             Some((id, _)) => id,
             None => {
                 self.conn.execute(
                     "INSERT INTO categories (kind, expense_class, name, sort_order, scope)
-                     VALUES ('expense', ?1, ?2, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE scope = 'property'), 'property')",
-                    params![class, name.trim()],
+                     VALUES ('expense', ?1, ?2, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE scope = ?3), ?3)",
+                    params![class, name.trim(), self.scope],
                 )?;
                 self.conn.last_insert_rowid()
             }
@@ -134,12 +139,23 @@ pub fn migrate_existing(conn: &Connection) -> rusqlite::Result<()> {
     }
     let locale: Option<String> = conn.query_row("SELECT value FROM settings WHERE key = 'locale'", [], |r| r.get(0)).optional()?;
     seed(conn, locale.as_deref().unwrap_or("pl"))?;
-    let mut mover = Mover { conn, moved: HashMap::new() };
+    let mut mover = Mover::new(conn, "property");
+    move_expenses(conn, &mut mover, IS_PROPERTY_ASSET)?;
 
+    let schedules: Vec<(i64, i64)> =
+        conn.prepare("SELECT id, category_id FROM bill_schedules ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    for (schedule_id, category_id) in schedules {
+        let target = mover.target(Some(category_id), &format!("bill_schedule {schedule_id}"))?;
+        conn.execute("UPDATE bill_schedules SET category_id = ?2 WHERE id = ?1", params![schedule_id, target])?;
+    }
+    Ok(())
+}
+
+pub(crate) fn move_expenses(conn: &Connection, mover: &mut Mover, asset_filter: &str) -> rusqlite::Result<()> {
     let lines: Vec<(i64, Option<i64>)> = conn
         .prepare(&format!(
             "SELECT l.id, l.category_id FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id
-             WHERE t.kind = 'expense' AND l.to_account_id IS NULL AND l.asset_id IN (SELECT id FROM assets WHERE {IS_PROPERTY_ASSET})
+             WHERE t.kind = 'expense' AND l.to_account_id IS NULL AND l.asset_id IN (SELECT id FROM assets WHERE {asset_filter})
              ORDER BY l.id"
         ))?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -159,7 +175,9 @@ pub fn migrate_existing(conn: &Connection) -> rusqlite::Result<()> {
         let mut changed = false;
         for line in template.lines.iter_mut() {
             let Some(asset_id) = line.asset_id else { continue };
-            if !is_property(conn, asset_id)? {
+            let matches: bool =
+                conn.query_row(&format!("SELECT EXISTS (SELECT 1 FROM assets WHERE id = ?1 AND {asset_filter})"), params![asset_id], |r| r.get(0))?;
+            if !matches {
                 continue;
             }
             line.category_id = Some(mover.target(line.category_id, &format!("recurring_rule {rule_id}"))?);
@@ -174,20 +192,13 @@ pub fn migrate_existing(conn: &Connection) -> rusqlite::Result<()> {
     let import_rules: Vec<(i64, i64)> = conn
         .prepare(&format!(
             "SELECT r.id, r.category_id FROM import_rules r JOIN categories c ON c.id = r.category_id
-             WHERE c.kind = 'expense' AND r.asset_id IN (SELECT id FROM assets WHERE {IS_PROPERTY_ASSET}) ORDER BY r.id"
+             WHERE c.kind = 'expense' AND r.asset_id IN (SELECT id FROM assets WHERE {asset_filter}) ORDER BY r.id"
         ))?
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (rule_id, category_id) in import_rules {
         let target = mover.target(Some(category_id), &format!("import_rule {rule_id}"))?;
         conn.execute("UPDATE import_rules SET category_id = ?2 WHERE id = ?1", params![rule_id, target])?;
-    }
-
-    let schedules: Vec<(i64, i64)> =
-        conn.prepare("SELECT id, category_id FROM bill_schedules ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-    for (schedule_id, category_id) in schedules {
-        let target = mover.target(Some(category_id), &format!("bill_schedule {schedule_id}"))?;
-        conn.execute("UPDATE bill_schedules SET category_id = ?2 WHERE id = ?1", params![schedule_id, target])?;
     }
     Ok(())
 }
@@ -312,7 +323,7 @@ mod tests {
         let property_renovation = named(&conn, "property", "Renovation");
         assert_eq!(property_renovation.1.as_deref(), Some("capital"));
         let property_repairs = named(&conn, "property", "Repairs");
-        assert_eq!(line_categories(&conn, mixed), vec![property_gas.0, food, gas]);
+        assert_eq!(line_categories(&conn, mixed), vec![property_gas.0, food, named(&conn, "vehicle", "gas").0]);
         assert_eq!(line_categories(&conn, capex), vec![property_renovation.0, property_repairs.0]);
         assert_eq!(line_categories(&conn, income), vec![rent]);
         let stored: String = conn.query_row("SELECT template FROM recurring_rules", [], |r| r.get(0)).unwrap();

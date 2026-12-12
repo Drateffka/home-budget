@@ -418,8 +418,8 @@ fn write_asset(conn: &Connection, id: Option<i64>, input: &AssetInput) -> Res<i6
         }
         None => {
             conn.execute(
-                "INSERT INTO assets (kind, role, name, purchase_date, purchase_price, currency, notes, property_type_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO assets (kind, role, name, purchase_date, purchase_price, currency, notes, property_type_id, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, date('now', 'localtime'))",
                 params![asset.kind, asset.role, asset.name, asset.purchase_date, asset.purchase_price, asset.currency, asset.notes, asset.property_type_id],
             )
             .map_err(err)?;
@@ -533,13 +533,24 @@ pub fn list_assets(state: State<Db>, include_archived: bool) -> Res<Vec<Asset>> 
 }
 
 #[tauri::command]
-pub fn create_asset(state: State<Db>, input: AssetInput) -> Res<i64> {
-    with_conn(&state, |conn| write_asset(conn, None, &input))
+pub fn create_asset(state: State<Db>, input: AssetInput, odometer_km: Option<i64>, today: Option<String>) -> Res<i64> {
+    with_conn(&state, |conn| save_asset(conn, None, &input, odometer_km, today.as_deref()))
 }
 
 #[tauri::command]
-pub fn update_asset(state: State<Db>, id: i64, input: AssetInput) -> Res<()> {
-    with_conn(&state, |conn| write_asset(conn, Some(id), &input).map(|_| ()))
+pub fn update_asset(state: State<Db>, id: i64, input: AssetInput, odometer_km: Option<i64>, today: Option<String>) -> Res<()> {
+    with_conn(&state, |conn| save_asset(conn, Some(id), &input, odometer_km, today.as_deref()).map(|_| ()))
+}
+
+pub(crate) fn save_asset(conn: &mut Connection, id: Option<i64>, input: &AssetInput, odometer_km: Option<i64>, today: Option<&str>) -> Res<i64> {
+    crate::vehicles::check_odometer(odometer_km)?;
+    let tx = conn.transaction().map_err(err)?;
+    let saved = write_asset(&tx, id, input)?;
+    if let (Some(today), true) = (today, input.role == "vehicle") {
+        crate::vehicles::save_reading(&tx, saved, odometer_km, today)?;
+    }
+    tx.commit().map_err(err)?;
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -1287,7 +1298,7 @@ mod tests {
     }
 
     fn line(amount: i64, category: i64, asset: Option<i64>, flag: bool) -> LineInput {
-        LineInput { id: None, amount, category_id: Some(category), asset_id: asset, increases_asset_value: flag }
+        LineInput { id: None, amount, category_id: Some(category), asset_id: asset, increases_asset_value: flag, ..Default::default() }
     }
 
     fn spend(kind: &str, date: &str, account: i64, lines: Vec<LineInput>) -> TransactionInput {

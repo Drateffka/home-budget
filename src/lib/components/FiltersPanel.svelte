@@ -1,10 +1,10 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
   import { api, type Account, type Asset, type Category, type DateRange, type PropertyScope } from '$lib/api';
-  import { app, dropMissingProperty, propertyFilter, resetSharedFilters } from '$lib/app.svelte';
+  import { app, dropMissingAsset, propertyFilter, rememberAssetGroups, resetSharedFilters } from '$lib/app.svelte';
   import { currentMonth, dateLabel } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
-  import { filterProperties, propertyLabel } from '$lib/properties';
+  import { filterProperties, filterVehicles, propertyLabel } from '$lib/properties';
   import { toast } from '$lib/toast.svelte';
   import Icon from '$lib/components/Icon.svelte';
 
@@ -40,6 +40,7 @@
   let categories = $state<Category[]>([]);
   let accounts = $state<Account[]>([]);
   let properties = $state<Asset[]>([]);
+  let vehicles = $state<Asset[]>([]);
   let loaded = $state(false);
   let loadError = $state('');
   let open = $state(false);
@@ -50,21 +51,28 @@
   let chipList = $state<HTMLDivElement>();
 
   const propertiesOn = $derived(app.settings.module_properties === '1');
+  const vehiclesOn = $derived(app.settings.module_vehicles === '1');
+  const assetChoices = $derived((propertiesOn && properties.length > 0) || (vehiclesOn && vehicles.length > 0));
+  const bothModules = $derived(propertiesOn && properties.length > 0 && vehiclesOn && vehicles.length > 0);
+  const assetLegend = $derived(bothModules ? 'filter.asset' : propertiesOn && properties.length > 0 ? 'filter.property' : 'filter.vehicle');
   const scope = $derived(propertyFilter());
 
   $effect(() => {
     void app.version;
     const withProperties = propertiesOn;
+    const withVehicles = vehiclesOn;
     let current = true;
-    Promise.all([api.listCategories(), api.listAccounts(currentMonth()), withProperties ? api.listAssets(true) : []]).then(
+    Promise.all([api.listCategories(), api.listAccounts(currentMonth()), withProperties || withVehicles ? api.listAssets(true) : []]).then(
       ([c, a, assets]) => {
         if (!current) return;
-        categories = c.filter((category) => category.scope !== 'property_group' && (!category.archived || category.usage > 0));
+        categories = c.filter((category) => category.scope !== 'property_group' && category.scope !== 'vehicle_group' && (!category.archived || category.usage > 0));
         accounts = a;
-        properties = filterProperties(assets);
+        rememberAssetGroups(filterProperties(assets), filterVehicles(assets));
+        properties = withProperties ? filterProperties(assets) : [];
+        vehicles = withVehicles ? filterVehicles(assets) : [];
         loaded = true;
         loadError = '';
-        dropMissing(withProperties);
+        dropMissing();
       },
       (e) => {
         if (!current) return;
@@ -82,10 +90,10 @@
     return kept.length === ids.length ? ids : kept;
   }
 
-  function dropMissing(withProperties: boolean) {
+  function dropMissing() {
     app.categoryFilter = existing(app.categoryFilter, categories);
     app.accountFilter = existing(app.accountFilter, accounts);
-    if (withProperties) dropMissingProperty(properties);
+    dropMissingAsset(properties, vehicles);
   }
 
   const periodYear = $derived(Number(period.slice(0, 4)));
@@ -125,14 +133,19 @@
 
   const groups = $derived(
     [
-      { key: 'month.filter_expense_categories', items: categories.filter((c) => c.kind === 'expense' && !(propertiesOn && c.scope !== 'general')) },
-      { key: 'month.filter_property_categories', items: categories.filter((c) => c.kind === 'expense' && propertiesOn && c.scope !== 'general') },
+      { key: 'month.filter_expense_categories', items: categories.filter((c) => c.kind === 'expense' && !ownGroup(c)) },
+      { key: 'month.filter_property_categories', items: categories.filter((c) => c.kind === 'expense' && propertiesOn && c.scope === 'property') },
+      { key: 'month.filter_vehicle_categories', items: categories.filter((c) => c.kind === 'expense' && vehiclesOn && c.scope === 'vehicle') },
       { key: 'month.filter_income_categories', items: categories.filter((c) => c.kind === 'income') },
     ]
       .map((group) => ({ key: group.key, items: offered(group.items, usedCategories, app.categoryFilter) }))
       .filter((group) => group.items.length > 0),
   );
   const accountChoices = $derived(offered(accounts, usedAccounts, app.accountFilter));
+
+  function ownGroup(category: Category) {
+    return (propertiesOn && category.scope === 'property') || (vehiclesOn && category.scope === 'vehicle');
+  }
 
   type Choice = { id: number; name: string; archived: boolean };
 
@@ -159,8 +172,15 @@
 
   function propertyName(chosen: PropertyScope): string {
     if (chosen === 'any') return t('filter.only_properties');
+    if (chosen === 'vehicles') return t('filter.only_vehicles');
     const property = properties.find((p) => p.id === chosen);
-    return property ? propertyLabel(property) : '…';
+    if (property) return propertyLabel(property);
+    const vehicle = vehicles.find((v) => v.id === chosen);
+    return vehicle ? vehicleLabel(vehicle) : '…';
+  }
+
+  function vehicleLabel(vehicle: Asset): string {
+    return vehicle.archived ? t('filter.archived', { name: vehicle.name }) : vehicle.name;
   }
 
   const chips = $derived.by(() => {
@@ -268,13 +288,19 @@
       </div>
       <div class="panel-body">
         {#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
-        {#if propertiesOn && properties.length > 0}
+        {#if assetChoices}
           <fieldset>
-            <legend>{t('filter.property')}</legend>
-            {@render propertyChoice(null, t('filter.any'))}
-            {@render propertyChoice('any', t('filter.only_properties'))}
+            <legend>{t(assetLegend)}</legend>
+            {@render propertyChoice(null, t(bothModules || properties.length === 0 ? 'filter.any_asset' : 'filter.any'))}
+            {#if properties.length > 0}{@render propertyChoice('any', t('filter.only_properties'))}{/if}
+            {#if vehicles.length > 0}{@render propertyChoice('vehicles', t('filter.only_vehicles'))}{/if}
+            {#if bothModules}<span class="group-title">{t('filter.group_properties')}</span>{/if}
             {#each properties as property (property.id)}
               {@render propertyChoice(property.id, propertyLabel(property))}
+            {/each}
+            {#if bothModules}<span class="group-title">{t('filter.group_vehicles')}</span>{/if}
+            {#each vehicles as vehicle (vehicle.id)}
+              {@render propertyChoice(vehicle.id, vehicleLabel(vehicle))}
             {/each}
           </fieldset>
         {/if}
@@ -418,6 +444,15 @@
     flex-direction: column;
     gap: 6px;
     min-width: 0;
+  }
+
+  .group-title {
+    margin-top: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
   }
 
   legend {

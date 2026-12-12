@@ -332,7 +332,7 @@ test('GEN-15 at 960x640 three toasts at the right edge stay clear of the Quick a
   const page = app.page;
   await startWithAccount(page);
   await backupThenRemoveItsFile(app);
-  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(page.locator('.toasts .toast')).toHaveCount(0);
   await page.setViewportSize({ width: 960, height: 640 });
 
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();

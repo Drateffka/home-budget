@@ -1812,6 +1812,33 @@ This replaces the event handling, drop, `maxlength`, IME and "no `beforeinput`" 
 - The owner approved the release in the developer session: the release commit on fix/0.2.2, main moved to it with --ff-only, main and the tag v0.2.2 pushed. fix/0.2.2 is never pushed. Windows only. The draft is not published until the owner tests the update on a clean Windows account.
 - Open for the owner: the installer may ask for the language during an update after a silent or MSI install; the v0.2.0 draft is deleted in the GitHub UI.
 
+## 2026-12-06 (phase 6 analysis review)
+
+- The tester approved docs/analysis/phase6-vehicles.md, with its 19 defaults and leasing out of the phase (BBB-050, phase 7).
+- Cost per km takes km from the readings around the period, not "max - min reading in the period"; data-model.md is updated (tester decision, 2026-12-06, for the owner to confirm, Q9).
+- Readings and litres come from transaction_lines, money from line_values: a fully refunded fill keeps its reading and its litres, but is not a fill for price per litre.
+- New defaults: D20 the asset filters stay properties-only (Q12), D21 lines keep the vehicle and fuel fields with the module off, D22 the fuel fields share one row in Quick add.
+- BBB-115 stays a proposal; nothing is built.
+
+## 2026-12-06 (phase 6 owner answers)
+
+- The owner answered through the tester: the mockups are accepted, with no hint text in "Mark as done"; the odometer and litres stay optional.
+- Q1: vehicles get their own expense categories, as properties do (ADR-0026, migration 0015, BBB-117). The fuel flag stays on one vehicle category, and turning the module on no longer creates or marks a category.
+- Q2-Q4, Q6, Q7, Q9-Q11 confirm the defaults: no dual fuel or electric, insurance repeats from its due date, 30 days or 1 000 km, no separate odometer entry, no vehicle value in net worth, cost per km over 12 months, vehicle income on its own line, one asset field with two groups.
+- Q5: a reminder badge and a collapsible list on top of the Vehicles page (BBB-118). Corrected by the owner the same day: there is no "OK, widzę" button. Opening the module marks the alerts as seen and the badge disappears. The reminders stay in the list until done, and the badge comes back only for a new upcoming or newly overdue reminder.
+- Q8: the bank import review lets the owner choose a vehicle by hand; rules never assign one (BBB-120).
+- Q12: the Dashboard and Transactions filters offer vehicles (BBB-119).
+- BBB-115: a date-range export started from the Dashboard, two sheets (Summary and Transactions), no tags; split into BBB-115 (the file) and BBB-121 (the dialog). Settings keeps only the CSV export.
+- The new mockups (badge and card, filter, import review, export dialog and sheets) need the owner's approval before their UI is built. The backend and the UI of the parts already approved can start.
+- Later the same day the owner approved all new mockups, with two changes. First, fewer texts: no hint or explanation lines in the UI unless really needed, which is now a standing rule; the import review loses "Reguły nie przypisują pojazdów." and the export dialog keeps only Od/Do and the buttons. Second, the export file is named `<profile name> <from> <to>.xlsx` (characters Windows forbids replaced), and the Summary sheet's title row has the profile name.
+
+## 2026-12-12 (phase 6 owner feedback, round 1)
+
+- Vehicle odometer (BBB-043, BBB-045): an optional odometer field in the vehicle dialog saves a dated reading in the new table `vehicle_readings` (migration 0016, which also adds `assets.created_at`); these readings count like line and reminder readings, and the vehicle page gets a mileage chart of the readings over time (coordinator decisions, accepted by the tester).
+- Period years (BBB-045, BBB-047): the vehicle page and the comparison offer last year only when the vehicle (or, for the comparison, the earliest active vehicle) started in it or earlier; the start comes from Rust as `start_date` (coordinator decision, tester's NULL `created_at` case added).
+- Excel export (BBB-115, BBB-121): the save dialog opens in the Downloads folder, falling back to the profile's export folder; the Settings CSV export is unchanged (owner feedback).
+- Owner decision (BBB-045, BBB-047): the vehicle period is one dropdown with "Ostatnie 12 mies." and every year from the vehicle's first transaction to the selected year (the comparison uses the earliest active vehicle); purchase date, `created_at`, readings and done dates no longer set the start. This replaces the period-years rule above; migration 0016 stays as applied.
+
 ## Version history draft for the next release (phase 9, used at the release)
 
 PL:

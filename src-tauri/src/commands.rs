@@ -316,14 +316,20 @@ fn finish_onboarding(conn: &mut Connection, accounts: &[AccountInput]) -> Res<()
 
 #[tauri::command]
 pub fn set_setting(state: State<Db>, key: String, value: String) -> Res<()> {
-    with_db(&state, |conn| {
-        conn.execute(
-            "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
-        )?;
-        Ok(())
-    })
+    with_conn(&state, |conn| write_setting(conn, &key, &value))
 }
+
+pub(crate) fn write_setting(conn: &Connection, key: &str, value: &str) -> Res<()> {
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+const GROUP_SCOPES: [&str; 2] = ["property_group", "vehicle_group"];
+const ASSET_SCOPES: [&str; 2] = ["property", "vehicle"];
 
 #[derive(Serialize, Debug)]
 pub struct Currency {
@@ -675,6 +681,7 @@ pub struct Category {
     sort_order: i64,
     scope: String,
     archived: bool,
+    fuel: bool,
     usage: i64,
     plans: i64,
     rules: i64,
@@ -692,7 +699,7 @@ pub fn list_categories(state: State<Db>) -> Res<Vec<Category>> {
 
 pub(crate) fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Category>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.scope, c.archived_at IS NOT NULL,
+        "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.scope, c.archived_at IS NOT NULL, c.fuel = 1,
                 (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id),
                 (SELECT COUNT(*) FROM budgets b WHERE b.category_id = c.id), {RULES_USING_CATEGORY},
                 (SELECT COUNT(*) FROM bill_schedules s WHERE s.category_id = c.id),
@@ -709,11 +716,12 @@ pub(crate) fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Catego
             sort_order: r.get(5)?,
             scope: r.get(6)?,
             archived: r.get(7)?,
-            usage: r.get(8)?,
-            plans: r.get(9)?,
-            rules: r.get(10)?,
-            bills: r.get(11)?,
-            import_rules: r.get(12)?,
+            fuel: r.get(8)?,
+            usage: r.get(9)?,
+            plans: r.get(10)?,
+            rules: r.get(11)?,
+            bills: r.get(12)?,
+            import_rules: r.get(13)?,
         })
     })?;
     rows.collect()
@@ -728,7 +736,7 @@ pub(crate) fn insert_category(conn: &Connection, kind: &str, name: &str, expense
     if name.trim().is_empty() {
         return Err("name_required".into());
     }
-    if !["general", "property"].contains(&scope) || (scope == "property" && kind != "expense") || !["income", "expense"].contains(&kind) {
+    if !["general", "property", "vehicle"].contains(&scope) || (ASSET_SCOPES.contains(&scope) && kind != "expense") || !["income", "expense"].contains(&kind) {
         return Err("invalid_category".into());
     }
     let class = if kind == "expense" { Some(expense_class.unwrap_or_else(|| "operating".into())) } else { None };
@@ -757,7 +765,7 @@ pub(crate) fn change_category(conn: &Connection, id: i64, name: &str, expense_cl
     category_scope(conn, id)?;
     conn.execute(
         "UPDATE categories SET name = ?2,
-                expense_class = CASE WHEN scope = 'property_group' OR kind <> 'expense' THEN NULL ELSE COALESCE(?3, expense_class) END
+                expense_class = CASE WHEN scope IN ('property_group', 'vehicle_group') OR kind <> 'expense' THEN NULL ELSE COALESCE(?3, expense_class) END
          WHERE id = ?1",
         params![id, name.trim(), expense_class],
     )
@@ -771,8 +779,11 @@ pub fn set_category_archived(state: State<Db>, id: i64, archived: bool) -> Res<(
 }
 
 pub(crate) fn archive_category(conn: &Connection, id: i64, archived: bool) -> Res<()> {
-    if category_scope(conn, id)? == "property_group" {
+    if GROUP_SCOPES.contains(&category_scope(conn, id)?.as_str()) {
         return Err("category_group_locked".into());
+    }
+    if archived {
+        crate::vehicles::ensure_not_fuel(conn, id)?;
     }
     conn.execute(
         "UPDATE categories SET archived_at = CASE WHEN ?2 THEN datetime('now') ELSE NULL END WHERE id = ?1",
@@ -801,9 +812,10 @@ pub(crate) fn remove_category(conn: &mut Connection, id: i64) -> Res<Deleted> {
         .optional()
         .map_err(err)?
         .ok_or("not_found")?;
-    if category_scope(conn, id)? == "property_group" {
+    if GROUP_SCOPES.contains(&category_scope(conn, id)?.as_str()) {
         return Err("category_group_locked".into());
     }
+    crate::vehicles::ensure_not_fuel(conn, id)?;
     import_rules::ensure_category_has_no_rules(conn, id)?;
     if used > 0 {
         return Err("category_in_use".into());
@@ -824,7 +836,7 @@ const MERGE_BILL_CONFLICT: &str = "SELECT EXISTS (SELECT 1 FROM bill_schedules s
 
 pub(crate) fn merge(conn: &mut Connection, from_id: i64, into_id: i64) -> Res<()> {
     let (from_scope, into_scope) = (category_scope(conn, from_id)?, category_scope(conn, into_id)?);
-    if from_scope != into_scope || from_scope == "property_group" || from_id == into_id {
+    if from_scope != into_scope || GROUP_SCOPES.contains(&from_scope.as_str()) || from_id == into_id {
         return Err("merge_scope_mismatch".into());
     }
     let conflict: bool = conn.query_row(MERGE_BILL_CONFLICT, params![from_id, into_id], |r| r.get(0)).map_err(err)?;
@@ -853,6 +865,7 @@ fn move_category(conn: &mut Connection, from_id: i64, into_id: i64) -> rusqlite:
         let json = serde_json::to_string(&template).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
         tx.execute("UPDATE recurring_rules SET template = ?2 WHERE id = ?1", params![rule_id, json])?;
     }
+    crate::vehicles::move_fuel_flag(&tx, from_id, into_id)?;
     tx.execute("UPDATE categories SET archived_at = datetime('now') WHERE id = ?1", params![from_id])?;
     tx.commit()
 }
@@ -892,9 +905,12 @@ pub struct LineRow {
     base_amount: i64,
     refunded: i64,
     net_base_amount: i64,
+    fuel_litres: Option<f64>,
+    odometer_km: Option<i64>,
+    full_tank: bool,
 }
 
-#[derive(Serialize, Deserialize, Clone)]
+#[derive(Serialize, Deserialize, Clone, Default)]
 pub struct LineInput {
     #[serde(default, skip_serializing)]
     pub id: Option<i64>,
@@ -903,6 +919,12 @@ pub struct LineInput {
     pub asset_id: Option<i64>,
     #[serde(default)]
     pub increases_asset_value: bool,
+    #[serde(default, skip_serializing, deserialize_with = "crate::vehicles::present")]
+    pub fuel_litres: Option<Option<f64>>,
+    #[serde(default, skip_serializing, deserialize_with = "crate::vehicles::present")]
+    pub odometer_km: Option<Option<i64>>,
+    #[serde(default, skip_serializing)]
+    pub full_tank: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -972,22 +994,38 @@ pub(crate) fn properties_on(conn: &Connection) -> rusqlite::Result<bool> {
     Ok(read_settings(conn)?.get("module_properties").is_some_and(|v| v == "1"))
 }
 
+pub(crate) fn vehicles_on(conn: &Connection) -> rusqlite::Result<bool> {
+    Ok(read_settings(conn)?.get(crate::vehicles::MODULE_KEY).is_some_and(|v| v == "1"))
+}
+
 pub(crate) fn find_transactions(conn: &Connection, query: &str, limit: usize, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
     let Some(search) = SearchText::new(query) else { return Ok(Vec::new()) };
-    let with_assets = properties_on(conn)?;
+    let named = searchable_assets(conn)?;
     let mut found = read_transactions(conn, None, asset_id)?;
-    found.retain(|row| transaction_matches(row, &search, with_assets));
+    found.retain(|row| transaction_matches(row, &search, &named));
     found.truncate(limit);
     Ok(found)
 }
 
-fn transaction_matches(row: &TransactionRow, search: &SearchText, with_assets: bool) -> bool {
+fn searchable_assets(conn: &Connection) -> rusqlite::Result<HashSet<i64>> {
+    let mut kinds = Vec::new();
+    if properties_on(conn)? {
+        kinds.push(format!("({})", property_categories::IS_PROPERTY_ASSET));
+    }
+    if vehicles_on(conn)? {
+        kinds.push(format!("({})", crate::vehicles::categories::IS_VEHICLE_ASSET));
+    }
+    if kinds.is_empty() {
+        return Ok(HashSet::new());
+    }
+    conn.prepare(&format!("SELECT id FROM assets WHERE {}", kinds.join(" OR ")))?.query_map([], |r| r.get(0))?.collect()
+}
+
+fn transaction_matches(row: &TransactionRow, search: &SearchText, named: &HashSet<i64>) -> bool {
     let amounts: Vec<i64> = std::iter::once(row.amount).chain(row.amount_to).collect();
     let mut texts = vec![row.description.as_str(), row.account_name.as_str(), row.to_account_name.as_deref().unwrap_or_default()];
     texts.extend(row.lines.iter().filter_map(|l| l.category_name.as_deref()));
-    if with_assets {
-        texts.extend(row.lines.iter().filter_map(|l| l.asset_name.as_deref()));
-    }
+    texts.extend(row.lines.iter().filter(|l| l.asset_id.is_some_and(|id| named.contains(&id))).filter_map(|l| l.asset_name.as_deref()));
     search.matches(&amounts, &texts)
 }
 
@@ -998,7 +1036,8 @@ pub(crate) fn read_transactions(conn: &Connection, period: Option<&str>, asset_i
 }
 
 fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
-    let mut stmt = conn.prepare(
+    let asset = asset_matches("l.asset_id", "?2");
+    let mut stmt = conn.prepare(&format!(
         "SELECT t.id, t.kind, t.date, t.description, t.account_id, a.name, a.currency, t.to_account_id, b.name, b.currency,
                 t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER), t.recurring_id,
                 (SELECT s.id FROM assets s WHERE s.sale_transaction_id = t.id), t.refunded,
@@ -1010,10 +1049,10 @@ fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option
          WHERE (?1 IS NULL OR substr(t.date, 1, length(?1)) = ?1)
            AND (?2 IS NULL OR (t.kind IN ('income', 'expense') AND EXISTS (
                 SELECT 1 FROM transaction_lines l WHERE l.transaction_id = t.id AND l.to_account_id IS NULL
-                  AND (l.asset_id = ?2 OR (?2 = 0 AND l.asset_id IS NOT NULL)))))
+                  AND {asset})))
            AND (?3 IS NULL OR t.id = ?3)
-         ORDER BY t.date DESC, t.id DESC",
-    )?;
+         ORDER BY t.date DESC, t.id DESC"
+    ))?;
     let rows = stmt.query_map(params![period, asset_id, id], |r| {
         Ok(TransactionRow {
             id: r.get(0)?,
@@ -1040,7 +1079,8 @@ fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option
     let mut list: Vec<TransactionRow> = rows.collect::<rusqlite::Result<_>>()?;
     let mut line_stmt = conn.prepare(&format!(
         "SELECT l.id, l.amount, l.category_id, c.name, l.asset_id, s.name, l.increases_asset_value, CAST(ROUND(l.amount * t.rate_to_base) AS INTEGER),
-                {LINE_REFUNDED}, CAST(ROUND((l.amount - {LINE_REFUNDED}) * t.rate_to_base) AS INTEGER)
+                {LINE_REFUNDED}, CAST(ROUND((l.amount - {LINE_REFUNDED}) * t.rate_to_base) AS INTEGER),
+                l.fuel_litres, l.odometer_km, COALESCE(l.full_tank, 0) = 1
          FROM transaction_lines l
          JOIN transactions t ON t.id = l.transaction_id
          LEFT JOIN categories c ON c.id = l.category_id
@@ -1060,6 +1100,9 @@ fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option
                     base_amount: r.get(7)?,
                     refunded: r.get(8)?,
                     net_base_amount: r.get(9)?,
+                    fuel_litres: r.get(10)?,
+                    odometer_km: r.get(11)?,
+                    full_tank: r.get(12)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -1213,12 +1256,39 @@ fn store_lines(tx: &Connection, transaction_id: i64, lines: &[LineInput]) -> Res
     for line in lines {
         match line.id {
             Some(line_id) => tx.execute(
-                "UPDATE transaction_lines SET amount = ?3, category_id = ?4, asset_id = ?5, increases_asset_value = ?6 WHERE id = ?1 AND transaction_id = ?2",
-                params![line_id, transaction_id, line.amount, line.category_id, line.asset_id, line.increases_asset_value],
+                "UPDATE transaction_lines SET amount = ?3, category_id = ?4, asset_id = ?5, increases_asset_value = ?6,
+                        fuel_litres = CASE WHEN ?7 THEN ?8 ELSE fuel_litres END,
+                        odometer_km = CASE WHEN ?9 THEN ?10 ELSE odometer_km END,
+                        full_tank = CASE WHEN ?11 THEN ?12 ELSE full_tank END
+                 WHERE id = ?1 AND transaction_id = ?2",
+                params![
+                    line_id,
+                    transaction_id,
+                    line.amount,
+                    line.category_id,
+                    line.asset_id,
+                    line.increases_asset_value,
+                    line.fuel_litres.is_some(),
+                    line.fuel_litres.flatten(),
+                    line.odometer_km.is_some(),
+                    line.odometer_km.flatten(),
+                    line.full_tank.is_some(),
+                    line.full_tank.unwrap_or(false),
+                ],
             ),
             None => tx.execute(
-                "INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id, increases_asset_value) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![transaction_id, line.amount, line.category_id, line.asset_id, line.increases_asset_value],
+                "INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id, increases_asset_value, fuel_litres, odometer_km, full_tank)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    transaction_id,
+                    line.amount,
+                    line.category_id,
+                    line.asset_id,
+                    line.increases_asset_value,
+                    line.fuel_litres.flatten(),
+                    line.odometer_km.flatten(),
+                    line.full_tank,
+                ],
             ),
         }
         .map_err(err)?;
@@ -1297,18 +1367,27 @@ pub(crate) fn ensure_category_scopes(conn: &Connection, input: &TransactionInput
         let scope: Option<String> =
             conn.query_row("SELECT scope FROM categories WHERE id = ?1", params![category_id], |r| r.get(0)).optional().map_err(err)?;
         let Some(scope) = scope else { continue };
-        if scope == "property_group" {
+        if GROUP_SCOPES.contains(&scope.as_str()) {
             return Err("invalid_category".into());
         }
-        let property = match line.asset_id {
-            Some(asset_id) => property_categories::is_property(conn, asset_id).map_err(err)?,
-            None => false,
+        let (property, vehicle) = match line.asset_id {
+            Some(asset_id) => (
+                property_categories::is_property(conn, asset_id).map_err(err)?,
+                crate::vehicles::categories::is_vehicle(conn, asset_id).map_err(err)?,
+            ),
+            None => (false, false),
         };
         if input.kind == "expense" && property && scope != "property" {
             return Err("property_category_required".into());
         }
         if scope == "property" && !property {
             return Err("property_required".into());
+        }
+        if input.kind == "expense" && vehicle && scope != "vehicle" {
+            return Err("vehicle_category_required".into());
+        }
+        if scope == "vehicle" && !vehicle {
+            return Err("vehicle_required".into());
         }
     }
     Ok(())
@@ -1330,6 +1409,7 @@ pub(crate) fn save_transaction_in(tx: &Connection, id: Option<i64>, input: &Tran
     ensure_value_increases_allowed(tx, input)?;
     validate_transaction(tx, input)?;
     ensure_category_scopes(tx, input)?;
+    crate::vehicles::ensure_fuel_fields(tx, id, input)?;
     store_transaction(tx, id, input)
 }
 
@@ -1504,6 +1584,10 @@ pub struct LineFilter {
 }
 
 impl LineFilter {
+    pub(crate) fn dates(from: &str, to: &str) -> LineFilter {
+        LineFilter { from: Some(from.to_string()), to: Some(to.to_string()), ..LineFilter::default() }
+    }
+
     fn is_empty(&self) -> bool {
         self.asset_id.is_none() && self.category_ids.is_empty() && self.account_ids.is_empty() && self.from.is_none() && self.to.is_none()
     }
@@ -1513,12 +1597,27 @@ fn json_ids(ids: &[i64]) -> Option<String> {
     (!ids.is_empty()).then(|| serde_json::json!(ids).to_string())
 }
 
-const FILTERED_LINES: &str = "line_values v JOIN transactions t ON t.id = v.transaction_id
-         WHERE (:asset IS NULL OR v.asset_id = :asset OR (:asset = 0 AND v.asset_id IS NOT NULL))
+pub(crate) const ALL_PROPERTIES: i64 = 0;
+pub(crate) const ALL_VEHICLES: i64 = -1;
+
+pub(crate) fn asset_matches(column: &str, param: &str) -> String {
+    format!(
+        "({param} IS NULL OR {column} = {param}
+          OR ({param} = {ALL_PROPERTIES} AND {column} IN (SELECT id FROM assets WHERE {}))
+          OR ({param} = {ALL_VEHICLES} AND {column} IN (SELECT id FROM assets WHERE {})))",
+        property_categories::IS_PROPERTY_ASSET,
+        crate::vehicles::categories::IS_VEHICLE_ASSET
+    )
+}
+
+fn filtered_lines() -> String {
+    format!("line_values v JOIN transactions t ON t.id = v.transaction_id
+         WHERE {}
            AND (:categories IS NULL OR v.category_id IN (SELECT value FROM json_each(:categories)))
            AND (:accounts IS NULL OR t.account_id IN (SELECT value FROM json_each(:accounts)))
            AND (:from IS NULL OR v.date >= :from)
-           AND (:to IS NULL OR v.date <= :to)";
+           AND (:to IS NULL OR v.date <= :to)", asset_matches("v.asset_id", ":asset"))
+}
 
 fn month_flow(conn: &Connection, month: &str, filter: &LineFilter) -> rusqlite::Result<Flow> {
     let (income, operating, capital): (i64, i64, i64) = conn.query_row(
@@ -1527,7 +1626,7 @@ fn month_flow(conn: &Connection, month: &str, filter: &LineFilter) -> rusqlite::
                 COALESCE(SUM(CASE WHEN v.category_kind = 'income' THEN v.base_amount END), 0),
                 COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'operating' THEN v.base_amount END), 0),
                 COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'capital' THEN v.base_amount END), 0)
-             FROM {FILTERED_LINES} AND v.month = :month"
+             FROM {} AND v.month = :month", filtered_lines()
         ),
         named_params! {
             ":month": month,
@@ -1546,6 +1645,11 @@ fn month_flow(conn: &Connection, month: &str, filter: &LineFilter) -> rusqlite::
         |r| r.get(0),
     )?;
     Ok(Flow { income, operating, capital, planned })
+}
+
+pub(crate) fn dated_flow(conn: &Connection, month: &str, from: &str, to: &str) -> rusqlite::Result<(i64, i64, i64)> {
+    let flow = month_flow(conn, month, &LineFilter::dates(from, to))?;
+    Ok((flow.income, flow.operating, flow.capital))
 }
 
 fn period_summary(conn: &Connection, label: &str, flow: Flow, end: &str, previous_end: &str) -> rusqlite::Result<MonthSummary> {
@@ -1597,12 +1701,12 @@ pub fn month_summary(state: State<Db>, month: String) -> Res<MonthSummary> {
 
 #[derive(Serialize)]
 pub struct YearMonth {
-    month: String,
-    income: i64,
-    operating_expenses: i64,
-    capital_expenses: i64,
-    net_worth: Option<i64>,
-    net_worth_change: Option<i64>,
+    pub(crate) month: String,
+    pub(crate) income: i64,
+    pub(crate) operating_expenses: i64,
+    pub(crate) capital_expenses: i64,
+    pub(crate) net_worth: Option<i64>,
+    pub(crate) net_worth_change: Option<i64>,
 }
 
 #[tauri::command]
@@ -1640,11 +1744,11 @@ pub fn year_total(state: State<Db>, year: i32) -> Res<MonthSummary> {
 
 #[derive(Serialize)]
 pub struct CategoryMonth {
-    category_id: i64,
-    name: String,
-    kind: String,
-    month: String,
-    total: i64,
+    pub(crate) category_id: i64,
+    pub(crate) name: String,
+    pub(crate) kind: String,
+    pub(crate) month: String,
+    pub(crate) total: i64,
 }
 
 #[tauri::command]
@@ -1653,11 +1757,14 @@ pub fn category_months(state: State<Db>, from_month: String, to_month: String, f
 }
 
 pub(crate) fn query_category_months(conn: &Connection, from_month: &str, to_month: &str, filter: &LineFilter) -> rusqlite::Result<Vec<CategoryMonth>> {
+    let filtered = filtered_lines();
     let mut stmt = conn.prepare(&format!(
         "SELECT c.id, c.name, c.kind, f.month, SUM(f.base_amount)
-         FROM (SELECT v.* FROM {FILTERED_LINES} AND v.month BETWEEN :from_month AND :to_month) f
+         FROM (SELECT v.* FROM {filtered} AND v.month BETWEEN :from_month AND :to_month) f
          JOIN categories c ON c.id = CASE WHEN :asset IS NULL AND :categories IS NULL AND f.category_scope = 'property'
                                           THEN COALESCE((SELECT g.id FROM categories g WHERE g.scope = 'property_group' ORDER BY g.id LIMIT 1), f.category_id)
+                                          WHEN :asset IS NULL AND :categories IS NULL AND f.category_scope = 'vehicle'
+                                          THEN COALESCE((SELECT g.id FROM categories g WHERE g.scope = 'vehicle_group' ORDER BY g.id LIMIT 1), f.category_id)
                                           ELSE f.category_id END
          GROUP BY c.id, f.month ORDER BY c.kind, c.sort_order, f.month"
     ))?;
@@ -1701,7 +1808,8 @@ pub(crate) fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Ve
         "WITH matched AS (
              SELECT c.id AS category_id, v.month, v.base_amount
              FROM categories c JOIN line_values v
-               ON (c.scope = 'property_group' AND v.category_scope = 'property') OR (c.scope = 'general' AND v.category_id = c.id)
+               ON (c.scope = 'property_group' AND v.category_scope = 'property') OR (c.scope = 'vehicle_group' AND v.category_scope = 'vehicle')
+               OR (c.scope = 'general' AND v.category_id = c.id)
          )
          SELECT c.id, c.name, c.kind, c.scope,
                 (SELECT planned FROM budgets b WHERE b.month = ?1 AND b.category_id = c.id),
@@ -1709,7 +1817,7 @@ pub(crate) fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Ve
                 COALESCE((SELECT SUM(base_amount) FROM matched m WHERE m.category_id = c.id AND m.month = ?2), 0),
                 COALESCE((SELECT SUM(base_amount) / NULLIF(COUNT(DISTINCT month), 0) FROM matched m
                           WHERE m.category_id = c.id AND m.month BETWEEN ?3 AND ?2), 0)
-         FROM categories c WHERE c.archived_at IS NULL AND c.scope <> 'property' ORDER BY c.kind DESC, c.sort_order, c.name",
+         FROM categories c WHERE c.archived_at IS NULL AND c.scope NOT IN ('property', 'vehicle') ORDER BY c.kind DESC, c.sort_order, c.name",
     )?;
     let rows = stmt.query_map(params![month, previous, six_ago], |r| {
         Ok(BudgetRow {
@@ -1724,8 +1832,14 @@ pub(crate) fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Ve
         })
     })?;
     let mut list: Vec<BudgetRow> = rows.collect::<rusqlite::Result<_>>()?;
+    let with_vehicles = vehicles_on(conn)?;
     list.retain(|row| {
-        row.scope != "property_group" || with_properties || row.planned.is_some() || row.actual != 0 || row.previous_actual != 0 || row.average != 0
+        let shown = match row.scope.as_str() {
+            "property_group" => with_properties,
+            "vehicle_group" => with_vehicles,
+            _ => true,
+        };
+        shown || row.planned.is_some() || row.actual != 0 || row.previous_actual != 0 || row.average != 0
     });
     Ok(list)
 }
@@ -1777,7 +1891,7 @@ fn write_budget(conn: &mut Connection, month: &str, category_id: i64, planned: O
 }
 
 pub(crate) fn write_budget_in(tx: &Connection, month: &str, category_id: i64, planned: Option<i64>) -> Res<()> {
-    if category_scope(tx, category_id)? == "property" {
+    if ASSET_SCOPES.contains(&category_scope(tx, category_id)?.as_str()) {
         return Err("invalid_category".into());
     }
     tx.execute("DELETE FROM budgets WHERE month = ?1 AND category_id = ?2", params![month, category_id]).map_err(err)?;
@@ -1838,7 +1952,7 @@ mod tests {
     }
 
     fn add(conn: &mut Connection, kind: &str, date: &str, account: i64, to: Option<i64>, amount: i64, amount_to: Option<i64>, cat: Option<i64>) -> Res<i64> {
-        let lines = cat.map(|c| vec![LineInput { id: None, amount, category_id: Some(c), asset_id: None, increases_asset_value: false }]).unwrap_or_default();
+        let lines = cat.map(|c| vec![LineInput { id: None, amount, category_id: Some(c), asset_id: None, increases_asset_value: false, ..Default::default() }]).unwrap_or_default();
         let input = TransactionInput {
             kind: kind.into(),
             date: date.into(),
@@ -1869,7 +1983,7 @@ mod tests {
             to_account_id: None,
             amount: 5000,
             amount_to: None,
-            lines: [8000, -3000].map(|amount| LineInput { id: None, amount, category_id: Some(food), asset_id: None, increases_asset_value: false }).to_vec(),
+            lines: [8000, -3000].map(|amount| LineInput { id: None, amount, category_id: Some(food), asset_id: None, increases_asset_value: false, ..Default::default() }).to_vec(),
         };
         write_transaction(&mut conn, None, &split).unwrap();
 
@@ -1910,7 +2024,7 @@ mod tests {
             to_account_id: None,
             amount: -100,
             amount_to: None,
-            lines: vec![LineInput { id: Some(positive.line_id), amount: -100, category_id: Some(food), asset_id: None, increases_asset_value: false }],
+            lines: vec![LineInput { id: Some(positive.line_id), amount: -100, category_id: Some(food), asset_id: None, increases_asset_value: false, ..Default::default() }],
         };
         assert_eq!(save_transaction(&mut conn, Some(bought), &edited).unwrap_err(), "refunded_amount_positive");
         edited.amount = 20000;
@@ -2013,7 +2127,7 @@ mod tests {
             to_account_id: None,
             amount: 100,
             amount_to: None,
-            lines: vec![LineInput { id: None, amount: 100, category_id: Some(category_id), asset_id: None, increases_asset_value: false }],
+            lines: vec![LineInput { id: None, amount: 100, category_id: Some(category_id), asset_id: None, increases_asset_value: false, ..Default::default() }],
         };
         conn.execute(
             "INSERT INTO recurring_rules (template, frequency, interval, day, start_date, auto_confirm, last_generated)
@@ -2107,7 +2221,7 @@ mod tests {
             to_account_id: None,
             amount: 1000,
             amount_to: None,
-            lines: vec![LineInput { id: None, amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
+            lines: vec![LineInput { id: None, amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false, ..Default::default() }],
         }
     }
 
@@ -2326,7 +2440,7 @@ mod tests {
             to_account_id: None,
             amount,
             amount_to: None,
-            lines: vec![LineInput { id: None, amount, category_id: Some(cat), asset_id: None, increases_asset_value: false }],
+            lines: vec![LineInput { id: None, amount, category_id: Some(cat), asset_id: None, increases_asset_value: false, ..Default::default() }],
         };
         write_transaction(conn, None, &input).unwrap()
     }
@@ -2395,8 +2509,8 @@ mod tests {
             amount: 3000,
             amount_to: None,
             lines: vec![
-                LineInput { id: None, amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false },
-                LineInput { id: None, amount: 2000, category_id: Some(health), asset_id: None, increases_asset_value: false },
+                LineInput { id: None, amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false, ..Default::default() },
+                LineInput { id: None, amount: 2000, category_id: Some(health), asset_id: None, increases_asset_value: false, ..Default::default() },
             ],
         };
         let id = write_transaction(&mut conn, None, &input).unwrap();
@@ -2563,7 +2677,7 @@ mod tests {
             amount_to: None,
             lines: lines
                 .into_iter()
-                .map(|(amount, asset_id)| LineInput { id: None, amount, category_id: Some(on_property(food, asset_id)), asset_id, increases_asset_value: false })
+                .map(|(amount, asset_id)| LineInput { id: None, amount, category_id: Some(on_property(food, asset_id)), asset_id, increases_asset_value: false, ..Default::default() })
                 .collect(),
         }
     }
@@ -2641,7 +2755,7 @@ mod tests {
             to_account_id: Some(3),
             amount: 500,
             amount_to: None,
-            lines: vec![LineInput { id: None, amount: 500, category_id: None, asset_id: Some(2), increases_asset_value: true }],
+            lines: vec![LineInput { id: None, amount: 500, category_id: None, asset_id: Some(2), increases_asset_value: true, ..Default::default() }],
         };
         let id = save_transaction(&mut conn, None, &input).unwrap();
         assert!(line_assets(&conn, id).is_empty());
@@ -2663,6 +2777,8 @@ mod tests {
     }
 
     const ANY_PROPERTY: i64 = 0;
+    const CAR_A: i64 = 4;
+    const CAR_B: i64 = 5;
 
     fn by_property(asset_id: i64) -> LineFilter {
         LineFilter { asset_id: Some(asset_id), ..LineFilter::default() }
@@ -2684,7 +2800,7 @@ mod tests {
             &TransactionInput {
                 kind: "income".into(),
                 description: "Tenant".into(),
-                lines: vec![LineInput { id: None, amount: 200000, category_id: Some(salary), asset_id: Some(1), increases_asset_value: false }],
+                lines: vec![LineInput { id: None, amount: 200000, category_id: Some(salary), asset_id: Some(1), increases_asset_value: false, ..Default::default() }],
                 amount: 200000,
                 ..asset_expense(food, "", vec![(200000, None)])
             },
@@ -2827,7 +2943,7 @@ mod tests {
             to_account_id: None,
             amount: 1000,
             amount_to: None,
-            lines: vec![LineInput { id: None, amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
+            lines: vec![LineInput { id: None, amount: 1000, category_id: Some(food), asset_id: None, increases_asset_value: false, ..Default::default() }],
         };
         write_transaction(&mut conn, None, &input).unwrap();
         let sale = crate::assets::DisposalInput { disposal: "sold".into(), date: "2026-02-20".into(), price: Some(50000), account_id: Some(1), note: String::new() };
@@ -2888,7 +3004,7 @@ mod tests {
             to_account_id: None,
             amount: 5000,
             amount_to: None,
-            lines: vec![LineInput { id: None, amount: 5000, category_id: Some(food), asset_id: None, increases_asset_value: false }],
+            lines: vec![LineInput { id: None, amount: 5000, category_id: Some(food), asset_id: None, increases_asset_value: false, ..Default::default() }],
         };
         assert_eq!(save_transaction(&mut conn, None, &input).unwrap_err(), "missing_rate");
         set_rate_for(&conn, "VND", "2026-11-01", 0.00016);
@@ -2942,7 +3058,7 @@ mod tests {
             amount_to: None,
             lines: lines
                 .into_iter()
-                .map(|(amount, category, asset_id, increases)| LineInput { id: None, amount, category_id: Some(category), asset_id, increases_asset_value: increases })
+                .map(|(amount, category, asset_id, increases)| LineInput { id: None, amount, category_id: Some(category), asset_id, increases_asset_value: increases, ..Default::default() })
                 .collect(),
         }
     }
@@ -2961,7 +3077,7 @@ mod tests {
         assert_eq!(check("expense", vec![(1000, group, Some(1), false)]).unwrap_err(), "invalid_category");
         assert_eq!(check("expense", vec![(500, power, Some(1), false), (500, food, Some(2), false)]).unwrap_err(), "property_category_required");
         assert!(check("expense", vec![(500, power, Some(1), false), (300, power, Some(2), false), (200, food, None, false)]).is_ok());
-        assert!(check("expense", vec![(1000, food, Some(3), false)]).is_ok());
+        assert_eq!(check("expense", vec![(1000, food, Some(3), false)]).unwrap_err(), "vehicle_category_required");
         assert!(check("income", vec![(1000, salary, Some(1), false)]).is_ok());
     }
 
@@ -3158,13 +3274,16 @@ mod tests {
     }
 
     fn line(amount: i64, category_id: i64, asset_id: Option<i64>) -> LineInput {
-        LineInput { id: None, amount, category_id: Some(category_id), asset_id, increases_asset_value: false }
+        LineInput { id: None, amount, category_id: Some(category_id), asset_id, increases_asset_value: false, ..Default::default() }
     }
 
     fn record(conn: &mut Connection, kind: &str, date: &str, account_id: i64, lines: Vec<LineInput>) -> i64 {
         let lines: Vec<LineInput> = lines
             .into_iter()
-            .map(|l| LineInput { category_id: l.category_id.map(|c| if kind == "expense" { on_property(c, l.asset_id) } else { c }), ..l })
+            .map(|l| {
+                let property = l.asset_id.filter(|id| *id < CAR_A);
+                LineInput { category_id: l.category_id.map(|c| if kind == "expense" { on_property(c, property) } else { c }), ..l }
+            })
             .collect();
         let input = TransactionInput {
             kind: kind.into(),
@@ -3219,7 +3338,8 @@ mod tests {
     fn line_matches(filter: &LineFilter, line: &LineRow) -> bool {
         let property = match filter.asset_id {
             None => true,
-            Some(ANY_PROPERTY) => line.asset_id.is_some(),
+            Some(ANY_PROPERTY) => line.asset_id.is_some_and(|id| id < CAR_A),
+            Some(ALL_VEHICLES) => line.asset_id.is_some_and(|id| id >= CAR_A),
             chosen => line.asset_id == chosen,
         };
         property && (filter.category_ids.is_empty() || line.category_id.is_some_and(|id| filter.category_ids.contains(&id)))
@@ -3379,7 +3499,7 @@ mod tests {
         let (food, health, salary, property_food) = (*food, *health, *salary, *property_food);
         let ranges = [(None, None), (Some("2026-02-10"), Some("2026-04-15")), (Some("2026-04-16"), None), (None, Some("2026-04-15"))];
         let mut compared = 0;
-        for asset_id in [None, Some(ANY_PROPERTY), Some(1), Some(3)] {
+        for asset_id in [None, Some(ANY_PROPERTY), Some(1), Some(3), Some(ALL_VEHICLES), Some(CAR_A), Some(CAR_B)] {
             for category_ids in [vec![], vec![food], vec![property_food, salary], vec![food, health, property_food, salary]] {
                 for account_ids in [vec![], vec![1], vec![2], vec![3], vec![2, 3]] {
                     for (from, to) in ranges {
@@ -3399,7 +3519,147 @@ mod tests {
                 }
             }
         }
-        assert_eq!(compared, 320);
+        assert_eq!(compared, 560);
+    }
+
+    struct VehicleData {
+        data: FilterData,
+        fuel: i64,
+        service: i64,
+        ids: [i64; 4],
+    }
+
+    fn vehicle_category(conn: &Connection, name: &str) -> i64 {
+        conn.query_row("SELECT id FROM categories WHERE scope = 'vehicle' AND name = ?1", params![name], |r| r.get(0)).unwrap()
+    }
+
+    fn vehicle_data() -> VehicleData {
+        let mut data = filter_data();
+        let conn = &mut data.conn;
+        conn.execute_batch(
+            "INSERT INTO assets (id, kind, role, name, currency) VALUES (4, 'vehicle', 'vehicle', 'Car A', 'PLN'), (5, 'vehicle', 'vehicle', 'Car B', 'PLN');",
+        )
+        .unwrap();
+        let (fuel, service) = (vehicle_category(conn, "Paliwo"), vehicle_category(conn, "Serwis"));
+        let (food, salary, health) = (data.food, data.salary, data.health);
+        let ids = [
+            record(conn, "expense", "2026-02-10", 1, vec![line(5000, fuel, Some(CAR_A)), line(2000, food, None), line(300, service, Some(CAR_B)), line(800, food, Some(1))]),
+            record(conn, "income", "2026-03-05", 1, vec![line(1000, salary, Some(CAR_A))]),
+            record(conn, "expense", "2026-04-15", 2, vec![line(101, fuel, Some(CAR_B)), line(103, health, None)]),
+            record(conn, "expense", "2026-04-20", 1, vec![line(4000, service, Some(CAR_A))]),
+        ];
+        VehicleData { data, fuel, service, ids }
+    }
+
+    #[test]
+    fn the_vehicle_filter_keeps_transactions_with_a_line_on_the_vehicles_and_all_their_lines() {
+        let VehicleData { data, ids: [split, income, euro, service_only], .. } = vehicle_data();
+        let listed = |asset_id: i64| {
+            let mut found: Vec<i64> = read_transactions(&data.conn, Some("2026"), Some(asset_id)).unwrap().iter().map(|r| r.id).collect();
+            found.sort();
+            found
+        };
+        assert_eq!(listed(ALL_VEHICLES), vec![split, income, euro, service_only]);
+        assert_eq!(listed(CAR_A), vec![split, income, service_only]);
+        assert_eq!(listed(CAR_B), vec![split, euro]);
+        assert!(listed(ANY_PROPERTY).contains(&split));
+        assert!(![income, euro, service_only].iter().any(|id| listed(ANY_PROPERTY).contains(id)));
+        let transfers: Vec<i64> = read_transactions(&data.conn, Some("2026"), None).unwrap().iter().filter(|r| r.kind == "transfer").map(|r| r.id).collect();
+        assert_eq!(transfers.len(), 2);
+        assert!(!transfers.iter().any(|id| listed(ALL_VEHICLES).contains(id) || listed(CAR_A).contains(id)));
+        let rows = read_transactions(&data.conn, Some("2026-02"), Some(CAR_B)).unwrap();
+        let shown = rows.iter().find(|r| r.id == split).unwrap();
+        assert_eq!(shown.lines.iter().map(|l| l.base_amount).collect::<Vec<_>>(), vec![5000, 2000, 300, 800]);
+        let search = |asset_id: i64| {
+            let mut found: Vec<i64> = find_transactions(&data.conn, "PKO", 50, Some(asset_id)).unwrap().iter().map(|r| r.id).collect();
+            found.sort();
+            found
+        };
+        assert_eq!(search(ALL_VEHICLES), vec![split, income, service_only]);
+        assert_eq!(search(CAR_B), vec![split]);
+    }
+
+    #[test]
+    fn search_finds_vehicle_names_only_with_the_vehicles_module_on() {
+        let VehicleData { data, ids: [split, _, euro, _], .. } = vehicle_data();
+        let conn = &data.conn;
+        let set = |key: &str, value: &str| {
+            conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", params![key, value]).unwrap();
+        };
+        let found = |query: &str, asset_id: Option<i64>| {
+            let mut ids: Vec<i64> = find_transactions(conn, query, 50, asset_id).unwrap().iter().map(|r| r.id).collect();
+            ids.sort();
+            ids
+        };
+        set("module_vehicles", "0");
+        set("module_properties", "1");
+        assert!(found("car b", None).is_empty());
+        assert_eq!(found("garage", None), found("garage", Some(ANY_PROPERTY)));
+        set("module_vehicles", "1");
+        assert_eq!(found("car b", None), vec![split, euro]);
+        assert_eq!(found("car b", Some(CAR_A)), vec![split]);
+        set("module_properties", "0");
+        assert_eq!(found("car b", Some(ALL_VEHICLES)), vec![split, euro]);
+        assert!(found("garage", None).is_empty());
+    }
+
+    #[test]
+    fn refunds_follow_the_vehicle_filter() {
+        let VehicleData { mut data, .. } = vehicle_data();
+        let on_car = add_filter_refund(&mut data.conn, "2026-05-01", ("2026-04-20", 1), 0, 500, (1, None));
+        let on_flat = add_filter_refund(&mut data.conn, "2026-05-02", ("2026-02-10", 1), 2, 100, (1, None));
+        let refunds = |asset_id: Option<i64>| -> Vec<i64> { refunds::find_refunds(&data.conn, Some("2026-05"), None, asset_id, None).unwrap().iter().map(|r| r.id).collect() };
+        assert_eq!(refunds(Some(ALL_VEHICLES)), vec![on_car]);
+        assert_eq!(refunds(Some(CAR_A)), vec![on_car]);
+        assert!(refunds(Some(CAR_B)).is_empty());
+        assert_eq!(refunds(Some(ANY_PROPERTY)), vec![on_flat]);
+        assert_eq!(refunds(None), vec![on_flat, on_car]);
+    }
+
+    #[test]
+    fn day_totals_and_the_dashboard_follow_the_vehicle_filter_line_by_line() {
+        let VehicleData { data, .. } = vehicle_data();
+        let conn = &data.conn;
+        let by = |asset_id: i64| LineFilter { asset_id: Some(asset_id), ..LineFilter::default() };
+        assert_eq!(year_totals(conn, &by(CAR_A)), (1000, 9000));
+        assert_eq!(year_totals(conn, &by(CAR_B)), (0, 300 + 430));
+        assert_eq!(year_totals(conn, &by(ALL_VEHICLES)), (1000, 9000 + 300 + 430));
+        let plain = filter_data();
+        assert_eq!(year_totals(conn, &by(ANY_PROPERTY)).0, year_totals(&plain.conn, &by(ANY_PROPERTY)).0);
+        assert_eq!(year_totals(conn, &by(ANY_PROPERTY)).1, year_totals(&plain.conn, &by(ANY_PROPERTY)).1 + 800);
+        for asset_id in [CAR_A, CAR_B, ALL_VEHICLES] {
+            assert_eq!(shown_base_totals(conn, &by(asset_id)), visible_totals(conn, &by(asset_id)), "{asset_id}");
+            assert_eq!(visible_totals(conn, &by(asset_id)), year_totals(conn, &by(asset_id)), "{asset_id}");
+        }
+        assert_dashboard_agrees_with_transactions(&data);
+    }
+
+    #[test]
+    fn the_dashboard_lists_vehicle_categories_one_by_one_only_with_a_vehicle_filter() {
+        let VehicleData { data, fuel, service, .. } = vehicle_data();
+        let conn = &data.conn;
+        let group = conn.query_row("SELECT id FROM categories WHERE scope = 'vehicle_group'", [], |r| r.get::<_, i64>(0)).unwrap();
+        let totals = |filter: LineFilter| {
+            let mut found: Vec<(i64, i64)> = Vec::new();
+            for row in query_category_months(conn, "2026-01", "2026-12", &filter).unwrap() {
+                match found.iter_mut().find(|(id, _)| *id == row.category_id) {
+                    Some(item) => item.1 += row.total,
+                    None => found.push((row.category_id, row.total)),
+                }
+            }
+            found.retain(|(id, _)| [group, fuel, service].contains(id));
+            found.sort();
+            found
+        };
+        assert_eq!(totals(LineFilter::default()), vec![(group, 9730)]);
+        let mut one_by_one = vec![(fuel, 5430), (service, 4300)];
+        one_by_one.sort();
+        assert_eq!(totals(LineFilter { asset_id: Some(ALL_VEHICLES), ..LineFilter::default() }), one_by_one);
+        let mut car_a = vec![(fuel, 5000), (service, 4000)];
+        car_a.sort();
+        assert_eq!(totals(LineFilter { asset_id: Some(CAR_A), ..LineFilter::default() }), car_a);
+        assert_eq!(totals(LineFilter { asset_id: Some(ANY_PROPERTY), ..LineFilter::default() }), vec![]);
+        assert_eq!(totals(LineFilter { category_ids: vec![fuel], ..LineFilter::default() }), vec![(fuel, 5430)]);
     }
 
     #[test]

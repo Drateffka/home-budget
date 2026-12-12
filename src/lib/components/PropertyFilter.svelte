@@ -1,8 +1,8 @@
 <script lang="ts">
   import { api, type Asset } from '$lib/api';
-  import { app, dropMissingProperty } from '$lib/app.svelte';
+  import { app, billsFilter, rememberAssetGroups, scopeKind } from '$lib/app.svelte';
   import { errorText, t } from '$lib/i18n/index.svelte';
-  import { filterProperties, propertyLabel } from '$lib/properties';
+  import { filterProperties, filterVehicles, propertyLabel } from '$lib/properties';
   import { toast } from '$lib/toast.svelte';
   import Icon from '$lib/components/Icon.svelte';
 
@@ -20,7 +20,10 @@
       (assets) => {
         if (!current) return;
         properties = filterProperties(assets);
-        dropMissingProperty(properties);
+        rememberAssetGroups(properties, filterVehicles(assets));
+        const kind = scopeKind(app.assetFilter);
+        const known = app.assetFilter === 'any' ? properties.length > 0 : properties.some((p) => p.id === app.assetFilter);
+        if ((kind === 'property' || kind === 'properties') && !known) app.assetFilter = null;
       },
       (e) => {
         if (current) toast.error(errorText(e));
@@ -31,8 +34,9 @@
     };
   });
 
-  const anyProperty = $derived(enabled && app.assetFilter === 'any');
-  const selected = $derived(enabled ? (properties.find((p) => p.id === app.assetFilter) ?? null) : null);
+  const scope = $derived(billsFilter());
+  const anyProperty = $derived(enabled && scope === 'any');
+  const selected = $derived(enabled ? (properties.find((p) => p.id === scope) ?? null) : null);
   const active = $derived(anyProperty || !!selected);
   const noteName = $derived(anyProperty ? t('filter.all_properties_name') : (selected?.name ?? ''));
 
@@ -49,7 +53,7 @@
     <div class="controls">
       <label class="picker" class:active>
         <span>{t('filter.property')}</span>
-        <select bind:this={select} bind:value={() => app.assetFilter, (value) => (app.assetFilter = value)}>
+        <select bind:this={select} bind:value={() => scope, (value) => (app.assetFilter = value)}>
           <option value={null}>{t('filter.any')}</option>
           <option value="any">{t('filter.all_properties')}</option>
           {#each properties as property (property.id)}

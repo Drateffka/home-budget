@@ -192,7 +192,7 @@
       <label class="toggle">
         <span>
           <strong>{t(`module.${module}`)}</strong>
-          <small class="muted">{t(`module.${module}.hint`)}{module !== 'loans' && module !== 'properties' ? ` · ${t('settings.module_soon')}` : ''}</small>
+          <small class="muted">{t(`module.${module}.hint`)}{module === 'goals' ? ` · ${t('settings.module_soon')}` : ''}</small>
         </span>
         <input type="checkbox" checked={app.settings[`module_${module}`] === '1'} onchange={(e) => saveSetting(`module_${module}`, e.currentTarget.checked ? '1' : '0')} />
       </label>

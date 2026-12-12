@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type Account, type BudgetRow, type DateRange, type Kind, type Line, type PendingOccurrence, type PropertyScope, type Refund, type Transaction } from '$lib/api';
-  import { app, matchesProperty, openQuickAdd, openRefundDetails, propertyFilter, refresh } from '$lib/app.svelte';
+  import { app, matchesProperty, openQuickAdd, openRefundDetails, propertyFilter, refresh, scopeKind } from '$lib/app.svelte';
   import { tick } from 'svelte';
   import { billNames, dayLabel, money, monthInText, monthLabel, monthShort, moneyShort, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
@@ -8,6 +8,7 @@
   import Icon from '$lib/components/Icon.svelte';
   import { toast } from '$lib/toast.svelte';
   import { truncationTitle } from '$lib/truncationTitle';
+  import { kmText, litresText } from '$lib/vehicles';
 
   let transactions = $state<Transaction[]>([]);
   let refunds = $state<Refund[]>([]);
@@ -174,6 +175,16 @@
     if (tx.sale_asset_id !== null) return t('month.sale');
     if (tx.lines.length > 1) return t('tx.split', { count: tx.lines.length });
     return tx.lines[0]?.category_name ?? '';
+  }
+
+  function fuelText(tx: Transaction): string {
+    const line = tx.lines.find((l) => l.fuel_litres != null || l.odometer_km != null);
+    if (!line) return '';
+    const parts = [];
+    if (line.fuel_litres != null) parts.push(litresText(line.fuel_litres));
+    if (line.odometer_km != null) parts.push(kmText(line.odometer_km));
+    if (line.fuel_litres != null) parts.push(t(line.full_tank ? 'vehicle.full_tank' : 'vehicle.partial'));
+    return parts.join(' · ');
   }
 
   function assetLabel(tx: Transaction): string {
@@ -392,7 +403,7 @@
   function emptyKey(): string {
     const suffix = app.wholeYear ? '_year' : '';
     if (assetId === null) return `month.empty${suffix}`;
-    return assetId === 'any' ? `month.empty_properties${suffix}` : `month.empty_property${suffix}`;
+    return `month.empty_${scopeKind(assetId)}${suffix}`;
   }
 
   let pickerOpen = $state(false);
@@ -464,6 +475,7 @@
   </span>
   <span class="what">
     <strong use:truncationTitle={tx.description || categoryLabel(tx)}>{tx.description || categoryLabel(tx)}</strong>
+    {#if fuelText(tx)}<small class="muted num fuel">{fuelText(tx)}</small>{/if}
     <span class="meta">
       <small class="muted" use:truncationTitle={withAsset(categoryLabel(tx), assetLabel(tx))}>{categoryLabel(tx)}{#if assetLabel(tx)}<span class="asset">{` · ${assetLabel(tx)}`}</span>{/if}{#if tx.recurring_id}<span class="badge">{t('tx.recurring_badge')}</span>{/if}</small>
       <span class="acc muted" use:truncationTitle={accountLabel(tx)}>{accountLabel(tx)}</span>
@@ -1012,6 +1024,10 @@
 
   .what > small {
     grid-column: 2;
+  }
+
+  .what > small.fuel {
+    grid-row: 3;
   }
 
   .meta {

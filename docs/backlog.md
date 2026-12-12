@@ -30,8 +30,8 @@
 | 4 | 0.1.0 | Assets and properties | Done |
 | 5 | 0.1.0 | Bills control | Done |
 | 9 | 0.2.0 | Imports (bank CSV, old Excel) | Done |
-| 11 | 0.2.2 | Fixes: negative amounts, typed filter dates, in-app updates | In progress |
-| 6 | 0.3.0 | Vehicles | To do |
+| 11 | 0.2.2 | Fixes: negative amounts, typed filter dates, in-app updates | Done |
+| 6 | 0.3.0 | Vehicles | Done |
 | 7 | 0.4.0 | Loans, leasing and net worth | To do |
 | 8 | 0.5.0 | Goals and reporting | To do |
 | 10 | 1.0.0 | Release | To do |
@@ -162,7 +162,7 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-110 | Bank import: clearer possible duplicates | S | Owner manual test 2026-12-03 (round 3). The choice "To ta sama" becomes "Potwierdzam duplikat" / "Confirm duplicate" everywhere it shows; "Dodaj jako nową" stays. A switch "Tylko duplikaty" / "Only duplicates" next to "Tylko do uzupełnienia", in the same style, shown only when the review has a possible duplicate; decided rows stay visible until the switch is turned off. Fits at 1280x650 and 960x640 (spec: Bank import) | Done |
 | BBB-111 | Old Excel import moves to Settings | S | Owner decision 2026-12-04. "Importuj stary plik Excel" with its note and dialogs moves from the Import page to Settings > Application, in a section "Import ze starego pliku Excel" / "Old Excel file import" with the same card layout. The Import page shows "Ostatni raport importu" only in a profile created by the Excel import; other profiles have no Excel section there. Help and tour texts follow (spec: Excel import) | Done |
 | BBB-112 | Bank import: Revolut | M | Owner decision 2026-12-04. Revolut in the Bank list (Erste, Alior, Pekao, Revolut). One CSV holds all accounts, one per currency, with no account numbers: the panel shows the currency ("EUR (12)") and links it to an account in that currency, saved per profile with the import, locked once linked, changeable while "Nie importuj". English and Polish exports, chosen by the header row. Only completed rows are imported, with reasons for the others; fees and exchanges between own currency accounts follow the spec; repeated rows are hidden across overlapping exports. Same review, rules, duplicates, refunds and opening date rule as the other banks (spec: Bank import) | Done |
-## Phase 11: Fixes, v0.2.2
+## Phase 11: Fixes, v0.2.2 (Done)
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
@@ -170,16 +170,21 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-114 | Filters: type the dates | S | Owner request 2026-12-05: with a long period the sliders are hard to use. In the Filters panel (month view and dashboard, both use the shared panel), "Od" and "Do" each get a date field (`type="date"`, as in Quick add) next to its slider. The field and the slider show the same date and update each other. A typed date outside the period is moved to its nearest end; a typed "from" after "to" moves "to" to the same day, and the other way round (the sliders keep stopping at the other date); an empty or unfinished date changes nothing. The chip and "Wyczyść" work as before. Fits at 1280x650 and 960x640 (spec: Filters) | Done |
 | BBB-116 | Updates from inside the app | M | Owner decision 2026-12-05. Official Tauri updater (crates.io and npm packages from Tauri only). Updates are signed: the owner generates the key pair, keeps the private key and its password as GitHub secrets, the public key goes into the config. The release workflow also publishes the updater files and `latest.json`; the app reads `releases/latest/download/latest.json` of the public repo, so only published releases are offered, never drafts. At start the app checks quietly; with a newer version it shows a dialog with the version and "Zainstaluj teraz" / "Później". "Zainstaluj teraz" downloads, installs and restarts the app; "Później" asks again at the next start. Settings > Application gets "Aktualizacje" with the current version and "Sprawdź aktualizacje", which says "Masz najnowszą wersję" or offers the update the same way. No network or a failed check: silent at start, a short message in Settings; a failed install leaves the current version working. No check in debug builds or when `BBB_DATA_DIR` is set (E2E, test app). Both languages. Release notes in docs/release say that 0.2.2 is the last version installed by hand (spec: Updates) | Done |
 
-## Phase 6: Vehicles, v0.3.0
+## Phase 6: Vehicles, v0.3.0 (Done)
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
-| BBB-043 | Vehicles module | M | With the module on: vehicles as assets (role vehicle), vehicle field on transactions; fuel defaults to the only vehicle | To do |
-| BBB-044 | Fuel log | M | Fuel expenses get optional litres, odometer and "full tank"; consumption l/100 km and price per litre are computed | To do |
-| BBB-045 | Vehicle page | M | Costs by category per month and year, cost per km, fuel charts | To do |
-| BBB-046 | Vehicle reminders | M | Insurance, inspection, oil service, tyres by date and/or mileage; overdue and upcoming shown on the dashboard | To do |
-| BBB-047 | Vehicle comparison | S | Two or more vehicles side by side: monthly cost, cost per km, consumption | To do |
-| BBB-115 | Analytical Excel export with monthly summaries | M | Owner request 2026-12-05. An export to an Excel file for analysis, with a summary of each month. The layout and contents are agreed with the owner when the phase starts | To do |
+| BBB-043 | Vehicles module | M | With the module on: vehicles as assets (role vehicle), vehicle field on transactions (one asset field with Properties and Vehicles groups). The fuel default of the first analysis is dropped by ADR-0026. Owner feedback 2026-12-12: an optional odometer field in the vehicle dialog, saved as a dated reading (`vehicle_readings`, migration 0016) that counts like the other readings | Done |
+| BBB-044 | Fuel log | M | Fuel expenses get optional litres, odometer and "full tank"; consumption l/100 km and price per litre are computed | Done |
+| BBB-045 | Vehicle page | M | Costs by category per month and year, cost per km, fuel charts. Owner feedback 2026-12-12: a mileage chart (odometer readings over time) next to the fuel charts when the period has readings; the period is a dropdown with "Ostatnie 12 mies." and every year from the vehicle's first transaction to the selected year (owner decision 2026-12-12) | Done |
+| BBB-046 | Vehicle reminders | M | Insurance, inspection, oil service, tyres by date and/or mileage; overdue and upcoming shown on the dashboard. "Mark as done" has no hint text (owner, 2026-12-06) | Done |
+| BBB-047 | Vehicle comparison | S | Two or more vehicles side by side: monthly cost, cost per km, consumption. Owner decision 2026-12-12: the period is the same dropdown, from the earliest first transaction among active vehicles | Done |
+| BBB-115 | Analytical Excel export: the file | M | Owner answers 2026-12-06. `export_analysis(from, to, path)` writes one `.xlsx` for a date range, all transactions, no filters: Sheet 1 Summary (title row with the profile name, period totals, months, expenses by category, expense and income category x month, properties and vehicles with their modules on), Sheet 2 Transactions (one row per line, no tags). Values only, no new dependency. The file is named `<profile name> <from> <to>.xlsx`, with characters Windows forbids replaced. The figures equal the dashboard's for the same dates (Rust test on invented data) (spec: Dashboard, data model Analytical Excel export) | Done |
+| BBB-117 | Vehicle cost categories | M | Owner answer Q1, ADR-0026. Migration 0015 rebuilds `categories` with scopes `vehicle` and `vehicle_group`, seeds the group row and six defaults, puts the fuel flag on "Paliwo" / "Fuel" and moves dev-build data. Lines with a vehicle use vehicle categories (`vehicle_category_required`, `vehicle_required`); one "Vehicles" row in the budget and one item on the dashboard; the editor with the fuel category choice in Settings and on the vehicle list; turning the module on creates nothing | Done |
+| BBB-118 | Vehicle reminder badge | S | Owner answer Q5, corrected 2026-12-06 (mockups approved): a sidebar badge with the upcoming and overdue reminders not seen yet; opening the Vehicles module marks them seen and the badge disappears (no button). A collapsible list on top of the Vehicles page keeps them with their status until done. The badge comes back only when a reminder becomes upcoming or turns overdue, or after it is saved. Mockups approved 2026-12-06 | Done |
+| BBB-119 | Vehicle filter | M | Owner answer Q12. The Dashboard and Transactions filters offer "Tylko pojazdy" / "Vehicles only" and each vehicle in the asset choice (`asset_id` -1 for all vehicles); the vehicle page links to its transactions. Mockups approved 2026-12-06 | Done |
+| BBB-120 | Vehicles in the bank import review | S | Owner answer Q8. The row and bulk asset field offer vehicles by hand; rules never assign a vehicle and the "Save as a rule" checkbox is hidden after a vehicle choice, with no note. Mockups approved 2026-12-06 | Done |
+| BBB-121 | Excel export dialog on the Dashboard | S | Owner answers 2026-12-06. "Eksport do Excela" / "Export to Excel" in the Dashboard head: a date range (default the dashboard filter's date range, else the shown period), no hint or note, the save dialog in the Downloads folder (owner feedback 2026-12-12) with the profile name in the file name, and a toast. Settings keeps only the CSV export. Mockups approved 2026-12-06 | Done |
 
 ## Phase 7: Loans, leasing and net worth, v0.4.0
 
@@ -291,6 +296,9 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-072 | The Excel import skips income and expense rows with a negative or zero amount | 0.2.1 | 0.2.2 | Done |
 | TST-073 | A negative expense in a bill category counts as a bill payment | 0.2.2 | 0.2.2 | Done |
 | TST-074 | Dashboard headings say the year when the filters cover a shorter range | 0.2.2 | 0.2.2 | Done |
+| TST-075 | Vehicle cost table shows every month header twice | 0.3.0 | 0.3.0 | Done |
+| TST-076 | Excel export dialog buttons are not placed like the other dialogs | 0.3.0 | 0.3.0 | Done |
+| TST-077 | Dashboard net worth card shows the last month with transactions, not the selected month | 0.2.2 | 0.3.0 | Done |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -802,6 +810,27 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
   - any other range: "Przychody w okresie", "Wydatki w okresie", "Bilans w okresie" ("Income in the period", "Expenses in the period", "Balance in the period"), and "w tym okresie" in the other texts; the chip already shows the dates.
   The year selector ("Rok 2026") and the top bar stay as they are. Both languages. Fits at 1280x650 and 960x640.
 - **Actual:** with a date range of one month or a few days, the cards still say "Przychody 2026", "Wydatki 2026" and "Bilans roku".
+
+### TST-075 (P2, BBB-045)
+
+- **Found by:** tester, phase 6 batch, exe 3e7200e7, 2026-12-06, at 1280x650 and 960x640.
+- **Steps:** a vehicle with costs in several months; open its page, "Koszty według kategorii".
+- **Expected:** each month column has one short header ("sty", with the year under the first month of a year), as on the property page and in the mockup. The full month name is only for screen readers.
+- **Actual:** under the short header the full name is shown too ("sty 2026 / Styczeń 2026", "lut / Luty 2026" ...), so the header row is three lines high. `src/routes/vehicles/[id]/+page.svelte` uses the class `visually-hidden`, which is not defined for this page.
+
+### TST-076 (P3, BBB-121)
+
+- **Found by:** tester, phase 6 batch, exe 3e7200e7, 2026-12-06.
+- **Expected:** the "Eksport do Excela" dialog has its buttons in a footer at the bottom right (Anuluj, Eksportuj), as in the approved mockup and the other dialogs (for example "Oznacz jako zrobione").
+- **Actual:** Anuluj and Eksportuj sit at the left, right under the date fields, with no footer.
+
+### TST-077 (P2, BBB-099)
+
+- **Found by:** tester, phase 6 batch, exe 3e7200e7, 2026-12-06. Also in 0.2.2 (since the first dashboard).
+- **Steps:** an account opened in the current month; expenses only in earlier months; the Dashboard with the current month selected and no filters.
+- **Expected:** the "Majątek netto" card and the end of the net worth chart use the month selected at the top when it is in the shown year (December for a past year, January for a future one), so the card matches the top bar for the current month. With a date filter, the existing rule for the range stays.
+- **Actual:** the card and the chart stop at the last month with income or expenses (`lastIndex` in src/routes/+page.svelte). The card said 0 zł and "0 zł od początku roku", while the top bar said 17 980 zł.
+- **Not changed:** the averages and totals still count the months with data.
 ### TST-032, round 4
 
 - **Owner:** the toasts should be on the right, not on the left. The left side was the developer's choice in batch E, accepted by the tester; the owner did not ask for it.

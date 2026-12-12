@@ -5,6 +5,7 @@
   import { t } from '$lib/i18n/index.svelte';
   import { app, helpHasNews, openHelp, openQuickAdd, switchProfile } from '$lib/app.svelte';
   import { importSession } from '$lib/importSession.svelte';
+  import { syncVehicleAlerts, vehicleAlerts } from '$lib/reminders.svelte';
   import Avatar from './Avatar.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
@@ -13,6 +14,7 @@
   let bills = $state({ schedules: 0, attention: 0 });
 
   const properties = $derived(app.settings.module_properties === '1');
+  const vehicles = $derived(app.settings.module_vehicles === '1');
 
   $effect(() => {
     void app.version;
@@ -33,6 +35,17 @@
     };
   });
 
+  $effect(() => {
+    void app.version;
+    if (!app.profile) return;
+    if (!vehicles) {
+      vehicleAlerts.unseen = 0;
+      vehicleAlerts.reminders = [];
+      return;
+    }
+    syncVehicleAlerts(page.url.pathname === '/vehicles' || page.url.pathname.startsWith('/vehicles/'));
+  });
+
   const items = $derived([
     { href: '/', key: 'nav.dashboard', icon: 'dashboard' },
     { href: '/month', key: 'nav.month', icon: 'month' },
@@ -40,6 +53,7 @@
     { href: '/accounts', key: 'nav.accounts', icon: 'accounts' },
     ...(properties ? [{ href: '/properties', key: 'nav.properties', icon: 'property' }] : []),
     ...(properties && bills.schedules > 0 ? [{ href: '/bills', key: 'nav.bills', icon: 'bill' }] : []),
+    ...(vehicles ? [{ href: '/vehicles', key: 'nav.vehicles', icon: 'vehicle' }] : []),
     { href: '/import', key: 'nav.import', icon: 'import' },
   ]);
 
@@ -81,6 +95,10 @@
         {#if item.href === '/bills' && bills.attention > 0}
           <span class="badge" aria-hidden="true">{bills.attention}</span>
           <span class="visually-hidden">({t(bills.attention === 1 ? 'nav.bills_attention_one' : 'nav.bills_attention', { count: bills.attention })})</span>
+        {/if}
+        {#if item.href === '/vehicles' && vehicleAlerts.unseen > 0}
+          <span class="badge" aria-hidden="true">{vehicleAlerts.unseen}</span>
+          <span class="visually-hidden">({t(vehicleAlerts.unseen === 1 ? 'nav.vehicles_unseen_one' : 'nav.vehicles_unseen', { count: vehicleAlerts.unseen })})</span>
         {/if}
         {#if item.href === '/import' && importSession.review}
           <span class="session" aria-hidden="true"></span>

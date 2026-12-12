@@ -46,7 +46,7 @@ fn version_nine(path: &Path) -> Connection {
     property_categories::migrate_existing(&conn).unwrap();
     conn.execute_batch("PRAGMA user_version = 9;").unwrap();
     db::seed_defaults(&conn).unwrap();
-    db::seed_categories(&conn, "pl").unwrap();
+    db::seed_categories_before_vehicles(&conn, "pl").unwrap();
     let [food, health, salary, power, repairs] = ["Jedzenie", "Zdrowie", "Wynagrodzenie", "Prąd", "Remonty"].map(|name| category(&conn, name));
     conn.execute_batch(&format!(
         "UPDATE settings SET value = '1' WHERE key = 'module_properties';

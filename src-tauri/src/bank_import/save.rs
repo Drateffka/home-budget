@@ -379,7 +379,7 @@ fn category_action(
         to_account_id: None,
         amount,
         amount_to: None,
-        lines: vec![LineInput { id: None, amount, category_id: Some(category_id), asset_id, increases_asset_value: false }],
+        lines: vec![LineInput { id: None, amount, category_id: Some(category_id), asset_id, increases_asset_value: false, ..Default::default() }],
     };
     Ok(Action::Create { input, currency: account.currency.clone(), source: Source::Category })
 }

@@ -1,8 +1,11 @@
 <script lang="ts">
   import { api, type BillsBoard, type CategoryMonth, type DateRange, type LineFilter, type YearMonth } from '$lib/api';
-  import { app, matchesProperty, propertyFilter } from '$lib/app.svelte';
+  import { app, matchesProperty, propertyFilter, scopeKind } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
+  import ExcelExportDialog from '$lib/components/ExcelExportDialog.svelte';
   import FiltersPanel from '$lib/components/FiltersPanel.svelte';
+  import ReminderPill from '$lib/components/ReminderPill.svelte';
+  import { dueText, vehicleAlerts } from '$lib/reminders.svelte';
   import { dateLabel, monthInText, moneyShort, monthLabel, monthShort, percent, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
@@ -14,6 +17,7 @@
   let loadError = $state('');
   let attempt = $state(0);
   let filtersPanel = $state<ReturnType<typeof FiltersPanel>>();
+  let exportRange = $state<DateRange | null>(null);
   const rangeDelay = 150;
   let requestedRange: DateRange | null = null;
 
@@ -88,8 +92,17 @@
     };
   });
 
+  const reminderAlerts = $derived(
+    app.settings.module_vehicles === '1' ? vehicleAlerts.reminders.filter((r) => assetId === null || assetId === 'vehicles' || assetId === r.asset_id) : [],
+  );
+  const reminderCounts = $derived([
+    { key: 'dashboard.reminders_overdue', count: reminderAlerts.filter((r) => r.status === 'overdue').length },
+    { key: 'dashboard.reminders_upcoming', count: reminderAlerts.filter((r) => r.status === 'upcoming').length },
+  ].filter((item) => item.count > 0).map((item) => t(item.key, { count: item.count })).join(', '));
+
+  const vehicleScope = $derived(scopeKind(assetId) === 'vehicle' || scopeKind(assetId) === 'vehicles');
   const billAlerts = $derived(
-    (bills?.rows ?? [])
+    (vehicleScope ? [] : (bills?.rows ?? []))
       .filter((row) => matchesProperty(assetId, row.asset_id) && (app.categoryFilter.length === 0 || app.categoryFilter.includes(row.category_id)))
       .flatMap((row) => row.cells.filter((cell) => (cell.status === 'missing' || cell.status === 'unusual') && !cell.acknowledged).map((cell) => ({ row, cell })))
       .sort((a, b) => Number(b.cell.status === 'missing') - Number(a.cell.status === 'missing')),
@@ -112,7 +125,12 @@
   });
   const savingsRate = $derived(totals.income > 0 ? totals.result / totals.income : null);
   const shownIndex = $derived(Math.max(lastIndex, 0));
-  const netWorth = $derived(summaries[shownIndex]?.net_worth ?? 0);
+  const worthIndex = $derived.by(() => {
+    const index = summaries.findIndex((s) => s.month === app.month);
+    if (index >= 0) return index;
+    return app.month > `${year}-12` ? summaries.length - 1 : 0;
+  });
+  const netWorth = $derived(summaries[worthIndex]?.net_worth ?? 0);
   const yearStartWorth = $derived((summaries[0]?.net_worth ?? 0) - (summaries[0]?.net_worth_change ?? 0));
 
   const barMax = $derived(Math.max(1, ...summaries.map((s) => Math.max(s.income, s.operating_expenses + s.capital_expenses))));
@@ -125,7 +143,7 @@
     })),
   );
 
-  const worthPoints = $derived(summaries.slice(0, shownIndex + 1).map((s) => s.net_worth ?? 0));
+  const worthPoints = $derived(summaries.slice(0, worthIndex + 1).map((s) => s.net_worth ?? 0));
   const worthPath = $derived.by(() => {
     if (worthPoints.length === 0) return { line: '', area: '' };
     const min = Math.min(...worthPoints);
@@ -159,7 +177,7 @@
   function emptyText(): string {
     if (!filtered) return t('dashboard.empty');
     if (assetId === null || app.categoryFilter.length > 0 || app.accountFilter.length > 0 || dateRange) return t(dateRange ? 'dashboard.empty_filters_period' : 'dashboard.empty_filters', { year });
-    return t(assetId === 'any' ? 'dashboard.empty_properties' : 'dashboard.empty_property', { year });
+    return t(`dashboard.empty_${scopeKind(assetId)}`, { year });
   }
 </script>
 
@@ -206,10 +224,15 @@
         <div class="head-tools">
           {@render filtersButton()}
           <span class="muted">{t('dashboard.year', { year })}</span>
+          <button class="btn" type="button" onclick={() => (exportRange = dateRange ?? { from: `${year}-01-01`, to: `${year}-12-31` })}>{t('dashboard.export')}</button>
         </div>
       </div>
     {/snippet}
   </FiltersPanel>
+
+  {#if exportRange}
+    <ExcelExportDialog range={exportRange} onclose={() => (exportRange = null)} />
+  {/if}
 
   {#if loadError}
     <div class="card empty failed">
@@ -262,6 +285,27 @@
             <span class="status"><BillStatus status={cell.status} /></span>
             <span><a href="/properties/{row.asset_id}">{row.asset_name}</a> · <strong>{row.category_name}</strong></span>
             <span class="muted small due">{cell.due_date ? t('dashboard.bills_due', { date: dateLabel(cell.due_date) }) : ''}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if reminderAlerts.length > 0}
+    <section class="card bills" aria-labelledby="dashboard-reminders-title">
+      <div class="section-head">
+        <h2 id="dashboard-reminders-title">{t('dashboard.reminders_title')}</h2>
+        <span class="muted small">{reminderCounts}</span>
+      </div>
+      <ul class="bill-list reminder-list">
+        {#each reminderAlerts as reminder (reminder.id)}
+          <li>
+            <span class="status"><ReminderPill {reminder} /></span>
+            <span class="reminder-text">
+              <strong>{reminder.title}</strong>
+              <span class="muted small">{reminder.asset_name} · {dueText(reminder)}</span>
+            </span>
+            <a class="small" href="/vehicles/{reminder.asset_id}" aria-label="{t('dashboard.reminders_open')}: {reminder.asset_name}, {reminder.title}">{t('dashboard.reminders_open')}</a>
           </li>
         {/each}
       </ul>
@@ -370,6 +414,13 @@
 
   .status {
     justify-self: start;
+  }
+
+  .reminder-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
   }
 
   .due {

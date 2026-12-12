@@ -157,7 +157,7 @@ fn transaction_input(transaction: &PlannedTransaction, accounts: &[i64], categor
     let (kind, to_account_id, amount_to, lines) = match movement.details {
         Details::Entry { kind, category } => {
             let category_id = Some(categories[category]);
-            let line = LineInput { id: None, amount: movement.amount, category_id, asset_id: None, increases_asset_value: false };
+            let line = LineInput { id: None, amount: movement.amount, category_id, asset_id: None, increases_asset_value: false, ..Default::default() };
             (kind.code(), None, None, vec![line])
         }
         Details::Transfer { to, amount_to } => ("transfer", Some(accounts[to]), Some(amount_to), Vec::new()),
