@@ -1,6 +1,11 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
+Wersja 0.4.1 (19.12.2026)
+-------------------------
+Poprawki i zmiany:
+- Szybkie dodawanie: lista podpowiedzi opisu zamyka się, gdy przejdziesz do innego pola, klikniesz obok albo naciśniesz Esc. Nie zasłania już pola kategorii.
+
 Wersja 0.4.0 (19.12.2026)
 -------------------------
 Ważne przy aktualizacji:

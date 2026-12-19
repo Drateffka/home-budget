@@ -1,6 +1,11 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
+Version 0.4.1 (19.12.2026)
+--------------------------
+Fixes and changes:
+- Quick add: the description suggestions close when you move to another field, click elsewhere or press Esc. They no longer cover the category field.
+
 Version 0.4.0 (19.12.2026)
 --------------------------
 Important when updating:

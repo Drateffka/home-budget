@@ -1957,3 +1957,8 @@ EN:
 
 - The owner passed the manual test of phase 7 (RC dca01f19: BBB-048, 049, 051, 070, 122..129, TST-078..084) and wants to release 0.4.0. The import line in Settings > Finances stays unchanged.
 - The owner approved all release actions in the developer session: version 0.4.0, feature/net-worth squash-merged into main with a separate release commit, main and the tag v0.4.0 pushed. feature/net-worth is never pushed. The owner publishes the draft herself after checking that it has latest.json and the .sig.
+
+## 2026-12-19 (release 0.4.1)
+
+- The owner found TST-085 in 0.4.0 (Quick add description suggestions never close) and passed the manual test of RC 612f7760 from fix/0.4.1.
+- The owner approved all release actions in the developer session: version 0.4.1, fix/0.4.1 squash-merged into main with a separate release commit, main and the tag v0.4.1 pushed. fix/0.4.1 is never pushed. The owner publishes the draft herself.

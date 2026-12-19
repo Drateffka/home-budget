@@ -18,7 +18,7 @@ Pliki instalacyjne są na stronie **Releases** tego repozytorium: https://github
 
 ### Windows
 
-1. Pobierz **`Bad Boy Budget_<wersja>_x64-setup.exe`** (zalecany; np. `Bad Boy Budget_0.4.0_x64-setup.exe`).
+1. Pobierz **`Bad Boy Budget_<wersja>_x64-setup.exe`** (zalecany; np. `Bad Boy Budget_0.4.1_x64-setup.exe`).
    - Dla administratorów są też pliki MSI, po jednym na język: `Bad Boy Budget_<wersja>_x64_pl-PL.msi` i `Bad Boy Budget_<wersja>_x64_en-US.msi`.
 2. Aplikacja nie jest podpisana cyfrowo, więc przeglądarka i Windows ostrzegają przed plikiem. Na laptopie, na którym to sprawdziliśmy, zadziałało tak:
    - **Edge:** jeśli pobieranie zostało zablokowane, najedź na plik na liście pobranych, kliknij **"..."** (więcej akcji), wybierz **"Zachowaj"**, potem **"Pokaż więcej"** i **"Zachowaj mimo to"**.
@@ -81,7 +81,7 @@ The installers are on the **Releases** page of this repository: https://github.c
 
 ### Windows
 
-1. Download **`Bad Boy Budget_<version>_x64-setup.exe`** (recommended; for example `Bad Boy Budget_0.4.0_x64-setup.exe`).
+1. Download **`Bad Boy Budget_<version>_x64-setup.exe`** (recommended; for example `Bad Boy Budget_0.4.1_x64-setup.exe`).
    - For administrators there are also MSI files, one per language: `Bad Boy Budget_<version>_x64_pl-PL.msi` and `Bad Boy Budget_<version>_x64_en-US.msi`.
 2. The app is not code-signed, so the browser and Windows warn about the file. On the laptop where we checked it, this worked:
    - **Edge:** if the download is blocked, hover over the file in the downloads list, click **"..."** (more actions), choose **"Keep"**, then **"Show more"** and **"Keep anyway"**.
