@@ -23,3 +23,20 @@ What went wrong:
 - 2026-12-12: the owner had to repeat a preference: fewer hint texts in the UI. Lesson: once a preference is stated, record it as a standing rule and apply it at mockup review.
 - 2026-12-12: low memory stopped builds and E2E runs several times. Waiting and rerunning only what failed worked. A leftover build folder of 20 GB sat in scratch space until the end of the phase. Lesson: clean up build and scratch folders when their bug is closed.
 - 2026-12-12: the agents could not list the assets of a GitHub draft without the owner's login, so the owner checked them by hand. That's acceptable, but say it up front in the release checklist.
+
+## Process: phase 7 (loans, investments and net worth, 0.4.0)
+
+What worked:
+
+- 2026-12-19: the mockup review caught wording problems before anything was built: a calque ("spisz pożyczkę", now "Umorzenie") and gendered labels. Asking the owner what a word means to her was quicker than guessing.
+- 2026-12-19: in retests the tester worked out the money figures by hand first (net worth, invested amount, gain %) and compared them with the screens and the export. This found a logic bug that the unit tests had missed: a buy on the same day as a valuation was left out of the value (TST-081).
+- 2026-12-19: the owner's test app ran the release exe on its own data folder, with updates turned off. She tested two release candidates, and her real data was never touched.
+- 2026-12-19: the owner chose the fewer-texts sweep from one short list: A remove, B move behind a "?", C keep. It was built as one batch with one shared component and checked once at both window sizes before the release.
+
+What went wrong:
+
+- 2026-12-19: the fewer-texts rule from phase 6 was applied to new mockups only. Old screens kept their hint lines until the owner pointed them out during the release test. Lesson: when a standing UI rule is set, sweep the existing screens once as well.
+- 2026-12-19: new kinds of entries without category lines (a property sale, a property purchase, a loan forgiveness) leaked into the Excel export and the kind filters (TST-078, TST-080). Lesson: when adding a new kind of booking, list every place that sums or filters transactions (KPIs, budget, summary, export, filters, chips) and check each one.
+- 2026-12-19: new-data and date cases were missed again. Net worth was hidden until the first transaction (TST-082), and a card showed a date in the future (TST-083). The phase 6 lesson held: check every screen with a brand-new profile and with the current period.
+- 2026-12-19: the new "?" tip was checked with the mouse only. With the keyboard it closed itself whenever focus scrolled the page (TST-084). Lesson: test a new shared control with the keyboard, starting at the top of a long page and inside a dialog that scrolls.
+- 2026-12-19: the tester's temporary spec kept the debug exe locked and blocked the developer's build. Low memory also killed release builds twice. Lesson: agree on who uses the debug exe ("exe free"), and stop leftover build processes before rebuilding.
