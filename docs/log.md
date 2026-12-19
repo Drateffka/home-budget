@@ -1844,6 +1844,81 @@ This replaces the event handling, drop, `maxlength`, IME and "no `beforeinput`" 
 - The owner passed the manual test of phase 6 (BBB-043..047, BBB-115, BBB-117..121, TST-075..077) and wants to release 0.3.0 and test the update from 0.2.2 inside the app.
 - The owner approved all release actions in the developer session: version 0.3.0, feature/vehicles squash-merged into main with a separate release commit, main and the tag v0.3.0 pushed. feature/vehicles is never pushed. The owner publishes the draft herself after checking that it has latest.json and the .sig.
 
+## 2026-12-12 (phase 7 owner answers)
+
+- The owner answered part of the phase 7 questions through the tester. Details are in `docs/analysis/phase7-net-worth.md`, section 12.
+- Leasing (BBB-050) is out of phase 7 and moves to Ideas. The leasing analysis and its findings (ended contracts disappear from past net worth, instalment days 29-31, a missing rate on a lease of 0) are kept in section 13 of the analysis.
+- The net worth change breakdown (BBB-052) is dropped (answer 21) and moves to Ideas.
+- TST-078 is fixed in 0.4.0, in phase 7, not as a hotfix.
+- New phase 7 scope:
+  - BBB-123: the Import page is removed. The bank import starts from Transactions, and the old Excel import moves to Settings.
+  - BBB-124: the Budget becomes a module, off by default. It stays on in profiles that already have a plan (migration 0017).
+  - BBB-125: the Dashboard is renamed "Podsumowanie", and net worth goes into it. There is no separate net worth page (BBB-051 updated).
+- Answers:
+  - 1: investments are a separate module.
+  - 2: types are an editable list.
+  - 3: buying more is allowed.
+  - 4: a partial sale is allowed, selling everything closes the investment, and closed investments stay viewable with their history and gain.
+  - 5: an investment can be in another currency than the paying account; the amount in the target currency is entered as for a transfer.
+  - 6: interest and dividends stay ordinary income, but they also count in that product's gain and return.
+  - 9, 10, 12, 16, 20 and 22: yes.
+  - 18: a separate Loans page, provisionally.
+- Still open: questions 7, 8, 11 and 17; the menu structure (where Loans and Bills go); the investment model.
+- Investment model (pending the owner): alternative A is an asset only; alternative B is an asset paired with its own investment account through a new `assets.account_id`.
+  - In B, buys and sales are transfers. Name, type, closing and history live on the asset. Values go into `asset_valuations`, and income links through `transaction_lines.asset_id`.
+  - The tester recommends B and added two rules. Net worth counts each investment once, on the asset side, and skips the paired account. Rust refuses any disagreement between the two rows with an error code and never repairs it silently.
+  - B needs an ADR amending ADR-0010 for financial investments.
+
+## 2026-12-12 (phase 7 scope review)
+
+The owner accepted all five proposals of the phase 7 scope review. The tester confirmed the two bookings in point 3. Details are in `docs/analysis/phase7-net-worth.md`, sections 1, 3 and 12.
+
+1. **Menu with eight items:**
+   - Podsumowanie: the old Panel, with the net worth card.
+   - Transakcje, with "Importuj z pliku".
+   - Budżet: a module, off by default, and on in profiles that already have a plan.
+   - Konta i kursy, with a Loans section. There is no Loans page and no Loans module.
+   - Nieruchomości, with a "Rachunki" tab. The bills badge moves there.
+   - Pojazdy.
+   - Inwestycje: a module.
+   - Ustawienia, with the old Excel import and the import rules.
+
+   The Import page is removed. Tickets: BBB-048, BBB-123, BBB-124 and BBB-125 are updated; new are BBB-126 (Bills as a tab) and BBB-127 (help and tour for the new menu).
+2. **Investments use the pair model.** A `securities` asset is paired with its own hidden investment account (ADR-0027, Accepted; ADR-0010 amended for financial investments only). BBB-053 is merged into BBB-122.
+3. **Two bookings without lines** (the ADR-0020 pattern). Neither counts in KPIs, the budget or the Excel export, and both are shown neutral.
+   - **Point 11:** an optional "Zapłacono z konta" on the property purchase. It is an expense without lines linked by `assets.purchase_transaction_id`, locked like the sale and changed only through the property dialog (BBB-128, ADR-0020 amendment).
+   - **Point 17:** a write-off is one entry "Spisanie: <loan name>" without lines on the loan account. It zeroes the balance and archives the loan. Deleting the entry undoes it and reopens the loan. No categories are created (BBB-049, ADR-0015 amendment).
+   - The TST-078 fix covers sales, purchases and write-offs.
+4. **Tags, Reports and Forecast** (BBB-056, BBB-057, BBB-058) are dropped and moved to Ideas. Goals (BBB-054, BBB-055) is a separate optional module in the next phase. Phase 8 is renamed "Goals".
+5. **One shared period** on Podsumowanie for the KPI bar and the cards (BBB-125).
+
+ADR-0014 is amended for the modules and the menu.
+
+Still open: point 8. The mockups will propose "Przelew na" in the transaction edit dialog, to mark an imported expense as an investment purchase later.
+
+## 2026-12-13 (phase 7 mockups accepted)
+
+The owner reviewed the phase 7 mockups in two rounds and accepted them. Details are in `docs/analysis/phase7-net-worth.md`, sections 4, 6, 7 and 12.
+
+1. **Point 8 accepted:** an imported expense can be turned into a transfer "Przelew na" an investment in the transaction edit dialog.
+2. The net worth card keeps "+38 900 zł od początku roku" (the change since the start of the year).
+3. **Inwestycje summary:** two numbers without labels over all active investments: the total value in the base currency, and the gain or loss % = the sum of the gains / the sum paid in, both in the base currency (the same gain as on the net worth card).
+4. **Forgiveness instead of write-off** (BBB-049, ADR-0015 amendment of 2026-12-13):
+   - "Umórz" in both directions, dialog "Umórz pożyczkę", entry "Umorzenie: <loan name>".
+   - Partial forgiveness is allowed: an amount field, default the whole balance, > 0 and not more than it.
+   - The entry stays neutral. Nothing is archived. A loan at 0 is settled, labelled "Umorzona <date>" or "Spłacona <date>" by the entry that brought it to 0. Deleting the entry restores the balance.
+5. **Podsumowanie cards** (BBB-125):
+   - The "średnio ... / mies." lines are removed. The big numbers stay the period sums.
+   - A new card "Zainwestowano": investment buys minus sales in the period, in the base currency, without linked income; it can be negative.
+   - Five cards fit in one row at 1280 and 960 px.
+6. **Last answers; the mockups are final.** The Wydatki sub-line "W tym nakłady inwestycyjne" keeps its label. The Excel summary sheet gets a "Zainwestowano" row in "Podsumowanie okresu", the same figure as the card, with the Investments module on only (BBB-051).
+
+## 2026-12-13 (phase 7 build questions)
+
+- The default shared period is the current month (BBB-125).
+- The Transakcje h1 becomes plain text. Its own period picker is removed; the top bar "Okres" select with the month or year arrows is the only period control (BBB-125).
+- The Nieruchomości list loses its explanatory footer and the "Miesiąc: ..." subtitle (owner's fewer-texts rule, done in BBB-128).
+
 ## Version history draft for the next release (phase 9, used at the release)
 
 PL:

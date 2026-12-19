@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type App } from './fixtures';
-import { acceptConfirm, addTransaction, cancelConfirm, confirmation, fillTransaction, goTo, isoDate, kpi, lastProfile, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
+import { acceptConfirm, addTransaction, cancelConfirm, confirmation, enableBudget, fillTransaction, goTo, isoDate, kpi, lastProfile, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 const latestVersion = readdirSync('src-tauri/migrations').filter((file) => /^\d{4}_.+\.sql$/.test(file)).length;
@@ -156,6 +156,13 @@ function downgradeToVersion7(path: string, asset: number, descriptions: string[]
       DROP INDEX idx_categories_fuel;
       ALTER TABLE categories DROP COLUMN fuel;
       ALTER TABLE vehicle_reminders DROP COLUMN acknowledged_status;
+      DROP TABLE vehicle_readings;
+      ALTER TABLE assets DROP COLUMN created_at;
+      DROP INDEX idx_assets_account;
+      ALTER TABLE assets DROP COLUMN account_id;
+      ALTER TABLE assets DROP COLUMN investment_type_id;
+      ALTER TABLE assets DROP COLUMN purchase_transaction_id;
+      DROP TABLE investment_types;
       DROP TABLE refund_payouts;
       DROP TABLE refund_lines;
       DROP TABLE refunds;
@@ -164,6 +171,8 @@ function downgradeToVersion7(path: string, asset: number, descriptions: string[]
       ALTER TABLE categories DROP COLUMN scope;
       ${accountMovementsV7}
       ${lineValuesV7}
+      ALTER TABLE asset_valuations DROP COLUMN included_moves;
+      DELETE FROM categories WHERE kind = 'income' AND name IN ('Dividends', 'Dywidendy');
       PRAGMA user_version = 7;`);
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
   } finally {
@@ -206,6 +215,7 @@ function readVersion(path: string) {
 test('PCAT-01 Quick add with a property offers only property categories; the amount lands in the budget "Properties" row and in the KPI expenses (BBB-086)', async ({ page }) => {
   await startWithAccount(page);
   await setModule(page, true);
+  await enableBudget(page);
   const flat = await createProperty(page, 'Flat');
   await spend(page, await accountId(page, 'PKO'), 'Kitchen', 100_000, await categoryId(page, 'Repairs', 'property'), flat);
 
@@ -298,6 +308,7 @@ test('PCAT-04 an existing version 7 profile opens after the update: a before-000
   let page = app.page;
   await startWithAccount(page);
   await setModule(page, true);
+  await enableBudget(page);
   const flat = await createProperty(page, 'Flat');
   const account = await accountId(page, 'PKO');
   const generalElectricity = await invoke<number>(page, 'create_category', { kind: 'expense', name: 'Electricity', expenseClass: 'operating' });

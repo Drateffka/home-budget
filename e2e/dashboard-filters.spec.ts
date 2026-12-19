@@ -3,6 +3,8 @@ import type { Page } from '@playwright/test';
 import {
   activeFilters,
   chooseFilterProperty,
+  choosePeriod,
+  stepBackToMonth,
   closeFilters,
   filterNote,
   filtersButton,
@@ -80,16 +82,14 @@ async function seedYear(page: Page) {
   });
 
   await goTo(page, 'Transactions');
-  await page.getByRole('heading', { level: 1 }).getByRole('button').click();
-  const picker = page.getByRole('dialog', { name: 'Choose a month or the whole year' });
-  await picker.getByRole('button', { name: 'Previous year' }).click();
-  await picker.getByRole('button', { name: `Whole year ${year}` }).click();
+  await stepBackToMonth(page, `${year}-12`);
+  await choosePeriod(page, String(year));
   await expect(page.getByRole('heading', { level: 1, name: `Year ${year}` })).toBeVisible();
 }
 
 async function openDashboard(page: Page) {
-  await goTo(page, 'Dashboard');
-  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard', exact: true })).toBeVisible();
+  await goTo(page, 'Summary');
+  await expect(page.getByRole('heading', { level: 1, name: 'Summary', exact: true })).toBeVisible();
 }
 
 async function openWholeYear(page: Page) {
@@ -142,7 +142,8 @@ async function expectShown(page: Page, income: string, expenses: string) {
 async function expectNetWorth(page: Page, shown: boolean) {
   await expect(cards(page)).toHaveCount(shown ? 4 : 3);
   await expect(cards(page).filter({ hasText: 'Net worth' })).toHaveCount(shown ? 1 : 0);
-  await expect(page.getByRole('heading', { name: 'Net worth at month end', exact: true })).toHaveCount(shown ? 1 : 0);
+  await expect(page.getByRole('heading', { name: 'Net worth', exact: true })).toHaveCount(shown ? 1 : 0);
+  await expect(page.getByRole('heading', { name: 'Net worth history', exact: true })).toHaveCount(shown ? 1 : 0);
 }
 
 async function tableRows(page: Page, name: string) {
@@ -159,8 +160,8 @@ test('DSH-04 the dashboard and the whole-year Transactions view give the same to
   await expectNetWorth(page, true);
   await expect(filterNote(page)).toHaveText('');
 
-  await chooseFilterProperty(page, 'Dashboard filters', 'Flat A');
-  await toggleFilters(page, 'Dashboard filters', ['Water', 'Rent']);
+  await chooseFilterProperty(page, 'Summary filters', 'Flat A');
+  await toggleFilters(page, 'Summary filters', ['Water', 'Rent']);
   await expectCards(page, 'PLN 2,150', 'PLN 842', '+PLN 1,308', 'margin 61%');
   await expectNetWorth(page, false);
   await expect(filterNote(page)).toHaveText('The top bar shows the whole budget; net worth is hidden because the filters cannot split it.');
@@ -176,7 +177,7 @@ test('DSH-04 the dashboard and the whole-year Transactions view give the same to
   await expectCards(page, 'PLN 2,150', 'PLN 898', '+PLN 1,252', 'margin 58%');
 
   const dates = `01/03/${year} – 31/05/${year}`;
-  await chooseDates(page, 'Dashboard filters');
+  await chooseDates(page, 'Summary filters');
   await expectChips(page, ['Flat A', dates, 'Water', 'Rent', 'Heating', 'Revolut']);
   await expectCards(page, 'PLN 2,150', 'PLN 682', '+PLN 1,468', 'margin 68%');
 
@@ -194,7 +195,7 @@ test('DSH-04 the dashboard and the whole-year Transactions view give the same to
   await expectCards(page, 'PLN 8,650', 'PLN 1,619', '+PLN 7,031', 'savings rate 81%');
   await expectNetWorth(page, true);
 
-  await toggleFilters(page, 'Dashboard filters', ['Food', 'PKO']);
+  await toggleFilters(page, 'Summary filters', ['Food', 'PKO']);
   await expectCards(page, 'PLN 0', 'PLN 120', '−PLN 120', 'margin –');
   await expectNetWorth(page, false);
   await activeFilters(page).getByRole('button', { name: 'Clear filters' }).click();
@@ -219,18 +220,18 @@ test('DSH-05 heat maps follow the filters and hide without rows; "Show transacti
     ['Rent', '–', '–', '–', '–', '2,150', '1,500'],
   ]);
 
-  await toggleFilters(page, 'Dashboard filters', ['Salary']);
+  await toggleFilters(page, 'Summary filters', ['Salary']);
   await expect(spendingCards).toHaveCount(0);
   await expect(incomeCard).toBeVisible();
   expect(await tableRows(page, income)).toEqual([['Salary', '–', '5,000']]);
 
-  await toggleFilters(page, 'Dashboard filters', ['Salary', 'Food']);
+  await toggleFilters(page, 'Summary filters', ['Salary', 'Food']);
   await expectChips(page, ['Food']);
   await expect(incomeCard).toHaveCount(0);
   await expect(spendingCards).toHaveCount(2);
   expect(await tableRows(page, spending)).toEqual([['Food', '–', '–', '86', '–', '–', '120']]);
 
-  await toggleFilters(page, 'Dashboard filters', ['PKO']);
+  await toggleFilters(page, 'Summary filters', ['PKO']);
   await expectChips(page, ['Food', 'PKO']);
   await goTo(page, 'Properties');
   await page.getByRole('link', { name: 'Flat A', exact: true }).click();

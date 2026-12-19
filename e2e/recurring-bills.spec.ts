@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { goTo, isoDate, startWithAccount } from './helpers';
+import { goTo, isoDate, periodSelect, startWithAccount } from './helpers';
 import type { Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -9,13 +9,15 @@ type Frequency = 'monthly' | 'bimonthly' | 'quarterly' | 'yearly';
 const texts = {
   en: {
     settings: 'Settings',
-    dashboard: 'Dashboard',
+    dashboard: 'Summary',
     properties: 'Properties',
     month: 'Transactions',
     toggle: /^Properties/,
-    navPattern: /^Bills( \(1 needs attention\)| \(\d+ need attention\))?$/,
-    navName: (count: number) => (count === 0 ? 'Bills' : count === 1 ? 'Bills (1 needs attention)' : `Bills (${count} need attention)`),
-    title: 'Bills control',
+    navPattern: /^Properties( \(1 needs attention\)| \(\d+ need attention\))?$/,
+    navName: (count: number) => (count === 0 ? 'Properties' : count === 1 ? 'Properties (1 needs attention)' : `Properties (${count} need attention)`),
+    title: 'Properties',
+    tabs: 'Property views',
+    billsTab: 'Bills',
     table: 'Bills over the last 6 months',
     status: { paid: 'Paid', late: 'Paid late', missing: 'Missing', unusual: 'Unusual amount', pending: 'Not yet due', skipped: 'Not applicable', none: 'Not due this month' } as Record<Status, string>,
     details: 'Details',
@@ -49,13 +51,15 @@ const texts = {
   },
   pl: {
     settings: 'Ustawienia',
-    dashboard: 'Panel',
+    dashboard: 'Podsumowanie',
     properties: 'Nieruchomości',
     month: 'Transakcje',
     toggle: /^Nieruchomości/,
-    navPattern: /^Rachunki( \(do sprawdzenia: \d+\))?$/,
-    navName: (count: number) => (count === 0 ? 'Rachunki' : `Rachunki (do sprawdzenia: ${count})`),
-    title: 'Kontrola rachunków',
+    navPattern: /^Nieruchomości( \(do sprawdzenia: \d+\))?$/,
+    navName: (count: number) => (count === 0 ? 'Nieruchomości' : `Nieruchomości (do sprawdzenia: ${count})`),
+    title: 'Nieruchomości',
+    tabs: 'Widoki nieruchomości',
+    billsTab: 'Rachunki',
     table: 'Rachunki z ostatnich 6 miesięcy',
     status: { paid: 'Zapłacone', late: 'Zapłacone po terminie', missing: 'Brakuje', unusual: 'Nietypowa kwota', pending: 'Przed terminem', skipped: 'Nie dotyczy', none: 'Brak terminu w tym miesiącu' } as Record<Status, string>,
     details: 'Szczegóły',
@@ -214,7 +218,7 @@ async function startEnglish(page: Page) {
 }
 
 function monthHeader(page: Page) {
-  return page.locator('header .month .label');
+  return periodSelect(page).locator('option:checked');
 }
 
 async function previousMonth(page: Page, language: Language = 'en', expected = -1) {
@@ -242,6 +246,8 @@ async function expectBadge(page: Page, count: number, language: Language = 'en')
 
 async function openBoard(page: Page, language: Language = 'en') {
   await billsLink(page, language).click();
+  await page.getByRole('group', { name: texts[language].tabs, exact: true }).getByRole('link', { name: new RegExp(`^${texts[language].billsTab}\\b`) }).click();
+  await expect(page).toHaveURL(/\/properties\/bills$/);
   await expect(page.getByRole('heading', { level: 1, name: texts[language].title, exact: true })).toBeVisible();
 }
 

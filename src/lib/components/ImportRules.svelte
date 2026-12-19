@@ -62,7 +62,7 @@
     try {
       const loaded = await Promise.all([api.listImportRules(), api.listAccounts(app.month), api.listCategories(), api.listAssets(true)]);
       if (current !== request) return;
-      [rules, accounts, categories, assets] = [loaded[0], loaded[1].filter((account) => !account.archived), loaded[2], loaded[3]];
+      [rules, accounts, categories, assets] = [loaded[0], loaded[1].filter((account) => !account.archived && !account.paired), loaded[2], loaded[3]];
       error = '';
       if (jumpPending) await jumpToHeading();
     } catch (e) {

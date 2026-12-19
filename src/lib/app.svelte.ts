@@ -1,7 +1,7 @@
 import { tick } from 'svelte';
 import { goto } from '$app/navigation';
-import { api, photoAvatar, type AccountInput, type Asset, type DailyBackup, type Profile, type PropertyScope, type RecurringRule, type Transaction } from './api';
-import { currentMonth, today } from './format';
+import { api, photoAvatar, type AccountInput, type Asset, type DailyBackup, type Kind, type Profile, type PropertyScope, type RecurringRule, type Transaction } from './api';
+import { currentMonth, shiftMonth, today } from './format';
 import { photoBytes } from './photo';
 import { errorText, setLocale, t, type Locale } from './i18n/index.svelte';
 import { confirmEndImport, endImport } from './importSession.svelte';
@@ -15,6 +15,8 @@ export type RefundView =
   | { kind: 'form'; purchaseId: number }
   | { kind: 'details'; purchaseId: number; refundId: number | null; fromPurchase: boolean };
 
+export const billsBadge = $state({ schedules: 0, attention: 0 });
+
 export const app = $state({
   phase: 'loading' as Phase,
   profiles: [] as Profile[],
@@ -27,8 +29,9 @@ export const app = $state({
   onboarding: false,
   month: currentMonth(),
   wholeYear: false,
+  last12: false,
   assetFilter: null as PropertyScope,
-  assetGroups: { properties: [] as number[], vehicles: [] as number[] },
+  assetGroups: { properties: [] as number[], vehicles: [] as number[], investments: [] as number[] },
   categoryFilter: [] as number[],
   accountFilter: [] as number[],
   version: 0,
@@ -39,12 +42,14 @@ export const app = $state({
   pickerError: '',
 });
 
-export type ScopeKind = 'property' | 'properties' | 'vehicle' | 'vehicles';
+export type ScopeKind = 'property' | 'properties' | 'vehicle' | 'vehicles' | 'investment' | 'investments';
 
 export function scopeKind(scope: PropertyScope): ScopeKind | null {
   if (scope === null) return null;
   if (scope === 'any') return 'properties';
   if (scope === 'vehicles') return 'vehicles';
+  if (scope === 'investments') return 'investments';
+  if (app.assetGroups.investments.includes(scope)) return 'investment';
   return app.assetGroups.vehicles.includes(scope) ? 'vehicle' : 'property';
 }
 
@@ -52,6 +57,7 @@ export function propertyFilter(): PropertyScope {
   const kind = scopeKind(app.assetFilter);
   if (kind === 'property' || kind === 'properties') return app.settings.module_properties === '1' ? app.assetFilter : null;
   if (kind === 'vehicle' || kind === 'vehicles') return app.settings.module_vehicles === '1' ? app.assetFilter : null;
+  if (kind === 'investment' || kind === 'investments') return app.settings.module_investments === '1' ? app.assetFilter : null;
   return null;
 }
 
@@ -66,6 +72,7 @@ export function matchesProperty(scope: PropertyScope, assetId: number | null): b
   if (assetId === null) return false;
   if (scope === 'any') return app.assetGroups.properties.includes(assetId);
   if (scope === 'vehicles') return app.assetGroups.vehicles.includes(assetId);
+  if (scope === 'investments') return app.assetGroups.investments.includes(assetId);
   return assetId === scope;
 }
 
@@ -75,15 +82,25 @@ export function resetSharedFilters() {
   app.accountFilter = [];
 }
 
-export function rememberAssetGroups(properties: Asset[], vehicles: Asset[]) {
-  app.assetGroups = { properties: properties.map((a) => a.id), vehicles: vehicles.map((a) => a.id) };
+export function rememberAssetGroups(properties: Asset[], vehicles: Asset[], investments?: Asset[]) {
+  app.assetGroups = {
+    properties: properties.map((a) => a.id),
+    vehicles: vehicles.map((a) => a.id),
+    investments: investments ? investments.map((a) => a.id) : app.assetGroups.investments,
+  };
 }
 
-export function dropMissingAsset(properties: Asset[], vehicles: Asset[]) {
+export function dropMissingAsset(properties: Asset[], vehicles: Asset[], investments: Asset[] = []) {
   const scope = app.assetFilter;
   if (scope === null) return;
   const known =
-    scope === 'any' ? properties.length > 0 : scope === 'vehicles' ? vehicles.length > 0 : [...properties, ...vehicles].some((asset) => asset.id === scope);
+    scope === 'any'
+      ? properties.length > 0
+      : scope === 'vehicles'
+        ? vehicles.length > 0
+        : scope === 'investments'
+          ? investments.length > 0
+          : [...properties, ...vehicles, ...investments].some((asset) => asset.id === scope);
   if (!known) app.assetFilter = null;
 }
 
@@ -92,6 +109,33 @@ export function showPropertyTransactions(assetId: number, month: string) {
   app.assetFilter = assetId;
   app.month = month;
   app.wholeYear = false;
+  app.last12 = false;
+}
+
+export function periodBounds(): { from: string; to: string } {
+  if (app.last12) {
+    const to = currentMonth();
+    return { from: shiftMonth(to, -11), to };
+  }
+  if (app.wholeYear) {
+    const year = app.month.slice(0, 4);
+    return { from: `${year}-01`, to: `${year}-12` };
+  }
+  return { from: app.month, to: app.month };
+}
+
+export function periodValue(): string {
+  if (app.last12) return 'last12';
+  return app.wholeYear ? `year:${app.month.slice(0, 4)}` : `month:${app.month}`;
+}
+
+export function choosePeriod(value: string) {
+  const [kind, choice] = value.split(':');
+  app.last12 = kind === 'last12';
+  app.wholeYear = kind === 'year';
+  if (kind === 'last12') app.month = currentMonth();
+  else if (kind === 'year') app.month = `${choice}-${app.month.slice(5)}`;
+  else app.month = choice;
 }
 
 export function refresh() {
@@ -163,6 +207,7 @@ export async function showOpenedProfile(id: string, backup: DailyBackup) {
   app.pickerError = '';
   app.month = currentMonth();
   app.wholeYear = false;
+  app.last12 = false;
   resetSharedFilters();
   app.profile = app.profiles.find((p) => p.id === id) ?? null;
   await loadAppState();
@@ -345,7 +390,14 @@ function resetTransactionDialogs() {
   closeQuickAdd();
 }
 
-export type QuickAddPreset = { assetId: number; categoryId: number | null };
+export type QuickAddPreset = {
+  assetId?: number;
+  categoryId?: number | null;
+  kind?: Kind;
+  description?: string;
+  amount?: number;
+  loan?: { id: number; side: 'from' | 'to' | 'none' };
+};
 
 export function openQuickAdd(editing: Transaction | null = null, preset: QuickAddPreset | null = null) {
   if (editing && isLeavingGuarded()) return;

@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { chooseFilterProperty, fillTransaction, goTo, isoDate, quickAdd, startWithAccount } from './helpers';
+import { chooseFilterProperty, fillTransaction, goTo, isoDate, periodSelect, quickAdd, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -9,23 +9,24 @@ type Frequency = 'monthly' | 'bimonthly' | 'quarterly' | 'yearly';
 const texts = {
   en: {
     settings: 'Settings',
-    dashboard: 'Dashboard',
+    dashboard: 'Summary',
     properties: 'Properties',
     toggle: /^Properties/,
-    nav: 'Bills',
-    navName: (count: number) => (count === 0 ? 'Bills' : count === 1 ? 'Bills (1 needs attention)' : `Bills (${count} need attention)`),
-    navPattern: /^Bills( \(1 needs attention\)| \(\d+ need attention\))?$/,
-    title: 'Bills control',
+    nav: 'Properties',
+    navName: (count: number) => (count === 0 ? 'Properties' : count === 1 ? 'Properties (1 needs attention)' : `Properties (${count} need attention)`),
+    navPattern: /^Properties( \(1 needs attention\)| \(\d+ need attention\))?$/,
+    title: 'Properties',
+    tabs: 'Property views',
+    billsTab: 'Bills',
     summary: (month: string, paid: number, missing: number, unusual: number, pending: number) =>
       `${month} – paid: ${paid}, missing: ${missing}, unusual amount: ${unusual}, not yet due: ${pending}`,
     filterGroup: 'Bill filter',
     filters: (all: number, missing: number, unusual: number) => [`All (${all})`, `Missing only (${missing})`, `Unusual only (${unusual})`],
     table: 'Bills over the last 6 months',
-    hint: 'The last 6 months up to the month selected at the top, amounts in PLN. Point at a cell to see what its status means; choose it to see the details or to mark the period as not applicable.',
     columns: ['Property · bill', 'Expected'],
     status: { paid: 'Paid', late: 'Paid late', missing: 'Missing', unusual: 'Unusual amount', pending: 'Not yet due', skipped: 'Not applicable', none: 'Not due this month' } as Record<Status, string>,
     frequencies: { monthly: 'monthly', bimonthly: 'every 2 months', quarterly: 'quarterly', yearly: 'yearly' } as Record<Frequency, string>,
-    rule: (frequency: Frequency, dueDay: number) => `${texts.en.frequencies[frequency]}, due day ${dueDay}`,
+    rule: (frequency: Frequency, dueDay: number) => `${texts.en.frequencies[frequency]}, by day ${dueDay} of the month`,
     shortLate: 'late',
     details: 'Details',
     detailsTitle: (bill: string, property: string, month: string) => `${bill} · ${property}, ${month}`,
@@ -64,7 +65,6 @@ const texts = {
     ackDone: 'Got it. The badge returns only for a new problem.',
     history: 'Payment history',
     historyTitle: (bill: string, property: string) => `Payment history: ${bill} · ${property}`,
-    historyHint: 'All payments of this bill on this property, newest first, amounts in PLN. The period is the one the payment counts for on the board.',
     historyPeriod: (month: string) => `Period: ${month}`,
     historyNoPeriod: 'no period',
     manual: 'assigned by hand',
@@ -74,23 +74,24 @@ const texts = {
   },
   pl: {
     settings: 'Ustawienia',
-    dashboard: 'Panel',
+    dashboard: 'Podsumowanie',
     properties: 'Nieruchomości',
     toggle: /^Nieruchomości/,
-    nav: 'Rachunki',
-    navName: (count: number) => (count === 0 ? 'Rachunki' : `Rachunki (do sprawdzenia: ${count})`),
-    navPattern: /^Rachunki( \(do sprawdzenia: \d+\))?$/,
-    title: 'Kontrola rachunków',
+    nav: 'Nieruchomości',
+    navName: (count: number) => (count === 0 ? 'Nieruchomości' : `Nieruchomości (do sprawdzenia: ${count})`),
+    navPattern: /^Nieruchomości( \(do sprawdzenia: \d+\))?$/,
+    title: 'Nieruchomości',
+    tabs: 'Widoki nieruchomości',
+    billsTab: 'Rachunki',
     summary: (month: string, paid: number, missing: number, unusual: number, pending: number) =>
       `${month} – zapłacone: ${paid}, brakujące: ${missing}, z nietypową kwotą: ${unusual}, przed terminem: ${pending}`,
     filterGroup: 'Filtr rachunków',
     filters: (all: number, missing: number, unusual: number) => [`Wszystkie (${all})`, `Tylko brakujące (${missing})`, `Tylko nietypowe (${unusual})`],
     table: 'Rachunki z ostatnich 6 miesięcy',
-    hint: 'Ostatnie 6 miesięcy do miesiąca wybranego na górze, kwoty w PLN. Najedź na komórkę, aby zobaczyć opis stanu; wybierz ją, aby zobaczyć szczegóły albo oznaczyć okres jako „nie dotyczy”.',
     columns: ['Nieruchomość · rachunek', 'Oczekiwana'],
     status: { paid: 'Zapłacone', late: 'Zapłacone po terminie', missing: 'Brakuje', unusual: 'Nietypowa kwota', pending: 'Przed terminem', skipped: 'Nie dotyczy', none: 'Brak terminu w tym miesiącu' } as Record<Status, string>,
     frequencies: { monthly: 'co miesiąc', bimonthly: 'co 2 miesiące', quarterly: 'co kwartał', yearly: 'co rok' } as Record<Frequency, string>,
-    rule: (frequency: Frequency, dueDay: number) => `${texts.pl.frequencies[frequency]}, do ${dueDay}.`,
+    rule: (frequency: Frequency, dueDay: number) => `${texts.pl.frequencies[frequency]}, do ${dueDay} dnia miesiąca`,
     shortLate: 'późno',
     details: 'Szczegóły',
     detailsTitle: (bill: string, property: string, month: string) => `${bill} · ${property}, ${month}`,
@@ -260,7 +261,7 @@ async function startEnglish(page: Page) {
 }
 
 function monthHeader(page: Page) {
-  return page.locator('header .month .label');
+  return periodSelect(page).locator('option:checked');
 }
 
 async function previousMonth(page: Page, language: Language = 'en', expected = -1) {
@@ -291,6 +292,8 @@ async function expectBadge(page: Page, count: number, language: Language = 'en')
 
 async function openBoard(page: Page, language: Language = 'en') {
   await billsLink(page, language).click();
+  await page.getByRole('group', { name: texts[language].tabs, exact: true }).getByRole('link', { name: new RegExp(`^${texts[language].billsTab}\\b`) }).click();
+  await expect(page).toHaveURL(/\/properties\/bills$/);
   await expect(page.getByRole('heading', { level: 1, name: texts[language].title, exact: true })).toBeVisible();
 }
 
@@ -429,7 +432,7 @@ test('BOARD-02 the badge counts missing and unusual bills of all properties in t
   await nextMonth(page, 'en', 0);
   await expectBadge(page, 2);
 
-  await chooseFilterProperty(page, 'Dashboard filters', 'Flat B');
+  await chooseFilterProperty(page, 'Summary filters', 'Flat B');
   await expectBadge(page, 2);
   await expect.poll(() => widgetRows(page)).toEqual([[en.status.unusual, 'Flat B · Electricity', en.due(dateText(lastDay(0)))]]);
 
@@ -557,6 +560,7 @@ test('BOARD-09 dashboard card: missing first, then unusual, property link, due d
   await expect(page.getByRole('heading', { level: 1, name: 'Flat B', exact: true })).toBeVisible();
   await openDashboard(page);
   await widget(page).getByRole('link', { name: en.widgetAll, exact: true }).click();
+  await expect(page).toHaveURL(/\/properties\/bills$/);
   await expect(page.getByRole('heading', { level: 1, name: en.title, exact: true })).toBeVisible();
   await expect(summary(page)).toHaveText(en.summary(monthLabel(-1), 1, 2, 1, 0));
 
@@ -707,7 +711,6 @@ test('BOARD-20 the bill name or a click anywhere in its row opens the payment hi
   await nameButton.click();
   const history = page.getByRole('region', { name: en.history, exact: true });
   await expect(history.getByRole('heading', { name: en.historyTitle('Gas', 'Flat A'), exact: true })).toBeFocused();
-  await expect(history.getByText(en.historyHint, { exact: true })).toBeVisible();
   await expect(details(page)).toHaveCount(0);
   await expect.poll(() => listTexts(history)).toEqual([
     [dateText(day(0, 1)), 'Gas moved', 'PLN 90', en.historyPeriod(monthLabel(1)), en.manual, en.open],

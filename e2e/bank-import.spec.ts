@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { test, expect, type App } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
-import { acceptConfirm, cancelConfirm, fillTransaction, firstOfMonth, goTo, lastProfile, openProfile, quickAdd, skipOnboarding, startApp } from './helpers';
+import { acceptConfirm, cancelConfirm, fillTransaction, firstOfMonth, goTo, lastProfile, openBankImport, openProfile, quickAdd, skipOnboarding, startApp } from './helpers';
 
 type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
 
@@ -152,28 +152,28 @@ async function expectNoFullNumbers(page: Page) {
 }
 
 function bankList(page: Page) {
-  return page.getByRole('combobox', { name: 'Bank', exact: true });
+  return page.getByRole('radiogroup', { name: 'Bank', exact: true });
 }
 
-function importFromBank(page: Page) {
-  return page.getByRole('button', { name: 'Import from bank', exact: true });
+function chosenBank(page: Page) {
+  return bankList(page).getByRole('radio', { checked: true });
 }
 
-function rulesLink(page: Page) {
-  return page.getByRole('link', { name: 'Import rules', exact: true });
+function chooseFilesButton(page: Page) {
+  return page.getByRole('button', { name: 'Choose files', exact: true });
 }
 
 async function chooseFiles(page: Page, bank: 'Erste' | 'Alior' | 'Pekao' | 'Revolut') {
-  await goTo(page, 'Import');
-  await bankList(page).selectOption({ label: bank });
-  await importFromBank(page).click();
+  await openBankImport(page);
+  await bankList(page).getByRole('radio', { name: bank, exact: true }).click();
+  await chooseFilesButton(page).click();
 }
 
 const removedHints = [/periods don't overlap/, /Export the last 30 days/];
 
 async function expectStartBank(page: Page, bank: 'Erste' | 'Alior' | 'Pekao') {
-  await goTo(page, 'Import');
-  await expect(bankList(page).locator('option:checked')).toHaveText(bank);
+  await openBankImport(page);
+  await expect(chosenBank(page)).toHaveText(bank);
   for (const hint of removedHints) await expect(page.getByText(hint)).toHaveCount(0);
 }
 
@@ -210,7 +210,7 @@ async function expectNoSidewaysScroll(page: Page) {
 }
 
 async function expectStartFits(page: Page) {
-  for (const element of [page.getByRole('heading', { level: 1, name: 'Import', exact: true }), bankList(page), importFromBank(page), rulesLink(page)]) {
+  for (const element of [page.getByRole('heading', { level: 1, name: 'Bank import', exact: true }), bankList(page), chooseFilesButton(page)]) {
     await expect(element).toBeInViewport({ ratio: 1 });
   }
   await expectNoSidewaysScroll(page);
@@ -289,7 +289,12 @@ async function expectToolsFit(page: Page) {
 }
 
 function importLink(page: Page, open: boolean) {
-  return page.getByRole('navigation').getByRole('link', { name: open ? 'Import (import in progress)' : 'Import', exact: true });
+  return page.getByRole('navigation').getByRole('link', { name: open ? 'Transactions (import in progress)' : 'Transactions', exact: true });
+}
+
+async function reopenReview(page: Page) {
+  await importLink(page, true).click();
+  await page.getByRole('link', { name: 'Import from file', exact: true }).click();
 }
 
 function reviewRows(page: Page) {
@@ -391,7 +396,7 @@ function storedRows(app: App) {
   }
 }
 
-test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from the bank list on the Import page: accounts chosen in the numbers panel make their rows decidable, red rows block the import, the decisions stay after leaving the view, give exact balances, and a saved rule fills in the next import, where its category can be changed, and a number chip hides its rows; the Import page and the review with 3 numbers and both list switches fit at 1280x650 and 960x640 in both themes (BBB-060, BBB-061, BBB-088, BBB-102, BBB-106, BBB-107, BBB-108, BBB-110)', async ({ app }) => {
+test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from Import from file on Transactions: accounts chosen in the numbers panel make their rows decidable, red rows block the import, the decisions stay after leaving the view, give exact balances, and a saved rule fills in the next import, where its category can be changed, and a number chip hides its rows; the import view and the review with 3 numbers and both list switches fit at 1280x650 and 960x640 in both themes (BBB-060, BBB-061, BBB-088, BBB-102, BBB-106, BBB-107, BBB-108, BBB-110)', async ({ app }) => {
   const cardPayment = (amount: string, shop: string) => `DOP. MC 111111******2222 PŁATNOŚĆ KARTĄ ${amount} PLN ${shop} MIASTO PL`;
   const firstPurchase = cardPayment('20.10', 'SKLEP TEST 123');
   const secondPurchase = cardPayment('33.15', 'SKLEP TEST 456');
@@ -416,9 +421,8 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from t
   );
   writeFileSync(csv, ersteCsv(ersteCard, [{ day: 10, title: secondPurchase, amount: '-33,15' }]));
 
-  await goTo(page, 'Import');
-  await expect(bankList(page).locator('option:checked')).toHaveText('Erste');
-  await expect(page.getByRole('radio')).toHaveCount(0);
+  await openBankImport(page);
+  await expect(chosenBank(page)).toHaveText('Erste');
   await expect(page.getByText(/^Open files from/)).toHaveCount(0);
   await chooseFiles(page, 'Erste');
   await expectNumbersPanel(page);
@@ -462,7 +466,7 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from t
   await goTo(page, 'Accounts & rates');
   await expect(page.getByRole('heading', { level: 1, name: 'Accounts & rates' })).toBeVisible();
   await expect(importLink(page, true).locator('.session')).toBeVisible();
-  await importLink(page, true).click();
+  await reopenReview(page);
   await expect(reviewRows(page)).toHaveCount(5);
   await expect(importButton(page, 1)).toBeDisabled();
   for (const [text, choice] of [
@@ -482,6 +486,7 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from t
   await saveImport(page, { Expenses: '2', Income: '1', Transfers: '1', 'Linked account numbers': '2', Skipped: '1' });
   await expect(importLink(page, false)).toBeVisible();
   await expect(importLink(page, false).locator('.session')).toHaveCount(0);
+  await openBankImport(page);
   await expect(savedImports(page)).toHaveCount(1);
   await expect(savedImports(page)).toContainText('Transactions: 4');
   await expectNoFullNumbers(page);
@@ -559,7 +564,7 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from t
   await expect(quickAdd(page)).toBeHidden();
   for (const theme of ['Light', 'Dark'] as const) {
     await setTheme(page, theme);
-    await goTo(page, 'Import');
+    await openBankImport(page);
     for (const size of fitSizes) {
       await page.setViewportSize(size);
       await expectStartFits(page);
@@ -575,7 +580,7 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from t
   for (const theme of ['Dark', 'Light'] as const) {
     if (theme === 'Light') {
       await setTheme(page, theme);
-      await importLink(page, true).click();
+      await reopenReview(page);
       await expect(numbersPanel(page).getByRole('listitem')).toHaveCount(3);
     }
     for (const size of fitSizes) {
@@ -586,7 +591,9 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from t
   }
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await acceptConfirm(page, { title: 'Leave this import?', button: 'Leave' });
-  await expect(page.getByRole('button', { name: 'Import from bank', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/month$/);
+  await openBankImport(page);
+  await expect(chooseFilesButton(page)).toBeVisible();
   await expect(savedImports(page)).toHaveCount(2);
 
   await app.close();
@@ -601,7 +608,7 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from t
   ]);
 });
 
-test('IMP-02 importing an Alior file again adds nothing, also after an edit; one more identical row adds exactly one; each Undo brings back the state before that import, and the files can be imported again; the Import rules link opens its section, and the Import page keeps Alior as the bank of this profile only (BBB-060, BBB-102, BBB-103, BBB-106, BBB-107, BBB-108, BBB-109)', async ({ app }) => {
+test('IMP-02 importing an Alior file again adds nothing, also after an edit; one more identical row adds exactly one; each Undo brings back the state before that import, and the files can be imported again; the import view keeps Alior as the bank of this profile only (BBB-060, BBB-102, BBB-103, BBB-106, BBB-107, BBB-108, BBB-109)', async ({ app }) => {
   const [file] = await startWithBankFiles(app, 'alior.csv');
   const page = app.page;
   await addAccount(page, { name: 'Alior', balance: '500' });
@@ -639,11 +646,6 @@ test('IMP-02 importing an Alior file again adds nothing, also after an edit; one
     await expectBalances(page, { Alior: 'PLN 944.05' });
   }
 
-  await goTo(page, 'Import');
-  await rulesLink(page).click();
-  await expect(page).toHaveURL(/\/settings\/finance#import-rules$/);
-  await expect(page.getByRole('heading', { level: 2, name: 'Import rules', exact: true })).toBeInViewport();
-
   await chooseFirstFile();
   await expectNumbersPanel(page);
   await expect(reviewRows(page)).toHaveCount(3);
@@ -655,10 +657,11 @@ test('IMP-02 importing an Alior file again adds nothing, also after an edit; one
   await expect(decision(page, coffee.description)).toBeVisible();
   await decideAndSaveFirstFile({ Expenses: '2', Income: '1', 'Linked account numbers': '1' });
   await expectStartBank(page, 'Alior');
-  const bankSection = page.getByRole('region', { name: 'Bank import', exact: true });
-  await expect(bankSection.getByRole('heading', { level: 2, name: 'Bank import', exact: true })).toBeVisible();
-  await expect(bankSection.getByRole('heading', { level: 3, name: 'Imported files', exact: true })).toBeVisible();
-  await expect(bankSection.getByRole('combobox', { name: 'Bank', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Bank import', exact: true })).toBeVisible();
+  const bankSection = page.getByRole('region', { name: 'Import from bank', exact: true });
+  await expect(bankSection.getByRole('heading', { level: 2, name: 'Import from bank', exact: true })).toBeVisible();
+  await expect(bankSection.getByRole('radiogroup', { name: 'Bank', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Imported files', exact: true }).getByRole('heading', { level: 3, name: 'Imported files', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Old Excel file import', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Import old Excel file', exact: true })).toHaveCount(0);
   await expectTransactions(page, [blik, salary, coffee]);
@@ -680,6 +683,7 @@ test('IMP-02 importing an Alior file again adds nothing, also after an edit; one
   await expect(reviewRows(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await closeSummary(page, 'Nothing was saved', { Repeated: '3' });
+  await openBankImport(page);
   await expect(savedImports(page)).toHaveCount(1);
   await expectBalances(page, { Alior: 'PLN 959.35' });
   expect(await savedTransactions(page)).toEqual(beforeSecondImport);
@@ -688,7 +692,7 @@ test('IMP-02 importing an Alior file again adds nothing, also after an edit; one
   await expectTransactions(page, [blik, salary, coffee, editedCoffee]);
   await showCurrentMonth(page);
 
-  await goTo(page, 'Import');
+  await openBankImport(page);
   await expect(savedImports(page)).toHaveCount(2);
   await expect(undoButton(page)).toHaveCount(1);
   await expect(savedImports(page).filter({ hasText: 'Transactions: 1' }).getByRole('button')).toHaveText('Undo');
@@ -700,7 +704,7 @@ test('IMP-02 importing an Alior file again adds nothing, also after an edit; one
   expect(await savedTransactions(page)).toEqual(beforeSecondImport);
   await expectBalances(page, { Alior: 'PLN 959.35' });
 
-  await goTo(page, 'Import');
+  await openBankImport(page);
   await expect(savedImports(page)).toContainText('Transactions: 3');
   await undoLatestImport(page, 0);
   expect(await savedTransactions(page)).toEqual([]);
@@ -714,6 +718,14 @@ test('IMP-02 importing an Alior file again adds nothing, also after an edit; one
 
   await expectStartBank(page, 'Alior');
   await switchToNewProfile(page, 'Second');
+  await openBankImport(page);
+  const noAccount = page.getByRole('region', { name: 'Import from bank', exact: true });
+  await expect(noAccount.getByText('First add the account that the transactions should go to:')).toBeVisible();
+  await expect(bankList(page)).toHaveCount(0);
+  await expect(chooseFilesButton(page)).toBeDisabled();
+  await noAccount.getByRole('link', { name: 'Accounts & rates', exact: true }).click();
+  await expect(page).toHaveURL(/\/accounts\/?$/);
+  await addAccount(page, { name: 'Second account', balance: '100' });
   await expectStartBank(page, 'Erste');
   await switchBackTo(page, 'My budget');
   await expectStartBank(page, 'Alior');
@@ -760,12 +772,13 @@ test('IMP-03 a file with only rows before the opening date says why there is not
   await expect(accountForm.getByLabel('Name')).toHaveValue('Savings');
   await expect(importLink(page, true)).toBeVisible();
   await accountForm.getByRole('button', { name: 'Save' }).click();
-  await expect(page).toHaveURL(/\/import$/);
+  await expect(page).toHaveURL(/\/month\/import$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Bank import', exact: true })).toBeVisible();
   await expect(transactions.getByText("Nothing to import. Before the account's opening date: 2", { exact: true })).toBeVisible();
   await expect(panelToggle(page)).toHaveAttribute('aria-expanded', 'false');
   await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await closeSummary(page, 'Nothing was saved', { 'Before Savings was opened': '2' });
+  await openBankImport(page);
   await expect(savedImports(page)).toHaveCount(0);
   await expectBalances(page, { Pekao: 'PLN 800.00', Savings: 'PLN 300.00' });
 
@@ -857,7 +870,7 @@ test('IMP-03 a file with only rows before the opening date says why there is not
     ['Savings', 15_025, 'linked', 'transfer', 15_025, null],
   ]);
 
-  await goTo(page, 'Import');
+  await openBankImport(page);
   await undoLatestImport(page, 1);
   await expectBalances(page, { Pekao: 'PLN 637.40', Savings: 'PLN 450.25' });
   expect(await savedTransactions(page)).toEqual(beforeSecondImport);
@@ -925,6 +938,7 @@ test('IMP-04 one Revolut file with PLN and EUR: each currency is linked to an ac
     'Linked account numbers': '2',
     'Not completed (reverted or pending)': '1',
   });
+  await openBankImport(page);
   await expect(savedImports(page)).toHaveCount(1);
   await expectBalances(page, { 'Revolut PLN': 'PLN 564.50', 'Revolut EUR': '€10.00' });
   const afterImport = await savedTransactions(page);
@@ -953,6 +967,7 @@ test('IMP-04 one Revolut file with PLN and EUR: each currency is linked to an ac
   await expect(reviewRows(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Finish', exact: true }).click();
   await closeSummary(page, 'Nothing was saved', { Repeated: '3', 'Not completed (reverted or pending)': '1' });
+  await openBankImport(page);
   await expect(savedImports(page)).toHaveCount(1);
   await expectBalances(page, { 'Revolut PLN': 'PLN 564.50', 'Revolut EUR': '€10.00' });
   expect(await savedTransactions(page)).toEqual(afterImport);

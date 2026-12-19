@@ -5,7 +5,7 @@ use super::{NOT_SAVED, REPORT_KEY};
 use crate::assets::valid_date;
 use crate::commands::{
     AccountInput, LineInput, ONBOARDING_KEY, Res, TransactionInput, account_balance, err, insert_category, insert_currency, month_end,
-    save_transaction_in, write_account, write_base_currency_in, write_budget_in,
+    save_transaction_in, write_account, write_base_currency_in, write_budget_in, write_setting,
 };
 use crate::nbp::{self, RateRequest, Unreachable};
 use crate::profiles::{self, Profile};
@@ -94,6 +94,9 @@ pub fn write(conn: &mut Connection, plan: &Plan, rates: &Rates, new: &NewProfile
     for budget in &plan.budgets {
         write_budget_in(&tx, &budget.month, categories[budget.category], Some(budget.planned))?;
     }
+    if plan.budgets.iter().any(|budget| budget.planned != 0) {
+        write_setting(&tx, "module_budget", "1")?;
+    }
     if !has_everything(&tx, &plan.summary()).map_err(err)? {
         return Err(NOT_SAVED.into());
     }
@@ -109,6 +112,7 @@ fn write_settings(tx: &Connection, new: &NewProfile) -> Res<()> {
     tx.execute("INSERT INTO settings (key, value) VALUES (?1, '1')", params![ONBOARDING_KEY]).map_err(err)?;
     property_types::localize_defaults(tx, locale).map_err(err)?;
     property_categories::seed(tx, locale).map_err(err)?;
+    db::localize_investment_types(tx, locale).map_err(err)?;
     profiles::write_photo(tx, new.photo())
 }
 

@@ -30,6 +30,8 @@ pub struct Asset {
     disposal_note: String,
     property_type_id: Option<i64>,
     property_type_name: Option<String>,
+    purchase_account_id: Option<i64>,
+    purchase_amount: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -43,14 +45,19 @@ pub struct AssetInput {
     notes: String,
     #[serde(default)]
     property_type_id: Option<i64>,
+    #[serde(default)]
+    purchase_account_id: Option<i64>,
+    #[serde(default)]
+    purchase_amount: Option<i64>,
 }
 
 pub(crate) fn query_assets(conn: &Connection, include_archived: bool) -> rusqlite::Result<Vec<Asset>> {
     let mut stmt = conn.prepare(
         "SELECT a.id, a.kind, a.role, a.name, a.purchase_date, a.purchase_price, a.currency, a.notes, a.archived_at IS NOT NULL,
                 a.disposal, CASE WHEN a.disposal IS NOT NULL THEN substr(a.archived_at, 1, 10) END, a.sale_price, a.sale_account_id,
-                acc.name, acc.currency, a.disposal_note, a.property_type_id, pt.name
+                acc.name, acc.currency, a.disposal_note, a.property_type_id, pt.name, pur.account_id, pur.amount
          FROM assets a LEFT JOIN accounts acc ON acc.id = a.sale_account_id LEFT JOIN property_types pt ON pt.id = a.property_type_id
+              LEFT JOIN transactions pur ON pur.id = a.purchase_transaction_id
          WHERE ?1 OR a.archived_at IS NULL ORDER BY a.archived_at IS NOT NULL, a.name, a.id",
     )?;
     let rows = stmt.query_map(params![include_archived], |r| {
@@ -75,6 +82,8 @@ pub(crate) fn query_assets(conn: &Connection, include_archived: bool) -> rusqlit
             disposal_note: r.get(15)?,
             property_type_id: r.get(16)?,
             property_type_name: r.get(17)?,
+            purchase_account_id: r.get(18)?,
+            purchase_amount: r.get(19)?,
         })
     })?;
     let mut assets: Vec<Asset> = rows.collect::<rusqlite::Result<_>>()?;
@@ -102,6 +111,9 @@ fn purchase_valuation(conn: &Connection, asset_id: i64) -> rusqlite::Result<Opti
 }
 
 pub fn asset_value(conn: &Connection, asset_id: i64, date: &str) -> rusqlite::Result<Option<(i64, String)>> {
+    if let Some(value) = crate::investments::value_of_asset(conn, asset_id, date)? {
+        return Ok(value);
+    }
     let entered: Option<(String, i64)> = conn
         .query_row(
             "SELECT date, value FROM asset_valuations WHERE asset_id = ?1 AND source = 'manual' AND date <= ?2
@@ -155,7 +167,7 @@ fn stored(date: String, value: i64, source: String) -> Valuation {
     Valuation { date, value, source, line_id: None, transaction_id: None, description: None, category: None, refund_id: None }
 }
 
-fn in_asset_currency(conn: &Connection, line: (i64, f64, &str), asset_currency: &str, date: &str) -> rusqlite::Result<Option<i64>> {
+pub(crate) fn in_asset_currency(conn: &Connection, line: (i64, f64, &str), asset_currency: &str, date: &str) -> rusqlite::Result<Option<i64>> {
     let (amount, rate_to_base, account_currency) = line;
     if account_currency == asset_currency {
         return Ok(Some(amount));
@@ -262,7 +274,7 @@ fn manual_exists(conn: &Connection, asset_id: i64, date: &str) -> Res<bool> {
     .map_err(err)
 }
 
-fn write_valuation(conn: &mut Connection, asset_id: i64, original_date: Option<&str>, date: &str, value: i64, today: &str) -> Res<()> {
+pub(crate) fn write_valuation(conn: &mut Connection, asset_id: i64, original_date: Option<&str>, date: &str, value: i64, today: &str) -> Res<()> {
     ensure_asset(conn, asset_id)?;
     if !valid_date(date) {
         return Err("invalid_date".into());
@@ -273,6 +285,7 @@ fn write_valuation(conn: &mut Connection, asset_id: i64, original_date: Option<&
     if value < 0 {
         return Err("invalid_valuation_value".into());
     }
+    crate::investments::ensure_valuation_allowed(conn, asset_id, date)?;
     if let Some(original) = original_date {
         if !manual_exists(conn, asset_id, original)? {
             return Err("not_found".into());
@@ -290,7 +303,8 @@ fn write_valuation(conn: &mut Connection, asset_id: i64, original_date: Option<&
         .map_err(err)?;
     }
     tx.execute(
-        "INSERT INTO asset_valuations (asset_id, date, value, source) VALUES (?1, ?2, ?3, 'manual')",
+        "INSERT INTO asset_valuations (asset_id, date, value, source, included_moves)
+         VALUES (?1, ?2, ?3, 'manual', (SELECT COALESCE(SUM(m.delta), 0) FROM assets a JOIN account_movements m ON m.account_id = a.account_id AND m.date = ?2 WHERE a.id = ?1))",
         params![asset_id, date, value],
     )
     .map_err(err)?;
@@ -298,11 +312,11 @@ fn write_valuation(conn: &mut Connection, asset_id: i64, original_date: Option<&
 }
 
 fn remove_valuation(conn: &mut Connection, asset_id: i64, date: &str) -> Res<Deleted> {
-    let value: i64 = conn
+    let (value, included): (i64, i64) = conn
         .query_row(
-            "SELECT value FROM asset_valuations WHERE asset_id = ?1 AND date = ?2 AND source = 'manual'",
+            "SELECT value, included_moves FROM asset_valuations WHERE asset_id = ?1 AND date = ?2 AND source = 'manual'",
             params![asset_id, date],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
         .map_err(err)?
@@ -312,8 +326,8 @@ fn remove_valuation(conn: &mut Connection, asset_id: i64, date: &str) -> Res<Del
         params![asset_id, date],
     )
     .map_err(err)?;
-    let row = vec![Value::Integer(asset_id), Value::Text(date.to_string()), Value::Integer(value), Value::Text("manual".into())];
-    Ok(deleted_rows("valuation", "asset_valuations", &["asset_id", "date", "value", "source"], vec![row]))
+    let row = vec![Value::Integer(asset_id), Value::Text(date.to_string()), Value::Integer(value), Value::Text("manual".into()), Value::Integer(included)];
+    Ok(deleted_rows("valuation", "asset_valuations", &["asset_id", "date", "value", "source", "included_moves"], vec![row]))
 }
 
 pub(crate) fn valid_date(date: &str) -> bool {
@@ -365,9 +379,12 @@ fn blank_to_none(value: &Option<String>) -> Option<&str> {
     value.as_deref().map(str::trim).filter(|v| !v.is_empty())
 }
 
+fn is_property(input: &AssetInput) -> bool {
+    ["real_estate", "other"].contains(&input.kind.as_str()) && ["rental", "own_use"].contains(&input.role.as_str())
+}
+
 fn property_type_for(conn: &Connection, input: &AssetInput) -> Res<Option<i64>> {
-    let property = ["real_estate", "other"].contains(&input.kind.as_str()) && ["rental", "own_use"].contains(&input.role.as_str());
-    if !property {
+    if !is_property(input) {
         return Ok(None);
     }
     match input.property_type_id {
@@ -387,10 +404,20 @@ fn write_asset(conn: &Connection, id: Option<i64>, input: &AssetInput) -> Res<i6
         currency: input.currency.clone(),
         notes: input.notes.trim().to_string(),
         property_type_id: input.property_type_id,
+        purchase_account_id: input.purchase_account_id,
+        purchase_amount: input.purchase_amount,
     };
     validate_asset(conn, id, &input)?;
+    if let Some(id) = id {
+        crate::investments::ensure_asset_keeps_pair(conn, id, &input.kind, &input.currency)?;
+    }
     input.property_type_id = property_type_for(conn, &input)?;
-    let asset = &input;
+    let saved = store_asset(conn, id, &input)?;
+    write_purchase(conn, saved, &input)?;
+    Ok(saved)
+}
+
+fn store_asset(conn: &Connection, id: Option<i64>, asset: &AssetInput) -> Res<i64> {
     match id {
         Some(id) => {
             let changed = conn
@@ -438,9 +465,67 @@ pub struct DisposalInput {
     pub(crate) note: String,
 }
 
-fn sale_description(conn: &Connection, name: &str) -> rusqlite::Result<String> {
-    let english = crate::commands::read_settings(conn)?.get("locale").is_some_and(|v| v == "en");
-    Ok(if english { format!("Sale: {name}") } else { format!("Sprzedaż: {name}") })
+pub(crate) fn booking_description(conn: &Connection, polish: &str, english: &str, name: &str) -> rusqlite::Result<String> {
+    let in_english = crate::commands::read_settings(conn)?.get("locale").is_some_and(|v| v == "en");
+    Ok(format!("{}: {name}", if in_english { english } else { polish }))
+}
+
+fn write_purchase(conn: &Connection, id: i64, asset: &AssetInput) -> Res<()> {
+    let linked: Option<i64> =
+        conn.query_row("SELECT purchase_transaction_id FROM assets WHERE id = ?1", params![id], |r| r.get(0)).map_err(err)?;
+    let Some(account_id) = asset.purchase_account_id else {
+        if let Some(transaction_id) = linked {
+            conn.execute("UPDATE assets SET purchase_transaction_id = NULL WHERE id = ?1", params![id]).map_err(err)?;
+            conn.execute("DELETE FROM transactions WHERE id = ?1", params![transaction_id]).map_err(err)?;
+        }
+        return Ok(());
+    };
+    if !is_property(asset) {
+        return Err("invalid_asset_kind".into());
+    }
+    let date = asset.purchase_date.as_deref().ok_or("date_required")?;
+    let price = asset.purchase_price.filter(|p| *p > 0).ok_or("purchase_price_required")?;
+    let (currency, loan, archived): (String, bool, bool) = conn
+        .query_row("SELECT currency, type = 'loan', archived_at IS NOT NULL FROM accounts WHERE id = ?1", params![account_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .optional()
+        .map_err(err)?
+        .ok_or("account_required")?;
+    if loan {
+        return Err("account_required".into());
+    }
+    let previous_account: Option<i64> = match linked {
+        Some(transaction_id) => {
+            conn.query_row("SELECT account_id FROM transactions WHERE id = ?1", params![transaction_id], |r| r.get(0)).optional().map_err(err)?
+        }
+        None => None,
+    };
+    if archived && previous_account != Some(account_id) {
+        return Err("account_archived".into());
+    }
+    let amount = if currency == asset.currency { price } else { asset.purchase_amount.filter(|a| *a > 0).ok_or("purchase_amount_required")? };
+    let rate = crate::db::rate_to_base(conn, &currency, date).map_err(err)?.ok_or("missing_rate")?;
+    let description = booking_description(conn, "Zakup", "Purchase", &asset.name).map_err(err)?;
+    match linked {
+        Some(transaction_id) => {
+            conn.execute(
+                "UPDATE transactions SET date = ?2, description = ?3, account_id = ?4, amount = ?5, rate_to_base = ?6, updated_at = datetime('now')
+                 WHERE id = ?1",
+                params![transaction_id, date, description, account_id, amount, rate],
+            )
+            .map_err(err)?;
+        }
+        None => {
+            conn.execute(
+                "INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES ('expense', ?1, ?2, ?3, ?4, ?5)",
+                params![date, description, account_id, amount, rate],
+            )
+            .map_err(err)?;
+            conn.execute("UPDATE assets SET purchase_transaction_id = ?2 WHERE id = ?1", params![id, conn.last_insert_rowid()]).map_err(err)?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn dispose_asset(conn: &mut Connection, id: i64, input: &DisposalInput, today: &str) -> Res<()> {
@@ -485,7 +570,7 @@ pub(crate) fn dispose_asset(conn: &mut Connection, id: i64, input: &DisposalInpu
         let rate = if price > 0 { Some(crate::db::rate_to_base(conn, &currency, &input.date).map_err(err)?.ok_or("missing_rate")?) } else { None };
         sale = Some((price, account_id, rate));
     }
-    let description = sale_description(conn, &name).map_err(err)?;
+    let description = booking_description(conn, "Sprzedaż", "Sale", &name).map_err(err)?;
     let tx = conn.transaction().map_err(err)?;
     let mut transaction_id = None;
     if let Some((price, account_id, Some(rate))) = sale {
@@ -700,6 +785,7 @@ pub struct PropertyDetail {
     value_base: Option<i64>,
     yield_rate: Option<f64>,
     comparison: Vec<ComparisonRow>,
+    gain: Option<PropertyGain>,
 }
 
 fn average(total: i64) -> i64 {
@@ -821,13 +907,136 @@ pub(crate) fn query_property_detail(conn: &Connection, asset_id: i64, month: &st
         value_base,
         yield_rate,
         comparison,
+        gain: property_gain(conn, asset_id).map_err(err)?,
     })
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct PropertyGain {
+    pub(crate) purchase_price: i64,
+    pub(crate) outlays: i64,
+    pub(crate) cost_basis: i64,
+    pub(crate) value: i64,
+    pub(crate) gain: i64,
+    pub(crate) gain_rate: Option<f64>,
+    pub(crate) realised: bool,
+}
+
+pub(crate) fn property_gain(conn: &Connection, asset_id: i64) -> rusqlite::Result<Option<PropertyGain>> {
+    property_gain_until(conn, asset_id, LAST_DATE)
+}
+
+pub(crate) fn property_gain_until(conn: &Connection, asset_id: i64, until: &str) -> rusqlite::Result<Option<PropertyGain>> {
+    let found: Option<(i64, String, Option<String>, Option<String>, Option<i64>, Option<String>)> = conn
+        .query_row(
+            "SELECT a.purchase_price, a.currency, a.disposal, substr(a.archived_at, 1, 10), a.sale_price, acc.currency
+             FROM assets a LEFT JOIN accounts acc ON acc.id = a.sale_account_id
+             WHERE a.id = ?1 AND a.kind IN ('real_estate', 'other') AND a.role IN ('rental', 'own_use') AND a.purchase_price IS NOT NULL",
+            params![asset_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        )
+        .optional()?;
+    let Some((purchase_price, currency, disposal, disposed_on, sale_price, sale_currency)) = found else { return Ok(None) };
+    let disposal = disposal.filter(|_| disposed_on.as_deref().is_some_and(|day| day <= until));
+    let outlays: i64 = value_changes(conn, asset_id, until)?.iter().map(|change| change.row.value).sum();
+    let cost_basis = purchase_price + outlays;
+    let value = match disposal.as_deref() {
+        Some("handed_over") => None,
+        Some(_) => match (sale_price, sale_currency, disposed_on) {
+            (Some(0), _, _) => Some(0),
+            (Some(price), Some(sale_currency), Some(date)) => converted(conn, price, &sale_currency, &currency, &date)?,
+            _ => None,
+        },
+        None => asset_value(conn, asset_id, until)?.map(|v| v.0),
+    };
+    Ok(value.map(|value| {
+        let gain = value - cost_basis;
+        PropertyGain {
+            purchase_price,
+            outlays,
+            cost_basis,
+            value,
+            gain,
+            gain_rate: (cost_basis > 0).then(|| gain as f64 / cost_basis as f64),
+            realised: disposal.is_some(),
+        }
+    }))
+}
+
+fn converted(conn: &Connection, amount: i64, from: &str, to: &str, date: &str) -> rusqlite::Result<Option<i64>> {
+    if from == to {
+        return Ok(Some(amount));
+    }
+    let (Some(from_rate), Some(to_rate)) = (crate::db::rate_to_base(conn, from, date)?, crate::db::rate_to_base(conn, to, date)?) else {
+        return Ok(None);
+    };
+    Ok(Some((amount as f64 * from_rate / to_rate).round() as i64))
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct ValuePoint {
+    pub(crate) date: String,
+    pub(crate) value: i64,
+}
+
+pub(crate) fn value_series(conn: &Connection, asset_id: i64, today: &str) -> Res<Vec<ValuePoint>> {
+    let (kind, role, account_id, archived): (String, String, Option<i64>, Option<String>) = conn
+        .query_row("SELECT kind, role, account_id, substr(archived_at, 1, 10) FROM assets WHERE id = ?1", params![asset_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .optional()
+        .map_err(err)?
+        .ok_or("not_found")?;
+    let property = matches!(kind.as_str(), "real_estate" | "other") && matches!(role.as_str(), "rental" | "own_use");
+    let investment = kind == "securities" && account_id.is_some();
+    if !property && !investment {
+        return Ok(Vec::new());
+    }
+    let mut dates: Vec<String> = if let Some(account_id) = account_id.filter(|_| investment) {
+        let mut stmt = conn
+            .prepare(
+                "SELECT date FROM asset_valuations WHERE asset_id = ?1 AND source = 'manual'
+                 UNION SELECT date FROM account_movements WHERE account_id = ?2
+                 UNION SELECT opening_date FROM accounts WHERE id = ?2 AND opening_balance <> 0",
+            )
+            .map_err(err)?;
+        stmt.query_map(params![asset_id, account_id], |r| r.get(0)).map_err(err)?.collect::<rusqlite::Result<_>>().map_err(err)?
+    } else {
+        query_valuations(conn, asset_id).map_err(err)?.into_iter().map(|row| row.date).collect()
+    };
+    let last = archived.clone().unwrap_or_else(|| today.to_string());
+    dates.push(last.clone());
+    dates.retain(|date| date.as_str() <= last.as_str());
+    dates.sort();
+    dates.dedup();
+    let mut points: Vec<ValuePoint> = Vec::new();
+    for date in dates {
+        let value = if archived.as_deref().is_some_and(|end| date.as_str() >= end) {
+            if points.is_empty() { None } else { Some(0) }
+        } else {
+            asset_value(conn, asset_id, &date).map_err(err)?.map(|v| v.0)
+        };
+        let Some(value) = value else { continue };
+        let is_last = date == last;
+        if is_last || points.last().is_none_or(|previous| previous.value != value) {
+            points.push(ValuePoint { date, value });
+        }
+    }
+    Ok(points)
+}
+
+#[tauri::command]
+pub fn asset_value_series(state: State<Db>, asset_id: i64, today: String) -> Res<Vec<ValuePoint>> {
+    with_conn(&state, |conn| value_series(conn, asset_id, &today))
 }
 
 #[tauri::command]
 pub fn property_detail(state: State<Db>, asset_id: i64, month: String) -> Res<PropertyDetail> {
     with_conn(&state, |conn| query_property_detail(conn, asset_id, &month))
 }
+
+#[cfg(test)]
+mod value_tests;
 
 #[cfg(test)]
 mod tests {
@@ -850,6 +1059,8 @@ mod tests {
             currency: "PLN".into(),
             notes: "54 m2".into(),
             property_type_id: None,
+            purchase_account_id: None,
+            purchase_amount: None,
         }
     }
 
@@ -1978,5 +2189,180 @@ mod tests {
         undo_disposal(&mut conn, c.rental).unwrap();
         assert_eq!(crate::commands::net_worth(&conn, "2026-04-01").unwrap().0, 50000000);
         assert_eq!(conn.query_row("SELECT COUNT(*) FROM refund_lines", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    fn paid(name: &str, date: Option<&str>, price: Option<i64>, account: Option<i64>) -> AssetInput {
+        AssetInput { role: "own_use".into(), purchase_account_id: account, ..bought(name, date, price) }
+    }
+
+    fn purchase_of(conn: &Connection, asset_id: i64) -> Option<(i64, String, String, String, i64, i64, f64)> {
+        conn.query_row(
+            "SELECT t.id, t.kind, t.date, t.description, t.account_id, t.amount, t.rate_to_base
+             FROM assets a JOIN transactions t ON t.id = a.purchase_transaction_id WHERE a.id = ?1",
+            params![asset_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
+        )
+        .optional()
+        .unwrap()
+    }
+
+    fn orphans(conn: &Connection) -> i64 {
+        count(
+            conn,
+            "SELECT COUNT(*) FROM transactions t WHERE t.kind <> 'transfer'
+               AND NOT EXISTS (SELECT 1 FROM transaction_lines l WHERE l.transaction_id = t.id)
+               AND NOT EXISTS (SELECT 1 FROM assets a WHERE a.purchase_transaction_id = t.id OR a.sale_transaction_id = t.id)",
+        )
+    }
+
+    #[test]
+    fn a_purchase_paid_from_an_account_moves_the_balance_and_nothing_else() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        save_transaction(&mut conn, None, &spend("income", "2026-04-02", c.pln, vec![line(900000, c.rent, None, false)])).unwrap();
+        save_transaction(&mut conn, None, &spend("expense", "2026-04-03", c.pln, vec![line(20000, c.gas, Some(c.rental), false)])).unwrap();
+        conn.execute("INSERT INTO budgets (month, category_id, planned) VALUES ('2026-04', ?1, 50000)", params![c.gas]).unwrap();
+        let summary_before = serde_json::to_value(crate::commands::summary(&conn, "2026-04").unwrap()).unwrap();
+        let budget_before = serde_json::to_value(crate::commands::budget_rows(&conn, "2026-04").unwrap()).unwrap();
+        let worth = |conn: &Connection, date: &str| crate::commands::net_worth(conn, date).unwrap().0;
+        let worth_before = worth(&conn, "2026-04-30");
+
+        let plot = save_asset(&mut conn, None, &paid("Plot", Some("2026-04-10"), Some(5000000), Some(c.pln)), None, None).unwrap();
+
+        let (transaction_id, kind, date, description, account, amount, rate) = purchase_of(&conn, plot).unwrap();
+        assert_eq!((kind.as_str(), date.as_str(), description.as_str(), account, amount, rate), ("expense", "2026-04-10", "Zakup: Plot", c.pln, 5000000, 1.0));
+        assert_eq!(count(&conn, &format!("SELECT COUNT(*) FROM transaction_lines WHERE transaction_id = {transaction_id}")), 0);
+        let balance = |date: &str| crate::commands::account_balance(&conn, c.pln, date).unwrap();
+        assert_eq!(balance("2026-04-09") - balance("2026-04-10"), 5000000);
+        assert_eq!(worth(&conn, "2026-04-09"), worth(&conn, "2026-04-10"));
+        assert_eq!(worth(&conn, "2026-04-30"), worth_before);
+        assert_eq!(serde_json::to_value(crate::commands::summary(&conn, "2026-04").unwrap()).unwrap(), summary_before);
+        assert_eq!(serde_json::to_value(crate::commands::budget_rows(&conn, "2026-04").unwrap()).unwrap(), budget_before);
+        let exported = crate::analysis_export::analysis(&conn, "2026-04-01", "2026-04-30").unwrap();
+        assert_eq!(exported.months.iter().map(|m| (m.income, m.operating + m.capital)).collect::<Vec<_>>(), vec![(900000, 20000)]);
+
+        let listed = query_assets(&conn, false).unwrap().into_iter().find(|a| a.id == plot).unwrap();
+        assert_eq!((listed.purchase_account_id, listed.purchase_amount, listed.value), (Some(c.pln), Some(5000000), Some(5000000)));
+        let row = serde_json::to_value(crate::commands::read_transactions(&conn, Some("2026-04"), None).unwrap()).unwrap();
+        let booked = row.as_array().unwrap().iter().find(|t| t["id"] == transaction_id).unwrap();
+        assert_eq!((booked["booking"].as_str(), booked["booking_asset_id"].as_i64()), (Some("purchase"), Some(plot)));
+        assert!(row.as_array().unwrap().iter().filter(|t| t["id"] != transaction_id).all(|t| t["booking"].is_null()));
+        assert!(crate::commands::suggestions(&conn, "Zakup").unwrap().is_empty());
+
+        assert_eq!(remove_transaction(&mut conn, transaction_id).unwrap_err(), "sale_transaction_locked");
+        let edit = spend("expense", "2026-04-10", c.pln, vec![line(5000000, c.gas, Some(plot), false)]);
+        assert_eq!(save_transaction(&mut conn, Some(transaction_id), &edit).unwrap_err(), "sale_transaction_locked");
+        assert_eq!(purchase_of(&conn, plot).unwrap().5, 5000000);
+    }
+
+    #[test]
+    fn the_property_dialog_updates_and_removes_its_purchase_in_place() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        let savings = account_in(&conn, "Savings", "PLN");
+        let plot = save_asset(&mut conn, None, &paid("Plot", Some("2026-04-10"), Some(5000000), Some(c.pln)), None, None).unwrap();
+        let first = purchase_of(&conn, plot).unwrap().0;
+
+        save_asset(&mut conn, Some(plot), &paid("Garden plot", Some("2026-05-02"), Some(6000000), Some(savings)), None, None).unwrap();
+        let moved = purchase_of(&conn, plot).unwrap();
+        assert_eq!((moved.0, moved.2.as_str(), moved.3.as_str(), moved.4, moved.5), (first, "2026-05-02", "Zakup: Garden plot", savings, 6000000));
+        assert_eq!((count(&conn, "SELECT COUNT(*) FROM transactions"), orphans(&conn)), (1, 0));
+
+        save_asset(&mut conn, Some(plot), &paid("Garden plot", Some("2026-05-02"), Some(6000000), None), None, None).unwrap();
+        assert_eq!(purchase_of(&conn, plot), None);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM transactions"), 0);
+        assert_eq!(count(&conn, &format!("SELECT COUNT(*) FROM assets WHERE id = {plot} AND purchase_transaction_id IS NULL")), 1);
+
+        save_asset(&mut conn, Some(plot), &paid("Garden plot", Some("2026-05-02"), Some(6000000), Some(c.pln)), None, None).unwrap();
+        let again = purchase_of(&conn, plot).unwrap().0;
+        dispose_asset(&mut conn, plot, &sell(Some(7000000), Some(savings), "2026-06-01"), TODAY).unwrap();
+        undo_disposal(&mut conn, plot).unwrap();
+        assert_eq!(purchase_of(&conn, plot).map(|p| p.0), Some(again));
+        assert_eq!((count(&conn, "SELECT COUNT(*) FROM transactions"), orphans(&conn)), (1, 0));
+    }
+
+    #[test]
+    fn a_purchase_from_an_account_in_another_currency_takes_the_amount_entered() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        let euro = account_in(&conn, "Euro", "EUR");
+        conn.execute("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2025-01-01', 4.3)", []).unwrap();
+        let abroad = AssetInput { currency: "EUR".into(), ..paid("Abroad", Some("2025-05-15"), Some(12000000), Some(c.pln)) };
+        assert_eq!(save_asset(&mut conn, None, &abroad, None, None).unwrap_err(), "purchase_amount_required");
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM assets WHERE name = 'Abroad'"), 0);
+        let abroad = AssetInput { purchase_amount: Some(51600000), ..abroad };
+        let id = save_asset(&mut conn, None, &abroad, None, None).unwrap();
+        let booked = purchase_of(&conn, id).unwrap();
+        assert_eq!((booked.4, booked.5, booked.6), (c.pln, 51600000, 1.0));
+        assert_eq!(query_assets(&conn, false).unwrap().into_iter().find(|a| a.id == id).unwrap().purchase_amount, Some(51600000));
+
+        let home = paid("Home abroad", Some("2025-05-15"), Some(40000000), Some(euro));
+        let home = AssetInput { purchase_amount: Some(9300000), ..home };
+        let home_id = save_asset(&mut conn, None, &home, None, None).unwrap();
+        let booked = purchase_of(&conn, home_id).unwrap();
+        assert_eq!((booked.4, booked.5, booked.6), (euro, 9300000, 4.3));
+        let same = AssetInput { purchase_amount: Some(1), ..paid("Plot", Some("2025-05-15"), Some(300000), Some(c.pln)) };
+        let plot = save_asset(&mut conn, None, &same, None, None).unwrap();
+        assert_eq!(purchase_of(&conn, plot).unwrap().5, 300000);
+    }
+
+    #[test]
+    fn a_purchase_from_an_account_is_validated_and_a_failure_saves_nothing() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        conn.execute(
+            "INSERT INTO accounts (name, type, loan_direction, counterparty, currency, opening_balance, opening_date) VALUES ('Lent', 'loan', 'lent', 'Friend', 'PLN', 0, '2026-01-01')",
+            [],
+        )
+        .unwrap();
+        let lent = conn.last_insert_rowid();
+        let closed = account_in(&conn, "Closed", "PLN");
+        conn.execute("UPDATE accounts SET archived_at = '2026-02-01' WHERE id = ?1", params![closed]).unwrap();
+        let usd = account_in(&conn, "Dollars", "USD");
+        let mut check = |input: AssetInput| save_asset(&mut conn, None, &input, None, None).unwrap_err();
+        assert_eq!(check(paid("A", None, Some(100), Some(c.pln))), "date_required");
+        assert_eq!(check(paid("A", Some("2026-03-01"), None, Some(c.pln))), "purchase_price_required");
+        assert_eq!(check(paid("A", Some("2026-03-01"), Some(0), Some(c.pln))), "purchase_price_required");
+        assert_eq!(check(paid("A", Some("2026-03-01"), Some(100), Some(lent))), "account_required");
+        assert_eq!(check(paid("A", Some("2026-03-01"), Some(100), Some(9999))), "account_required");
+        assert_eq!(check(paid("A", Some("2026-03-01"), Some(100), Some(closed))), "account_archived");
+        assert_eq!(check(AssetInput { purchase_amount: Some(50), ..paid("A", Some("2026-03-01"), Some(100), Some(usd)) }), "missing_rate");
+        let car = AssetInput { kind: "vehicle".into(), role: "vehicle".into(), ..paid("Car", Some("2026-03-01"), Some(100), Some(c.pln)) };
+        assert_eq!(check(car), "invalid_asset_kind");
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM assets"), 2);
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM transactions"), 0);
+
+        save_asset(&mut conn, Some(c.home), &paid("Home", Some("2026-03-01"), Some(100), Some(c.pln)), None, None).unwrap();
+        conn.execute("UPDATE accounts SET archived_at = '2026-04-01' WHERE id = ?1", params![c.pln]).unwrap();
+        save_asset(&mut conn, Some(c.home), &paid("Home", Some("2026-03-02"), Some(200), Some(c.pln)), None, None).unwrap();
+        assert_eq!(purchase_of(&conn, c.home).unwrap().5, 200);
+        let before = purchase_of(&conn, c.home);
+        assert_eq!(save_asset(&mut conn, Some(c.home), &paid("Home", None, Some(200), Some(c.pln)), None, None).unwrap_err(), "date_required");
+        assert_eq!(purchase_of(&conn, c.home), before);
+    }
+
+    #[test]
+    fn no_line_bookings_are_locked_and_a_loan_one_can_still_be_deleted() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        conn.execute(
+            "INSERT INTO accounts (name, type, loan_direction, counterparty, currency, opening_balance, opening_date) VALUES ('Lent', 'loan', 'lent', 'Friend', 'PLN', 100000, '2026-01-01')",
+            [],
+        )
+        .unwrap();
+        let lent = conn.last_insert_rowid();
+        conn.execute(
+            "INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES ('expense', '2026-05-01', 'Forgiveness: Lent', ?1, 40000, 1.0)",
+            params![lent],
+        )
+        .unwrap();
+        let forgiven = conn.last_insert_rowid();
+        let rows = serde_json::to_value(crate::commands::read_transactions(&conn, Some("2026-05"), None).unwrap()).unwrap();
+        assert_eq!((rows[0]["booking"].as_str(), rows[0]["booking_asset_id"].is_null()), (Some("forgiveness"), true));
+        let edit = spend("expense", "2026-05-01", lent, vec![line(40000, c.gas, None, false)]);
+        assert_eq!(save_transaction(&mut conn, Some(forgiven), &edit).unwrap_err(), "sale_transaction_locked");
+        assert!(crate::commands::suggestions(&conn, "Forgiveness").unwrap().is_empty());
+        remove_transaction(&mut conn, forgiven).unwrap();
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM transactions"), 0);
     }
 }

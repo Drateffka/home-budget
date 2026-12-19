@@ -20,6 +20,15 @@ impl RowLinks {
         RowLinks::read(conn, "transaction_id = ?1 OR refund_id IN (SELECT id FROM refunds WHERE transaction_id = ?1)", id)
     }
 
+    pub fn of_account(conn: &Connection, account_id: i64) -> Res<RowLinks> {
+        RowLinks::read(
+            conn,
+            "transaction_id IN (SELECT id FROM transactions WHERE account_id = ?1 OR to_account_id = ?1)
+             OR refund_id IN (SELECT r.id FROM refunds r JOIN transactions t ON t.id = r.transaction_id WHERE t.account_id = ?1 OR t.to_account_id = ?1)",
+            account_id,
+        )
+    }
+
     pub fn of_refund(conn: &Connection, id: i64) -> Res<RowLinks> {
         RowLinks::read(conn, "refund_id = ?1", id)
     }

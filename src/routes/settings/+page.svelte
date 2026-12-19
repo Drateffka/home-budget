@@ -5,7 +5,6 @@
   import AvatarPicker from '$lib/components/AvatarPicker.svelte';
   import DeleteProfileDialog from '$lib/components/DeleteProfileDialog.svelte';
   import Icon from '$lib/components/Icon.svelte';
-  import ExcelImport from '$lib/components/ExcelImport.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
   import { confirmEndImport } from '$lib/importSession.svelte';
@@ -123,7 +122,7 @@
     }
   }
 
-  const modules = ['properties', 'vehicles', 'loans', 'goals'];
+  const modules = ['budget', 'properties', 'vehicles', 'investments', 'goals'];
 
   let updatesAllowed = $state<boolean | null>(null);
   let checking = $state(false);
@@ -258,8 +257,6 @@
     </div>
   </section>
 </div>
-
-<ExcelImport />
 
 <style>
   .two {

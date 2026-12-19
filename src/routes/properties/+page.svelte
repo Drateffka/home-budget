@@ -1,13 +1,15 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
   import { tick } from 'svelte';
-  import { api, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type PropertyMonth, type PropertyMonthRow, type PropertyType, type Valuation } from '$lib/api';
+  import { api, type Account, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type PropertyMonth, type PropertyMonthRow, type PropertyType, type Valuation } from '$lib/api';
   import { app, refresh, toastDeleted, transactionDialogOpen } from '$lib/app.svelte';
-  import { amountInput, dateLabel, money, moneyShort, monthLabel, parseAmount, signedMoney, today } from '$lib/format';
+  import { amountInput, dateLabel, money, moneyShort, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
+  import HelpTip from '$lib/components/HelpTip.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import CategoryEditor from '$lib/components/CategoryEditor.svelte';
+  import PropertyTabs from '$lib/components/PropertyTabs.svelte';
   import PropertyTypes from '$lib/components/PropertyTypes.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
@@ -26,7 +28,8 @@
   let costCategoriesDialog: HTMLDivElement | undefined = $state();
   let loaded = $state(false);
   let figures = $state<PropertyMonth | null>(null);
-  let editor = $state<{ id: number | null; form: AssetInput; priceText: string; dateText: string } | null>(null);
+  let accounts = $state<Account[]>([]);
+  let editor = $state<{ id: number | null; form: AssetInput; priceText: string; dateText: string; accountId: number | null; amountText: string } | null>(null);
   let error = $state('');
   let nameInput: HTMLInputElement | undefined = $state();
   let opener: HTMLElement | null = null;
@@ -76,7 +79,6 @@
   ].filter((g) => g.items.length > 0));
 
   const monthRows = $derived(new Map((figures?.rows ?? []).map((row) => [row.asset_id, row])));
-  const monthName = $derived(monthLabel(app.month));
   const shownRows = $derived(figures?.month === app.month ? figures.rows : []);
   const hasRental = $derived(shownRows.some((r) => r.role === 'rental'));
   const hasOwnUse = $derived(shownRows.some((r) => r.role === 'own_use'));
@@ -196,9 +198,19 @@
     }
   }
 
+  const payingAccounts = $derived(accounts.filter((a) => a.type !== 'loan' && !a.paired && (!a.archived || a.id === editor?.accountId)));
+  const payingAccount = $derived(accounts.find((a) => a.id === editor?.accountId) ?? null);
+  const otherCurrency = $derived(payingAccount !== null && payingAccount.currency !== editor?.form.currency);
+
   async function openEditor(asset: Asset | null) {
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     error = '';
+    try {
+      accounts = await api.listAccounts(app.month);
+    } catch (e) {
+      toast.error(errorText(e));
+      return;
+    }
     editor = asset
       ? {
           id: asset.id,
@@ -214,6 +226,8 @@
           },
           priceText: amountInput(asset.purchase_price),
           dateText: asset.purchase_date ?? '',
+          accountId: asset.purchase_account_id,
+          amountText: amountInput(asset.purchase_amount),
         }
       : {
           id: null,
@@ -229,6 +243,8 @@
           },
           priceText: '',
           dateText: '',
+          accountId: null,
+          amountText: '',
         };
     await tick();
     nameInput?.focus();
@@ -248,7 +264,14 @@
       error = t('error.invalid_purchase_price');
       return;
     }
-    const form: AssetInput = { ...editor.form, purchase_price: purchasePrice, purchase_date: editor.dateText || null };
+    const purchaseAmount = otherCurrency ? parseAmount(editor.amountText.trim()) : null;
+    const form: AssetInput = {
+      ...editor.form,
+      purchase_price: purchasePrice,
+      purchase_date: editor.dateText || null,
+      purchase_account_id: editor.accountId,
+      purchase_amount: purchaseAmount,
+    };
     try {
       if (editor.id === null) await api.createAsset(form);
       else await api.updateAsset(editor.id, form);
@@ -339,10 +362,7 @@
 
 <div class="page">
   <div class="page-head">
-    <div class="title">
-      <h1>{t('properties.title')}</h1>
-      {#if enabled && loaded && active.length > 0}<span class="muted">{t('properties.month_subtitle', { month: monthName })}</span>{/if}
-    </div>
+    <h1>{t('properties.title')}</h1>
     {#if enabled}
       <div class="tools">
         <button class="btn" type="button" onclick={openCostCategories}>{t('property_categories.open')}</button>
@@ -351,6 +371,8 @@
       </div>
     {/if}
   </div>
+
+  {#if enabled}<PropertyTabs />{/if}
 
   {#if !enabled}
     <div class="card notice">
@@ -373,7 +395,6 @@
           <div class="card stat">
             <span class="muted">{t('properties.summary.rental_income')}</span>
             <strong class="num income">{base(figures.totals.rental_income)}</strong>
-            <span class="muted small">{t('properties.summary.income_hint')}</span>
           </div>
           <div class="card stat">
             <span class="muted">{t('properties.summary.rental_costs')}</span>
@@ -383,14 +404,12 @@
           <div class="card stat">
             <span class="muted">{t('properties.summary.rental_result')}</span>
             <strong class="num" class:income={figures.totals.rental_result > 0} class:expense={figures.totals.rental_result < 0}>{signedBase(figures.totals.rental_result)}</strong>
-            <span class="muted small">{t('properties.summary.result_hint')}</span>
           </div>
         {/if}
         {#if hasOwnUse}
           <div class="card stat">
             <span class="muted">{t('properties.summary.own_use_costs')}</span>
             <strong class="num expense">{base(figures.totals.own_use_costs)}</strong>
-            <span class="muted small">{t('properties.summary.own_use_hint')}</span>
           </div>
         {/if}
       </section>
@@ -487,7 +506,6 @@
       </section>
     {/each}
 
-    {#if shownRows.length > 0}<p class="note muted">{t('properties.figures_note')}</p>{/if}
   {/if}
 </div>
 
@@ -526,20 +544,30 @@
             </select>
           </label>
           <label class="field">{t('properties.role')}
-            <select class="input" bind:value={editor.form.role} aria-describedby="property-role-hint">
+            <select class="input" bind:value={editor.form.role}>
               {#each roles as role (role)}<option value={role}>{t(`properties.role.${role}`)}</option>{/each}
             </select>
           </label>
         </div>
-        <p class="hint muted" id="property-role-hint">{t('properties.role_hint')}</p>
         <div class="three">
-          <label class="field">{t('properties.purchase_date')}<input class="input" type="date" bind:value={editor.dateText} /></label>
+          <label class="field">{t('properties.purchase_date')}<input class="input" type="date" bind:value={editor.dateText} required={editor.accountId !== null} /></label>
           <label class="field">{t('properties.purchase_price')}<input class="input num" bind:value={editor.priceText} use:amountMask inputmode="decimal" /></label>
           <label class="field">{t('properties.currency')}
             <select class="input" bind:value={editor.form.currency}>
               {#each currencies as currency (currency.code)}<option value={currency.code}>{currency.code}</option>{/each}
             </select>
           </label>
+        </div>
+        <div class="two">
+          <label class="field">{t('properties.paid_from')}
+            <select class="input" bind:value={editor.accountId}>
+              <option value={null}>–</option>
+              {#each payingAccounts as account (account.id)}<option value={account.id}>{account.name} · {account.currency}</option>{/each}
+            </select>
+          </label>
+          {#if otherCurrency && payingAccount}
+            <label class="field">{t('properties.paid_amount', { currency: payingAccount.currency })}<input class="input num" bind:value={editor.amountText} use:amountMask inputmode="decimal" required /></label>
+          {/if}
         </div>
         <label class="field">{t('properties.notes')}<textarea class="input notes" bind:value={editor.form.notes} rows="3"></textarea></label>
         {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -556,8 +584,10 @@
   <div class="scrim" role="presentation" {...closeOnBackdrop(closeHistory)}>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="valuations-dialog-title">
       <div class="history">
-        <h2 id="valuations-dialog-title">{t('properties.valuations_named', { name: history.asset.name })}</h2>
-        <p class="hint muted">{t('properties.valuations.hint')}</p>
+        <div class="with-help">
+          <h2 id="valuations-dialog-title">{t('properties.valuations_named', { name: history.asset.name })}</h2>
+          <HelpTip text={t('properties.valuations.hint')} />
+        </div>
         <form
           class="valuation-form"
           aria-label={history.editing ? t('properties.valuations.edit') : t('properties.valuations.new')}
@@ -628,12 +658,6 @@
 {/if}
 
 <style>
-  .title {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
   .cards {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
@@ -668,12 +692,6 @@
     overflow: visible;
     -webkit-line-clamp: none;
     line-clamp: none;
-  }
-
-  .note {
-    margin: 0;
-    font-size: 12px;
-    line-height: 1.5;
   }
 
   .tools {
@@ -951,12 +969,6 @@
     gap: 12px;
   }
 
-  .hint {
-    margin: -6px 0 0;
-    font-size: 12px;
-    line-height: 1.5;
-  }
-
   .notes {
     height: auto;
     padding: 10px 12px;
@@ -1027,10 +1039,6 @@
   .history h3 {
     margin: 0;
     font-size: 15px;
-  }
-
-  .history .hint {
-    margin: -6px 0 0;
   }
 
   .valuation-form {

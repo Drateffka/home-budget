@@ -20,6 +20,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0014_vehicles.sql"),
     include_str!("../migrations/0015_vehicle_categories.sql"),
     include_str!("../migrations/0016_vehicle_readings.sql"),
+    include_str!("../migrations/0017_net_worth.sql"),
+    include_str!("../migrations/0018_dividends_category.sql"),
+    include_str!("../migrations/0019_valuation_same_day_moves.sql"),
 ];
 
 const REBUILD_MIGRATION_VERSIONS: [usize; 4] = [11, 12, 13, 15];
@@ -29,7 +32,8 @@ const DEFAULT_SETTINGS: &[(&str, &str)] = &[
     ("theme", "system"),
     ("module_properties", "0"),
     ("module_vehicles", "0"),
-    ("module_loans", "0"),
+    ("module_budget", "0"),
+    ("module_investments", "0"),
     ("module_goals", "0"),
     ("nbp_enabled", "0"),
 ];
@@ -77,11 +81,11 @@ pub fn is_nbp_currency(code: &str) -> bool {
 const EXPENSE_CATEGORIES_PL: &[&str] = &[
     "Mieszkanie", "Rachunki", "Jedzenie", "Transport", "Zdrowie", "Rozrywka", "Ubrania", "Prezenty", "Nieregularne", "Inne",
 ];
-const INCOME_CATEGORIES_PL: &[&str] = &["Wynagrodzenie", "Odsetki", "Zwroty", "Inne przychody"];
+const INCOME_CATEGORIES_PL: &[&str] = &["Wynagrodzenie", "Odsetki", "Dywidendy", "Zwroty", "Inne przychody"];
 const EXPENSE_CATEGORIES_EN: &[&str] = &[
     "Housing", "Bills", "Food", "Transport", "Health", "Entertainment", "Clothes", "Gifts", "Irregular", "Other",
 ];
-const INCOME_CATEGORIES_EN: &[&str] = &["Salary", "Interest", "Refunds", "Other income"];
+const INCOME_CATEGORIES_EN: &[&str] = &["Salary", "Interest", "Dividends", "Refunds", "Other income"];
 
 pub fn schema_version() -> i64 {
     MIGRATIONS.len() as i64
@@ -265,6 +269,23 @@ pub(crate) fn seed_defaults(conn: &Connection) -> rusqlite::Result<()> {
 pub fn seed_categories(conn: &Connection, locale: &str) -> rusqlite::Result<()> {
     if seed_categories_before_vehicles(conn, locale)? {
         crate::vehicles::categories::seed(conn, locale)?;
+        localize_investment_types(conn, locale)?;
+    }
+    Ok(())
+}
+
+const INVESTMENT_TYPES_PL: [&str; 5] = ["Obligacje", "Akcje", "ETF", "Fundusze", "Inne"];
+const INVESTMENT_TYPES_EN: [&str; 5] = ["Bonds", "Shares", "ETF", "Funds", "Other"];
+
+pub(crate) fn localize_investment_types(conn: &Connection, locale: &str) -> rusqlite::Result<()> {
+    let used: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM assets WHERE investment_type_id IS NOT NULL)", [], |r| r.get(0))?;
+    if used {
+        return Ok(());
+    }
+    conn.execute("DELETE FROM investment_types", [])?;
+    let names = if locale == "en" { INVESTMENT_TYPES_EN } else { INVESTMENT_TYPES_PL };
+    for (index, name) in names.iter().enumerate() {
+        conn.execute("INSERT INTO investment_types (id, name, sort_order) VALUES (?1, ?2, ?1)", params![index as i64 + 1, name])?;
     }
     Ok(())
 }
@@ -328,3 +349,7 @@ pub(crate) mod upgrade_tests;
 mod vehicle_category_tests;
 #[cfg(test)]
 mod vehicle_reading_tests;
+#[cfg(test)]
+mod net_worth_migration_tests;
+#[cfg(test)]
+mod dividends_migration_tests;

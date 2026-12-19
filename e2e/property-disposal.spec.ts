@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { acceptConfirm, cancelConfirm, chooseFilterProperty, goTo, isoDate, kpi, quickAdd, startWithAccount } from './helpers';
+import { acceptConfirm, cancelConfirm, chooseFilterProperty, goTo, isoDate, kpi, monthInText, periodSelect, quickAdd, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -11,7 +11,7 @@ const texts = {
     toggle: /^Properties/,
     properties: 'Properties',
     month: 'Transactions',
-    dashboard: 'Dashboard',
+    dashboard: 'Summary',
     rental: 'Rental',
     ownUse: 'Own use',
     disposedGroup: 'Sold and handed over',
@@ -60,7 +60,7 @@ const texts = {
     toggle: /^Nieruchomości/,
     properties: 'Nieruchomości',
     month: 'Transakcje',
-    dashboard: 'Panel',
+    dashboard: 'Podsumowanie',
     rental: 'Na wynajem',
     ownUse: 'Do własnego użytku',
     disposedGroup: 'Sprzedane i przekazane',
@@ -181,6 +181,8 @@ interface TransactionRow {
   amount: number;
   base_amount: number;
   sale_asset_id: number | null;
+  booking: string | null;
+  booking_asset_id: number | null;
   lines: unknown[];
 }
 
@@ -320,10 +322,10 @@ async function openMonth(page: Page, language: Language = 'en') {
 }
 
 async function refreshKpi(page: Page, language: Language = 'en') {
-  const label = normalise(await page.locator('header .month .label').innerText());
+  const label = normalise(await periodSelect(page).locator('option:checked').innerText());
   await page.getByRole('button', { name: language === 'en' ? 'Previous month' : 'Poprzedni miesiąc', exact: true }).click();
   await page.getByRole('button', { name: language === 'en' ? 'Next month' : 'Następny miesiąc', exact: true }).click();
-  await expect(page.locator('header .month .label')).toHaveText(label);
+  await expect(periodSelect(page).locator('option:checked')).toHaveText(label);
 }
 
 function group(page: Page, name: string) {
@@ -536,12 +538,12 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
 
   await goTo(page, en.dashboard);
   await refreshKpi(page);
-  await expect(page.locator('.kpis .kpi').first()).toContainText(`Income ${year}`);
+  await expect(page.locator('.kpis .kpi').first()).toContainText(`Income · ${monthInText(monthKey(0))}`);
   const cardsBefore = (await dashboardCards(page)).slice(0, 3);
   const kpiBefore = await kpiTexts(page);
   const summaryBefore = await summary(page);
-  const yearBefore = (await invoke<YearMonth[]>(page, 'year_summary', { year, filter: {} })).map(figures);
-  const flatYearBefore = await invoke<YearMonth[]>(page, 'year_summary', { year, filter: { asset_id: flat } });
+  const yearBefore = (await invoke<YearMonth[]>(page, 'range_months', { fromMonth: `${year}-01`, toMonth: `${year}-12`, filter: {} })).map(figures);
+  const flatYearBefore = await invoke<YearMonth[]>(page, 'range_months', { fromMonth: `${year}-01`, toMonth: `${year}-12`, filter: { asset_id: flat } });
   const propertyMonthBefore = await invoke(page, 'property_month', { month: monthKey(0) });
   const budgetBefore = await invoke(page, 'budget', { month: monthKey(0) });
   const detailBefore = await invoke<{ totals: unknown }>(page, 'property_detail', { assetId: flat, month: monthKey(0) });
@@ -552,8 +554,8 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
   const summaryAfter = await summary(page);
   expect(figures(summaryAfter)).toEqual(figures(summaryBefore));
   expect(summaryAfter.net_worth - summaryBefore.net_worth).toBe(60_000_000 - 50_000_000);
-  expect((await invoke<YearMonth[]>(page, 'year_summary', { year, filter: {} })).map(figures)).toEqual(yearBefore);
-  expect((await invoke<YearMonth[]>(page, 'year_summary', { year, filter: { asset_id: flat } })).map(figures)).toEqual(flatYearBefore.map(figures));
+  expect((await invoke<YearMonth[]>(page, 'range_months', { fromMonth: `${year}-01`, toMonth: `${year}-12`, filter: {} })).map(figures)).toEqual(yearBefore);
+  expect((await invoke<YearMonth[]>(page, 'range_months', { fromMonth: `${year}-01`, toMonth: `${year}-12`, filter: { asset_id: flat } })).map(figures)).toEqual(flatYearBefore.map(figures));
   expect(await invoke(page, 'property_month', { month: monthKey(0) })).toEqual(propertyMonthBefore);
   expect(await invoke(page, 'budget', { month: monthKey(0) })).toEqual(budgetBefore);
   expect((await invoke<{ totals: unknown }>(page, 'property_detail', { assetId: flat, month: monthKey(0) })).totals).toEqual(detailBefore.totals);
@@ -565,7 +567,7 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
 
   const listed = await transactions(page);
   const sale = listed.find((t) => t.sale_asset_id !== null)!;
-  expect(sale).toMatchObject({ kind: 'income', date: today, description: en.saleDescription('Flat A'), account_id: savings, amount: 60_000_000, base_amount: 60_000_000, sale_asset_id: flat, lines: [] });
+  expect(sale).toMatchObject({ kind: 'income', date: today, description: en.saleDescription('Flat A'), account_id: savings, amount: 60_000_000, base_amount: 60_000_000, sale_asset_id: flat, booking: 'sale', booking_asset_id: flat, lines: [] });
   expect(listed.filter((t) => t.sale_asset_id !== null)).toHaveLength(1);
   expect((await transactions(page, monthKey(0), flat)).map((t) => t.description).sort()).toEqual(['Tenant rent', 'Water bill']);
   const found = await invoke<TransactionRow[]>(page, 'search_transactions', { query: 'Sale', limit: 50, assetId: null });
@@ -582,16 +584,18 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
   await refreshKpi(page);
   expect(await kpiTexts(page)).toEqual(kpiBefore);
   await expect(kpi(page, 'Net worth')).toHaveText(spaced('PLN 602,690'));
-  await expect(page.getByRole('group', { name: 'Kind filter' }).getByRole('button')).toHaveText([/^All · 3$/, /^Expenses · 1$/, /^Income · 2$/, /^Transfers · 0$/]);
+  await expect(page.getByRole('group', { name: 'Kind filter' }).getByRole('button')).toHaveText([/^All · 3$/, /^Expenses · 1$/, /^Income · 1$/, /^Transfers · 0$/]);
   await expect.poll(() => dayTotals(page)).toEqual(['+PLN 1,700.00']);
   const link = saleRow(page, en.saleDescription('Flat A'));
   await expect(link).toHaveCount(1);
   await expect(link.locator('.what small')).toHaveText(en.saleLine);
   await expect(link).toHaveAttribute('title', en.saleHint);
   await expect(link).toHaveAttribute('href', `/properties/${flat}`);
-  await expect(link.locator('.amt strong')).toHaveText(/600,000\.00/);
+  await expect(link.locator('.amt strong')).toHaveText(spaced('PLN 600,000.00'));
+  await expect(link.locator('.amt strong')).not.toHaveClass(/\b(income|expense)\b/);
   await page.getByRole('group', { name: 'Kind filter' }).getByRole('button', { name: /^Income/ }).click();
-  expect((await monthRows(page)).sort()).toEqual([`a | ${en.saleDescription('Flat A')} | ${en.saleLine} | +PLN 600,000.00`, 'button | Tenant rent | Rent · Flat A | +PLN 2,000.00'].sort());
+  await expect(link).toHaveCount(0);
+  expect(await monthRows(page)).toEqual(['button | Tenant rent | Rent · Flat A | +PLN 2,000.00']);
   await page.getByRole('group', { name: 'Kind filter' }).getByRole('button', { name: /^All/ }).click();
 
   await chooseFilterProperty(page, 'Transaction filters', en.soldSuffix('Flat A'));
@@ -742,4 +746,178 @@ test('DISP-08 history: month figures up to the disposal month, the detail page, 
   await openMonth(page);
   await expect(buttonRow(page, 'Rent this month').locator('.what small')).toHaveText('Rent · Flat A');
   expect((await transactions(page, monthKey(-1))).map((t) => t.description).sort()).toEqual(['Home bills', 'Rent last month']);
+});
+
+function propertyDialog(page: Page) {
+  return page.getByRole('dialog', { name: /^(Add property|Edit property)$/ });
+}
+
+function paidFrom(dialog: Locator) {
+  return dialog.getByRole('combobox', { name: /^Paid from account/ });
+}
+
+function purchaseDate(dialog: Locator) {
+  return dialog.getByLabel('Purchase date', { exact: true });
+}
+
+async function purchaseBookings(page: Page, month = monthKey(0)) {
+  return (await transactions(page, month)).filter((t) => t.booking === 'purchase');
+}
+
+async function moneyState(page: Page) {
+  const current = await summary(page);
+  return { figures: figures(current), netWorth: current.net_worth, budget: await invoke(page, 'budget', { month: monthKey(0) }) };
+}
+
+test('PBUY-01 a property paid from an account: the picker, the required date, the neutral "Purchase" booking, its lock, and updating or removing it from the property dialog', async ({ page }) => {
+  const pko = await startEnglish(page);
+  const savings = await createAccount(page, 'Savings', { opening: 100_000_000 });
+  await createAccount(page, 'Mortgage', { type: 'loan' });
+  const old = await createAccount(page, 'Old account');
+  await invoke(page, 'set_account_archived', { id: old, archived: true });
+  await createAccount(page, 'Euro', { currency: 'EUR' });
+  const food = await categoryId(page, 'Food');
+  await invoke(page, 'set_budget', { month: monthKey(0), categoryId: food, planned: 50_000 });
+  await record(page, 'expense', pko, today, 'Groceries', [[5_000, food, null]]);
+  await openMonth(page);
+  await refreshKpi(page);
+  const kpiBefore = await kpiTexts(page);
+  const worthText = normalise(await kpi(page, 'Net worth').innerText());
+  const before = await moneyState(page);
+
+  await openProperties(page);
+  await page.locator('.page-head').getByRole('button', { name: 'Add property', exact: true }).click();
+  const dialog = propertyDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(paidFrom(dialog).locator('option:checked')).toHaveText('–');
+  const options = await optionTexts(paidFrom(dialog));
+  expect(options[0]).toBe('–');
+  expect(options.slice(1).sort()).toEqual(['Euro · EUR', 'PKO · PLN', 'Savings · PLN']);
+  await expect(purchaseDate(dialog)).not.toHaveAttribute('required', /.*/);
+  await dialog.getByLabel('Name', { exact: true }).fill('Flat C');
+  await dialog.getByLabel('Purchase price', { exact: true }).fill('400000');
+  await paidFrom(dialog).selectOption({ label: 'Savings · PLN' });
+  await expect(purchaseDate(dialog)).toHaveAttribute('required', /.*/);
+  await expect(dialog.getByLabel(/^Amount from account/)).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  expect(await purchaseDate(dialog).evaluate((input) => (input as HTMLInputElement).validity.valueMissing)).toBe(true);
+  expect(await purchaseBookings(page)).toEqual([]);
+  await purchaseDate(dialog).fill(today);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(toast(page, 'Property saved.')).toBeVisible();
+
+  const flat = (await asset(page, 'Flat C')).id;
+  const [purchase] = await purchaseBookings(page);
+  expect(purchase).toMatchObject({ kind: 'expense', date: today, description: 'Purchase: Flat C', account_id: savings, amount: 40_000_000, base_amount: 40_000_000, sale_asset_id: null, booking: 'purchase', booking_asset_id: flat, lines: [] });
+  expect(await balance(page, 'Savings')).toBe(100_000_000 - 40_000_000);
+  expect(await moneyState(page)).toEqual(before);
+
+  await openMonth(page);
+  await refreshKpi(page);
+  expect(await kpiTexts(page)).toEqual(kpiBefore);
+  await expect(kpi(page, 'Net worth')).toHaveText(spaced(worthText));
+  await expect(page.getByRole('group', { name: 'Kind filter' }).getByRole('button')).toHaveText([/^All · 2$/, /^Expenses · 1$/, /^Income · 0$/, /^Transfers · 0$/]);
+  await expect.poll(() => dayTotals(page)).toEqual(['−PLN 50.00']);
+  const link = saleRow(page, 'Purchase: Flat C');
+  await expect(link).toHaveCount(1);
+  await expect(link.locator('.what small')).toHaveText('Property purchase');
+  await expect(link).toHaveAttribute('title', 'Open the property. Change the purchase by editing the property.');
+  await expect(link).toHaveAttribute('href', `/properties/${flat}`);
+  await expect(link.locator('.amt strong')).toHaveText(spaced('PLN 400,000.00'));
+  await expect(link.locator('.amt strong')).not.toHaveClass(/\b(income|expense)\b/);
+  await page.getByRole('group', { name: 'Kind filter' }).getByRole('button', { name: /^Expenses/ }).click();
+  await expect(link).toHaveCount(0);
+  await expect(page.locator('section.list .row')).toHaveCount(1);
+  expect(await monthRows(page)).toEqual(['button | Groceries | Food | −PLN 50.00']);
+  await expect(page.locator('section.list .totals')).toHaveText(spaced('Shown: income PLN 0.00, expenses −PLN 50.00'));
+  await page.getByRole('group', { name: 'Kind filter' }).getByRole('button', { name: /^All/ }).click();
+  expect(await invokeError(page, 'update_transaction', { id: purchase.id, input: transactionInput('expense', savings, today, 'Changed', [[100, food, null]]) })).toBe('sale_transaction_locked');
+  expect(await invokeError(page, 'delete_transaction', { id: purchase.id })).toBe('sale_transaction_locked');
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/properties/${flat}$`));
+  await expect(page.getByRole('heading', { level: 1, name: 'Flat C', exact: true })).toBeVisible();
+  await expect(quickAdd(page)).toHaveCount(0);
+
+  await openProperties(page);
+  await page.getByRole('button', { name: en.edit('Flat C'), exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await expect(paidFrom(dialog).locator('option:checked')).toHaveText('Savings · PLN');
+  await expect(purchaseDate(dialog)).toHaveValue(today);
+  await dialog.getByLabel('Name', { exact: true }).fill('Flat D');
+  await dialog.getByLabel('Purchase price', { exact: true }).fill('410000');
+  await purchaseDate(dialog).fill(day(0, 1));
+  await paidFrom(dialog).selectOption({ label: 'PKO · PLN' });
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const updated = await purchaseBookings(page);
+  expect(updated.map((t) => ({ id: t.id, date: t.date, description: t.description, account_id: t.account_id, amount: t.amount }))).toEqual([
+    { id: purchase.id, date: day(0, 1), description: 'Purchase: Flat D', account_id: pko, amount: 41_000_000 },
+  ]);
+  expect(await balance(page, 'Savings')).toBe(100_000_000);
+  expect(await balance(page, 'PKO')).toBe(100_000 - 5_000 - 41_000_000);
+  expect(await moneyState(page)).toEqual(before);
+
+  await page.getByRole('button', { name: en.edit('Flat D'), exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await expect(paidFrom(dialog).locator('option:checked')).toHaveText('PKO · PLN');
+  await paidFrom(dialog).selectOption({ label: '–' });
+  await expect(purchaseDate(dialog)).not.toHaveAttribute('required', /.*/);
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await purchaseBookings(page)).toEqual([]);
+  expect((await transactions(page)).some((t) => t.id === purchase.id)).toBe(false);
+  expect(await balance(page, 'PKO')).toBe(100_000 - 5_000);
+  expect(await balance(page, 'Savings')).toBe(100_000_000);
+  expect(await asset(page, 'Flat D')).toMatchObject({ id: flat });
+  const after = await moneyState(page);
+  expect(after.figures).toEqual(before.figures);
+  expect(after.budget).toEqual(before.budget);
+  expect(after.netWorth - before.netWorth).toBe(41_000_000);
+});
+
+test('PBUY-02 paying from an account in another currency asks for the amount taken from the account; a missing price is refused', async ({ page }) => {
+  await startEnglish(page);
+  const euro = await createAccount(page, 'Euro', { currency: 'EUR', opening: 5_000_000 });
+  await invoke(page, 'set_rate', { currency: 'EUR', date: day(-20, 1), rate: 4.3 });
+  const before = await moneyState(page);
+
+  await openProperties(page);
+  await page.locator('.page-head').getByRole('button', { name: 'Add property', exact: true }).click();
+  const dialog = propertyDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Name', { exact: true }).fill('Plot E');
+  await paidFrom(dialog).selectOption({ label: 'Euro · EUR' });
+  const fromAccount = dialog.getByLabel('Amount from account (EUR)', { exact: true });
+  await expect(fromAccount).toBeVisible();
+  await expect(fromAccount).toHaveAttribute('required', /.*/);
+  await purchaseDate(dialog).fill(today);
+  await fromAccount.fill('10000');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Enter the purchase price.');
+  await expect(dialog).toBeVisible();
+  expect(await purchaseBookings(page)).toEqual([]);
+
+  await dialog.getByLabel('Purchase price', { exact: true }).fill('43000');
+  await fromAccount.fill('');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  expect(await fromAccount.evaluate((input) => (input as HTMLInputElement).validity.valueMissing)).toBe(true);
+  await fromAccount.fill('10000');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(toast(page, 'Property saved.')).toBeVisible();
+
+  const plot = (await asset(page, 'Plot E')).id;
+  expect(await purchaseBookings(page)).toEqual([
+    expect.objectContaining({ kind: 'expense', date: today, description: 'Purchase: Plot E', account_id: euro, amount: 1_000_000, base_amount: 4_300_000, booking: 'purchase', booking_asset_id: plot, lines: [] }),
+  ]);
+  expect(await balance(page, 'Euro')).toBe(5_000_000 - 1_000_000);
+  expect(await moneyState(page)).toEqual(before);
+
+  await page.getByRole('button', { name: en.edit('Plot E'), exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await expect(fromAccount).toHaveValue(/^10,?000([.,]00)?$/);
+  await expect(dialog.getByLabel('Purchase price', { exact: true })).toHaveValue(/^43,?000([.,]00)?$/);
 });

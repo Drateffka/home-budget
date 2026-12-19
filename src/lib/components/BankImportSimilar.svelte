@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { BankImportReview } from '$lib/bankImport.svelte';
   import { t } from '$lib/i18n/index.svelte';
+  import { targetName } from '$lib/transferTargets';
 
   let {
     review,
@@ -19,7 +20,8 @@
   let createsRule = $state(false);
 
   const category = $derived(review.categories.find((c) => c.id === prompt.chosen.categoryId)?.name ?? '');
-  const account = $derived(review.lists.accounts.get(prompt.source.account_id ?? 0)?.name ?? '');
+  const sourceAccount = $derived(review.lists.accounts.get(prompt.source.account_id ?? 0));
+  const account = $derived(sourceAccount ? targetName(sourceAccount) : '');
   const accountLabel = $derived(t('import.similar.only_account', { name: account }));
   const status = $derived(review.similarMatches.status);
   const count = $derived(review.similarIds.length);

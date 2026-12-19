@@ -1,6 +1,6 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
-  import { api, type Account, type AccountInput, type AccountType, type Currency } from '$lib/api';
+  import { api, type Account, type AccountInput, type AccountType, type Currency, type Loan } from '$lib/api';
   import { app, refresh, toastDeleted } from '$lib/app.svelte';
   import { tick } from 'svelte';
   import { goto } from '$app/navigation';
@@ -9,7 +9,10 @@
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import { openingBalanceForType, openingBalanceText, parseOpeningBalance } from '$lib/openingBalance';
+  import HelpTip from '$lib/components/HelpTip.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import Loans from '$lib/components/Loans.svelte';
+  import LoanDialog from '$lib/components/LoanDialog.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
   import { endImport, importSession } from '$lib/importSession.svelte';
@@ -27,6 +30,8 @@
   }
 
   let accounts = $state<Account[]>([]);
+  let loans = $state<Loan[]>([]);
+  let loanDialogOpen = $state(false);
   let currencies = $state<Currency[]>([]);
   let showArchived = $state(false);
   let editor = $state<Editor | null>(null);
@@ -36,17 +41,16 @@
   let linkedEdit: { id: number; openingDate: string | null } | null = linkFromUrl();
 
   const types: AccountType[] = ['current', 'credit_card', 'savings', 'cash', 'investment', 'loan'];
-  const loansEnabled = $derived(app.settings.module_loans === '1');
   const isLoan = $derived(editor?.form.type === 'loan');
   const loanBalanceToSave = $derived(editor?.form.type === 'loan' && editor.form.loan_direction ? openingBalance(editor) : null);
-  const availableTypes = $derived(types.filter((type) => type !== 'loan' || loansEnabled || editor?.form.type === 'loan'));
 
   $effect(() => {
     const month = app.month;
     void app.version;
-    Promise.all([api.listAccounts(month), api.listCurrencies()]).then(([a, c]) => {
+    Promise.all([api.listAccounts(month), api.listCurrencies(), api.listLoans(today())]).then(([a, c, l]) => {
       accounts = a;
       currencies = c;
+      loans = l;
       rateInputs = Object.fromEntries(
         c.filter((x) => !x.is_base).map((x) => [x.code, savedRate(x)]),
       );
@@ -74,14 +78,21 @@
     editor.fromImport = true;
   }
 
+  function editLoan(id: number) {
+    const account = accounts.find((a) => a.id === id);
+    if (account) void openEditor(account);
+  }
+
   function closeEditor() {
     const fromImport = editor?.fromImport;
     editor = null;
-    if (fromImport) void goto('/import');
+    if (fromImport) void goto('/month/import');
   }
 
-  const visible = $derived(accounts.filter((a) => showArchived || !a.archived));
-  const archivedCount = $derived(accounts.filter((a) => a.archived).length);
+  const cardAccounts = $derived(accounts.filter((a) => !a.paired && (a.type !== 'loan' || a.archived)));
+  const loanAccount = $derived(editor?.id != null ? (accounts.find((a) => a.id === editor?.id && a.type === 'loan') ?? null) : null);
+  const visible = $derived(cardAccounts.filter((a) => showArchived || !a.archived));
+  const archivedCount = $derived(cardAccounts.filter((a) => a.archived).length);
   const groups = $derived(
     types
       .map((type) => {
@@ -187,31 +198,39 @@
     }
   }
 
-  async function toggleArchive(account: Account) {
+  async function toggleArchive(account: Account): Promise<boolean> {
     const archive = !account.archived;
     const amount = money(account.type === 'loan' ? Math.abs(account.current_balance) : account.current_balance, account.currency);
-    if (archive && account.current_balance !== 0 && !(await ask({ title: t('confirm.archive_account_title'), message: t('confirm.archive_account_message', { amount }), names: { name: account.name }, confirmLabel: t('common.archive') }))) return;
+    if (archive && account.current_balance !== 0 && !(await ask({ title: t('confirm.archive_account_title'), message: t('confirm.archive_account_message', { amount }), names: { name: account.name }, confirmLabel: t('common.archive') }))) return false;
     try {
       await api.setAccountArchived(account.id, archive);
       toast.success(t(archive ? 'accounts.archived_done' : 'accounts.restored_done', { name: account.name }));
       refresh();
+      return true;
     } catch (e) {
       toast.error(errorText(e));
+      return false;
     }
   }
 
-  async function deleteAccount(account: Account) {
+  async function fromEditor(action: (account: Account) => Promise<boolean>) {
+    if (loanAccount && (await action(loanAccount))) closeEditor();
+  }
+
+  async function deleteAccount(account: Account): Promise<boolean> {
     const open = importSession.review;
     const endsImport = open !== null && (!open.nothingToSave || open.saving);
     const message = endsImport ? t('confirm.delete_account_ends_import') : undefined;
-    if (!(await ask({ title: t('confirm.delete_account_title'), message, names: { name: account.name }, confirmLabel: t('common.delete'), danger: true }))) return;
+    if (!(await ask({ title: t('confirm.delete_account_title'), message, names: { name: account.name }, confirmLabel: t('common.delete'), danger: true }))) return false;
     try {
       const token = await api.deleteAccount(account.id);
       endImport();
       toastDeleted(t('accounts.deleted_done', { name: account.name }), token);
       refresh();
+      return true;
     } catch (e) {
       toast.error(errorText(e));
+      return false;
     }
   }
 
@@ -330,6 +349,7 @@
           {showArchived ? t('accounts.hide_archived') : t('accounts.show_archived', { count: archivedCount })}
         </button>
       {/if}
+      <button class="btn" type="button" onclick={() => (loanDialogOpen = true)}><Icon name="plus" size={18} stroke={2} />{t('loans.new')}</button>
       <button class="btn primary" type="button" onclick={() => openEditor(null)}><Icon name="plus" size={18} stroke={2} />{t('accounts.new')}</button>
     </div>
   </div>
@@ -342,7 +362,7 @@
       {#each groups as group (group.type)}
         <section class="group">
           <div class="group-head">
-            <h2 class="muted">{t(`accounts.group.${group.type}`)}</h2>
+            <h2 class="muted">{group.type === 'loan' ? t('loans.title') : t(`accounts.group.${group.type}`)}</h2>
             <span class="num strong">{moneyShort(group.total, app.baseCurrency)}</span>
           </div>
           <div class="cards">
@@ -352,10 +372,7 @@
                   <strong>{account.name}</strong>
                   <span class="badge">{account.currency}</span>
                 </div>
-                {#if account.type === 'loan'}
-                  <span class="muted small">{t(`accounts.loan.${account.loan_direction}`)}{account.counterparty ? ` · ${account.counterparty}` : ''}</span>
-                {/if}
-                <span class="balance num">{money(account.type === 'loan' ? Math.abs(account.balance) : account.balance, account.currency)}</span>
+                <span class="balance num">{money(account.balance, account.currency)}</span>
                 <span class="muted small num">
                   {#if account.currency !== app.baseCurrency}
                     {account.base_balance !== null ? `≈ ${moneyShort(account.base_balance, app.baseCurrency)} · ` : `${t('accounts.no_rate')} · `}
@@ -376,11 +393,17 @@
           </div>
         </section>
       {/each}
+      {#if loans.length > 0}
+        <Loans {loans} onedit={editLoan} />
+      {/if}
     </div>
 
     <aside class="card rates">
       <div class="rates-head">
-        <h2 tabindex="-1" bind:this={ratesHeading}>{t('accounts.rates')}</h2>
+        <span class="with-help">
+          <h2 tabindex="-1" bind:this={ratesHeading}>{t('accounts.rates')}</h2>
+          <HelpTip text={t('accounts.rates_note')} />
+        </span>
         <button class="btn small-btn" type="button" onclick={fetchNbp} disabled={fetching}><Icon name="refresh" size={14} stroke={2} />{t('accounts.nbp')}</button>
       </div>
       <span class="muted small">{t('accounts.base', { code: app.baseCurrency })}</span>
@@ -419,10 +442,13 @@
       {:else}
         <button class="btn ghost small-btn add-custom" type="button" onclick={openCustom}><Icon name="plus" size={14} stroke={2} />{t('accounts.add_custom')}</button>
       {/if}
-      <p class="note">{t('accounts.rates_note')}</p>
     </aside>
   </div>
 </div>
+
+{#if loanDialogOpen}
+  <LoanDialog {accounts} onclose={() => (loanDialogOpen = false)} />
+{/if}
 
 {#if editor}
   <div class="scrim" role="presentation" {...closeOnBackdrop(closeEditor)}>
@@ -432,7 +458,7 @@
       <div class="two">
         <label class="field">{t('accounts.type')}
           <select class="input" bind:value={() => editor?.form.type ?? 'current', changeType}>
-            {#each availableTypes as type (type)}<option value={type}>{t(`accounts.type.${type}`)}</option>{/each}
+            {#each types as type (type)}<option value={type}>{t(`accounts.type.${type}`)}</option>{/each}
           </select>
         </label>
         <label class="field">{t('accounts.currency')}
@@ -466,6 +492,16 @@
       </div>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="dialog-actions" data-dialog-footer>
+        {#if loanAccount}
+          <div class="account-actions">
+            {#if loanAccount.archived || loanAccount.in_use}
+              <button class="btn ghost" type="button" onclick={() => fromEditor(toggleArchive)}><Icon name="archive" size={16} />{loanAccount.archived ? t('common.restore') : t('common.archive')}</button>
+            {/if}
+            {#if !loanAccount.in_use}
+              <button class="btn ghost" type="button" onclick={() => fromEditor(deleteAccount)}><Icon name="trash" size={16} />{t('common.delete')}</button>
+            {/if}
+          </div>
+        {/if}
         <button class="btn" type="button" onclick={closeEditor}>{t('common.cancel')}</button>
         <button class="btn primary" type="submit">{t('common.save')}</button>
       </div>
@@ -628,15 +664,6 @@
     align-self: flex-start;
   }
 
-  .note {
-    margin: 0;
-    padding: 12px;
-    border-radius: var(--radius-s);
-    background: var(--surface-2);
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--muted);
-  }
 
   .scrim {
     position: fixed;
@@ -691,5 +718,11 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
+  }
+
+  .account-actions {
+    display: flex;
+    gap: 4px;
+    margin-right: auto;
   }
 </style>

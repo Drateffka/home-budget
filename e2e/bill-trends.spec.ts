@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { goTo, isoDate, startWithAccount } from './helpers';
+import { goTo, isoDate, periodSelect, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -8,8 +8,10 @@ const texts = {
   en: {
     settings: 'Settings',
     toggle: /^Properties/,
-    navPattern: /^Bills( \(1 needs attention\)| \(\d+ need attention\))?$/,
-    title: 'Bills control',
+    navPattern: /^Properties( \(1 needs attention\)| \(\d+ need attention\))?$/,
+    title: 'Properties',
+    tabs: 'Property views',
+    billsTab: 'Bills',
     boardEmpty: 'No expected bills yet. Add them on a property page with “Expect this bill”.',
     boardEmptyPeriod: 'No expected bills in these months.',
     prev: 'Previous month',
@@ -21,7 +23,6 @@ const texts = {
     period: 'Trend period',
     periods: ['12 months', '24 months'],
     bill: 'Bill',
-    hint: 'The bill\'s payments in each month, counted in the period they pay as on the board, in PLN, for the properties that expect it. A month without a payment has no point.',
     legend: 'Trend legend',
     chartName: (bill: string) => `${bill}: monthly amounts by property`,
     chartDesc: (from: string, to: string, names: string) => `${from} – ${to}, amounts in PLN. Properties: ${names}. The same values are in the table.`,
@@ -35,8 +36,10 @@ const texts = {
   pl: {
     settings: 'Ustawienia',
     toggle: /^Nieruchomości/,
-    navPattern: /^Rachunki( \(do sprawdzenia: \d+\))?$/,
-    title: 'Kontrola rachunków',
+    navPattern: /^Nieruchomości( \(do sprawdzenia: \d+\))?$/,
+    title: 'Nieruchomości',
+    tabs: 'Widoki nieruchomości',
+    billsTab: 'Rachunki',
     boardEmpty: 'Nie ma jeszcze oczekiwanych rachunków. Dodaj je na stronie nieruchomości przyciskiem „Oczekuj tego rachunku”.',
     boardEmptyPeriod: 'Brak oczekiwanych rachunków w tych miesiącach.',
     prev: 'Poprzedni miesiąc',
@@ -48,7 +51,6 @@ const texts = {
     period: 'Okres trendu',
     periods: ['12 mies.', '24 mies.'],
     bill: 'Rachunek',
-    hint: 'Suma płatności rachunku w każdym miesiącu, liczona w okresie, który opłacają, jak na tablicy, w PLN, dla nieruchomości, które go oczekują. Miesiąc bez płatności nie ma punktu.',
     legend: 'Legenda trendu',
     chartName: (bill: string) => `${bill}: kwoty miesięczne według nieruchomości`,
     chartDesc: (from: string, to: string, names: string) => `${from} – ${to}, kwoty w PLN. Nieruchomości: ${names}. Te same wartości są w tabeli.`,
@@ -180,7 +182,7 @@ async function startEnglish(page: Page) {
 }
 
 function monthHeader(page: Page) {
-  return page.locator('header .month .label');
+  return periodSelect(page).locator('option:checked');
 }
 
 async function previousMonth(page: Page, expected: number, language: Language = 'en') {
@@ -200,6 +202,8 @@ async function refreshKpi(page: Page, language: Language = 'en') {
 
 async function openBoard(page: Page, language: Language = 'en') {
   await page.getByRole('navigation').getByRole('link', { name: texts[language].navPattern }).click();
+  await page.getByRole('group', { name: texts[language].tabs, exact: true }).getByRole('link', { name: new RegExp(`^${texts[language].billsTab}\\b`) }).click();
+  await expect(page).toHaveURL(/\/properties\/bills$/);
   await expect(page.getByRole('heading', { level: 1, name: texts[language].title, exact: true })).toBeVisible();
 }
 
@@ -381,7 +385,6 @@ test('TREND-01 bill trend card: base-currency sums per board period per property
   await expectPeriod(page, 12);
   await expect.poll(() => optionTexts(billSelect(page))).toEqual(['Gas', 'Water']);
   expect(await selectedText(billSelect(page))).toBe('Gas');
-  await expect(card(page).getByText(en.hint, { exact: true })).toBeVisible();
   await expect.poll(() => legendNames(page)).toEqual(['Flat 2', 'Flat 3', 'Flat 5']);
   await expect(chart(page, 'Gas')).toBeVisible();
   await expect(chartDescription(page)).toHaveText(en.chartDesc(monthLabel(-11), monthLabel(0), 'Flat 2, Flat 3, Flat 5'));

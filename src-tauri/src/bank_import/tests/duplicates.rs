@@ -468,6 +468,23 @@ fn a_sold_property_can_be_linked_and_undoing_the_sale_hides_the_row() {
 }
 
 #[test]
+fn a_property_purchase_paid_from_an_account_is_already_in_the_app() {
+    let home = Household::new("purchase-link");
+    let input: crate::assets::AssetInput = serde_json::from_value(json!({
+        "kind": "real_estate", "role": "own_use", "name": "Plot", "purchase_date": "2030-02-12", "purchase_price": 9000,
+        "currency": "PLN", "notes": "", "purchase_account_id": home.main
+    }))
+    .unwrap();
+    let plot = home.with(|conn| crate::assets::save_asset(conn, None, &input, None, None)).unwrap();
+    let bought = home.number(&format!("SELECT purchase_transaction_id FROM assets WHERE id = {plot}"));
+    let rows = [main_line("12", "-90,00", "Plot")];
+    let view = home.open(&rows);
+    assert_eq!(shown(&view, 0)["suggestion"]["transaction_id"], json!(bought));
+    home.decide(view.token, &[same(0, bought)]).unwrap();
+    assert_eq!(home.links(), vec![format!("1 linked {bought} -")]);
+}
+
+#[test]
 fn a_failure_in_the_middle_of_the_new_kinds_of_rows_changes_nothing() {
     let home = Household::new("atomic-new");
     let rule = home.expense_rule(false);

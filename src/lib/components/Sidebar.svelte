@@ -3,7 +3,7 @@
   import { api } from '$lib/api';
   import { today } from '$lib/format';
   import { t } from '$lib/i18n/index.svelte';
-  import { app, helpHasNews, openHelp, openQuickAdd, switchProfile } from '$lib/app.svelte';
+  import { app, billsBadge, helpHasNews, openHelp, openQuickAdd, switchProfile } from '$lib/app.svelte';
   import { importSession } from '$lib/importSession.svelte';
   import { syncVehicleAlerts, vehicleAlerts } from '$lib/reminders.svelte';
   import Avatar from './Avatar.svelte';
@@ -11,10 +11,10 @@
   import Logo from './Logo.svelte';
   import { version } from '../../../package.json';
 
-  let bills = $state({ schedules: 0, attention: 0 });
-
   const properties = $derived(app.settings.module_properties === '1');
   const vehicles = $derived(app.settings.module_vehicles === '1');
+  const budget = $derived(app.settings.module_budget === '1');
+  const investments = $derived(app.settings.module_investments === '1');
 
   $effect(() => {
     void app.version;
@@ -24,10 +24,13 @@
     api.billsBoard(month, 1, today()).then(
       (board) => {
         if (!current) return;
-        bills = { schedules: board.schedules, attention: board.problems.length };
+        billsBadge.schedules = board.schedules;
+        billsBadge.attention = board.problems.length;
       },
       () => {
-        if (current) bills = { schedules: 0, attention: 0 };
+        if (!current) return;
+        billsBadge.schedules = 0;
+        billsBadge.attention = 0;
       },
     );
     return () => {
@@ -49,12 +52,11 @@
   const items = $derived([
     { href: '/', key: 'nav.dashboard', icon: 'dashboard' },
     { href: '/month', key: 'nav.month', icon: 'month' },
-    { href: '/budget', key: 'nav.budget', icon: 'budget' },
+    ...(budget ? [{ href: '/budget', key: 'nav.budget', icon: 'budget' }] : []),
     { href: '/accounts', key: 'nav.accounts', icon: 'accounts' },
     ...(properties ? [{ href: '/properties', key: 'nav.properties', icon: 'property' }] : []),
-    ...(properties && bills.schedules > 0 ? [{ href: '/bills', key: 'nav.bills', icon: 'bill' }] : []),
     ...(vehicles ? [{ href: '/vehicles', key: 'nav.vehicles', icon: 'vehicle' }] : []),
-    { href: '/import', key: 'nav.import', icon: 'import' },
+    ...(investments ? [{ href: '/investments', key: 'nav.investments', icon: 'investment' }] : []),
   ]);
 
   function active(href: string) {
@@ -92,15 +94,15 @@
       <a href={item.href} class:active={active(item.href)} aria-current={active(item.href) ? 'page' : undefined}>
         <Icon name={item.icon} />
         {t(item.key)}
-        {#if item.href === '/bills' && bills.attention > 0}
-          <span class="badge" aria-hidden="true">{bills.attention}</span>
-          <span class="visually-hidden">({t(bills.attention === 1 ? 'nav.bills_attention_one' : 'nav.bills_attention', { count: bills.attention })})</span>
+        {#if item.href === '/properties' && billsBadge.schedules > 0 && billsBadge.attention > 0}
+          <span class="badge" aria-hidden="true">{billsBadge.attention}</span>
+          <span class="visually-hidden">({t(billsBadge.attention === 1 ? 'nav.bills_attention_one' : 'nav.bills_attention', { count: billsBadge.attention })})</span>
         {/if}
         {#if item.href === '/vehicles' && vehicleAlerts.unseen > 0}
           <span class="badge" aria-hidden="true">{vehicleAlerts.unseen}</span>
           <span class="visually-hidden">({t(vehicleAlerts.unseen === 1 ? 'nav.vehicles_unseen_one' : 'nav.vehicles_unseen', { count: vehicleAlerts.unseen })})</span>
         {/if}
-        {#if item.href === '/import' && importSession.review}
+        {#if item.href === '/month' && importSession.review}
           <span class="session" aria-hidden="true"></span>
           <span class="visually-hidden">({t('nav.import_open')})</span>
         {/if}

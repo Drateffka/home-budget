@@ -9,10 +9,23 @@
   import { version } from '../../../package.json';
 
   const tabs = ['news', 'tour'] as const;
-  const baseSteps = ['quick_add', 'month', 'budget', 'dashboard', 'accounts'];
   const propertySteps = ['properties', 'property_detail', 'valuations', 'property_quick_add', 'bill_schedules', 'bills_board'];
   const properties = $derived(app.settings.module_properties === '1');
-  const steps = $derived([...baseSteps, ...(properties ? propertySteps : []), 'import', 'settings']);
+  const budget = $derived(app.settings.module_budget === '1');
+  const vehicles = $derived(app.settings.module_vehicles === '1');
+  const investments = $derived(app.settings.module_investments === '1');
+  const steps = $derived([
+    'quick_add',
+    'dashboard',
+    'month',
+    'import',
+    ...(budget ? ['budget'] : []),
+    'accounts',
+    ...(properties ? propertySteps : []),
+    ...(vehicles ? ['vehicles'] : []),
+    ...(investments ? ['investments'] : []),
+    'settings',
+  ]);
 
   let tab = $state<(typeof tabs)[number]>('news');
   let step = $state(0);
@@ -114,7 +127,7 @@
       </div>
     {:else}
       <div class="body tour" role="tabpanel" id="help-panel-tour" aria-labelledby="help-tab-tour">
-        <TourImage step={steps[step]} {properties} />
+        <TourImage step={steps[step]} {budget} {properties} {vehicles} {investments} />
         <h3 aria-live="polite">{t(`help.tour.${steps[step]}.title`)}</h3>
         <p>{t(`help.tour.${steps[step]}.text`)}</p>
       </div>

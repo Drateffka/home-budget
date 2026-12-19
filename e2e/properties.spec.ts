@@ -362,20 +362,20 @@ test('PROP-01 the Properties module shows its page without a restart; the empty 
   await startPolish(page);
   const nav = page.getByRole('navigation');
   await expect(navLink(page)).toHaveCount(0);
-  await expect(nav.getByRole('link')).toHaveCount(6);
+  await expect(nav.getByRole('link')).toHaveCount(4);
 
   await setModule(page, true);
   await expect(navLink(page)).toBeVisible();
-  await expect(nav.getByRole('link')).toHaveCount(7);
+  await expect(nav.getByRole('link')).toHaveCount(5);
   const names = (await nav.getByRole('link').allInnerTexts()).map((text) => text.trim());
   expect(names.indexOf('Nieruchomości')).toBe(names.indexOf('Konta i kursy') + 1);
-  expect(names.indexOf('Import')).toBe(names.indexOf('Nieruchomości') + 1);
+  expect(names.indexOf('Ustawienia')).toBe(names.indexOf('Nieruchomości') + 1);
   await openProperties(page);
   await expect(page.getByText(texts.pl.moduleOff)).toHaveCount(0);
 
   await setModule(page, false);
   await expect(navLink(page)).toHaveCount(0);
-  await expect(nav.getByRole('link')).toHaveCount(6);
+  await expect(nav.getByRole('link')).toHaveCount(4);
   await page.goBack();
   await expect(page.getByRole('heading', { level: 1, name: texts.pl.title, exact: true })).toBeVisible();
   await expect(page.getByText(texts.pl.moduleOff)).toBeVisible();
@@ -410,6 +410,8 @@ test('PROP-01 the Properties module shows its page without a restart; the empty 
   await expect(dialog.getByLabel('Data zakupu', { exact: true })).toHaveValue('');
   await expect(dialog.getByLabel('Cena zakupu', { exact: true })).toHaveValue('');
   await expect(dialog.getByLabel('Notatki', { exact: true })).toHaveValue('');
+  await expect(combo(dialog, 'Zapłacono z konta').locator('option')).toHaveText(['–']);
+  await expect(dialog.getByLabel('Data zakupu', { exact: true })).not.toHaveAttribute('required', /.*/);
   await expect(dialog.getByRole('button', { name: 'Anuluj', exact: true })).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Zapisz', exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'Anuluj', exact: true }).click();
@@ -552,7 +554,6 @@ test('VAL-01 the purchase price with its date is the first valuation: a read-onl
   const opener = valueButton(page, flat.name);
   let dialog = await openValuations(page, flat.name);
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
-  await expect(dialog.getByText(t.hint)).toBeVisible();
   expect(await historyRows(dialog)).toEqual([purchaseRow]);
   await expect(historyBody(dialog).getByRole('button')).toHaveCount(0);
   await expect(dialog.getByText(t.empty, { exact: true })).toHaveCount(0);
@@ -561,6 +562,20 @@ test('VAL-01 the purchase price with its date is the first valuation: a read-onl
   await expect(valuationDate(form)).toHaveValue(isoDate(new Date()));
   await expect(valuationValue(form)).toHaveValue('');
   await expect(dialog.getByRole('button', { name: t.cancelEdit })).toHaveCount(0);
+  const help = dialog.getByRole('button', { name: t.hint });
+  await expect(help).toBeVisible();
+  await help.focus();
+  const tip = page.locator('.tip');
+  await expect(tip).toBeVisible();
+  await expect(tip).toHaveText(t.hint);
+  const viewport = page.viewportSize() ?? (await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })));
+  const tipBox = (await tip.boundingBox())!;
+  expect(tipBox.x).toBeGreaterThanOrEqual(0);
+  expect(tipBox.y).toBeGreaterThanOrEqual(0);
+  expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(viewport.width);
+  expect(tipBox.y + tipBox.height).toBeLessThanOrEqual(viewport.height);
+  await valuationDate(form).focus();
+  await expect(tip).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();

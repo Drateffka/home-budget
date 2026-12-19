@@ -348,6 +348,12 @@ a {
   position: relative;
 }
 
+.with-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 [data-tooltip]:hover::after,
 [data-tooltip]:focus-visible::after {
   content: attr(data-tooltip);

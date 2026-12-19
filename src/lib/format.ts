@@ -46,6 +46,17 @@ export function percent(value: number | null | undefined): string {
   return new Intl.NumberFormat(intlLocale(), { style: 'percent', maximumFractionDigits: 0 }).format(value);
 }
 
+export function signedPercent(value: number): string {
+  const text = plainPercent(Math.abs(value));
+  if (value > 0) return `+${text}`;
+  if (value < 0) return `−${text}`;
+  return text;
+}
+
+export function plainPercent(value: number): string {
+  return new Intl.NumberFormat(intlLocale(), { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(value);
+}
+
 export function amountInput(minor: number | null | undefined): string {
   if (minor === null || minor === undefined) return '';
   return new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }).format(minor / 100);

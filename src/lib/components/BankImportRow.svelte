@@ -6,6 +6,7 @@
   import { rowMode } from '$lib/importLinks';
   import { canSelect, draftOf, ruleOf } from '$lib/importReview';
   import BankImportDecision from './BankImportDecision.svelte';
+  import { targetName } from '$lib/transferTargets';
   import Icon from './Icon.svelte';
 
   let { review, row, onrefund, onchoice }: { review: BankImportReview; row: BankImportRow; onrefund: () => void; onchoice: () => void } = $props();
@@ -31,7 +32,8 @@
   const bankRows = $derived(expanded ? [row, ...review.rows.filter(({ id }) => draft.kind === 'pair' && id === draft.otherId)] : []);
 
   function accountName(id: number | null): string {
-    return review.lists.accounts.get(id ?? 0)?.name ?? '';
+    const account = review.lists.accounts.get(id ?? 0);
+    return account ? targetName(account) : '';
   }
 
   function rowStatus(): { icon: string; text: string; tone: 'duplicate' | 'needed' | 'ready' | 'muted' } | null {

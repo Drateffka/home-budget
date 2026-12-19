@@ -1,6 +1,6 @@
 # Backlog and development plan
 
-- **Last change:** 2026-12-02
+- **Last change:** 2026-12-12
 - **Keys:** `BBB-NNN` = feature or task (Bad Boy Budget), `TST-NNN` = bug found in testing. Numbers are never reused.
 - **Sizes:** S = up to half a day, M = 1-2 days, L = 3+ days (rough, for ordering only).
 - **Statuses:** To do, In progress, In test (built, waiting for the owner's manual test), Done.
@@ -32,8 +32,8 @@
 | 9 | 0.2.0 | Imports (bank CSV, old Excel) | Done |
 | 11 | 0.2.2 | Fixes: negative amounts, typed filter dates, in-app updates | Done |
 | 6 | 0.3.0 | Vehicles | Done |
-| 7 | 0.4.0 | Loans, leasing and net worth | To do |
-| 8 | 0.5.0 | Goals and reporting | To do |
+| 7 | 0.4.0 | Loans, investments and net worth | To do |
+| 8 | 0.5.0 | Goals | To do |
 | 10 | 1.0.0 | Release | To do |
 
 The rows are in the order of work. Owner decision 2026-11-30: imports (phase 9) come right after the current round (phases 4 and 5), because the bank import analysis is ready. The phases keep their numbers, because older documents refer to them; only the order and the planned versions changed. After that, vehicles come before the nice-to-haves.
@@ -186,27 +186,31 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-120 | Vehicles in the bank import review | S | Owner answer Q8. The row and bulk asset field offer vehicles by hand; rules never assign a vehicle and the "Save as a rule" checkbox is hidden after a vehicle choice, with no note. Mockups approved 2026-12-06 | Done |
 | BBB-121 | Excel export dialog on the Dashboard | S | Owner answers 2026-12-06. "Eksport do Excela" / "Export to Excel" in the Dashboard head: a date range (default the dashboard filter's date range, else the shown period), no hint or note, the save dialog in the Downloads folder (owner feedback 2026-12-12) with the profile name in the file name, and a toast. Settings keeps only the CSV export. Mockups approved 2026-12-06 | Done |
 
-## Phase 7: Loans, leasing and net worth, v0.4.0
+## Phase 7: Loans, investments and net worth, v0.4.0
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
-| BBB-048 | Loans view | M | Open loans in both directions with counterparty, remaining amount, last repayment, due date; settled loans archive themselves | To do |
-| BBB-049 | Loan actions | S | "Repayment" shortcut (transfer pre-filled), interest as income/expense, "Write off" turns the rest into an expense on a lent loan and into income ("Umorzenie pożyczki") on a borrowed loan (ADR-0015 amendment 2026-11-29) | To do |
-| BBB-050 | Leasing contracts | M | Contract on a vehicle (instalment, count, start, buyout); instalments as a recurring expense; remaining obligation on the vehicle page and in net worth | To do |
-| BBB-051 | Net worth panel | M | Accounts + assets - liabilities, structure by type, history at month ends | To do |
-| BBB-052 | Net worth change breakdown | M | Monthly change split into result, capex and valuation changes (assets, FX, investments) | To do |
-| BBB-053 | Investment account valuations | S | Market value updates for brokerage/IKE accounts; contributions vs unrealised gain | To do |
-| BBB-070 | Valuation history and capital gains/losses | M | Extends BBB-033 and BBB-053. Any asset (property, vehicle, gold, other) and any investment account (e.g. total value of shares) can get a value on a chosen date; value-over-time chart; unrealised gain/loss = latest value - cost basis (purchase price + capital outlays, or contributions for investment accounts); realised gain/loss when an asset is sold (sale price recorded); totals on the net worth panel | To do |
+| BBB-048 | Loans in "Konta i kursy" | M | Owner 2026-12-12 (scope review): no Loans page and no Loans module; a "Pożyczki" / "Loans" section on the Accounts page (shown when a loan exists, "Nowa pożyczka" in the page head) with open loans in both directions: counterparty, remaining amount, last repayment, due date and overdue; a loan at 0 moves to "Spłacone" by itself and comes back if its balance changes; written-off loans are listed there as archived; the `loan` type is always offered and the "Pożyczki i leasing" toggle is removed | Done |
+| BBB-049 | Loan actions | S | "Repayment" shortcut (transfer pre-filled), interest as income/expense (Quick add pre-filled). "Umórz" / "Forgive" (owner 2026-12-12 and 2026-12-13, replaces the write-off and the categories of the ADR-0015 amendment of 2026-11-29): the dialog "Umórz pożyczkę" asks for the amount (default the whole balance, > 0 and not more than it, `forgiveness_amount_invalid`) and the date; one entry "Umorzenie: <loan name>" without lines on the loan account lowers the balance, partial allowed; no categories; shown neutral in lists; excluded from KPIs, budget and the Excel export; net worth changes by the amount; nothing is archived, a loan at 0 is settled and labelled by the entry that brought it to 0 ("Umorzona <date>" or "Spłacona <date>"); deleting the entry restores the balance; Rust tests for all of this | Done |
+| BBB-051 | Net worth on "Podsumowanie" | M | Owner 2026-12-12: no separate page. The renamed Dashboard (BBB-125) gets a net worth card: accounts by type, lent loans, properties, investments, borrowed loans, with shares and gains; the net worth chart follows the page period (last 12 months or a year). Owner 2026-12-13: the Zainwestowano card (BBB-125 rule) and the Excel summary row "Zainwestowano" in "Podsumowanie okresu", the same figure as the card, with the Investments module on only; a Rust test checks the row equals the card | Done |
+| BBB-070 | Valuation history and capital gains/losses | M | Extends BBB-033. Properties and investments only, vehicles keep no value (owner 2026-12-12): value-over-time chart; property gain = sale price or value - (purchase price + value-increasing outlays), only with a purchase price; investment gain = value + received - paid + linked income; totals in the net worth card | Done |
+| BBB-122 | Investments: bonds, shares, ETFs | L | Owner request and decisions 2026-12-12, ADR-0027; includes the former BBB-053 (merged). Module "Inwestycje": each investment is a `securities` asset paired with its own hidden investment account (`assets.account_id`); editable type list; buys and sales are transfers (another currency allowed, target amount as in a transfer); value updates in `asset_valuations` reconcile the value; selling all ends with a transfer out and closes both rows; closed ones stay viewable with history and gain; interest and dividends are income linked by `asset_id` and count in the gain and return; net worth counts each investment once and skips the paired account; Rust refuses any pair disagreement with an error code | Done |
+| BBB-123 | Remove the Import page | M | Owner 2026-12-12: no "Import" sidebar item; "Importuj z pliku" (bank import) in the Transactions page head, the review badge on "Transakcje"; the old Excel import moves to Settings next to the import rules | Done |
+| BBB-124 | Budget as a module | S | Owner 2026-12-12: "Budżet" / "Budget" module in Settings, off by default; with it off the sidebar item, the KPI "left in budget" and the Transactions budget sidebar are hidden and plans are kept; migration 0017 turns it on in profiles that already have a plan | Done |
+| BBB-125 | "Podsumowanie" with one shared period | M | Owner 2026-12-12: the Dashboard ("Panel") is renamed "Podsumowanie" / "Summary" (sidebar, title, docs) and holds the net worth card of BBB-051; one shared period in the top bar drives the KPI bar and the cards, with no separate month picker next to card periods. Owner 2026-12-13: the Przychody and Wydatki cards lose the "średnio ... / mies." line; a new card "Zainwestowano" / "Invested" (investment buys minus sales in the period, base currency, without linked income, may be negative; Investments module only, hidden with a filter); five cards in one row at 1280 and 960 px | Done |
+| BBB-126 | Bills as a tab of "Nieruchomości" | S | Owner 2026-12-12: the bills board becomes the tab "Rachunki" / "Bills" on the Properties page (shown when schedules exist); the "Rachunki" sidebar item is removed and its badge moves to "Nieruchomości" | Done |
+| BBB-127 | Help and tour for the new menu | S | Owner 2026-12-12: the tour, its images and the help texts follow the eight-item menu (Podsumowanie, Transakcje, Budżet, Konta i kursy, Nieruchomości, Pojazdy, Inwestycje, Ustawienia; no Import and no Rachunki items); "What's new" explains the moves | Done |
+| BBB-128 | Property purchase paid from an account | S | Owner 2026-12-12 (point 11), ADR-0020 amendment: optional "Zapłacono z konta" in the property dialog books an expense without lines on that account for the purchase price on the purchase date, linked by `assets.purchase_transaction_id`; excluded from KPIs, budget, Podsumowanie spending and the Excel export (TST-078 fix); locked like the sale and changed only through the property dialog, no orphans; Rust tests: net worth unchanged when the value equals the price, the balance drops, KPIs and budget unchanged, edit and delete keep the link consistent | Done |
+| BBB-129 | Fewer explanation texts | S | Owner 2026-12-13, before 0.4.0: property page lines removed (bills, comparison, period and matrix hints; "first period" in the bill list; "do 10 dnia miesiąca"); capex note behind a "?" tooltip; sweep A removes budget.subtitle, dashboard.heatmap_hint, three property list captions (costs caption stays), property result/average/month-cost captions, bills board, trend and history hints, month.pending_hint; sweep B moves the rates note, valuations hint, bill form hints and the category, property type and property category hints behind a shared "?" tooltip (keyboard reachable, not clipped at 1280x650 and 960x640, also in dialogs); dialog warnings, Settings file/NBP hints and module hints stay; Quick add still does not scroll | Done |
 
-## Phase 8: Goals and reporting, v0.5.0
+TST-078 (Excel export counts a property sale in the dashboard amount column) is fixed in this phase, 0.4.0 (owner 2026-12-12); the fix (`l.id IS NOT NULL`) also covers property purchases (BBB-128) and loan forgiveness entries (BBB-049). Leasing (BBB-050) and the net worth change breakdown (BBB-052) moved to Ideas. BBB-053 is merged into BBB-122.
+
+## Phase 8: Goals, v0.5.0
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
 | BBB-054 | Goals | M | With the module on: goals with target, optional date and account; allocations; progress and "at this pace: done by" | To do |
 | BBB-055 | Goal contributions in the budget | S | Planned monthly contributions per goal in the Budget view | To do |
-| BBB-056 | Tags | S | Free tags on transactions (e.g. "holiday 2027"), filter and totals by tag | To do |
-| BBB-057 | Reports | M | Year over year, category drill-down (click a chart to see transactions), custom date range | To do |
-| BBB-058 | Forecast | M | Expected balance for the coming months from recurring transactions and bill schedules (open question 5) | To do |
 
 ## Phase 10: Release, v1.0.0
 
@@ -299,6 +303,13 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | TST-075 | Vehicle cost table shows every month header twice | 0.3.0 | 0.3.0 | Done |
 | TST-076 | Excel export dialog buttons are not placed like the other dialogs | 0.3.0 | 0.3.0 | Done |
 | TST-077 | Dashboard net worth card shows the last month with transactions, not the selected month | 0.2.2 | 0.3.0 | Done |
+| TST-078 | Excel export counts a property sale in the dashboard amount column | 0.3.0 | 0.4.0 | Done |
+| TST-079 | Top bar wraps to two rows at 960x640 | 0.4.0 | 0.4.0 | Done |
+| TST-080 | Loan forgiveness and property purchase count in the Wydatki and Przychody filters | 0.4.0 | 0.4.0 | Done |
+| TST-081 | A buy on the same day as a valuation is left out of the investment value | 0.4.0 | 0.4.0 | Done |
+| TST-082 | Net worth table and history are hidden until the first income or expense | 0.4.0 | 0.4.0 | Done |
+| TST-083 | Summary cards wrap their labels at 960x640 and the net worth card shows a future date | 0.4.0 | 0.4.0 | Done |
+| TST-084 | The "?" tip does not show when focusing it scrolls the page | 0.4.0 | 0.4.0 | Done |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -831,6 +842,58 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Expected:** the "Majątek netto" card and the end of the net worth chart use the month selected at the top when it is in the shown year (December for a past year, January for a future one), so the card matches the top bar for the current month. With a date filter, the existing rule for the range stays.
 - **Actual:** the card and the chart stop at the last month with income or expenses (`lastIndex` in src/routes/+page.svelte). The card said 0 zł and "0 zł od początku roku", while the top bar said 17 980 zł.
 - **Not changed:** the averages and totals still count the months with data.
+
+### TST-082 (P2, BBB-051)
+
+- **Found by:** tester, retest of BBB-051, 2026-12-13, exe b6ffc4f1, new profile in Polish.
+- **Steps:** accounts, two investments, a property with a purchase price and two loans, but no income or expense yet; open Podsumowanie (month or year).
+- **Expected:** the "Majątek netto" table and "Historia majątku netto" show (net worth 379 000 zł is known); only the income/expense charts wait for transactions.
+- **Actual:** the whole lower area is replaced by "Dodaj pierwsze transakcje, a tutaj pojawią się wykresy.", so the net worth breakdown is hidden. After one expense it appears, with correct figures.
+
+### TST-084 (P3, BBB-129)
+
+- **Found by:** tester, check of BBB-129, 2026-12-13, debug build of 43eed57, new profile in Polish, at 1280x650 and 960x640.
+- **Steps:** property detail page scrolled to the top; move focus with the keyboard to the "?" next to "Nakłady inwestycyjne" (below the fold). The same with the bill form "?" buttons in a scrolled dialog and the "?" next to "Kategorie nieruchomości" and "Typy nieruchomości" in Ustawienia > Finanse.
+- **Expected:** the page scrolls to the button and the tip shows, as it does with the mouse.
+- **Actual:** the page scrolls to the button but no tip appears. Focusing scrolls the page, and the scroll listener in HelpTip hides the tip that has just opened. If the button is already in view, the tip shows and stays inside the window.
+
+### TST-083 (P3, BBB-051)
+
+- **Found by:** tester, same run.
+- **Steps:** Podsumowanie at 960x640 with the Budżet and Inwestycje modules on, period "Rok 2026"; and at 1280x650 with "Rok 2026" on 13.12.2026.
+- **Expected:** card labels on one line as in the accepted mockup ("Przychody 2026", "Majątek netto", "Zainwestowano" not touching the card edge); the table date is not in the future ("na 13.12.2026" for the current year or month).
+- **Actual:** at 960 "Przychody 2026", "Wydatki 2026" and "Majątek netto" wrap to two lines and "Zainwestowano" reaches the card edge; the table says "na 31.12.2026". Use the earlier of the period end and today for the date.
+
+### TST-081 (P2, BBB-122)
+
+- **Found by:** tester, retest of BBB-122, 2026-12-13, exe 0e6e2dc3, new profile in Polish.
+- **Steps:** an investment bought for 10 000 zł a month ago; "Aktualizuj wartość" today to 10 500 zł; then a 1 000 zł expense dated today is changed to a transfer to that investment (point 8), the same as a "Dokup" dated today.
+- **Expected:** the value is 11 500 zł (the valuation plus the later buy), net worth is unchanged by the conversion, and the gain stays +700 zł (+3,9% on the list summary).
+- **Actual:** the value stays 10 500 zł, net worth drops by 1 000 zł (100 700 -> 99 700 relative to before the expense), and the list summary turns to -1,6%. The rule "latest valuation + transfers after it" compares dates only, so a transfer on the valuation date is never counted.
+- **Fix idea:** order by date and then by entry order (id), so a transfer entered after the valuation on the same day counts. Rust test for both orders on one day, and the net worth card equal to the summary.
+
+### TST-080 (P3, BBB-049, BBB-128)
+
+- **Found by:** tester, retest of phase 7 batch 2, 2026-12-13, exe fe185beb, new profile in Polish.
+- **Steps:** forgive part of a borrowed loan and all of a lent loan, and add a property paid from an account; open Transakcje.
+- **Expected:** these entries are neutral (owner 2026-12-12: neither expense nor income). They are not counted in the "Wydatki · N" and "Przychody · N" chips and not listed under those filters; they show under "Wszystkie" only.
+- **Actual:** the chips read "Wydatki · 2" (purchase and the lent forgiveness) and "Przychody · 1" (the borrowed forgiveness), with no real expense or income in the month, and the rows are listed under those filters. The totals line correctly leaves them out.
+
+### TST-079 (P2, BBB-125)
+
+- **Found by:** tester, retest of phase 7 batch 1, 2026-12-13, exe a44ac643, new profile in Polish.
+- **Steps:** set the window to 960x640 and open any page (Podsumowanie, Transakcje > Importuj z pliku), with the period "Rok 2026" or a month; with or without the Budżet module.
+- **Expected:** the top bar stays one row at 960x640, as at 1280x650; no KPI moves to a second line.
+- **Actual:** "Stopa oszczędności" (and "Zostało w budżecie" with the Budżet module on) wraps to a second row and the bar grows to about 125 px, taking space from every page. The new period select with its arrows is wider than the old month label.
+- **Fix idea:** a narrower select at widths below 1280 px or a compact KPI layout; the developer chooses. Add a 960x640 check to the existing KPI-06 layout test (one row, bar height unchanged).
+
+### TST-078 (P2, BBB-115)
+
+- **Found by:** developer session, code read during the phase 7 analysis, 2026-12-12. Confirmed by the tester in `src-tauri/src/analysis_export.rs` (transactions_sheet).
+- **Steps:** a property sold in the export range (the sale is an income with no lines, ADR-0020); export to Excel and sum the Transactions sheet's dashboard amount column.
+- **Expected:** the sale has no value in that column, as it does not count on the Dashboard; the column sums to the Dashboard totals.
+- **Actual:** the flag `t.kind <> 'transfer' AND l.to_account_id IS NULL` is true when the LEFT JOIN finds no line, so the sale gets a value and the column overstates income.
+- **Fix:** add `l.id IS NOT NULL` to the flag, with a Rust test for a property sale.
 ### TST-032, round 4
 
 - **Owner:** the toasts should be on the right, not on the left. The left side was the developer's choice in batch E, accepted by the tester; the owner did not ask for it.
@@ -864,7 +927,7 @@ Tester's defaults (the owner can change them):
 
 Questions that block a ticket while the owner is away. The ticket waits; the rest goes on.
 
-- (none)
+- Phase 7 (2026-12-12, details in `docs/analysis/phase7-net-worth.md`, sections 10 and 12): point 8, marking an already imported expense as an investment purchase later. The mockups will propose "Przelew na" in the transaction edit dialog (turning the expense into a transfer to the investment's account).
 
 ## Ideas (not planned yet)
 
@@ -874,4 +937,9 @@ Questions that block a ticket while the owner is away. The ticket waits; the res
 - Meter readings for utilities (open question 1).
 - Retire the old Excel importer (BBB-062, ADR-0021) once the owner and the client have migrated their files: remove its module, dialog, i18n keys, dependency and the stored report setting.
 - From the bills mockup, kept as tasks for later (owner, 2026-11-29: "na razie nie"): a bill warning on the properties list rows; a "not applicable" button in each row of the bills board; a side schedule editor on the board ("Oczekuj nowego rachunku").
+- BBB-056 Tags (dropped from phase 8 by the owner, 2026-12-12): free tags on transactions, filter and totals by tag.
+- BBB-057 Reports (dropped from phase 8 by the owner, 2026-12-12): year over year, category drill-down, custom date range.
+- BBB-058 Forecast (dropped from phase 8 by the owner, 2026-12-12): expected balance for the coming months from recurring transactions and bill schedules.
+- BBB-050 Leasing contracts (moved out of phase 7 by the owner, 2026-12-12; analysis kept in `docs/analysis/phase7-net-worth.md`, section 13): contract on a vehicle (instalment, count, start, buyout), instalments as a recurring expense, remaining obligation on the vehicle page and in net worth; the fix for ended contracts in `net_worth` goes with it.
+- BBB-052 Net worth change breakdown (dropped from phase 7 by the owner, 2026-12-12): the monthly change split into result, capital outlays, value changes, exchange rates and other.
 - Zero-decimal currencies (JPY, KRW and others) are stored and shown with two decimals like every currency; show and enter them without decimals (BBB-082 follow-up, 2026-11-29).

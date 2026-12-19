@@ -11,6 +11,7 @@
   import BankImportRefund from './BankImportRefund.svelte';
   import BankImportRow from './BankImportRow.svelte';
   import BankImportSimilar from './BankImportSimilar.svelte';
+  import Icon from './Icon.svelte';
 
   let { review, oncancel, heading = $bindable() }: { review: BankImportReview; oncancel: () => void; heading?: HTMLHeadingElement } = $props();
 
@@ -178,6 +179,7 @@
 <svelte:window onkeydown={onWindowKeydown} />
 
 <div class="page review" aria-busy={review.saving}>
+  <a class="back" href="/month"><Icon name="left" size={16} />{t('import.back')}</a>
   <div class="page-head">
     <h1 tabindex="-1" bind:this={heading}>{t('import.title')}</h1>
     <div class="actions">
@@ -296,6 +298,21 @@
 
   .page-head {
     flex-wrap: nowrap;
+  }
+
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    align-self: flex-start;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent-ink);
+    text-decoration: none;
+  }
+
+  .back:hover {
+    text-decoration: underline;
   }
 
   h1 {

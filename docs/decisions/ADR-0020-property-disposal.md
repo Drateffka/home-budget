@@ -31,3 +31,11 @@ A sale turns an asset into cash. Net worth must reflect that (the property value
 - A new transaction kind `sale`: clearest semantics, but SQLite cannot change the `kind` CHECK without rebuilding `transactions` (and its foreign keys), and every place that lists kinds would need it. Rejected.
 - An income line in a new category class `capital` excluded from income sums: needs the exclusion in every query that sums income and a hidden system category per profile. Rejected for more moving parts.
 - A transfer from a virtual "property" account: would mix assets with accounts, which ADR-0010 rejected.
+
+## Amendments (2026-12-12)
+
+- **Purchase paid from an account** (BBB-128, owner decision): the property dialog has an optional "Zapłacono z konta" / "Paid from account".
+  - It books an `expense` without lines on that account for the purchase price, on the purchase date. When the account's currency differs, the user enters the amount taken from the account.
+  - The booking is linked by the new `assets.purchase_transaction_id` (migration 0017). It is the sale booking reversed: the balance drops, no KPI, budget or export spending changes, and with the purchase valuation (BBB-084) net worth stays the same.
+  - It is locked like the sale. It changes only through the property dialog (account, amount, date), and clearing the account deletes it, so no orphan is left.
+- The Excel export's net amount is empty for every transaction without lines (TST-078).

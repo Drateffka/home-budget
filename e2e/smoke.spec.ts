@@ -85,14 +85,14 @@ test('GEN-02 English start seeds English categories, shows the version and the s
   await expect(page.getByText('You have no accounts yet.')).toBeVisible();
   const nav = page.getByRole('navigation');
   await expect(nav.getByText(`version ${appVersion}`)).toBeVisible();
-  for (const name of ['Dashboard', 'Transactions', 'Budget', 'Accounts & rates', 'Import', 'Settings']) {
+  for (const name of ['Summary', 'Transactions', 'Accounts & rates', 'Settings']) {
     await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
   }
-  await expect(nav.getByRole('link')).toHaveCount(6);
+  await expect(nav.getByRole('link')).toHaveCount(4);
   await openFinanceSettings(page);
   for (const name of ['Housing', 'Bills', 'Food', 'Other']) await expect(page.locator('.cat .name', { hasText: new RegExp(`^${name}$`) })).toBeVisible();
   await page.getByRole('tab', { name: 'Income' }).click();
-  for (const name of ['Salary', 'Interest', 'Refunds', 'Other income']) await expect(page.locator('.cat .name', { hasText: new RegExp(`^${name}$`) })).toBeVisible();
+  for (const name of ['Salary', 'Interest', 'Dividends', 'Refunds', 'Other income']) await expect(page.locator('.cat .name', { hasText: new RegExp(`^${name}$`) })).toBeVisible();
 });
 
 test('GEN-03 Polish start seeds Polish categories', async ({ page }) => {

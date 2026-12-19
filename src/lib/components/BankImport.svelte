@@ -8,10 +8,12 @@
   import { confirmEndImport, endImport, importSession } from '$lib/importSession.svelte';
   import { toast } from '$lib/toast.svelte';
   import BankImportFiles from './BankImportFiles.svelte';
+  import BankImportList from './BankImportList.svelte';
   import BankImportRows from './BankImportRows.svelte';
   import BankImportSummary from './BankImportSummary.svelte';
+  import Icon from './Icon.svelte';
 
-  let { fresh = false, onclose }: { fresh?: boolean; onclose: () => void } = $props();
+  let { onclose }: { onclose: () => void } = $props();
 
   type Step =
     | { name: 'files'; message: string }
@@ -78,7 +80,7 @@
   onMount(() => {
     if (review) {
       review.events = shownEvents;
-      if (!fresh) review.reloadOnReturn();
+      review.reloadOnReturn();
     }
     heading?.focus({ preventScroll: true });
   });
@@ -92,6 +94,7 @@
   <BankImportRows {review} oncancel={cancel} bind:heading />
 {:else}
   <div class="page">
+    <a class="back" href="/month"><Icon name="left" size={16} />{t('import.back')}</a>
     <div class="page-head">
       <h1 tabindex="-1" bind:this={heading}>{t('import.title')}</h1>
     </div>
@@ -99,6 +102,7 @@
       <BankImportSummary saved={step.saved} numbers={step.numbers} twoRowTransfers={step.twoRowTransfers} onclose={cancel} />
     {:else if step.name === 'files'}
       <BankImportFiles message={step.message} onready={showReview} oncancel={cancel} />
+      <BankImportList />
     {/if}
   </div>
 {/if}
@@ -106,5 +110,20 @@
 <style>
   h1:focus {
     outline: 0;
+  }
+
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    align-self: flex-start;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--accent-ink);
+    text-decoration: none;
+  }
+
+  .back:hover {
+    text-decoration: underline;
   }
 </style>

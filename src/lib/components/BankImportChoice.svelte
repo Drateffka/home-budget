@@ -7,6 +7,7 @@
   import { t } from '$lib/i18n/index.svelte';
   import { hasQuestion, isAsked, matchKey, matchUsers, pairBlock } from '$lib/importLinks';
   import { byId, draftOf, openingDateHref } from '$lib/importReview';
+  import { targetName } from '$lib/transferTargets';
   import BankImportDialog from './BankImportDialog.svelte';
 
   let { review, row, onclose }: { review: BankImportReview; row: BankImportRow; onclose: () => void } = $props();
@@ -45,7 +46,8 @@
   }
 
   function accountName(id: number | null): string {
-    return review.lists.accounts.get(id ?? 0)?.name ?? '';
+    const account = review.lists.accounts.get(id ?? 0);
+    return account ? targetName(account) : '';
   }
 
   function accountNames(possibleRow: BankImportRow): string {

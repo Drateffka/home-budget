@@ -4,6 +4,7 @@
   import { app, refresh, toastDeleted } from '$lib/app.svelte';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
 
   let { headingLevel = 2 }: { headingLevel?: 2 | 3 } = $props();
@@ -65,8 +66,10 @@
 </script>
 
 <div class="types">
-  <svelte:element this={`h${headingLevel}`} tabindex="-1" bind:this={heading}>{t('property_types.title')}</svelte:element>
-  <p class="muted hint">{t('property_types.hint')}</p>
+  <span class="with-help">
+    <svelte:element this={`h${headingLevel}`} tabindex="-1" bind:this={heading}>{t('property_types.title')}</svelte:element>
+    <HelpTip text={t('property_types.hint')} />
+  </span>
   <ul class="list" aria-label={t('property_types.title')}>
     {#each types as type (type.id)}
       <li class="row">
@@ -100,12 +103,6 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-  }
-
-  .hint {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.5;
   }
 
   .list {

@@ -1,6 +1,16 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
+Następna wersja (niewydana)
+---------------------------
+Nowe menu:
+- Menu ma osiem pozycji: Podsumowanie, Transakcje, Budżet, Konta i kursy, Nieruchomości, Pojazdy, Inwestycje, Ustawienia.
+- "Panel" nazywa się teraz "Podsumowanie". Okres wybierasz raz, na górnym pasku, a karty i wykresy się do niego dopasowują.
+- Import z banku jest w Transakcjach (przycisk "Importuj z pliku"), a import z Excela w Ustawieniach > Finanse.
+- Rachunki są zakładką w Nieruchomościach. Pojawia się ona, gdy dodasz pierwszy rachunek na stronie nieruchomości. Plakietka brakujących rachunków jest przy "Nieruchomości".
+- Pożyczki są częścią Kont i kursów.
+- Inwestycje: nowy moduł (włączasz go w Ustawieniach > Moduły) z wartością i zyskiem każdej inwestycji oraz kartą "Zainwestowano" w Podsumowaniu.
+
 Wersja 0.3.0 (12.12.2026)
 -------------------------
 Ważne przy aktualizacji:

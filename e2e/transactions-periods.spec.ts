@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
-import { addTransaction, createAccount, fillTransaction, goTo, kpi, quickAdd, startWithAccount } from './helpers';
+import { addTransaction, choosePeriod, createAccount, enableBudget, fillTransaction, goTo, kpi, periodSelect, quickAdd, startWithAccount } from './helpers';
 
 type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
 
@@ -21,22 +21,12 @@ function monthName(year: number, month: number) {
   return new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(new Date(year, month - 1, 1));
 }
 
-function periodButton(page: Page) {
-  return page.getByRole('heading', { level: 1 }).getByRole('button');
-}
-
-function picker(page: Page) {
-  return page.getByRole('dialog', { name: 'Choose a month or the whole year' });
-}
-
-async function openPicker(page: Page) {
-  await periodButton(page).click();
-  await expect(picker(page)).toBeVisible();
-  return picker(page);
+function periodHeading(page: Page) {
+  return page.getByRole('heading', { level: 1 });
 }
 
 function kpiLabel(page: Page) {
-  return page.locator('header .month .label');
+  return periodSelect(page).locator('option:checked');
 }
 
 function rows(page: Page) {
@@ -56,40 +46,40 @@ async function addWithAccount(page: Page, account: string, tx: Parameters<typeof
   await expect(dialog).toBeHidden();
 }
 
-test('PER-01 month picker: the year switch changes only the grid, a month applies and closes, Esc closes and focus returns to the heading (BBB-096)', async ({ page }) => {
+test('PER-01 the Transactions heading is plain text naming the period; the top bar select and arrows are the only period control (BBB-096, owner decision 2026-12-13)', async ({ page }) => {
   await startWithAccount(page);
   await addTransaction(page, { amount: '10', category: 'Food', description: 'Today bread' });
   await addTransaction(page, { amount: '20', category: 'Food', description: 'Old cheese', date: `${lastYear}-03-10` });
+  await addTransaction(page, { amount: '30', category: 'Food', description: 'April jam', date: `${lastYear}-04-10` });
   await goTo(page, 'Transactions');
   const current = monthName(thisYear, now.getMonth() + 1);
-  await expect(periodButton(page)).toHaveText(current);
-  await expect(periodButton(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(periodHeading(page)).toHaveText(current);
+  await expect(periodHeading(page).getByRole('button')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Choose a month or the whole year' })).toHaveCount(0);
   await expectRows(page, ['Today bread']);
 
-  let dialog = await openPicker(page);
-  await expect(periodButton(page)).toHaveAttribute('aria-expanded', 'true');
-  await expect(dialog.getByRole('button', { name: current, exact: true })).toBeFocused();
-  await expect(dialog.getByRole('button', { name: current, exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await dialog.getByRole('button', { name: 'Previous year' }).click();
-  await expect(dialog.getByRole('button', { name: monthName(lastYear, 1), exact: true })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: `Whole year ${lastYear}` })).toBeVisible();
-  await expect(periodButton(page)).toHaveText(current);
-  await dialog.getByRole('button', { name: monthName(lastYear, 3), exact: true }).click();
-  await expect(picker(page)).toBeHidden();
-  await expect(page.getByRole('heading', { level: 1, name: monthName(lastYear, 3) })).toBeVisible();
+  await choosePeriod(page, `${lastYear}-03`);
+  await expect(periodHeading(page)).toHaveText(monthName(lastYear, 3));
   await expect(kpiLabel(page)).toHaveText(monthName(lastYear, 3));
   await expectRows(page, ['Old cheese']);
 
-  dialog = await openPicker(page);
-  await expect(dialog.getByRole('button', { name: monthName(lastYear, 3), exact: true })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(picker(page)).toBeHidden();
-  await expect(periodButton(page)).toBeFocused();
-  await expect(periodButton(page)).toHaveText(monthName(lastYear, 3));
+  await page.locator('header').getByRole('button', { name: 'Next month', exact: true }).click();
+  await expect(periodHeading(page)).toHaveText(monthName(lastYear, 4));
+  await expect(kpiLabel(page)).toHaveText(monthName(lastYear, 4));
+  await expectRows(page, ['April jam']);
+  await page.locator('header').getByRole('button', { name: 'Previous month', exact: true }).click();
+  await expect(periodHeading(page)).toHaveText(monthName(lastYear, 3));
+  await expectRows(page, ['Old cheese']);
+
+  await choosePeriod(page, String(lastYear));
+  await expect(periodHeading(page)).toHaveText(`Year ${lastYear}`);
+  await expect(periodHeading(page).getByRole('button')).toHaveCount(0);
+  await expectRows(page, ['April jam', 'Old cheese']);
 });
 
 test('PER-02 whole year: lists the months, KPI and budget card show the year sums, hidden budget without plans, adding in year mode, other pages keep the month (BBB-096)', async ({ page }) => {
   await startWithAccount(page);
+  await enableBudget(page);
   const food = await categoryId(page, 'Food');
   await invoke(page, 'set_budget', { month: `${lastYear}-03`, categoryId: food, planned: 30_000 });
   await invoke(page, 'set_budget', { month: `${lastYear}-07`, categoryId: food, planned: 20_000 });
@@ -99,12 +89,9 @@ test('PER-02 whole year: lists the months, KPI and budget card show the year sum
   await addTransaction(page, { amount: '999', category: 'Food', description: 'This year food' });
   await goTo(page, 'Transactions');
 
-  let dialog = await openPicker(page);
-  await dialog.getByRole('button', { name: 'Previous year' }).click();
-  await dialog.getByRole('button', { name: `Whole year ${lastYear}` }).click();
-  await expect(picker(page)).toBeHidden();
+  await choosePeriod(page, String(lastYear));
   await expect(page.getByRole('heading', { level: 1, name: `Year ${lastYear}` })).toBeVisible();
-  await expect(kpiLabel(page)).toHaveText(String(lastYear));
+  await expect(kpiLabel(page)).toHaveText(`Year ${lastYear}`);
   await expectRows(page, ['July food', 'July pay', 'March food']);
   await expect(page.locator('.month-head')).toHaveText([monthName(lastYear, 7), monthName(lastYear, 3)]);
 
@@ -138,15 +125,14 @@ test('PER-02 whole year: lists the months, KPI and budget card show the year sum
   const keptMonth = monthName(lastYear, now.getMonth() + 1);
   await goTo(page, 'Budget');
   await expect(page.getByRole('heading', { level: 1, name: `Budget: ${keptMonth}` })).toBeVisible();
-  await expect(kpiLabel(page)).toHaveText(keptMonth);
+  await expect(kpiLabel(page)).toHaveText(`Year ${lastYear}`);
   await goTo(page, 'Transactions');
   await expect(page.getByRole('heading', { level: 1, name: `Year ${lastYear}` })).toBeVisible();
-  await expect(kpiLabel(page)).toHaveText(String(lastYear));
+  await expect(kpiLabel(page)).toHaveText(`Year ${lastYear}`);
   await expectRows(page, ['July food', 'July pay', 'May food', 'March food']);
 
-  dialog = await openPicker(page);
-  await expect(dialog.getByRole('button', { name: `Whole year ${lastYear}` })).toHaveAttribute('aria-pressed', 'true');
-  await expect(dialog.getByRole('button', { name: `Whole year ${lastYear}` })).toBeFocused();
+  await expect(periodSelect(page)).toHaveValue(`year:${lastYear}`);
+  await expect(periodHeading(page).getByRole('button')).toHaveCount(0);
 });
 
 test('FLT-01 filters: categories, account and date range combine, a split shows its matching part, chips remove one filter, Clear filters resets (BBB-095)', async ({ page }) => {
@@ -184,9 +170,7 @@ test('FLT-01 filters: categories, account and date range combine, a split shows 
   await expect(dialog).toBeHidden();
 
   await goTo(page, 'Transactions');
-  const pick = await openPicker(page);
-  await pick.getByRole('button', { name: 'Previous year' }).click();
-  await pick.getByRole('button', { name: monthName(lastYear, 3), exact: true }).click();
+  await choosePeriod(page, `${lastYear}-03`);
   await expect(rows(page)).toHaveCount(8);
   await expect(page.locator('section.list .totals')).toHaveCount(0);
 

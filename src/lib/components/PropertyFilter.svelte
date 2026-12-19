@@ -2,7 +2,7 @@
   import { api, type Asset } from '$lib/api';
   import { app, billsFilter, rememberAssetGroups, scopeKind } from '$lib/app.svelte';
   import { errorText, t } from '$lib/i18n/index.svelte';
-  import { filterProperties, filterVehicles, propertyLabel } from '$lib/properties';
+  import { filterInvestments, filterProperties, filterVehicles, propertyLabel } from '$lib/properties';
   import { toast } from '$lib/toast.svelte';
   import Icon from '$lib/components/Icon.svelte';
 
@@ -20,7 +20,7 @@
       (assets) => {
         if (!current) return;
         properties = filterProperties(assets);
-        rememberAssetGroups(properties, filterVehicles(assets));
+        rememberAssetGroups(properties, filterVehicles(assets), filterInvestments(assets));
         const kind = scopeKind(app.assetFilter);
         const known = app.assetFilter === 'any' ? properties.length > 0 : properties.some((p) => p.id === app.assetFilter);
         if ((kind === 'property' || kind === 'properties') && !known) app.assetFilter = null;

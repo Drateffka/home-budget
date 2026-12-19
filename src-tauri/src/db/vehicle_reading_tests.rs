@@ -20,7 +20,8 @@ fn migration_sixteen_keeps_existing_vehicles_lines_and_readings() {
     let conn = connect(Path::new(":memory:")).unwrap();
     run_migrations(&conn, &MIGRATIONS[..15]).unwrap();
     seed_defaults(&conn).unwrap();
-    seed_categories(&conn, "pl").unwrap();
+    seed_categories_before_vehicles(&conn, "pl").unwrap();
+    crate::vehicles::categories::seed(&conn, "pl").unwrap();
     conn.execute_batch(
         "INSERT INTO accounts (id, name, type, currency, opening_balance, opening_date) VALUES (1, 'Main', 'current', 'PLN', 100000, '2026-01-01');
          INSERT INTO assets (id, kind, role, name, currency, purchase_date) VALUES (1, 'vehicle', 'vehicle', 'Car', 'PLN', '2024-05-01'), (2, 'real_estate', 'rental', 'Flat', 'PLN', NULL);
@@ -32,7 +33,7 @@ fn migration_sixteen_keeps_existing_vehicles_lines_and_readings() {
     .unwrap();
     let before = snapshot(&conn);
 
-    migrate(&conn).unwrap();
+    run_migrations(&conn, &MIGRATIONS[..16]).unwrap();
 
     assert_eq!(version(&conn), 16);
     assert_eq!(snapshot(&conn), before);

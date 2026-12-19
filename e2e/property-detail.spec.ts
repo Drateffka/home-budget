@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { fillTransaction, goTo, isoDate, quickAdd, startWithAccount, type TransactionData } from './helpers';
+import { fillTransaction, goTo, isoDate, periodSelect, quickAdd, startWithAccount, type TransactionData } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -8,7 +8,7 @@ type Role = 'rental' | 'own_use';
 const texts = {
   en: {
     nav: 'Properties',
-    dashboard: 'Dashboard',
+    dashboard: 'Summary',
     settings: 'Settings',
     toggle: /^Properties/,
     back: 'Back to properties',
@@ -16,7 +16,6 @@ const texts = {
     moduleOff: 'The Properties module is off. Turn it on in Settings, under Modules.',
     openSettings: 'Go to Settings',
     periodPrefix: 'Period: ',
-    periodHint: '12 months up to the month selected at the top',
     summary: 'Period summary',
     income: 'Income, 12 months',
     costs: 'Operating costs, 12 months',
@@ -36,11 +35,9 @@ const texts = {
     costOfLivingRow: 'Cost of living',
     matrixEmpty: 'No income or costs assigned to this property in this period.',
     capex: 'Capital outlays',
-    capexHint: 'Shown separately, not part of costs or the result.',
     capexEmpty: 'No capital outlays in this period.',
     capexHeaders: ['Date', 'Description', 'Amount'],
     compare: 'Cost comparison',
-    compareHint: 'operating costs in the same period, active properties',
     compareHeaders: ['Property', 'Average / month', 'Total, 12 months'],
     thisOne: '(this property)',
     rental: 'Rental',
@@ -56,7 +53,7 @@ const texts = {
   },
   pl: {
     nav: 'Nieruchomości',
-    dashboard: 'Panel',
+    dashboard: 'Podsumowanie',
     settings: 'Ustawienia',
     toggle: /^Nieruchomości/,
     back: 'Wróć do listy nieruchomości',
@@ -64,7 +61,6 @@ const texts = {
     moduleOff: 'Moduł Nieruchomości jest wyłączony. Włącz go w Ustawieniach, w sekcji Moduły.',
     openSettings: 'Przejdź do Ustawień',
     periodPrefix: 'Okres: ',
-    periodHint: '12 miesięcy do miesiąca wybranego na górze',
     summary: 'Podsumowanie okresu',
     income: 'Przychody, 12 mies.',
     costs: 'Koszty operacyjne, 12 mies.',
@@ -84,11 +80,9 @@ const texts = {
     costOfLivingRow: 'Koszt utrzymania',
     matrixEmpty: 'Brak przychodów i kosztów przypisanych do tej nieruchomości w tym okresie.',
     capex: 'Nakłady inwestycyjne',
-    capexHint: 'Pokazywane osobno, nie wchodzą do kosztów ani wyniku.',
     capexEmpty: 'Brak nakładów inwestycyjnych w tym okresie.',
     capexHeaders: ['Data', 'Opis', 'Kwota'],
     compare: 'Porównanie kosztów',
-    compareHint: 'koszty operacyjne w tym samym okresie, aktywne nieruchomości',
     compareHeaders: ['Nieruchomość', 'Średnio / mies.', 'Razem, 12 mies.'],
     thisOne: '(ta nieruchomość)',
     rental: 'Na wynajem',
@@ -494,12 +488,26 @@ test('PDET-11 cost comparison: active properties by 12-month operating costs, av
 
   await openProperties(page);
   const sums = { 'Flat A': 0, 'Flat B': 0, Home: 0, Garage: 0 };
+  const expectedCosts = (step: number) => ({
+    'Flat A': [0, 5, 11].includes(step) ? 300 : 0,
+    'Flat B': step === 1 ? 1_000 : 0,
+    Home: step === 6 ? 1_800 : step === 2 ? 1_200 : 0,
+    Garage: 0,
+  });
+  const shownCosts = async () => ({
+    'Flat A': parseEnglish(await listFigure(page, texts.en.rental, 'Flat A', 'Costs')),
+    'Flat B': parseEnglish(await listFigure(page, texts.en.rental, 'Flat B', 'Costs')),
+    Home: parseEnglish(await listFigure(page, texts.en.ownUse, 'Home', 'Cost of living')),
+    Garage: parseEnglish(await listFigure(page, texts.en.rental, 'Garage', 'Costs')),
+  });
   for (let step = 0; step < 12; step++) {
-    await expect(page.getByText(/^Month: /)).toHaveText(`Month: ${monthLabel(-step)}`);
-    sums['Flat A'] += parseEnglish(await listFigure(page, texts.en.rental, 'Flat A', 'Costs'));
-    sums['Flat B'] += parseEnglish(await listFigure(page, texts.en.rental, 'Flat B', 'Costs'));
-    sums.Garage += parseEnglish(await listFigure(page, texts.en.rental, 'Garage', 'Costs'));
-    sums.Home += parseEnglish(await listFigure(page, texts.en.ownUse, 'Home', 'Cost of living'));
+    await expect(periodSelect(page).locator('option:checked')).toHaveText(monthLabel(-step));
+    await expect.poll(shownCosts).toEqual(expectedCosts(step));
+    const shown = await shownCosts();
+    sums['Flat A'] += shown['Flat A'];
+    sums['Flat B'] += shown['Flat B'];
+    sums.Garage += shown.Garage;
+    sums.Home += shown.Home;
     await page.getByRole('button', { name: texts.en.prev, exact: true }).click();
   }
   expect(sums).toEqual({ 'Flat A': 900, 'Flat B': 1_000, Home: 3_000, Garage: 0 });
@@ -531,4 +539,80 @@ test('PDET-15 Quick add, from the sidebar and with the N key, refreshes the deta
   await saveWithProperty(page, dialog, { kind: 'Expense', amount: '55', category: 'Electricity', description: 'Other flat' }, 'Flat B');
   await expect.poll(() => tableRows(page, texts.en.compare).then((t) => t.rows.find((r) => r[0].startsWith('Flat B'))?.[2])).toBe('PLN 55');
   expect((await cards(page))[texts.en.costs]).toBe('PLN 120');
+});
+
+async function gainCards(page: Page) {
+  return page
+    .getByRole('region', { name: 'Value and gain', exact: true })
+    .locator('.card.stat')
+    .evaluateAll((cards) => cards.map((card) => [...card.children].map((child) => (child.textContent ?? '').replace(/\s+/g, ' ').trim())));
+}
+
+function chartName(text: string) {
+  return new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s')}$`);
+}
+
+function valueChart(page: Page) {
+  return page.getByRole('region', { name: 'Value', exact: true }).getByRole('img');
+}
+
+async function chartDots(page: Page) {
+  return (await valueChart(page).locator('circle title').allTextContents()).map((text) => text.replace(/\s+/g, ' ').trim());
+}
+
+test('PDET-19 value and gain of a property with a purchase price, a valuation and an outlay that increases the value; the value chart; after a sale the sale price, the gain on sale and the chart ending at 0 (BBB-070)', async ({ page }) => {
+  const { account } = await startEnglish(page);
+  const renovation = await createCategory(page, 'expense', 'Renovation', 'capital');
+  const flat = await createProperty(page, 'Flat V', { purchaseDate: '2024-03-15', purchasePrice: 40_000_000 });
+  await saveValuation(page, flat, '2025-06-30', 45_000_000);
+  await invoke(page, 'create_transaction', {
+    input: {
+      kind: 'expense',
+      date: '2025-09-10',
+      description: 'New windows',
+      account_id: account,
+      to_account_id: null,
+      amount: 2_000_000,
+      amount_to: null,
+      lines: [{ amount: 2_000_000, category_id: renovation, asset_id: flat, increases_asset_value: true }],
+    },
+  });
+
+  await openDetail(page, 'Flat V');
+  const region = page.getByRole('region', { name: 'Value and gain', exact: true });
+  await expect(region).toBeVisible();
+  await expect.poll(() => gainCards(page)).toEqual([
+    ['Value', 'PLN 470,000', 'as of 10/09/2025'],
+    ['Purchase price and outlays', 'PLN 420,000', 'PLN 400,000 + outlays PLN 20,000'],
+    ['Gain/loss', '+PLN 50,000', '11.9% of price and outlays'],
+  ]);
+  await expect(region.locator('.card.stat strong').last()).toHaveClass(/\bincome\b/);
+  expect(Object.keys(await cards(page))).not.toContain(texts.en.value);
+  const regionBox = (await region.boundingBox())!;
+  const summaryBox = (await summary(page).boundingBox())!;
+  expect(regionBox.y).toBeLessThan(summaryBox.y);
+
+  const chart = valueChart(page);
+  await expect(page.getByRole('heading', { level: 2, name: 'Value', exact: true })).toBeVisible();
+  await expect(chart).toHaveAccessibleName(chartName(`Value chart from 15/03/2024 to ${dateText(today)}, latest PLN 470,000`));
+  await expect.poll(() => chartDots(page)).toEqual(['15/03/2024: PLN 400,000', '30/06/2025: PLN 450,000', '10/09/2025: PLN 470,000', `${dateText(today)}: PLN 470,000`]);
+  expect(await invoke(page, 'asset_value_series', { assetId: flat, today })).toEqual([
+    { date: '2024-03-15', value: 40_000_000 },
+    { date: '2025-06-30', value: 45_000_000 },
+    { date: '2025-09-10', value: 47_000_000 },
+    { date: today, value: 47_000_000 },
+  ]);
+
+  const saleDay = isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  await invoke(page, 'dispose_property', { id: flat, input: { disposal: 'sold', date: saleDay, price: 50_000_000, account_id: account, note: '' }, today });
+  await goTo(page, texts.en.dashboard);
+  await page.goBack();
+  await expectDetail(page, 'Flat V');
+  await expect.poll(() => gainCards(page)).toEqual([
+    ['Sale price', 'PLN 500,000'],
+    ['Purchase price and outlays', 'PLN 420,000', 'PLN 400,000 + outlays PLN 20,000'],
+    ['Gain on sale', '+PLN 80,000', '19.0% of price and outlays'],
+  ]);
+  await expect(chart).toHaveAccessibleName(chartName(`Value chart from 15/03/2024 to ${dateText(saleDay)}, latest PLN 0`));
+  await expect.poll(() => chartDots(page)).toEqual(['15/03/2024: PLN 400,000', '30/06/2025: PLN 450,000', '10/09/2025: PLN 470,000', `${dateText(saleDay)}: PLN 0`]);
 });

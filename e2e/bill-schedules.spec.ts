@@ -8,12 +8,11 @@ type Frequency = 'monthly' | 'bimonthly' | 'quarterly' | 'yearly';
 const texts = {
   en: {
     nav: 'Properties',
-    dashboard: 'Dashboard',
+    dashboard: 'Summary',
     settings: 'Settings',
     toggle: /^Properties/,
     periodPrefix: 'Period: ',
     title: 'Bills',
-    hint: 'Bills you expect for this property, amounts in PLN.',
     empty: 'No expected bills yet. Add a bill that comes regularly, e.g. electricity every month.',
     add: 'Expect this bill',
     newTitle: 'Expect this bill',
@@ -21,21 +20,18 @@ const texts = {
     columns: ['Bill', 'Expected amount', 'Status', 'Actions'],
     category: 'Category',
     grace: 'Grace days',
-    graceHint: 'How many days after the due day to wait before the bill counts as missing.',
     frequency: 'How often',
     frequencies: { monthly: 'monthly', bimonthly: 'every 2 months', quarterly: 'quarterly', yearly: 'yearly' } as Record<Frequency, string>,
     dueDay: 'Due day (day of month)',
     start: 'First period',
-    datesHint: 'In shorter months the bill is due on the last day of the month. Later periods count from the first one, e.g. every 2 months from January: January, March, May…',
     amountGroup: 'Expected amount',
     average: (amount: string) => `12-month average: ≈ ${amount}`,
     averageNone: '12-month average (no expenses in this period)',
-    averageHint: (month: string) => `Average over the bill's periods in the 12 months before ${month}: this property's expenses in this category divided by the number of periods since the first period that have passed or been paid. A period marked not applicable with no payment does not count.`,
     fixed: 'Fixed amount',
     amount: 'Amount (PLN)',
     cancel: 'Cancel',
     save: 'Save',
-    rule: (frequency: Frequency, dayOfMonth: number, month: string) => `${texts.en.frequencies[frequency]}, due day ${dayOfMonth} · first period: ${month}`,
+    rule: (frequency: Frequency, dayOfMonth: number) => `${texts.en.frequencies[frequency]}, by day ${dayOfMonth} of the month`,
     averageShort: '12-month average',
     edit: (name: string) => `Edit bill: ${name}`,
     remove: (name: string) => `Remove bill: ${name}`,
@@ -54,12 +50,11 @@ const texts = {
   },
   pl: {
     nav: 'Nieruchomości',
-    dashboard: 'Panel',
+    dashboard: 'Podsumowanie',
     settings: 'Ustawienia',
     toggle: /^Nieruchomości/,
     periodPrefix: 'Okres: ',
     title: 'Rachunki',
-    hint: 'Rachunki, których spodziewasz się dla tej nieruchomości, kwoty w PLN.',
     empty: 'Nie ma jeszcze oczekiwanych rachunków. Dodaj rachunek, który przychodzi regularnie, np. prąd co miesiąc.',
     add: 'Oczekuj tego rachunku',
     newTitle: 'Oczekuj tego rachunku',
@@ -67,21 +62,18 @@ const texts = {
     columns: ['Rachunek', 'Oczekiwana kwota', 'Stan', 'Akcje'],
     category: 'Kategoria',
     grace: 'Dni tolerancji',
-    graceHint: 'Ile dni po terminie poczekać, zanim rachunek zostanie uznany za brakujący.',
     frequency: 'Jak często',
     frequencies: { monthly: 'co miesiąc', bimonthly: 'co 2 miesiące', quarterly: 'co kwartał', yearly: 'co rok' } as Record<Frequency, string>,
     dueDay: 'Termin (dzień miesiąca)',
     start: 'Pierwszy okres',
-    datesHint: 'W krótszych miesiącach termin wypada w ostatnim dniu miesiąca. Kolejne okresy liczą się od pierwszego, np. co 2 miesiące od stycznia: styczeń, marzec, maj…',
     amountGroup: 'Oczekiwana kwota',
     average: (amount: string) => `Średnia z 12 miesięcy: ≈ ${amount}`,
     averageNone: 'Średnia z 12 miesięcy (brak wydatków w tym okresie)',
-    averageHint: (month: string) => `Średnia z okresów rachunku w 12 miesiącach przed okresem ${month}: wydatki tej nieruchomości w tej kategorii podzielone przez liczbę okresów od pierwszego okresu, które już minęły lub zostały opłacone. Okres „nie dotyczy” bez płatności się nie liczy.`,
     fixed: 'Stała kwota',
     amount: 'Kwota (PLN)',
     cancel: 'Anuluj',
     save: 'Zapisz',
-    rule: (frequency: Frequency, dayOfMonth: number, month: string) => `${texts.pl.frequencies[frequency]}, do ${dayOfMonth}. · pierwszy okres: ${month}`,
+    rule: (frequency: Frequency, dayOfMonth: number) => `${texts.pl.frequencies[frequency]}, do ${dayOfMonth} dnia miesiąca`,
     averageShort: 'średnia z 12 mies.',
     edit: (name: string) => `Zmień rachunek: ${name}`,
     remove: (name: string) => `Usuń rachunek: ${name}`,
@@ -117,11 +109,6 @@ function day(monthOffset: number, dayOfMonth: number) {
 
 function monthKey(offset: number) {
   return day(offset, 1).slice(0, 7);
-}
-
-function monthLabel(offset: number, language: Language = 'en') {
-  const date = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-  return `${texts[language].months[date.getMonth()]} ${date.getFullYear()}`;
 }
 
 function dateText(iso: string, language: Language = 'en') {
@@ -394,7 +381,7 @@ test('BILL-04 a fixed amount, due day 31 and a later first period; rows sorted b
   await expect(dialog.getByRole('textbox', { name: en.amount, exact: true })).toBeVisible();
   await fillBill(dialog, { fixed: '540', frequency: 'bimonthly', dueDay: '31', start: monthKey(1), grace: '0' });
   await saveBill(page, dialog);
-  await expect.poll(() => billRows(page)).toEqual([['Water', en.rule('bimonthly', 31, monthLabel(1)), 'PLN 540']]);
+  await expect.poll(() => billRows(page)).toEqual([['Water', en.rule('bimonthly', 31), 'PLN 540']]);
 
   await openNew(page);
   const options = await dialog.getByRole('combobox', { name: en.category, exact: true }).locator('option').allTextContents();
@@ -402,8 +389,8 @@ test('BILL-04 a fixed amount, due day 31 and a later first period; rows sorted b
   expect(await selectedText(dialog.getByRole('combobox', { name: en.category, exact: true }))).toBe('Electricity');
   await saveBill(page, dialog);
   const rows = [
-    ['Electricity', en.rule('monthly', 10, monthLabel(0)), '≈ PLN 0', en.averageShort],
-    ['Water', en.rule('bimonthly', 31, monthLabel(1)), 'PLN 540'],
+    ['Electricity', en.rule('monthly', 10), '≈ PLN 0', en.averageShort],
+    ['Water', en.rule('bimonthly', 31), 'PLN 540'],
   ];
   await expect.poll(() => billRows(page)).toEqual(rows);
   const columns = await billsCard(page).getByRole('columnheader').allTextContents();
@@ -428,7 +415,7 @@ test('BILL-05 editing loads the stored values and saves frequency, due day, firs
   const { flat, electricity } = await seedElectricity(page);
   const id = await createSchedule(page, scheduleInput(flat, electricity, { frequency: 'quarterly' }));
   await openDetail(page, 'Flat A');
-  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('quarterly', 10, monthLabel(0)), '≈ PLN 0', en.averageShort]]);
+  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('quarterly', 10), '≈ PLN 0', en.averageShort]]);
 
   let dialog = await openEdit(page, 'Electricity');
   await expect(dialog).toHaveAccessibleDescription('Flat A');
@@ -442,7 +429,7 @@ test('BILL-05 editing loads the stored values and saves frequency, due day, firs
 
   await fillBill(dialog, { frequency: 'bimonthly', dueDay: '20', start: monthKey(-10), grace: '3', fixed: '540.50' });
   await saveBill(page, dialog);
-  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('bimonthly', 20, monthLabel(-10)), 'PLN 540.50']]);
+  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('bimonthly', 20), 'PLN 540.50']]);
   let stored = await schedules(page, flat);
   expect(stored).toHaveLength(1);
   expect(stored[0]).toMatchObject({ id, frequency: 'bimonthly', due_day: 20, grace_days: 3, expected_amount: 54_050, active_from: `${monthKey(-10)}-01`, active_to: null });
@@ -453,7 +440,7 @@ test('BILL-05 editing loads the stored values and saves frequency, due day, firs
   await fillBill(dialog, { fixed: null });
   await expect(averageRadio(dialog)).toHaveAccessibleName(en.average('PLN 79'));
   await saveBill(page, dialog);
-  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('bimonthly', 20, monthLabel(-10)), '≈ PLN 79', en.averageShort]]);
+  await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('bimonthly', 20), '≈ PLN 79', en.averageShort]]);
   stored = await schedules(page, flat);
   expect(stored[0]).toMatchObject({ id, expected_amount: null, expected: 7_861, active_to: null });
 });
@@ -490,7 +477,7 @@ test('BILL-08 a schedule with a due date before today is ended after a confirm a
   await expectRefused(dialog, en.exists);
   await fillBill(dialog, { start: monthKey(1) });
   await saveBill(page, dialog);
-  await expect.poll(() => billRows(page)).toEqual([['Gas', en.rule('monthly', 10, monthLabel(1)), '≈ PLN 0', en.averageShort]]);
+  await expect.poll(() => billRows(page)).toEqual([['Gas', en.rule('monthly', 10), '≈ PLN 0', en.averageShort]]);
   expect((await schedules(page, flat)).map((s) => [s.active_from, s.active_to])).toEqual([
     [`${monthKey(-1)}-01`, today],
     [`${monthKey(1)}-01`, null],

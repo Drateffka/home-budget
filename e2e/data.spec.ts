@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
-import { acceptConfirm, addTransaction, cancelConfirm, confirmation, firstOfMonth, goTo, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
+import { acceptConfirm, addTransaction, cancelConfirm, confirmation, enableBudget, firstOfMonth, goTo, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
 
 async function setPlan(page: Page, category: string, value: string) {
   const field = page.getByLabel(`Plan: ${category}`, { exact: true });
@@ -28,6 +28,7 @@ const restoreConfirm = { title: /^Restore the backup .+\?$/, message: 'Current d
 
 test('CAT-07 merge moves transactions and archives the source; a category with only a plan offers archive and merge, not delete', async ({ page }) => {
   await startWithAccount(page);
+  await enableBudget(page);
   await addTransaction(page, { amount: '10', category: 'Gifts', description: 'Flowers' });
   await goTo(page, 'Budget');
   await setPlan(page, 'Food', '100');
@@ -52,6 +53,7 @@ test('CAT-07 merge moves transactions and archives the source; a category with o
 
 test('BUD-03b set from averages and copy from the previous month ask before replacing a plan; copy replaces, it does not merge (BBB-014)', async ({ page }) => {
   await startWithAccount(page);
+  await enableBudget(page);
   await addTransaction(page, { amount: '300', category: 'Food', description: 'Groceries', date: firstOfMonth(1) });
   await goTo(page, 'Budget');
   await previousMonth(page);

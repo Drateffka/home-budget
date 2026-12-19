@@ -1,11 +1,12 @@
 use crate::assets::valid_date;
 use crate::commands::{
-    Db, LineFilter, Res, dated_flow, err, month_end, net_worth, properties_on, query_category_months, read_settings, shift_month, vehicles_on,
+    BOOKING, Db, LineFilter, Res, dated_flow, err, month_end, net_worth, investments_on, properties_on, query_category_months, read_settings, shift_month, vehicles_on,
     with_conn,
 };
 use crate::profiles::{FileChoice, e2e_dialog_path, file_dialog, load_registry};
 use crate::vehicles::detail::{average_months, cost_per_km, distance_between, monthly_average};
 use crate::vehicles::fuel::fuel_between;
+use crate::net_worth::{NetWorthPart, NetWorthParts};
 use crate::{dates, db, maintenance};
 use rusqlite::{Connection, params};
 use std::path::{Path, PathBuf};
@@ -51,6 +52,19 @@ pub struct VehicleRow {
     pub consumption: Option<f64>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct InvestmentRow {
+    pub name: String,
+    pub type_name: String,
+    pub currency: String,
+    pub value_start: i64,
+    pub paid_in: i64,
+    pub withdrawn: i64,
+    pub income: i64,
+    pub value_end: i64,
+    pub gain: i64,
+}
+
 #[derive(Debug)]
 pub struct Analysis {
     pub from: String,
@@ -58,6 +72,10 @@ pub struct Analysis {
     pub months: Vec<MonthRow>,
     pub worth_start: i64,
     pub worth_end: i64,
+    pub worth_date: String,
+    pub invested: Option<i64>,
+    pub worth_parts: NetWorthParts,
+    pub investments: Vec<InvestmentRow>,
     pub by_category: Vec<(String, i64)>,
     pub expenses: Vec<GridRow>,
     pub income: Vec<GridRow>,
@@ -75,9 +93,21 @@ struct Texts {
     capital: &'static str,
     result: &'static str,
     average_savings_rate: &'static str,
+    invested: &'static str,
     worth_start: &'static str,
     worth_end: &'static str,
     worth_change: &'static str,
+    worth_parts: &'static str,
+    part: &'static str,
+    net_worth: &'static str,
+    account_types: [&'static str; 5],
+    lent: &'static str,
+    borrowed: &'static str,
+    investments: &'static str,
+    other_assets: &'static str,
+    leasing: &'static str,
+    no_type: &'static str,
+    investment_columns: [&'static str; 9],
     months: &'static str,
     month: &'static str,
     savings_rate: &'static str,
@@ -105,7 +135,7 @@ struct Texts {
     summary_sheet: &'static str,
     transactions_sheet: &'static str,
     columns: [&'static str; 18],
-    kinds: [&'static str; 3],
+    kinds: [&'static str; 6],
     classes: [&'static str; 2],
     lists: [&'static str; 3],
     yes_no: [&'static str; 2],
@@ -122,9 +152,21 @@ const PL: Texts = Texts {
     capital: "Nakłady inwestycyjne",
     result: "Bilans",
     average_savings_rate: "Średnia stopa oszczędności",
+    invested: "Zainwestowano",
     worth_start: "Majątek netto na początku",
     worth_end: "Majątek netto na końcu",
     worth_change: "Zmiana majątku netto",
+    worth_parts: "Majątek netto na koniec okresu",
+    part: "Część",
+    net_worth: "Majątek netto",
+    account_types: ["Konta bieżące", "Karty kredytowe", "Oszczędności", "Gotówka", "Konta inwestycyjne"],
+    lent: "Pożyczki udzielone",
+    borrowed: "Pożyczki otrzymane",
+    investments: "Inwestycje",
+    other_assets: "Pozostały majątek",
+    leasing: "Leasing do spłaty",
+    no_type: "Bez typu",
+    investment_columns: ["Inwestycja", "Typ", "Waluta", "Wartość na początku", "Wpłacono", "Wypłacono", "Przychody", "Wartość na końcu", "Zysk w okresie"],
     months: "Miesiące",
     month: "Miesiąc",
     savings_rate: "Stopa oszczędności",
@@ -171,7 +213,7 @@ const PL: Texts = Texts {
         "Do pełna",
         "Konto docelowe",
     ],
-    kinds: ["Wydatek", "Przychód", "Transfer"],
+    kinds: ["Wydatek", "Przychód", "Transfer", "Zakup nieruchomości", "Sprzedaż nieruchomości", "Umorzenie pożyczki"],
     classes: ["bieżący", "inwestycyjny"],
     lists: ["ogólna", "nieruchomość", "pojazd"],
     yes_no: ["tak", "nie"],
@@ -188,9 +230,21 @@ const EN: Texts = Texts {
     capital: "Capital outlays",
     result: "Result",
     average_savings_rate: "Average savings rate",
+    invested: "Invested",
     worth_start: "Net worth at the start",
     worth_end: "Net worth at the end",
     worth_change: "Net worth change",
+    worth_parts: "Net worth at the end of the period",
+    part: "Part",
+    net_worth: "Net worth",
+    account_types: ["Current accounts", "Credit cards", "Savings", "Cash", "Investment accounts"],
+    lent: "Loans given",
+    borrowed: "Loans received",
+    investments: "Investments",
+    other_assets: "Other assets",
+    leasing: "Leasing still owed",
+    no_type: "No type",
+    investment_columns: ["Investment", "Type", "Currency", "Value at start", "Paid in", "Withdrawn", "Income", "Value at end", "Gain in period"],
     months: "Months",
     month: "Month",
     savings_rate: "Savings rate",
@@ -237,7 +291,7 @@ const EN: Texts = Texts {
         "Full tank",
         "Target account",
     ],
-    kinds: ["Expense", "Income", "Transfer"],
+    kinds: ["Expense", "Income", "Transfer", "Property purchase", "Property sale", "Loan forgiveness"],
     classes: ["operating", "capital"],
     lists: ["general", "property", "vehicle"],
     yes_no: ["yes", "no"],
@@ -343,7 +397,13 @@ fn vehicle_rows(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<Vec
     Ok(rows)
 }
 
+#[cfg(test)]
 pub(crate) fn analysis(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<Analysis> {
+    analysis_on(conn, from, to, to)
+}
+
+pub(crate) fn analysis_on(conn: &Connection, from: &str, to: &str, today: &str) -> rusqlite::Result<Analysis> {
+    let worth_date = to.min(today).max(from).to_string();
     let months = period_months(from, to);
     let mut month_rows = Vec::new();
     for month in &months {
@@ -370,7 +430,11 @@ pub(crate) fn analysis(conn: &Connection, from: &str, to: &str) -> rusqlite::Res
         from: from.to_string(),
         to: to.to_string(),
         worth_start: net_worth(conn, &dates::add_days(from, -1))?.0,
-        worth_end: net_worth(conn, to)?.0,
+        worth_end: net_worth(conn, &worth_date)?.0,
+        worth_parts: crate::net_worth::query_parts(conn, &worth_date)?,
+        worth_date,
+        investments: if investments_on(conn)? { investment_rows(conn, from, to)? } else { Vec::new() },
+        invested: if investments_on(conn)? { Some(crate::investments::invested_between(conn, from, to)?) } else { None },
         by_category: by_category.into_iter().map(|(_, name, total)| (name, total)).collect(),
         expenses: grid(conn, from, to, &months, "expense", suffixes)?,
         income: grid(conn, from, to, &months, "income", suffixes)?,
@@ -378,6 +442,32 @@ pub(crate) fn analysis(conn: &Connection, from: &str, to: &str) -> rusqlite::Res
         vehicles: if vehicles_on(conn)? { vehicle_rows(conn, from, to)? } else { Vec::new() },
         months: month_rows,
     })
+}
+
+fn investment_rows(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<Vec<InvestmentRow>> {
+    let before = crate::investments::query_investments(conn, &dates::add_days(from, -1))?.investments;
+    let after = crate::investments::query_investments(conn, to)?.investments;
+    let mut rows = Vec::new();
+    for end in after {
+        let start = before.iter().find(|i| i.id == end.id);
+        let at_start = |pick: fn(&crate::investments::Investment) -> i64| start.map_or(0, pick);
+        let row = InvestmentRow {
+            name: end.name.clone(),
+            type_name: end.type_name.clone().unwrap_or_default(),
+            currency: end.currency.clone(),
+            value_start: at_start(|i| i.value),
+            paid_in: end.paid_in - at_start(|i| i.paid_in),
+            withdrawn: end.withdrawn - at_start(|i| i.withdrawn),
+            income: end.income - at_start(|i| i.income),
+            value_end: end.value,
+            gain: 0,
+        };
+        let gain = row.value_end - row.value_start - row.paid_in + row.withdrawn + row.income;
+        if [row.value_start, row.paid_in, row.withdrawn, row.income, row.value_end].iter().any(|v| *v != 0) {
+            rows.push(InvestmentRow { gain, ..row });
+        }
+    }
+    Ok(rows)
 }
 
 fn ratio(part: i64, whole: i64) -> Option<f64> {
@@ -415,6 +505,50 @@ fn grid_rows(rows: &mut Vec<Vec<Cell>>, title: &str, grid: &[GridRow], labels: &
     rows.push(Vec::new());
 }
 
+fn part_label(part: &NetWorthPart, texts: &Texts) -> String {
+    match part.kind.as_str() {
+        "accounts" => {
+            let account_type = part.account_type.as_deref().unwrap_or_default();
+            match ["current", "credit_card", "savings", "cash", "investment"].iter().position(|t| *t == account_type) {
+                Some(i) => texts.account_types[i].to_string(),
+                None => account_type.to_string(),
+            }
+        }
+        "lent" => texts.lent.into(),
+        "properties" => texts.properties.into(),
+        "investments" => texts.investments.into(),
+        "other_assets" => texts.other_assets.into(),
+        "borrowed" => texts.borrowed.into(),
+        _ => texts.leasing.into(),
+    }
+}
+
+fn worth_part_rows(rows: &mut Vec<Vec<Cell>>, worth: &NetWorthParts, date: Option<String>, texts: &Texts) {
+    rows.push(match date {
+        Some(date) => vec![bold(texts.worth_parts), text(date)],
+        None => vec![bold(texts.worth_parts)],
+    });
+    rows.push(vec![header(texts.part), header(texts.amount), header(texts.share)]);
+    let positive: i64 = worth.parts.iter().filter(|p| p.share.is_some()).map(|p| p.amount).sum();
+    let share = |value: i64| if value > 0 && positive > 0 { number(Some(value as f64 / positive as f64), xlsx::PERCENT) } else { Cell::Empty };
+    for part in &worth.parts {
+        if part.kind == "investments" && !part.types.is_empty() {
+            for t in &part.types {
+                let name = if t.name.is_empty() { texts.no_type } else { t.name.as_str() };
+                rows.push(vec![text(format!("{}: {name}", texts.investments)), amount(t.amount), share(t.amount)]);
+            }
+            continue;
+        }
+        let part_share = match part.share {
+            Some(value) => number(Some(value), xlsx::PERCENT),
+            None => Cell::Empty,
+        };
+        rows.push(vec![text(part_label(part, texts)), amount(part.amount), part_share]);
+    }
+    rows.push(vec![bold(texts.net_worth), bold_amount(worth.total)]);
+    rows.push(Vec::new());
+}
+
 fn summary_sheet(analysis: &Analysis, profile: &str, base: &str, texts: &Texts, polish: bool) -> Sheet {
     let a = analysis;
     let income: i64 = a.months.iter().map(|m| m.income).sum();
@@ -439,13 +573,40 @@ fn summary_sheet(analysis: &Analysis, profile: &str, base: &str, texts: &Texts, 
         vec![text(texts.capital), amount(capital)],
         vec![text(texts.result), amount(result)],
         vec![text(texts.average_savings_rate), number(ratio(result, income), xlsx::PERCENT)],
+    ];
+    if let Some(invested) = a.invested {
+        rows.push(vec![text(texts.invested), amount(invested)]);
+    }
+    rows.extend([
         vec![text(texts.worth_start), amount(a.worth_start)],
         vec![text(texts.worth_end), amount(a.worth_end)],
         vec![text(texts.worth_change), amount(a.worth_end - a.worth_start)],
         Vec::new(),
+    ]);
+    worth_part_rows(&mut rows, &a.worth_parts, (a.worth_date != a.to).then(|| display_date(&a.worth_date, polish)), texts);
+    if !a.investments.is_empty() {
+        rows.push(vec![bold(texts.investments)]);
+        rows.push(texts.investment_columns.map(header).to_vec());
+        for i in &a.investments {
+            let type_name = if i.type_name.is_empty() { texts.no_type } else { i.type_name.as_str() };
+            rows.push(vec![
+                text(i.name.as_str()),
+                text(type_name),
+                text(i.currency.as_str()),
+                amount(i.value_start),
+                amount(i.paid_in),
+                amount(i.withdrawn),
+                amount(i.income),
+                amount(i.value_end),
+                amount(i.gain),
+            ]);
+        }
+        rows.push(Vec::new());
+    }
+    rows.extend([
         vec![bold(texts.months)],
         [texts.month, texts.income, texts.expenses, texts.capital, texts.result, texts.savings_rate, texts.worth_month_end].map(header).to_vec(),
-    ];
+    ]);
     for m in &a.months {
         let result = m.income - m.operating - m.capital;
         rows.push(vec![
@@ -496,18 +657,19 @@ fn summary_sheet(analysis: &Analysis, profile: &str, base: &str, texts: &Texts, 
         rows.pop();
     }
     let mut widths = vec![34.0];
-    widths.extend(std::iter::repeat_n(14.0, labels.len().max(6) + 1));
+    widths.extend(std::iter::repeat_n(14.0, labels.len().max(8) + 1));
     Sheet { name: texts.summary_sheet.to_string(), widths, rows, table: false }
 }
 
 fn transactions_sheet(conn: &Connection, from: &str, to: &str, base: &str, texts: &Texts) -> rusqlite::Result<Sheet> {
     let mut rows = vec![texts.columns.map(|c| header(c.replace("{base}", base))).to_vec()];
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT t.date, t.kind, t.description, a.name, a.currency, COALESCE(l.amount, t.amount), t.rate_to_base,
                 COALESCE((SELECT SUM(r.amount) FROM refund_lines r WHERE r.line_id = l.id), 0),
                 c.name, c.kind, COALESCE(c.expense_class, 'operating'), c.scope, s.name,
                 l.fuel_litres, l.odometer_km, l.full_tank, b.name,
-                t.kind <> 'transfer' AND l.to_account_id IS NULL
+                t.kind <> 'transfer' AND l.id IS NOT NULL AND l.to_account_id IS NULL,
+                {BOOKING}
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id
          LEFT JOIN transaction_lines l ON l.transaction_id = t.id
@@ -515,8 +677,8 @@ fn transactions_sheet(conn: &Connection, from: &str, to: &str, base: &str, texts
          LEFT JOIN assets s ON s.id = l.asset_id
          LEFT JOIN accounts b ON b.id = COALESCE(l.to_account_id, t.to_account_id)
          WHERE t.date BETWEEN ?1 AND ?2
-         ORDER BY t.date, t.id, l.id",
-    )?;
+         ORDER BY t.date, t.id, l.id"
+    ))?;
     let mut found = stmt.query(params![from, to])?;
     while let Some(r) = found.next()? {
         let kind: String = r.get(1)?;
@@ -532,10 +694,14 @@ fn transactions_sheet(conn: &Connection, from: &str, to: &str, base: &str, texts
         let odometer: Option<i64> = r.get(14)?;
         let full_tank: Option<bool> = r.get(15)?;
         let counted: bool = r.get(17)?;
+        let booking: Option<String> = r.get(18)?;
         let fuel_line = litres.is_some() || odometer.is_some();
         rows.push(vec![
             date(&r.get::<_, String>(0)?),
             text(match kind.as_str() {
+                _ if booking.as_deref() == Some("purchase") => texts.kinds[3],
+                _ if booking.as_deref() == Some("sale") => texts.kinds[4],
+                _ if booking.as_deref() == Some("forgiveness") => texts.kinds[5],
                 "expense" => texts.kinds[0],
                 "income" => texts.kinds[1],
                 _ => texts.kinds[2],
@@ -570,12 +736,17 @@ fn transactions_sheet(conn: &Connection, from: &str, to: &str, base: &str, texts
     Ok(Sheet { name: texts.transactions_sheet.to_string(), widths, rows, table: true })
 }
 
+#[cfg(test)]
 pub(crate) fn workbook(conn: &Connection, profile: &str, from: &str, to: &str) -> Res<Vec<Sheet>> {
+    workbook_on(conn, profile, from, to, to)
+}
+
+pub(crate) fn workbook_on(conn: &Connection, profile: &str, from: &str, to: &str, today: &str) -> Res<Vec<Sheet>> {
     ensure_period(from, to)?;
     let polish = read_settings(conn).map_err(err)?.get("locale").map(String::as_str) != Some("en");
     let texts = if polish { &PL } else { &EN };
     let base = db::base_currency(conn).map_err(err)?;
-    let found = analysis(conn, from, to).map_err(err)?;
+    let found = analysis_on(conn, from, to, today).map_err(err)?;
     Ok(vec![summary_sheet(&found, profile, &base, texts, polish), transactions_sheet(conn, from, to, &base, texts).map_err(err)?])
 }
 
@@ -611,9 +782,9 @@ pub async fn pick_analysis_path(app: AppHandle, state: State<'_, Db>, from: Stri
 }
 
 #[tauri::command]
-pub fn export_analysis(state: State<'_, Db>, from: String, to: String, path: String) -> Res<String> {
+pub fn export_analysis(state: State<'_, Db>, from: String, to: String, path: String, today: String) -> Res<String> {
     let profile = active_profile_name(&state)?;
-    let sheets = with_conn(&state, |conn| workbook(conn, &profile, &from, &to))?;
+    let sheets = with_conn(&state, |conn| workbook_on(conn, &profile, &from, &to, &today))?;
     write_file(Path::new(&path), &sheets)?;
     Ok(path)
 }

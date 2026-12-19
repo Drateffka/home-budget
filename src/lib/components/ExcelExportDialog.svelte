@@ -3,6 +3,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api, type DateRange } from '$lib/api';
   import Icon from '$lib/components/Icon.svelte';
+  import { today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
 
@@ -33,7 +34,7 @@
     try {
       const path = await api.pickAnalysisPath(from, to);
       if (path === null) return;
-      const saved = await api.exportAnalysis(from, to, path);
+      const saved = await api.exportAnalysis(from, to, path, today());
       onclose();
       toast.success(t('settings.export_done', { name: saved.split(/[\\/]/).pop() ?? saved }));
     } catch (e) {

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { closeFilters, goTo, isoDate, openFilters, openFinanceSettings, quickAdd, skipOnboarding, startApp, startWithAccount } from './helpers';
+import { chooseBankFiles, choosePeriod, closeFilters, goTo, isoDate, monthInText, openBankImport, openFilters, openFinanceSettings, quickAdd, skipOnboarding, startApp, startWithAccount } from './helpers';
 
 type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
 
@@ -180,7 +180,7 @@ async function dashboardExpenses(page: Page) {
   return cards[1]?.slice(0, 2);
 }
 
-async function chooseAsset(page: Page, title: 'Transaction filters' | 'Dashboard filters', label: string) {
+async function chooseAsset(page: Page, title: 'Transaction filters' | 'Summary filters', label: string) {
   const panel = await openFilters(page, title);
   await panel.getByRole('group', { name: 'Asset', exact: true }).getByRole('radio', { name: label, exact: true }).check();
   await closeFilters(page);
@@ -321,13 +321,13 @@ test('VEH-03 reminders: a new upcoming reminder shows the sidebar badge until th
   await startWithAccount(page, { name: 'PKO', balance: '1000' });
   await setModule(page, 'Vehicles');
   const car = await createAsset(page, 'Car A');
-  await goTo(page, 'Dashboard');
+  await goTo(page, 'Summary');
   await saveReminder(page, car, 'insurance', 'Insurance policy', inDays(10));
   await goTo(page, 'Transactions');
   await expect(vehiclesLink(page)).toHaveAccessibleName('Vehicles (1 new reminder)');
   await expect(vehiclesLink(page).locator('.badge')).toHaveText('1');
 
-  await goTo(page, 'Dashboard');
+  await goTo(page, 'Summary');
   const card = page.getByRole('region', { name: 'Vehicle reminders', exact: true });
   await expect(card).toContainText('1 soon');
   await expect(card.getByRole('listitem')).toHaveCount(1);
@@ -402,7 +402,7 @@ test('VEH-03 reminders: a new upcoming reminder shows the sidebar badge until th
     ['Technical inspection', inDays(5), null],
   ]);
 
-  await goTo(page, 'Dashboard');
+  await goTo(page, 'Summary');
   await expect(card).toContainText('2 soon');
   await expect(card.getByRole('listitem')).toHaveCount(2);
   await expect(vehiclesLink(page)).toHaveAccessibleName('Vehicles');
@@ -430,15 +430,15 @@ test('VEH-04 with both modules, "Vehicles only" and one vehicle give the same ex
   });
   await saveReminder(page, carB, 'inspection', 'Car B inspection', inDays(3));
 
-  await goTo(page, 'Dashboard');
+  await goTo(page, 'Summary');
   const bills = page.getByRole('heading', { name: 'Missing bills this month', exact: true });
   const remindersCard = page.getByRole('region', { name: 'Vehicle reminders', exact: true });
   await expect(bills).toBeVisible();
   await expect(remindersCard).toBeVisible();
-  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses ${year}`, 'PLN 730']);
+  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses · ${monthInText(thisMonth)}`, 'PLN 730']);
 
-  await chooseAsset(page, 'Dashboard filters', 'Vehicles only');
-  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses ${year}`, 'PLN 350']);
+  await chooseAsset(page, 'Summary filters', 'Vehicles only');
+  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses · ${monthInText(thisMonth)}`, 'PLN 350']);
   await expect(bills).toHaveCount(0);
   await expect(remindersCard).toBeVisible();
   await goTo(page, 'Transactions');
@@ -446,9 +446,9 @@ test('VEH-04 with both modules, "Vehicles only" and one vehicle give the same ex
   await expect(page.locator('section.list .totals')).toHaveText('Shown: income PLN 0.00, expenses −PLN 350.00');
   expect((await rows(page).locator('.what strong').allTextContents()).sort()).toEqual(['Car B insurance', 'Split service']);
 
-  await goTo(page, 'Dashboard');
-  await chooseAsset(page, 'Dashboard filters', 'Car A');
-  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses ${year}`, 'PLN 200']);
+  await goTo(page, 'Summary');
+  await chooseAsset(page, 'Summary filters', 'Car A');
+  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses · ${monthInText(thisMonth)}`, 'PLN 200']);
   await expect(bills).toHaveCount(0);
   await expect(remindersCard).toHaveCount(0);
   await goTo(page, 'Transactions');
@@ -459,8 +459,8 @@ test('VEH-04 with both modules, "Vehicles only" and one vehicle give the same ex
 
   await chooseAsset(page, 'Transaction filters', 'Flat A');
   await expect(page.locator('section.list .totals')).toHaveText('Shown: income PLN 0.00, expenses −PLN 300.00');
-  await goTo(page, 'Dashboard');
-  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses ${year}`, 'PLN 300']);
+  await goTo(page, 'Summary');
+  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses · ${monthInText(thisMonth)}`, 'PLN 300']);
   await expect(bills).toBeVisible();
   await expect(remindersCard).toHaveCount(0);
   await expectNoPageSideways(page, 'the filtered dashboard');
@@ -541,9 +541,8 @@ test('VEH-06 bank import review: a vehicle chosen on a row clears a general cate
     input: { name: 'Main', type: 'current', loan_direction: null, counterparty: null, due_date: null, currency: 'PLN', opening_balance: 100_000, opening_date: `${year - 1}-01-01`, notes: '', number: ersteNumber },
   });
 
-  await goTo(page, 'Import');
-  await page.getByRole('combobox', { name: 'Bank', exact: true }).selectOption({ label: 'Erste' });
-  await page.getByRole('button', { name: 'Import from bank', exact: true }).click();
+  await openBankImport(page);
+  await chooseBankFiles(page, 'Erste');
   await expect(page.getByRole('region', { name: 'Transactions', exact: true }).getByRole('listitem')).toHaveCount(3);
   const first = reviewRow(page, 'ORLEN STACJA 101');
   const second = reviewRow(page, 'ORLEN STACJA 202');
@@ -636,14 +635,15 @@ test('VEH-07 the Dashboard "Export to Excel" dialog has only From and To, defaul
   await record(page, 'expense', pko, date, 'Bread', [{ amount: 1_234, category: food }]);
   await record(page, 'income', pko, date, 'Pay', [{ amount: 200_000, category: await categoryId(page, 'Salary', 'general', 'income') }]);
 
-  await goTo(page, 'Dashboard');
+  await goTo(page, 'Summary');
+  await choosePeriod(page, String(year));
   const exportButton = page.getByRole('button', { name: 'Export to Excel', exact: true });
   const dialog = page.getByRole('dialog', { name: 'Export to Excel', exact: true });
   const from = dialog.getByLabel('From', { exact: true });
   const to = dialog.getByLabel('To', { exact: true });
   const rangeFrom = `${thisMonth}-01`;
   const rangeTo = `${thisMonth}-02`;
-  const panel = await openFilters(page, 'Dashboard filters');
+  const panel = await openFilters(page, 'Summary filters');
   await panel.getByLabel('Type the from date', { exact: true }).fill(rangeFrom);
   await panel.getByLabel('Type the to date', { exact: true }).fill(rangeTo);
   await closeFilters(page);

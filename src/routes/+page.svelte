@@ -1,18 +1,22 @@
 <script lang="ts">
-  import { api, type BillsBoard, type CategoryMonth, type DateRange, type LineFilter, type YearMonth } from '$lib/api';
-  import { app, matchesProperty, propertyFilter, scopeKind } from '$lib/app.svelte';
+  import { api, type BillsBoard, type CategoryMonth, type DateRange, type LineFilter, type NetWorthPart, type NetWorthParts, type YearMonth } from '$lib/api';
+  import { app, matchesProperty, periodBounds, propertyFilter, scopeKind } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import ExcelExportDialog from '$lib/components/ExcelExportDialog.svelte';
   import FiltersPanel from '$lib/components/FiltersPanel.svelte';
   import ReminderPill from '$lib/components/ReminderPill.svelte';
+  import ValueChart from '$lib/components/ValueChart.svelte';
   import { dueText, vehicleAlerts } from '$lib/reminders.svelte';
-  import { dateLabel, monthInText, moneyShort, monthLabel, monthShort, percent, signedMoney, today } from '$lib/format';
-  import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
+  import { currentMonth, dateLabel, monthInText, moneyShort, monthLabel, monthShort, percent, shiftMonth, signedMoney, today } from '$lib/format';
+  import { errorText, getLocale, intlLocale, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
 
   let summaries = $state<YearMonth[]>([]);
   let categoryMonths = $state<CategoryMonth[]>([]);
   let bills = $state<BillsBoard | null>(null);
+  let worthParts = $state<NetWorthParts | null>(null);
+  let invested = $state<number | null>(null);
+  let kpiRow = $state<HTMLDivElement>();
   let filtered = $state(false);
   let loadError = $state('');
   let attempt = $state(0);
@@ -22,9 +26,14 @@
   let requestedRange: DateRange | null = null;
 
   const year = $derived(Number(app.month.slice(0, 4)));
+  const bounds = $derived(periodBounds());
+  const oneMonth = $derived(bounds.from === bounds.to);
+  const yearPeriod = $derived(!app.last12 && !oneMonth);
+  const windowFrom = $derived(oneMonth ? shiftMonth(bounds.to, -11) : bounds.from);
   const assetId = $derived(propertyFilter());
   let dateRange = $derived.by<DateRange | null>(() => {
-    void year;
+    void bounds.from;
+    void bounds.to;
     return null;
   });
   const rangeMonth = $derived.by<string | null>(() => {
@@ -38,7 +47,8 @@
   const lineFilter = $derived<LineFilter>({ scope: assetId, categoryIds: app.categoryFilter, accountIds: app.accountFilter, range: dateRange });
 
   $effect(() => {
-    const y = year;
+    const from = windowFrom;
+    const to = bounds.to;
     const filter = lineFilter;
     const filterOn = filter.scope !== null || filter.categoryIds.length > 0 || filter.accountIds.length > 0 || filter.range !== null;
     void app.version;
@@ -48,7 +58,7 @@
     let current = true;
 
     function load() {
-      Promise.all([api.yearSummary(y, filter), api.categoryMonths(`${y}-01`, `${y}-12`, filter)]).then(
+      Promise.all([api.rangeMonths(from, to, filter), api.categoryMonths(from, to, filter)]).then(
         ([s, c]) => {
           if (!current) return;
           summaries = s;
@@ -115,23 +125,136 @@
     });
     return last;
   });
-  const active = $derived(summaries.slice(0, lastIndex + 1).filter((s) => s.income > 0 || s.operating_expenses + s.capital_expenses > 0));
+  const inPeriod = (month: string) => month >= bounds.from && month <= bounds.to;
+  const periodRows = $derived(summaries.filter((s) => inPeriod(s.month)));
   const totals = $derived.by(() => {
-    const income = active.reduce((a, s) => a + s.income, 0);
-    const operating = active.reduce((a, s) => a + s.operating_expenses, 0);
-    const capital = active.reduce((a, s) => a + s.capital_expenses, 0);
-    const n = Math.max(active.length, 1);
-    return { income, operating, capital, expenses: operating + capital, result: income - operating - capital, avgIncome: income / n, avgExpenses: (operating + capital) / n };
+    const income = periodRows.reduce((a, s) => a + s.income, 0);
+    const operating = periodRows.reduce((a, s) => a + s.operating_expenses, 0);
+    const capital = periodRows.reduce((a, s) => a + s.capital_expenses, 0);
+    return { income, operating, capital, expenses: operating + capital, result: income - operating - capital };
   });
   const savingsRate = $derived(totals.income > 0 ? totals.result / totals.income : null);
   const shownIndex = $derived(Math.max(lastIndex, 0));
-  const worthIndex = $derived.by(() => {
-    const index = summaries.findIndex((s) => s.month === app.month);
-    if (index >= 0) return index;
-    return app.month > `${year}-12` ? summaries.length - 1 : 0;
+  const worthMonth = $derived(bounds.from <= currentMonth() && currentMonth() < bounds.to ? currentMonth() : bounds.to);
+  const worthIndex = $derived(Math.max(summaries.findIndex((s) => s.month === worthMonth), 0));
+  const periodStart = $derived(summaries.find((s) => s.month === bounds.from));
+  const startWorth = $derived((periodStart?.net_worth ?? 0) - (periodStart?.net_worth_change ?? 0));
+
+  const investmentsOn = $derived(app.settings.module_investments === '1');
+  const worthDate = $derived([monthEnd(worthMonth), today()].sort()[0]);
+  const netWorth = $derived(worthParts && worthParts.date === worthDate ? worthParts.total : (summaries[worthIndex]?.net_worth ?? 0));
+  const periodDates = $derived(exportPeriod());
+
+  $effect(() => {
+    void app.version;
+    const date = worthDate;
+    let current = true;
+    api.netWorthParts(date).then(
+      (parts) => {
+        if (current) worthParts = parts;
+      },
+      (e) => {
+        if (!current) return;
+        worthParts = null;
+        toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
-  const netWorth = $derived(summaries[worthIndex]?.net_worth ?? 0);
-  const yearStartWorth = $derived((summaries[0]?.net_worth ?? 0) - (summaries[0]?.net_worth_change ?? 0));
+
+  $effect(() => {
+    void app.version;
+    const { from, to } = periodDates;
+    if (!investmentsOn) {
+      invested = null;
+      return;
+    }
+    let current = true;
+    api.investedInPeriod(from, to).then(
+      (amount) => {
+        if (current) invested = amount;
+      },
+      (e) => {
+        if (!current) return;
+        invested = null;
+        toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  });
+
+  const showInvested = $derived(!filtered && investmentsOn && invested !== null);
+
+  function overflows(row: HTMLElement) {
+    return [...row.querySelectorAll<HTMLElement>('.label, .big')].some((line) => line.scrollWidth > line.clientWidth + 0.5);
+  }
+
+  function fitCards() {
+    const row = kpiRow;
+    if (!row) return;
+    let gap = 16;
+    let scale = 1;
+    row.style.setProperty('--gap', `${gap}px`);
+    row.style.setProperty('--fit', '1');
+    while (gap > 8 && overflows(row)) {
+      gap -= 2;
+      row.style.setProperty('--gap', `${gap}px`);
+    }
+    while (scale > 0.6 && overflows(row)) {
+      scale = Math.round((scale - 0.05) * 100) / 100;
+      row.style.setProperty('--fit', String(scale));
+    }
+  }
+
+  $effect(() => {
+    void totals;
+    void invested;
+    void netWorth;
+    void showInvested;
+    void filtered;
+    void app.baseCurrency;
+    void getLocale();
+    fitCards();
+  });
+
+  $effect(() => {
+    const row = kpiRow;
+    if (!row) return;
+    let width = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      if (Math.abs(entry.contentRect.width - width) < 1) return;
+      width = entry.contentRect.width;
+      fitCards();
+    });
+    observer.observe(row);
+    document.fonts.ready.then(fitCards);
+    return () => observer.disconnect();
+  });
+
+  function partAmount(minor: number): string {
+    return minor < 0 ? `−${moneyShort(-minor, app.baseCurrency)}` : moneyShort(minor, app.baseCurrency);
+  }
+
+  function partName(part: NetWorthPart): string {
+    if (part.kind === 'accounts') return part.account_type === 'investment' ? t('net_worth.investment_accounts') : t(`accounts.group.${part.account_type}`);
+    if (part.kind === 'lent') return t('loans.list.lent');
+    if (part.kind === 'borrowed') return t('loans.list.borrowed');
+    if (part.kind === 'properties') return t('nav.properties');
+    if (part.kind === 'investments') return t('nav.investments');
+    return t(`net_worth.${part.kind}`);
+  }
+
+  const worthHistory = $derived(
+    summaries
+      .slice(0, worthIndex + 1)
+      .filter((s) => s.net_worth !== null)
+      .map((s) => ({ date: monthEnd(s.month), value: s.net_worth ?? 0 })),
+  );
+  const historyLabel = $derived(app.last12 ? t('kpi.last_12') : oneMonth ? `${monthShort(windowFrom)} ${windowFrom.slice(0, 4)} – ${monthShort(bounds.to)} ${bounds.to.slice(0, 4)}` : String(year));
 
   const barMax = $derived(Math.max(1, ...summaries.map((s) => Math.max(s.income, s.operating_expenses + s.capital_expenses))));
   const bars = $derived(
@@ -143,24 +266,12 @@
     })),
   );
 
-  const worthPoints = $derived(summaries.slice(0, worthIndex + 1).map((s) => s.net_worth ?? 0));
-  const worthPath = $derived.by(() => {
-    if (worthPoints.length === 0) return { line: '', area: '' };
-    const min = Math.min(...worthPoints);
-    const max = Math.max(...worthPoints);
-    const span = max - min || 1;
-    const step = worthPoints.length > 1 ? 300 / (worthPoints.length - 1) : 0;
-    const points = worthPoints.map((v, i) => `${(i * step).toFixed(1)} ${(160 - ((v - min) / span) * 140).toFixed(1)}`);
-    const line = `M ${points.join(' L ')}`;
-    const lastX = ((worthPoints.length - 1) * step).toFixed(1);
-    return { line, area: `${line} L ${lastX} 170 L 0 170 Z` };
-  });
 
   type CategoryTotals = { id: number; name: string; total: number; months: Map<string, number> };
 
-  function categoryTotals(kind: CategoryMonth['kind']): CategoryTotals[] {
+  function categoryTotals(kind: CategoryMonth['kind'], onlyPeriod: boolean): CategoryTotals[] {
     const map = new Map<number, CategoryTotals>();
-    for (const row of categoryMonths.filter((c) => c.kind === kind)) {
+    for (const row of categoryMonths.filter((c) => c.kind === kind && (!onlyPeriod || inPeriod(c.month)))) {
       const entry = map.get(row.category_id) ?? { id: row.category_id, name: row.name, total: 0, months: new Map() };
       entry.total += row.total;
       entry.months.set(row.month, row.total);
@@ -169,15 +280,33 @@
     return [...map.values()].filter((entry) => entry.total > 0).sort((a, b) => b.total - a.total);
   }
 
-  const expenseCategories = $derived(categoryTotals('expense'));
-  const incomeCategories = $derived(categoryTotals('income'));
+  const expenseCategories = $derived(categoryTotals('expense', true));
+  const expenseHeat = $derived(categoryTotals('expense', false));
+  const incomeHeat = $derived(categoryTotals('income', false));
   const categoryMax = $derived(Math.max(1, ...expenseCategories.map((c) => c.total)));
   const heatMonths = $derived(summaries.slice(0, shownIndex + 1).map((s) => s.month));
 
+  function cardLabel(name: 'income' | 'expenses' | 'result'): string {
+    if (rangeMonth) return t(`dashboard.${name}_month`, { month: monthInText(rangeMonth) });
+    if (dateRange || app.last12) return t(`dashboard.${name}_period`);
+    if (oneMonth) return t(`dashboard.${name}_month`, { month: monthInText(bounds.from) });
+    return t(`dashboard.${name}_year`, { year });
+  }
+
   function emptyText(): string {
     if (!filtered) return t('dashboard.empty');
-    if (assetId === null || app.categoryFilter.length > 0 || app.accountFilter.length > 0 || dateRange) return t(dateRange ? 'dashboard.empty_filters_period' : 'dashboard.empty_filters', { year });
+    if (dateRange || !yearPeriod) return t('dashboard.empty_filters_period');
+    if (assetId === null || app.categoryFilter.length > 0 || app.accountFilter.length > 0) return t('dashboard.empty_filters', { year });
     return t(`dashboard.empty_${scopeKind(assetId)}`, { year });
+  }
+
+  function monthEnd(month: string): string {
+    const [y, m] = month.split('-').map(Number);
+    return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  }
+
+  function exportPeriod(): DateRange {
+    return dateRange ?? { from: `${bounds.from}-01`, to: monthEnd(bounds.to) };
   }
 </script>
 
@@ -185,7 +314,6 @@
   <section class="card">
     <div class="section-head">
       <h2>{title}</h2>
-      <span class="muted small">{t('dashboard.heatmap_hint')}</span>
     </div>
     <div class="heat-scroll">
       <table class="heat" aria-label={title}>
@@ -217,14 +345,13 @@
 {/snippet}
 
 <div class="page">
-  <FiltersPanel bind:this={filtersPanel} title="dashboard.filters_dialog" period={String(year)} bind:range={dateRange} note="filter.dashboard_note">
+  <FiltersPanel bind:this={filtersPanel} title="dashboard.filters_dialog" period="{bounds.from}:{bounds.to}" bind:range={dateRange} note="filter.dashboard_note">
     {#snippet bar(filtersButton)}
       <div class="page-head">
         <h1>{t('dashboard.title')}</h1>
         <div class="head-tools">
           {@render filtersButton()}
-          <span class="muted">{t('dashboard.year', { year })}</span>
-          <button class="btn" type="button" onclick={() => (exportRange = dateRange ?? { from: `${year}-01-01`, to: `${year}-12-31` })}>{t('dashboard.export')}</button>
+          <button class="btn" type="button" onclick={() => (exportRange = exportPeriod())}>{t('dashboard.export')}</button>
         </div>
       </div>
     {/snippet}
@@ -243,30 +370,32 @@
       <button class="btn" type="button" onclick={() => (attempt += 1)}>{t('common.retry')}</button>
     </div>
   {:else if summaries.length > 0}
-    <div class="kpis" class:filtered>
+    <div class="kpis" class:filtered class:five={showInvested} bind:this={kpiRow}>
       <div class="card kpi">
-        <span class="muted">{periodLabel ? t('dashboard.income_month', { month: periodLabel }) : dateRange ? t('dashboard.income_period') : t('dashboard.income_year', { year })}</span>
+        <span class="muted label">{cardLabel('income')}</span>
         <span class="big num income">{moneyShort(totals.income, app.baseCurrency)}</span>
-        {#if !periodLabel}<span class="small muted">{t('dashboard.avg', { amount: moneyShort(totals.avgIncome, app.baseCurrency) })}</span>{/if}
       </div>
       <div class="card kpi">
-        <span class="muted">{periodLabel ? t('dashboard.expenses_month', { month: periodLabel }) : dateRange ? t('dashboard.expenses_period') : t('dashboard.expenses_year', { year })}</span>
+        <span class="muted label">{cardLabel('expenses')}</span>
         <span class="big num expense">{moneyShort(totals.expenses, app.baseCurrency)}</span>
-        <span class="small muted">
-          {#if !periodLabel}{t('dashboard.avg', { amount: moneyShort(totals.avgExpenses, app.baseCurrency) })}{/if}
-          {#if totals.capital > 0}{#if !periodLabel}<br />{/if}{t('dashboard.capex', { amount: moneyShort(totals.capital, app.baseCurrency) })}{/if}
-        </span>
+        {#if totals.capital > 0}<span class="small muted">{t('dashboard.capex', { amount: moneyShort(totals.capital, app.baseCurrency) })}</span>{/if}
       </div>
       <div class="card kpi">
-        <span class="muted">{periodLabel ? t('dashboard.result_month', { month: periodLabel }) : dateRange ? t('dashboard.result_period') : t('dashboard.result_year')}</span>
+        <span class="muted label">{cardLabel('result')}</span>
         <span class="big num">{signedMoney(totals.result, app.baseCurrency)}</span>
         <span class="small muted">{t(filtered ? 'dashboard.margin' : 'dashboard.savings_rate', { rate: percent(savingsRate) })}</span>
       </div>
+      {#if showInvested}
+        <div class="card kpi">
+          <span class="muted label">{t('dashboard.invested')}</span>
+          <span class="big num">{signedMoney(invested ?? 0, app.baseCurrency)}</span>
+        </div>
+      {/if}
       {#if !filtered}
         <div class="card kpi accent">
-          <span>{t('kpi.net_worth')}</span>
+          <span class="label">{t('kpi.net_worth')}</span>
           <span class="big num">{moneyShort(netWorth, app.baseCurrency)}</span>
-          <span class="small">{t('dashboard.since_start', { amount: signedMoney(netWorth - yearStartWorth, app.baseCurrency) })}</span>
+          <span class="small">{t(yearPeriod ? 'dashboard.since_start' : 'dashboard.change_period', { amount: signedMoney(netWorth - startWorth, app.baseCurrency) })}</span>
         </div>
       {/if}
     </div>
@@ -276,7 +405,7 @@
     <section class="card bills" aria-labelledby="dashboard-bills-title">
       <div class="section-head">
         <h2 id="dashboard-bills-title">{t('dashboard.bills_title')}</h2>
-        <a href="/bills" class="small">{t('dashboard.bills_all')}</a>
+        <a href="/properties/bills" class="small">{t('dashboard.bills_all')}</a>
       </div>
       <span class="muted small">{t('dashboard.bills_hint', { month: monthLabel(app.month) })}</span>
       <ul class="bill-list">
@@ -312,14 +441,71 @@
     </section>
   {/if}
 
-  {#if !loadError && summaries.length > 0 && active.length === 0}
-    <div class="card empty failed">
-      <p>{emptyText()}</p>
-      {#if filtered}<button class="btn" type="button" onclick={() => filtersPanel?.clear()}>{t('month.filters_clear')}</button>{/if}
-    </div>
-  {:else if !loadError && summaries.length > 0}
-    <div class="row-3">
-      <section class="card" class:span-2={!filtered} class:span-3={filtered}>
+  {#if !loadError && summaries.length > 0}
+    {#if !filtered && worthParts && worthParts.parts.length > 0 && worthHistory.length > 0}
+      <div class="row-2">
+        <section class="card" aria-labelledby="net-worth-title">
+          <div class="section-head">
+            <h2 id="net-worth-title">{t('kpi.net_worth')}</h2>
+            <span class="muted small">{t('net_worth.as_of', { date: dateLabel(worthParts.date) })}</span>
+          </div>
+          <table class="parts">
+            <thead>
+              <tr>
+                <th scope="col">{t('net_worth.part')}</th>
+                <th scope="col" class="num">{t('net_worth.amount')}</th>
+                <th scope="col" class="num">{t('net_worth.share')}</th>
+                <th scope="col" class="num">{t('property.gain')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each worthParts.parts as part (`${part.kind}:${part.account_type ?? ''}`)}
+                <tr>
+                  <th scope="row">{partName(part)}</th>
+                  <td class="num" class:expense={part.amount < 0}>{partAmount(part.amount)}</td>
+                  <td class="num muted">{part.share === null ? '' : percent(part.share)}</td>
+                  <td class="num" class:income={(part.gain ?? 0) > 0} class:expense={(part.gain ?? 0) < 0}>{part.gain === null ? '' : signedMoney(part.gain, app.baseCurrency)}</td>
+                </tr>
+                {#each part.types as type (type.name)}
+                  <tr class="sub">
+                    <th scope="row">{type.name || t('net_worth.no_type')}</th>
+                    <td class="num muted">{partAmount(type.amount)}</td>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                {/each}
+              {/each}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th scope="row">{t('kpi.net_worth')}</th>
+                <td class="num">{partAmount(worthParts.total)}</td>
+                <td></td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+        </section>
+        <ValueChart
+          points={worthHistory}
+          currency={app.baseCurrency}
+          title={t('net_worth.history')}
+          aside={historyLabel}
+          step={false}
+          labelGap={30}
+          axisLabel={(date) => monthShort(date.slice(0, 7))}
+          label={t('net_worth.history_label', { from: monthLabel(worthHistory[0].date.slice(0, 7)), to: monthLabel(worthHistory[worthHistory.length - 1].date.slice(0, 7)), value: moneyShort(worthHistory[worthHistory.length - 1].value, app.baseCurrency) })}
+        />
+      </div>
+    {/if}
+
+    {#if lastIndex < 0}
+      <div class="card empty failed">
+        <p>{emptyText()}</p>
+        {#if filtered}<button class="btn" type="button" onclick={() => filtersPanel?.clear()}>{t('month.filters_clear')}</button>{/if}
+      </div>
+    {:else}
+      <section class="card">
         <div class="section-head">
           <h2>{t('dashboard.monthly')}</h2>
           <span class="legend">
@@ -340,54 +526,52 @@
         </div>
       </section>
 
-      {#if !filtered}
+      {#if expenseCategories.length > 0}
         <section class="card">
-          <h2>{t('dashboard.net_worth_trend')}</h2>
-          <span class="big num">{moneyShort(netWorth, app.baseCurrency)}</span>
-          <svg viewBox="0 0 300 170" preserveAspectRatio="none" class="worth" role="img" aria-label={t('dashboard.net_worth_trend')}>
-            <path d={worthPath.area} fill="var(--accent-soft)" />
-            <path d={worthPath.line} fill="none" stroke="var(--accent)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round" />
-          </svg>
+          <div class="section-head">
+            <h2>{(dateRange && !periodLabel) || app.last12 ? t('dashboard.by_category_period') : t('dashboard.by_category', { year: periodLabel ?? (oneMonth ? monthInText(bounds.from) : year) })}</h2>
+            <span class="muted small">{t('dashboard.share')}</span>
+          </div>
+          <div class="cats">
+            {#each expenseCategories as category (category.id)}
+              <div class="cat">
+                <span>{category.name}</span>
+                <div class="bar-track"><div class="bar-fill" style:width="{(category.total / categoryMax) * 100}%" style:background="var(--expense)"></div></div>
+                <span class="num strong">{moneyShort(category.total, app.baseCurrency)}</span>
+                <span class="num muted">{percent(totals.expenses > 0 ? category.total / totals.expenses : null)}</span>
+              </div>
+            {/each}
+          </div>
         </section>
+
       {/if}
-    </div>
 
-    {#if expenseCategories.length > 0}
-      <section class="card">
-        <div class="section-head">
-          <h2>{dateRange && !periodLabel ? t('dashboard.by_category_period') : t('dashboard.by_category', { year: periodLabel ?? year })}</h2>
-          <span class="muted small">{t('dashboard.share')}</span>
-        </div>
-        <div class="cats">
-          {#each expenseCategories as category (category.id)}
-            <div class="cat">
-              <span>{category.name}</span>
-              <div class="bar-track"><div class="bar-fill" style:width="{(category.total / categoryMax) * 100}%" style:background="var(--expense)"></div></div>
-              <span class="num strong">{moneyShort(category.total, app.baseCurrency)}</span>
-              <span class="num muted">{percent(totals.expenses > 0 ? category.total / totals.expenses : null)}</span>
-            </div>
-          {/each}
-        </div>
-      </section>
+      {#if expenseHeat.length > 0}
+        {@render heatMap(t('dashboard.heatmap'), expenseHeat.slice(0, 10), 'var(--expense)')}
+      {/if}
 
-      {@render heatMap(t('dashboard.heatmap'), expenseCategories.slice(0, 10), 'var(--expense)')}
-    {/if}
-
-    {#if incomeCategories.length > 0}
-      {@render heatMap(t('dashboard.heatmap_income'), incomeCategories, 'var(--income)')}
+      {#if incomeHeat.length > 0}
+        {@render heatMap(t('dashboard.heatmap_income'), incomeHeat, 'var(--income)')}
+      {/if}
     {/if}
   {/if}
 </div>
 
 <style>
   .kpis {
+    --fit: 1;
+    --gap: 16px;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
+    gap: var(--gap);
   }
 
   .kpis.filtered {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .kpis.five {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
   .bills {
@@ -449,6 +633,13 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+    min-width: 0;
+    padding-inline: calc(20px * var(--fit));
+  }
+
+  .label {
+    font-size: calc(14px * max(var(--fit), 0.8));
+    white-space: nowrap;
   }
 
   .kpi.accent {
@@ -458,19 +649,20 @@
   }
 
   .big {
-    font-size: 24px;
+    font-size: calc(24px * var(--fit));
     font-weight: 700;
+    white-space: nowrap;
   }
 
   @media (max-width: 1279px) {
-    .kpis:not(.filtered) {
+    .kpis:not(.filtered):not(.five) {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
   @media (max-width: 1099px) {
     .kpis.filtered .big {
-      font-size: 20px;
+      font-size: calc(20px * var(--fit));
     }
   }
 
@@ -483,18 +675,52 @@
     text-align: right;
   }
 
-  .row-3 {
+  .row-2 {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
+    align-items: start;
   }
 
-  .span-2 {
-    grid-column: span 2;
+  @media (max-width: 1099px) {
+    .row-2 {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
-  .span-3 {
-    grid-column: span 3;
+  .parts {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .parts th,
+  .parts td {
+    padding: 6px 4px;
+    text-align: left;
+    font-weight: 400;
+  }
+
+  .parts .num {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .parts thead th {
+    font-size: 12px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .parts .sub th {
+    padding-left: 18px;
+    color: var(--muted);
+  }
+
+  .parts tfoot th,
+  .parts tfoot td {
+    font-weight: 700;
+    border-top: 1px solid var(--line);
   }
 
   section {
@@ -559,11 +785,6 @@
   .bar {
     width: clamp(14px, 25%, 28px);
     border-radius: 4px 4px 0 0;
-  }
-
-  .worth {
-    width: 100%;
-    height: 170px;
   }
 
   .cats {

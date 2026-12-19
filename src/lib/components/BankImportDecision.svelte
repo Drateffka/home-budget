@@ -7,6 +7,7 @@
   import { hasQuestion, rowMode } from '$lib/importLinks';
   import { addedAsNew, categoryChoices, draftOf, missingAsset, needsOtherAmount, ruleOf, transferBlock, undecided, withProperty, type Draft } from '$lib/importReview';
   import { amountMask } from '$lib/mask';
+  import { targetName, transferGroups } from '$lib/transferTargets';
   import Icon from './Icon.svelte';
 
   let {
@@ -41,7 +42,8 @@
   );
 
   function accountName(id: number | null): string {
-    return review.lists.accounts.get(id ?? 0)?.name ?? '';
+    const account = review.lists.accounts.get(id ?? 0);
+    return account ? targetName(account) : '';
   }
 
   function noteText(): string {
@@ -122,9 +124,9 @@
     if (openList === closed) openList = null;
   }
 
-  function transferOption(block: ReturnType<typeof transferBlock>, account: { id: number; name: string; opening_date: string }): string {
-    if (block === 'already_included') return t('import.row.already_included', { name: account.name });
-    return block ? t('import.row.opens_later', { name: account.name, date: dateLabel(account.opening_date) }) : transferText(account.id);
+  function transferOption(block: ReturnType<typeof transferBlock>, account: { id: number; name: string; opening_date: string; investment_name: string | null }): string {
+    if (block === 'already_included') return t('import.row.already_included', { name: targetName(account) });
+    return block ? t('import.row.opens_later', { name: targetName(account), date: dateLabel(account.opening_date) }) : transferText(account.id);
   }
 </script>
 
@@ -203,14 +205,25 @@
         </optgroup>
       {/if}
       {#if row.allowed.includes('transfer')}
+        {@const targets = transferGroups(review.view.accounts)}
         <optgroup label={t('kind.transfer')}>
-          {#each review.view.accounts as account (account.id)}
+          {#each targets.accounts as account (account.id)}
             {@const block = transferBlock(row, account)}
             {#if block !== 'unavailable'}
               <option value="transfer.{account.id}" disabled={block !== null}>{transferOption(block, account)}</option>
             {/if}
           {/each}
         </optgroup>
+        {#if targets.investments.length > 0}
+          <optgroup label={t('tx.group_investments')}>
+            {#each targets.investments as account (account.id)}
+              {@const block = transferBlock(row, account)}
+              {#if block !== 'unavailable'}
+                <option value="transfer.{account.id}" disabled={block !== null}>{transferOption(block, account)}</option>
+              {/if}
+            {/each}
+          </optgroup>
+        {/if}
       {/if}
     {:else}
       <option value={decision}>{decisionText(draft)}</option>

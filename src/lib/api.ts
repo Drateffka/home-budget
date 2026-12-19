@@ -3,13 +3,15 @@ import { today } from './format';
 
 export type Kind = 'income' | 'expense' | 'transfer';
 export type AccountType = 'current' | 'credit_card' | 'savings' | 'cash' | 'investment' | 'loan';
-export type PropertyScope = number | 'any' | 'vehicles' | null;
+export type PropertyScope = number | 'any' | 'vehicles' | 'investments' | null;
 
 const anyPropertyId = 0;
 const anyVehicleId = -1;
+const anyInvestmentId = -2;
 
 function scopeParam(scope: PropertyScope): number | null {
   if (scope === 'any') return anyPropertyId;
+  if (scope === 'investments') return anyInvestmentId;
   return scope === 'vehicles' ? anyVehicleId : scope;
 }
 
@@ -95,9 +97,115 @@ export interface Account {
   base_balance: number | null;
   month_change: number;
   in_use: boolean;
+  paired: boolean;
+  investment_name: string | null;
 }
 
-export type AccountInput = Omit<Account, 'id' | 'archived' | 'balance' | 'current_balance' | 'base_balance' | 'month_change' | 'in_use'> & { number?: string };
+export type AccountInput = Omit<Account, 'id' | 'archived' | 'balance' | 'current_balance' | 'base_balance' | 'month_change' | 'in_use' | 'paired' | 'investment_name'> & { number?: string };
+
+export type LoanDirection = 'lent' | 'borrowed';
+
+export interface Loan {
+  id: number;
+  name: string;
+  direction: LoanDirection;
+  counterparty: string | null;
+  currency: string;
+  remaining: number;
+  base_remaining: number | null;
+  last_repayment: { date: string; amount: number } | null;
+  due_date: string | null;
+  overdue: boolean;
+  settled: boolean;
+  settled_on: string | null;
+  settled_by: 'repayment' | 'forgiveness' | null;
+}
+
+export interface LoanInput {
+  direction: LoanDirection;
+  counterparty: string;
+  amount: number;
+  date: string;
+  account_id: number | null;
+  due_date: string | null;
+}
+
+export interface InvestmentType {
+  id: number;
+  name: string;
+  sort_order: number;
+  usage: number;
+}
+
+export interface Investment {
+  id: number;
+  name: string;
+  type_id: number | null;
+  type_name: string | null;
+  currency: string;
+  notes: string;
+  account_id: number | null;
+  value: number;
+  value_date: string | null;
+  paid_in: number;
+  withdrawn: number;
+  income: number;
+  gain: number;
+  return_rate: number | null;
+  closed: boolean;
+  closed_on: string | null;
+  base_value: number | null;
+  base_paid_in: number | null;
+  base_gain: number | null;
+  missing_rate: boolean;
+}
+
+export interface InvestmentList {
+  investments: Investment[];
+  total_value: number;
+  gain_rate: number | null;
+  missing_rate: boolean;
+}
+
+export type InvestmentHistoryKind = 'buy' | 'sale' | 'valuation' | 'income' | 'expense';
+
+export interface InvestmentHistoryRow {
+  date: string;
+  kind: InvestmentHistoryKind;
+  amount: number;
+  account_id: number | null;
+  account_name: string | null;
+  transaction_id: number | null;
+  category: string | null;
+}
+
+export type InvestmentDetail = Investment & { history: InvestmentHistoryRow[] };
+
+export interface InvestmentInput {
+  name: string;
+  investment_type_id: number | null;
+  currency: string;
+  notes: string;
+  account_id: number | null;
+  pair_account_id: number | null;
+  date: string;
+  amount: number | null;
+  amount_to: number | null;
+}
+
+export interface InvestmentUpdate {
+  name: string;
+  investment_type_id: number | null;
+  notes: string;
+}
+
+export interface TradeInput {
+  account_id: number;
+  date: string;
+  amount: number;
+  amount_to: number | null;
+  all: boolean;
+}
 
 export const banks = ['erste', 'alior', 'pekao', 'revolut'] as const;
 
@@ -223,7 +331,7 @@ export interface BankImport {
   token: number;
   bank: Bank;
   files: string[];
-  accounts: { id: number; name: string; currency: string; opening_date: string; last_four: string | null }[];
+  accounts: { id: number; name: string; currency: string; opening_date: string; last_four: string | null; investment_name: string | null }[];
   numbers: BankImportNumber[];
   groups: BankImportGroup[];
   review: { rows: BankImportRow[]; hidden: number; summary: BankImportSummary };
@@ -368,6 +476,8 @@ export interface Asset {
   disposal_note: string;
   property_type_id: number | null;
   property_type_name: string | null;
+  purchase_account_id: number | null;
+  purchase_amount: number | null;
 }
 
 export interface PropertyType {
@@ -379,7 +489,8 @@ export interface PropertyType {
 
 export type Disposal = 'sold' | 'handed_over';
 
-export type AssetInput = Pick<Asset, 'kind' | 'role' | 'name' | 'purchase_date' | 'purchase_price' | 'currency' | 'notes' | 'property_type_id'>;
+export type AssetInput = Pick<Asset, 'kind' | 'role' | 'name' | 'purchase_date' | 'purchase_price' | 'currency' | 'notes' | 'property_type_id'> &
+  Partial<Pick<Asset, 'purchase_account_id' | 'purchase_amount'>>;
 
 export interface DisposalInput {
   disposal: Disposal;
@@ -447,6 +558,37 @@ export interface PropertyComparisonRow {
   average: number;
 }
 
+export interface NetWorthPart {
+  kind: 'accounts' | 'lent' | 'properties' | 'investments' | 'other_assets' | 'borrowed' | 'leasing';
+  account_type: string | null;
+  amount: number;
+  share: number | null;
+  gain: number | null;
+  types: { name: string; amount: number }[];
+}
+
+export interface NetWorthParts {
+  date: string;
+  total: number;
+  missing_rate: boolean;
+  parts: NetWorthPart[];
+}
+
+export interface PropertyGain {
+  purchase_price: number;
+  outlays: number;
+  cost_basis: number;
+  value: number;
+  gain: number;
+  gain_rate: number | null;
+  realised: boolean;
+}
+
+export interface ValuePoint {
+  date: string;
+  value: number;
+}
+
 export interface PropertyDetail {
   asset_id: number;
   month: string;
@@ -463,6 +605,7 @@ export interface PropertyDetail {
   value_base: number | null;
   yield_rate: number | null;
   comparison: PropertyComparisonRow[];
+  gain: PropertyGain | null;
 }
 
 export type BillFrequency = 'monthly' | 'bimonthly' | 'quarterly' | 'yearly';
@@ -728,6 +871,8 @@ export interface VehicleComparison {
   start_date: string | null;
 }
 
+export type Booking = 'sale' | 'purchase' | 'forgiveness';
+
 export interface Transaction {
   id: number;
   kind: Kind;
@@ -746,6 +891,8 @@ export interface Transaction {
   net_base_amount: number;
   recurring_id: number | null;
   sale_asset_id: number | null;
+  booking: Booking | null;
+  booking_asset_id: number | null;
   imported: boolean;
   lines: Line[];
 }
@@ -934,6 +1081,23 @@ export const api = {
   completeOnboarding: (accounts: AccountInput[]) => invoke<void>('complete_onboarding', { accounts }),
   setRate: (currency: string, date: string, rate: number) => invoke<void>('set_rate', { currency, date, rate }),
   listAccounts: (month: string, fromMonth: string | null = null) => invoke<Account[]>('list_accounts', { month, fromMonth }),
+  listLoans: (today: string) => invoke<Loan[]>('list_loans', { today }),
+  createLoan: (input: LoanInput, today: string) => invoke<number>('create_loan', { input, today }),
+  forgiveLoan: (accountId: number, amount: number, date: string, today: string) => invoke<number>('forgive_loan', { accountId, amount, date, today }),
+  listInvestmentTypes: () => invoke<InvestmentType[]>('list_investment_types'),
+  saveInvestmentType: (id: number | null, name: string) => invoke<number>('save_investment_type', { id, name }),
+  deleteInvestmentType: (id: number) => invoke<number>('delete_investment_type', { id }),
+  reorderInvestmentTypes: (ids: number[]) => invoke<void>('reorder_investment_types', { ids }),
+  listInvestments: (today: string) => invoke<InvestmentList>('list_investments', { today }),
+  investmentDetail: (id: number, today: string) => invoke<InvestmentDetail>('investment_detail', { id, today }),
+  createInvestment: (input: InvestmentInput, today: string) => invoke<number>('create_investment', { input, today }),
+  updateInvestment: (id: number, input: InvestmentUpdate) => invoke<void>('update_investment', { id, input }),
+  buyInvestment: (id: number, input: TradeInput, today: string) => invoke<void>('buy_investment', { id, input, today }),
+  sellInvestment: (id: number, input: TradeInput, today: string) => invoke<void>('sell_investment', { id, input, today }),
+  undoInvestmentClose: (id: number) => invoke<void>('undo_investment_close', { id }),
+  deleteInvestment: (id: number) => invoke<number>('delete_investment', { id }),
+  investedInPeriod: (from: string, to: string) => invoke<number>('invested_in_period', { from, to }),
+  netWorthParts: (date: string) => invoke<NetWorthParts>('net_worth_parts', { date }),
   createAccount: (input: AccountInput) => invoke<number>('create_account', { input }),
   updateAccount: (id: number, input: AccountInput) => invoke<void>('update_account', { id, input }),
   setAccountArchived: (id: number, archived: boolean) => invoke<void>('set_account_archived', { id, archived }),
@@ -984,6 +1148,7 @@ export const api = {
   deleteAssetValuation: (assetId: number, date: string) => invoke<number>('delete_asset_valuation', { assetId, date }),
   propertyMonth: (month: string) => invoke<PropertyMonth>('property_month', { month }),
   propertyDetail: (assetId: number, month: string) => invoke<PropertyDetail>('property_detail', { assetId, month }),
+  assetValueSeries: (assetId: number, today: string) => invoke<ValuePoint[]>('asset_value_series', { assetId, today }),
   listBillSchedules: (assetId: number | null, month: string, today: string) =>
     invoke<BillSchedule[]>('list_bill_schedules', { assetId, month, today }),
   billAverage: (scheduleId: number | null, input: BillScheduleInput, month: string, today: string) =>
@@ -1038,8 +1203,10 @@ export const api = {
   purchaseRefunds: (transactionId: number) => invoke<Refund[]>('purchase_refunds', { transactionId }),
   suggest: (prefix: string) => invoke<Suggestion[]>('suggest', { prefix }),
   monthSummary: (month: string) => invoke<MonthSummary>('month_summary', { month }),
-  yearTotal: (year: number) => invoke<MonthSummary>('year_total', { year }),
-  yearSummary: (year: number, filter: LineFilter) => invoke<YearMonth[]>('year_summary', { year, filter: filterParam(filter) }),
+  rangeTotal: (fromMonth: string, toMonth: string) => invoke<MonthSummary>('range_total', { fromMonth, toMonth }),
+  rangeMonths: (fromMonth: string, toMonth: string, filter: LineFilter) =>
+    invoke<YearMonth[]>('range_months', { fromMonth, toMonth, filter: filterParam(filter) }),
+  firstMonth: () => invoke<string | null>('first_month'),
   categoryMonths: (fromMonth: string, toMonth: string, filter: LineFilter) =>
     invoke<CategoryMonth[]>('category_months', { fromMonth, toMonth, filter: filterParam(filter) }),
   budget: (month: string) => invoke<BudgetRow[]>('budget', { month }),
@@ -1066,7 +1233,7 @@ export const api = {
   backupFolder: () => invoke<string>('backup_folder'),
   exportCsv: (year: number | null) => invoke<string>('export_csv', { year }),
   pickAnalysisPath: (from: string, to: string) => invoke<string | null>('pick_analysis_path', { from, to }),
-  exportAnalysis: (from: string, to: string, path: string) => invoke<string>('export_analysis', { from, to, path }),
+  exportAnalysis: (from: string, to: string, path: string, today: string) => invoke<string>('export_analysis', { from, to, path, today }),
   fetchNbpRates: () => invoke<string>('fetch_nbp_rates'),
   updatesAllowed: () => invoke<boolean>('updates_allowed'),
   restartApp: () => invoke<void>('restart_app'),

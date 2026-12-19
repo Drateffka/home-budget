@@ -8,7 +8,7 @@ const texts = {
   en: {
     nav: 'Properties',
     month: 'Transactions',
-    dashboard: 'Dashboard',
+    dashboard: 'Summary',
     settings: 'Settings',
     toggle: /^Properties/,
     add: /Add/,
@@ -35,7 +35,7 @@ const texts = {
     manual: 'Valuation',
     capitalised: 'Increases value',
     capex: 'Capital outlays',
-    capexHint: 'An outlay marked “increases value” is added to the valuation.',
+    capexHelp: 'Capital outlays are shown separately and are not part of costs or the result. An outlay marked “increases value” is added to the valuation.',
     badge: 'increases value',
     summary: 'Period summary',
     income: 'Income, 12 months',
@@ -49,7 +49,7 @@ const texts = {
   pl: {
     nav: 'Nieruchomości',
     month: 'Transakcje',
-    dashboard: 'Panel',
+    dashboard: 'Podsumowanie',
     settings: 'Ustawienia',
     toggle: /^Nieruchomości/,
     add: /Dodaj/,
@@ -76,7 +76,7 @@ const texts = {
     manual: 'Wycena',
     capitalised: 'Zwiększa wartość',
     capex: 'Nakłady inwestycyjne',
-    capexHint: 'Wydatek oznaczony „zwiększa wartość” dolicza się do wyceny.',
+    capexHelp: 'Nakłady inwestycyjne pokazujemy osobno, nie wchodzą do kosztów ani wyniku. Wydatek oznaczony „zwiększa wartość” dolicza się do wyceny.',
     badge: 'zwiększa wartość',
     summary: 'Podsumowanie okresu',
     income: 'Przychody, 12 mies.',
@@ -457,10 +457,10 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a property 
   await expect.poll(() => cards(page)).toEqual({
     [texts.en.income]: ['PLN 52,000', 'on average PLN 4,333 a month'],
     [texts.en.costs]: ['PLN 0', 'excluding capital outlays'],
-    [texts.en.result]: ['+PLN 52,000', 'income − costs'],
+    [texts.en.result]: ['+PLN 52,000'],
     [texts.en.yield]: ['10.0%', `12-month result / value PLN 520,000 as of ${dateText(today)}`],
   });
-  await expect(page.getByText(texts.en.capexHint, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: texts.en.capexHelp, exact: true })).toBeVisible();
   expect((await capexRows(page)).sort()).toEqual(
     [
       [dateText(today), `New kitchen Renovation ${texts.en.badge}`, 'PLN 20,000'],
@@ -470,7 +470,7 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a property 
 
   await openDetail(page, 'Home');
   await expect(page.getByRole('heading', { level: 2, name: texts.en.capex, exact: true })).toBeVisible();
-  await expect(page.getByText(texts.en.capexHint, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: texts.en.capexHelp, exact: true })).toBeVisible();
 });
 
 test('CAPX-03 split mode: only the flagged lines count, each as its own history row; editing loads and adds flags', async ({ page }) => {

@@ -7,8 +7,11 @@ mod dates;
 mod db;
 mod excel_import;
 mod import_rules;
+mod investments;
+mod loans;
 mod maintenance;
 mod nbp;
+mod net_worth;
 mod profiles;
 mod property_categories;
 mod property_types;
@@ -143,6 +146,22 @@ pub fn run() {
             import_rules::suggest_import_rules,
             assets::list_assets,
             assets::create_asset,
+            loans::list_loans,
+            loans::create_loan,
+            loans::forgive_loan,
+            investments::types::list_investment_types,
+            investments::types::save_investment_type,
+            investments::types::delete_investment_type,
+            investments::types::reorder_investment_types,
+            investments::list_investments,
+            investments::investment_detail,
+            investments::create_investment,
+            investments::update_investment,
+            investments::buy_investment,
+            investments::sell_investment,
+            investments::undo_investment_close,
+            investments::delete_investment,
+            investments::invested_in_period,
             assets::update_asset,
             assets::dispose_property,
             assets::undo_property_disposal,
@@ -151,6 +170,8 @@ pub fn run() {
             assets::delete_asset_valuation,
             assets::property_month,
             assets::property_detail,
+            assets::asset_value_series,
+            net_worth::net_worth_parts,
             bills::list_bill_schedules,
             bills::bill_average,
             bills::create_bill_schedule,
@@ -181,8 +202,9 @@ pub fn run() {
             refunds::purchase_refunds,
             commands::suggest,
             commands::month_summary,
-            commands::year_total,
-            commands::year_summary,
+            commands::range_total,
+            commands::range_months,
+            commands::first_month,
             commands::category_months,
             commands::budget,
             commands::year_budget,

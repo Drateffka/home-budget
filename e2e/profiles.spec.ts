@@ -310,7 +310,7 @@ test('PRF-02 after a restart the picker shows a tile per profile and Add profile
   await profileTile(app.page, 'My budget').focus();
   await app.page.keyboard.press('Enter');
   await expect(sidebar(app.page)).toBeVisible();
-  await expect(sidebar(app.page).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
+  await expect(sidebar(app.page).getByRole('link', { name: 'Summary' })).toHaveAttribute('aria-current', 'page');
 });
 
 test('PRF-04 data, backups and exports are separate per profile; switching from the sidebar', async ({ app }) => {

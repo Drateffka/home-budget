@@ -21,6 +21,10 @@
     <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" />
   {:else if name === 'up'}
     <path d="M12 19V5M5 12l7-7 7 7" />
+  {:else if name === 'down'}
+    <path d="M12 5v14M19 12l-7 7-7-7" />
+  {:else if name === 'investment'}
+    <path d="M3 17l6-6 4 4 8-8M14 7h7v7" />
   {:else if name === 'plus'}
     <path d="M12 5v14M5 12h14" />
   {:else if name === 'left'}
@@ -37,6 +41,10 @@
     <path d="M17 17L7 7M16 7H7v9" />
   {:else if name === 'transfer'}
     <path d="M7 7h13l-4-4M17 17H4l4 4" />
+  {:else if name === 'percent'}
+    <path d="M19 5L5 19M7 4.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M17 14.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5" />
+  {:else if name === 'forgive'}
+    <path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M9 9l6 6M15 9l-6 6" />
   {:else if name === 'refund'}
     <path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-4" />
   {:else if name === 'edit'}

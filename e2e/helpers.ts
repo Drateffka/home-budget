@@ -32,7 +32,7 @@ export async function skipOnboarding(page: Page, language: 'English' | 'Polski' 
 }
 
 export async function goTo(page: Page, name: string) {
-  await page.getByRole('navigation').getByRole('link', { name, exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: new RegExp(`^${escapeRegExp(name)}( \\(.+\\))?$`) }).click();
 }
 
 export interface AccountData {
@@ -95,6 +95,48 @@ export async function fillTransaction(page: Page, tx: TransactionData) {
   if (tx.description) await dialog.getByLabel('Description').fill(tx.description);
   if (tx.repeat) await dialog.getByLabel('Repeat').selectOption({ label: tx.repeat });
   if (tx.auto) await dialog.getByRole('checkbox').check();
+}
+
+export async function openBankImport(page: Page, language: 'English' | 'Polski' = 'English') {
+  const english = language === 'English';
+  await goTo(page, english ? 'Transactions' : 'Transakcje');
+  await page.getByRole('link', { name: english ? 'Import from file' : 'Importuj z pliku', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: english ? 'Bank import' : 'Import z banku', exact: true })).toBeVisible();
+}
+
+export async function chooseBankFiles(page: Page, bank: string, language: 'English' | 'Polski' = 'English') {
+  await page.getByRole('radiogroup', { name: 'Bank', exact: true }).getByRole('radio', { name: bank, exact: true }).click();
+  await page.getByRole('button', { name: language === 'English' ? 'Choose files' : 'Wybierz pliki', exact: true }).click();
+}
+
+export function monthInText(month: string, language: 'English' | 'Polski' = 'English') {
+  const [year, mon] = month.split('-').map(Number);
+  return new Intl.DateTimeFormat(language === 'English' ? 'en-GB' : 'pl-PL', { month: 'long', year: 'numeric' }).format(new Date(year, mon - 1, 1));
+}
+
+export function periodSelect(page: Page) {
+  return page.locator('header').getByRole('combobox', { name: /^(Period|Okres)$/ });
+}
+
+export async function stepBackToMonth(page: Page, month: string) {
+  const target = `month:${month}`;
+  for (let step = 0; step < 36 && (await periodSelect(page).inputValue()) !== target; step++) {
+    await page.locator('header').getByRole('button', { name: /^(Previous month|Poprzedni miesiąc)$/ }).click();
+  }
+  await expect(periodSelect(page)).toHaveValue(target);
+}
+
+export async function choosePeriod(page: Page, period: string) {
+  const value = period === 'last12' ? 'last12' : period.length === 4 ? `year:${period}` : `month:${period}`;
+  await periodSelect(page).selectOption(value);
+  await expect(periodSelect(page)).toHaveValue(value);
+}
+
+export async function enableBudget(page: Page, language: 'English' | 'Polski' = 'English') {
+  await goTo(page, language === 'English' ? 'Settings' : 'Ustawienia');
+  const toggle = page.getByRole('checkbox', { name: language === 'English' ? /^Budget/ : /^Budżet/ });
+  await toggle.check();
+  await expect(toggle).toBeChecked();
 }
 
 export function kpi(page: Page, name: string) {
@@ -194,7 +236,7 @@ export async function openFinanceSettings(page: Page, language: 'English' | 'Pol
   await expect(finances).toHaveAttribute('aria-current', 'page');
 }
 
-export type FiltersTitle = 'Transaction filters' | 'Dashboard filters';
+export type FiltersTitle = 'Transaction filters' | 'Summary filters';
 
 export function filtersButton(page: Page) {
   return page.getByRole('button', { name: /^Filters( · \d+)?$/ });
@@ -217,7 +259,7 @@ export async function openFilters(page: Page, title: FiltersTitle) {
 
 export async function closeFilters(page: Page) {
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: /^(Transaction|Dashboard) filters$/ })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: /^(Transaction|Summary) filters$/ })).toHaveCount(0);
 }
 
 export async function chooseFilterProperty(page: Page, title: FiltersTitle, label: string) {

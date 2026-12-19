@@ -1,7 +1,23 @@
 <script lang="ts">
-  let { step, properties = false }: { step: string; properties?: boolean } = $props();
+  let {
+    step,
+    budget = false,
+    properties = false,
+    vehicles = false,
+    investments = false,
+  }: { step: string; budget?: boolean; properties?: boolean; vehicles?: boolean; investments?: boolean } = $props();
 
-  const propertyItem = ['properties', 'property_detail', 'valuations', 'bill_schedules'];
+  const propertySteps = ['properties', 'property_detail', 'valuations', 'property_quick_add', 'bill_schedules', 'bills_board'];
+  const menu = $derived([
+    'dashboard',
+    'month',
+    ...(budget ? ['budget'] : []),
+    'accounts',
+    ...(properties ? ['properties'] : []),
+    ...(vehicles ? ['vehicles'] : []),
+    ...(investments ? ['investments'] : []),
+  ]);
+  const current = $derived(step === 'import' ? 'month' : propertySteps.includes(step) ? 'properties' : step);
 </script>
 
 <svg viewBox="0 0 320 180" aria-hidden="true" class="tour-image">
@@ -9,16 +25,11 @@
   <path class="side" d="M10.5 0.5h40v179h-40a10 10 0 0 1-10-10v-159a10 10 0 0 1 10-10z" />
   <circle class="accent" cx="25.5" cy="16" r="7" />
   <rect class={step === 'quick_add' ? 'accent' : 'soft'} x="9" y="32" width="33" height="9" rx="4" />
-  {#each ['dashboard', 'month', 'budget', 'accounts'] as item, i (item)}
-    <rect class={step === item ? 'surface' : 'line-fill'} x="9" y={50 + i * 14} width="33" height="8" rx="3" />
+  {#each menu as item, i (item)}
+    <rect class={current === item ? 'surface' : 'line-fill'} x="9" y={50 + i * 14} width="33" height="8" rx="3" />
+    {#if item === 'properties'}<circle class="bad" cx="40" cy={51 + i * 14} r="3.5" />{/if}
   {/each}
-  {#if properties}
-    <rect class={propertyItem.includes(step) ? 'surface' : 'line-fill'} x="9" y="106" width="33" height="8" rx="3" />
-    <rect class={step === 'bills_board' ? 'surface' : 'line-fill'} x="9" y="120" width="33" height="8" rx="3" />
-    <circle class="bad" cx="40" cy="121" r="3.5" />
-  {/if}
-  <rect class={step === 'import' ? 'surface' : 'line-fill'} x="9" y={properties ? 134 : 106} width="33" height="8" rx="3" />
-  <rect class={step === 'settings' ? 'surface' : 'line-fill'} x="9" y="160" width="33" height="8" rx="3" />
+  <rect class={current === 'settings' ? 'surface' : 'line-fill'} x="9" y="160" width="33" height="8" rx="3" />
   <rect class="surface" x="58" y="8" width="254" height="20" rx="5" />
   {#each [0, 1, 2, 3] as i (i)}
     <rect class="line-fill" x={66 + i * 62} y="15" width="40" height="6" rx="3" />
@@ -111,7 +122,10 @@
     <rect class="stroke surface" x="70" y="148" width="74" height="16" rx="5" />
     <rect class="accent" x="78" y="154" width="58" height="4" rx="2" />
   {:else if step === 'bills_board'}
-    <rect class="surface stroke" x="58" y="36" width="254" height="92" rx="8" />
+    {#each [0, 1] as i (i)}
+      <rect class={i === 1 ? 'soft' : 'line-fill'} x={58 + i * 50} y="33" width="44" height="7" rx="3" />
+    {/each}
+    <rect class="surface stroke" x="58" y="44" width="254" height="84" rx="8" />
     {#each [0, 1, 2, 3] as row (row)}
       <rect class="line-fill" x="66" y={50 + row * 19} width="50" height="6" rx="3" />
       {#each [0, 1, 2, 3, 4, 5] as col (col)}
@@ -124,6 +138,27 @@
     <rect class="bad" x="68" y="155" width="40" height="9" rx="4.5" />
     <rect class="muted" x="116" y="157" width="60" height="5" rx="2" />
     <rect class="accent" x="238" y="150" width="64" height="15" rx="5" />
+  {:else if step === 'vehicles'}
+    {#each [0, 1, 2] as i (i)}
+      <rect class="surface stroke" x={58 + i * 86} y="36" width="82" height="50" rx="7" />
+      <rect class="line-fill" x={66 + i * 86} y="45" width="40" height="6" rx="3" />
+      <rect class="expense" x={66 + i * 86} y="58" width="50" height="8" rx="3" />
+      <rect class="muted" x={66 + i * 86} y="72" width="34" height="5" rx="2" />
+    {/each}
+    <rect class="surface stroke" x="58" y="94" width="254" height="78" rx="8" />
+    <rect class="line-fill" x="68" y="103" width="60" height="6" rx="3" />
+    <path class="chart-line" d="M72 160 L110 150 L148 154 L186 138 L224 142 L262 126 L298 130" />
+    <rect class="warn" x="236" y="101" width="66" height="12" rx="6" />
+  {:else if step === 'investments'}
+    <rect class="surface stroke" x="58" y="36" width="254" height="136" rx="8" />
+    <rect class="line-fill" x="68" y="46" width="60" height="6" rx="3" />
+    {#each [0, 1, 2, 3] as i (i)}
+      <rect class="line-fill" x="58" y={62 + i * 26} width="254" height="1" />
+      <rect class="ink" x="68" y={72 + i * 26} width={[64, 48, 56, 40][i]} height="6" rx="3" />
+      <rect class="muted" x="150" y={72 + i * 26} width="40" height="6" rx="3" />
+      <rect class="line-fill" x="204" y={72 + i * 26} width="40" height="6" rx="3" />
+      <rect class={i === 2 ? 'expense' : 'accent'} x="262" y={72 + i * 26} width="36" height="6" rx="3" />
+    {/each}
   {:else if step === 'import'}
     <rect class="line-fill" x="58" y="36" width="70" height="9" rx="4" />
     <rect class="accent" x="242" y="33" width="70" height="15" rx="5" />
@@ -297,6 +332,13 @@
   .na {
     fill: var(--na-bg);
     stroke: var(--line);
+  }
+
+  .chart-line {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2;
+    stroke-linejoin: round;
   }
 
   .selected {

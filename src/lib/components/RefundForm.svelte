@@ -113,7 +113,7 @@
     try {
       const [found, foundAccounts] = await Promise.all([api.getTransaction(purchaseId), api.listAccounts(app.month)]);
       if (isStale()) return false;
-      applyAccounts(foundAccounts);
+      applyAccounts(foundAccounts.filter((a) => !a.paired));
       applyPurchase(found);
       loadFailed = false;
       return true;

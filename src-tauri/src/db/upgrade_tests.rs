@@ -9,7 +9,7 @@ const ACCOUNT_IDS: [i64; 8] = [1, 2, 3, 4, 5, 6, 7, 40];
 const FINAL_BALANCES: [i64; 8] = [31775813, 59947, 50000, 400, 40000, -70000, 0, 123456];
 const DROPPED_TABLE: &str = "import_profiles";
 const NEW_TABLES: [&str; 3] = ["bank_accounts", "import_batches", "import_rows"];
-const VEHICLE_TABLES: [&str; 4] = ["assets", "categories", "vehicle_readings", "vehicle_reminders"];
+const VEHICLE_TABLES: [&str; 5] = ["assets", "categories", "investment_types", "vehicle_readings", "vehicle_reminders"];
 
 type Rows = Vec<Vec<Value>>;
 type Snapshot = Vec<(String, Rows)>;
@@ -134,10 +134,12 @@ pub(crate) fn upgraded(old_rows: &Snapshot) -> Snapshot {
 }
 
 pub(crate) fn with_vehicle_columns(mut rows: Snapshot) -> Snapshot {
+    let english = rows.iter().any(|(name, table)| name == "settings" && table.iter().any(|row| row[0] == Value::Text("locale".into()) && row[1] == Value::Text("en".into())));
     for (name, table) in rows.iter_mut() {
         let added = match name.as_str() {
-            "assets" => vec![Value::Null],
+            "assets" => vec![Value::Null; 4],
             "categories" => vec![Value::Integer(0)],
+            "asset_valuations" => vec![Value::Integer(0)],
             "vehicle_reminders" => vec![Value::Null, Value::Null, Value::Text(String::new()), Value::Null],
             _ => continue,
         };
@@ -146,12 +148,58 @@ pub(crate) fn with_vehicle_columns(mut rows: Snapshot) -> Snapshot {
         }
         if name == "categories" && !table.is_empty() {
             table.extend(seeded_vehicle_categories(table));
+            add_dividends(table, english);
             table.sort_by_key(|row| format!("{row:?}"));
         }
     }
-    if !rows.iter().any(|(name, _)| name == "vehicle_readings") {
-        let at = rows.iter().position(|(name, _)| name.as_str() > "vehicle_readings" || ["account_movements", "line_values"].contains(&name.as_str())).unwrap_or(rows.len());
-        rows.insert(at, ("vehicle_readings".to_string(), Rows::new()));
+    for (table, added) in [("vehicle_readings", Rows::new()), ("investment_types", default_investment_types())] {
+        if !rows.iter().any(|(name, _)| name == table) {
+            let at = rows.iter().position(|(name, _)| name.as_str() > table || ["account_movements", "line_values"].contains(&name.as_str())).unwrap_or(rows.len());
+            rows.insert(at, (table.to_string(), added));
+        }
+    }
+    with_budget_module(rows)
+}
+
+pub(crate) fn add_dividends(table: &mut Rows, english: bool) {
+    let text = |s: &str| Value::Text(s.into());
+    let lower = |value: &Value| if let Value::Text(s) = value { s.trim().to_lowercase() } else { String::new() };
+    let general_income = |row: &Vec<Value>| row[1] == text("income") && row[7] == text("general");
+    let sort = |row: &Vec<Value>| if let Value::Integer(order) = row[5] { order } else { 0 };
+    if table.iter().any(|row| row[1] == text("income") && ["dywidendy", "dividends"].contains(&lower(&row[3]).as_str())) {
+        return;
+    }
+    let after_interest = table.iter().filter(|row| general_income(row) && ["odsetki", "interest"].contains(&lower(&row[3]).as_str())).map(|row| sort(row) + 1).min();
+    let order = after_interest.unwrap_or_else(|| table.iter().filter(|row| general_income(row)).map(|row| sort(row)).max().map_or(0, |max| max + 1));
+    for row in table.iter_mut().filter(|row| general_income(row) && sort(row) >= order) {
+        row[5] = Value::Integer(sort(row) + 1);
+    }
+    let last = table.iter().filter_map(|row| if let Value::Integer(id) = row[0] { Some(id) } else { None }).max().unwrap_or(0);
+    let name = if english { "Dividends" } else { "Dywidendy" };
+    table.push(vec![Value::Integer(last + 1), text("income"), Value::Null, text(name), Value::Null, Value::Integer(order), Value::Null, text("general"), Value::Integer(0)]);
+}
+
+fn default_investment_types() -> Rows {
+    ["Obligacje", "Akcje", "ETF", "Fundusze", "Inne"]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| vec![Value::Integer(i as i64 + 1), Value::Text(name.to_string()), Value::Integer(i as i64 + 1)])
+        .collect()
+}
+
+pub(crate) fn with_budget_module(mut rows: Snapshot) -> Snapshot {
+    let planned = rows.iter().any(|(name, table)| name == "budgets" && table.iter().any(|row| row.get(4).is_some_and(|v| *v != Value::Integer(0))));
+    if let Some((_, settings)) = rows.iter_mut().find(|(name, _)| name == "settings") {
+        let value = Value::Text(if planned { "1" } else { "0" }.into());
+        match settings.iter_mut().find(|row| row.first() == Some(&Value::Text("module_budget".into()))) {
+            Some(row) if planned => row[1] = value,
+            Some(_) => {}
+            None if planned => {
+                settings.push(vec![Value::Text("module_budget".into()), value]);
+                settings.sort_by_key(|row| format!("{row:?}"));
+            }
+            None => {}
+        }
     }
     rows
 }
@@ -190,7 +238,15 @@ fn balances(conn: &Connection) -> Vec<[i64; 8]> {
 }
 
 fn worth(conn: &Connection) -> Vec<(i64, bool)> {
-    DATES.iter().map(|date| net_worth(conn, date).unwrap()).collect()
+    conn.execute_batch("SAVEPOINT worth").unwrap();
+    let paired: bool =
+        conn.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('assets') WHERE name = 'account_id')", [], |r| r.get(0)).unwrap();
+    if !paired {
+        conn.execute_batch("ALTER TABLE assets ADD COLUMN account_id INTEGER").unwrap();
+    }
+    let found = DATES.iter().map(|date| net_worth(conn, date).unwrap()).collect();
+    conn.execute_batch("ROLLBACK TO worth; RELEASE worth").unwrap();
+    found
 }
 
 pub(crate) fn version(conn: &Connection) -> i64 {
@@ -273,7 +329,7 @@ fn upgrading_from_version_ten_keeps_everything_and_allows_credit_cards() {
     assert_eq!(worth(&conn), old_worth);
     let kept_references: Vec<_> = references.into_iter().filter(|(table, _)| table != DROPPED_TABLE).collect();
     let mut new_references = kept_references.clone();
-    new_references.extend(["bank_accounts", "import_rows"].map(|table| (table.to_string(), "account_id".to_string())));
+    new_references.extend(["assets", "bank_accounts", "import_rows"].map(|table| (table.to_string(), "account_id".to_string())));
     new_references.sort();
     assert_eq!(account_references(&conn), new_references);
     for (table, column) in &kept_references {
@@ -304,6 +360,10 @@ fn upgrading_from_version_ten_keeps_everything_and_allows_credit_cards() {
     let (vehicle_schema, current_schema): (Schema, Schema) = schema(&conn).into_iter().partition(|(_, _, table, _)| VEHICLE_TABLES.contains(&table.as_str()));
     let fresh = Connection::open_in_memory().unwrap();
     migrate(&fresh).unwrap();
+    let fresh_valuations = schema(&fresh).into_iter().find(|(kind, name, _, _)| kind == "table" && name == "asset_valuations").unwrap();
+    for entry in expected_schema.iter_mut().filter(|(kind, name, _, _)| kind == "table" && name == "asset_valuations") {
+        *entry = fresh_valuations.clone();
+    }
     let fresh_vehicle_schema: Schema = schema(&fresh).into_iter().filter(|(_, _, table, _)| VEHICLE_TABLES.contains(&table.as_str())).collect();
     assert_eq!(vehicle_schema, fresh_vehicle_schema);
     let (added, kept): (Schema, Schema) =
@@ -627,7 +687,10 @@ fn a_version_two_profile_upgrades_to_the_latest_version_with_its_data() {
     assert_eq!(version(&conn), schema_version());
     assert!(foreign_keys_on(&conn));
     assert!(rows(&conn, "PRAGMA foreign_key_check").is_empty());
-    assert_eq!(version_two_rows(&conn, &columns), old_rows);
+    let dividends = texts(&conn, "SELECT name || ' ' || sort_order FROM categories WHERE kind = 'income' ORDER BY sort_order");
+    assert_eq!(dividends, ["Salary 0", "Dywidendy 1"]);
+    conn.execute("DELETE FROM categories WHERE name = 'Dywidendy'", []).unwrap();
+    assert_eq!(version_two_rows(&conn, &columns), with_budget_module(old_rows.clone()));
     assert_eq!(final_balances(&conn), [845000, 10750, 5000, -20000]);
     assert_eq!(net_worth(&conn, "2026-12-31").unwrap(), (845000 + 43000 + 5000 - 20000, false));
     let names = files(&backups);

@@ -64,3 +64,21 @@ ADR-0010 left the scope of liabilities in v1 open.
 ## Amendments (2026-11-29)
 
 - **Writing off a borrowed loan is income.** "Write off" on a `lent` loan stays an expense in category "Loan write-off". On a `borrowed` loan (the lender forgives part or all of the debt) it is an income in category "Umorzenie pożyczki" / "Loan forgiven": the loan balance moves towards 0 and the result of the month rises.
+
+## Amendments (2026-12-12)
+
+- **No Loans module.** Loans are a section of "Konta i kursy" / "Accounts and rates" (BBB-048). The `loan` account type is always offered, and there is no separate Loans page.
+- **Write-off without categories** (replaces the 2026-11-29 amendment).
+  - "Spisz" / "Write off" zeroes the loan balance with one entry "Spisanie: <loan name>": a transaction without lines on the loan account, `expense` for `lent` and `income` for `borrowed`.
+  - The entry is neither an expense nor an income in any figure (KPIs, budget, export), because it has no lines (the ADR-0020 pattern). Net worth changes by the written-off amount.
+  - The loan account is archived on the write-off date and stays viewable with its history.
+  - Deleting the entry undoes the write-off and reopens the loan. No categories are created.
+- **Leasing is deferred** (BBB-050 moved to Ideas, owner 2026-12-12). With no Loans module, it would belong to the Vehicles module when it returns.
+
+## Amendments (2026-12-13)
+
+- **Forgiveness instead of write-off** (amends the 2026-12-12 write-off, owner decision).
+  - The action is "Umórz" / "Forgive" in both directions. The dialog "Umórz pożyczkę" / "Forgive loan" asks for the amount (default: the whole balance, > 0 and not more than the balance) and the date. A partial forgiveness is allowed.
+  - The entry is "Umorzenie: <loan name>" / "Forgiveness: <loan name>": a transaction without lines on the loan account, `expense` for `lent` and `income` for `borrowed`. It stays neutral in every figure except the loan balance and net worth.
+  - Nothing is archived. A loan at 0 is settled by the computed rule. Its label follows the entry that brought it to 0: "Umorzona <date>" / "Forgiven <date>" after a forgiveness, "Spłacona <date>" / "Repaid <date>" after a repayment.
+  - Deleting the entry restores the balance, and a settled loan becomes active again by itself.

@@ -6,6 +6,7 @@
   import BillTrend from '$lib/components/BillTrend.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import PropertyFilter from '$lib/components/PropertyFilter.svelte';
+  import PropertyTabs from '$lib/components/PropertyTabs.svelte';
   import { dateLabel, moneyShort, monthLabel, monthShort, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
@@ -228,13 +229,15 @@
 <div class="page">
   <div class="page-head">
     <div class="title">
-      <h1>{t('bills.title')}</h1>
+      <h1>{t('properties.title')}</h1>
       {#if enabled && rows.length > 0}
         <span class="muted">{t('bills.summary', { month: monthLabel(app.month), ...summary })}</span>
       {/if}
     </div>
     {#if enabled}<PropertyFilter note="filter.bills_note" />{/if}
   </div>
+
+  {#if enabled}<PropertyTabs />{/if}
 
   {#if !enabled}
     <div class="card notice">
@@ -285,7 +288,6 @@
         <div class="section-head">
           <h2 id="bills-table-title">{t('bills.table')}</h2>
         </div>
-        <p class="muted small hint">{t('bills.hint', { currency: app.baseCurrency })}</p>
         {#if rows.length === 0}
           <p class="muted empty-note">{t('bills.empty_period')}</p>
         {:else if shown.length === 0}
@@ -348,7 +350,6 @@
             <h2 tabindex="-1" bind:this={historyHeading}>{t('bills.history_title', { bill: historyRow.category_name, property: historyRow.asset_name })}</h2>
             <button class="btn ghost icon" type="button" aria-label={t('bills.close_history')} title={t('bills.close_history')} onclick={() => (history = null)}><Icon name="close" size={18} /></button>
           </div>
-          <p class="muted small note">{t('bills.history_hint', { currency: app.baseCurrency })}</p>
           {#if historyPayments && historyPayments.length === 0}
             <p class="muted">{t('bills.history_empty')}</p>
           {:else if historyPayments}
@@ -579,7 +580,6 @@
     gap: 12px;
   }
 
-  .hint,
   .empty-note {
     margin: 0;
     line-height: 1.5;

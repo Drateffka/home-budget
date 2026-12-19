@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from '$app/navigation';
   import { api, type BudgetRow } from '$lib/api';
   import { app, refresh } from '$lib/app.svelte';
   import { amountInput, monthLabel, moneyShort, parseAmount, shiftMonth, signedMoney } from '$lib/format';
@@ -8,10 +9,16 @@
   import { ask } from '$lib/confirm.svelte';
 
   let rows = $state<BudgetRow[]>([]);
+  const enabled = $derived(app.settings.module_budget === '1');
+
+  $effect(() => {
+    if (!enabled) goto('/', { replaceState: true });
+  });
 
   $effect(() => {
     const month = app.month;
     void app.version;
+    if (!enabled) return;
     api.budget(month).then((r) => (rows = r));
   });
 
@@ -98,12 +105,10 @@
   </section>
 {/snippet}
 
+{#if enabled}
 <div class="page">
   <div class="page-head">
-    <div class="title">
-      <h1>{t('budget.title', { month: monthLabel(app.month) })}</h1>
-      <span class="muted">{t('budget.subtitle')}</span>
-    </div>
+    <h1>{t('budget.title', { month: monthLabel(app.month) })}</h1>
     <div class="tools">
       <button class="btn" type="button" onclick={copyPrevious}>{t('budget.copy_prev')}</button>
       <button class="btn" type="button" onclick={useAverages}>{t('budget.use_average')}</button>
@@ -129,14 +134,9 @@
   {@render table(expenses, t('budget.expenses'))}
   {@render table(incomes, t('budget.incomes'))}
 </div>
+{/if}
 
 <style>
-  .title {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
   .tools {
     display: flex;
     gap: 12px;

@@ -1,30 +1,59 @@
 <script lang="ts">
-  import { page } from '$app/state';
   import { api, type MonthSummary } from '$lib/api';
-  import { app } from '$lib/app.svelte';
-  import { monthLabel, moneyShort, percent, shiftMonth, signedMoney } from '$lib/format';
+  import { app, choosePeriod, periodBounds, periodValue } from '$lib/app.svelte';
+  import { currentMonth, monthLabel, moneyShort, percent, shiftMonth, signedMoney } from '$lib/format';
   import { getLocale, t } from '$lib/i18n/index.svelte';
   import Icon from './Icon.svelte';
 
   let summary = $state<MonthSummary | null>(null);
   let values = $state<HTMLDivElement>();
+  let firstMonth = $state<string | null>(null);
 
-  const yearMode = $derived(app.wholeYear && page.url.pathname === '/month');
-  const year = $derived(Number(app.month.slice(0, 4)));
-  const step = $derived(yearMode ? 12 : 1);
+  const bounds = $derived(periodBounds());
+  const step = $derived(app.wholeYear ? 12 : 1);
 
   $effect(() => {
-    const month = app.month;
-    const showYear = yearMode;
-    const shownYear = year;
+    const { from, to } = bounds;
     void app.version;
     let current = true;
-    (showYear ? api.yearTotal(shownYear) : api.monthSummary(month)).then((s) => {
+    (from === to ? api.monthSummary(from) : api.rangeTotal(from, to)).then((s) => {
       if (current) summary = s;
     });
     return () => {
       current = false;
     };
+  });
+
+  $effect(() => {
+    void app.version;
+    void app.profile;
+    let current = true;
+    api.firstMonth().then(
+      (month) => {
+        if (current) firstMonth = month;
+      },
+      () => {
+        if (current) firstMonth = null;
+      },
+    );
+    return () => {
+      current = false;
+    };
+  });
+
+  const monthGroups = $derived.by(() => {
+    const now = currentMonth();
+    const shown = app.month;
+    const months: string[] = [];
+    const oldest = [firstMonth ?? now, shown].sort()[0];
+    for (let month = [now, shown].sort()[1]; month >= oldest; month = shiftMonth(month, -1)) months.push(month);
+    const groups: { year: string; months: string[] }[] = [];
+    for (const month of months) {
+      const year = month.slice(0, 4);
+      if (groups.at(-1)?.year !== year) groups.push({ year, months: [] });
+      groups.at(-1)?.months.push(month);
+    }
+    return groups;
   });
 
   const usedShare = $derived(
@@ -34,7 +63,7 @@
   );
 
   function wraps(row: HTMLElement) {
-    const boxes = [...row.children].map((child) => (child as HTMLElement).getBoundingClientRect());
+    const boxes = [...row.children].map((child) => (child as HTMLElement).getBoundingClientRect()).filter((box) => box.height > 0);
     const firstBottom = Math.min(...boxes.map((box) => box.bottom));
     return boxes.some((box) => box.top >= firstBottom - 1);
   }
@@ -45,7 +74,7 @@
     let scale = 1;
     values.style.setProperty('--gap', `${gap}px`);
     values.style.setProperty('--fit', '1');
-    while (gap > 12 && wraps(values)) {
+    while (gap > 8 && wraps(values)) {
       gap -= 2;
       values.style.setProperty('--gap', `${gap}px`);
     }
@@ -58,6 +87,7 @@
   $effect(() => {
     void summary;
     void app.baseCurrency;
+    void app.settings.module_budget;
     void getLocale();
     fit();
   });
@@ -82,13 +112,27 @@
 
 <header>
   <div class="month">
-    <button class="btn icon" type="button" aria-label={t(yearMode ? 'kpi.prev_year' : 'kpi.prev')} onclick={() => (app.month = shiftMonth(app.month, -step))}>
-      <Icon name="left" size={18} stroke={2} />
-    </button>
-    <span class="label">{yearMode ? year : monthLabel(app.month)}</span>
-    <button class="btn icon" type="button" aria-label={t(yearMode ? 'kpi.next_year' : 'kpi.next')} onclick={() => (app.month = shiftMonth(app.month, step))}>
-      <Icon name="right" size={18} stroke={2} />
-    </button>
+    {#if !app.last12}
+      <button class="btn icon" type="button" aria-label={t(app.wholeYear ? 'kpi.prev_year' : 'kpi.prev')} onclick={() => (app.month = shiftMonth(app.month, -step))}>
+        <Icon name="left" size={18} stroke={2} />
+      </button>
+    {/if}
+    <select class="input period" aria-label={t('kpi.period')} value={periodValue()} onchange={(e) => choosePeriod(e.currentTarget.value)}>
+      <option value="last12">{t('kpi.last_12')}</option>
+      {#each monthGroups as group (group.year)}
+        <option value="year:{group.year}">{t('kpi.year', { year: group.year })}</option>
+      {/each}
+      {#each monthGroups as group (group.year)}
+        <optgroup label={group.year}>
+          {#each group.months as month (month)}<option value="month:{month}">{monthLabel(month)}</option>{/each}
+        </optgroup>
+      {/each}
+    </select>
+    {#if !app.last12}
+      <button class="btn icon" type="button" aria-label={t(app.wholeYear ? 'kpi.next_year' : 'kpi.next')} onclick={() => (app.month = shiftMonth(app.month, step))}>
+        <Icon name="right" size={18} stroke={2} />
+      </button>
+    {/if}
   </div>
 
   {#if summary}
@@ -117,18 +161,20 @@
         <span class="value num">{signedMoney(summary.cash_flow, app.baseCurrency)}</span>
       </div>
       <div class="sep"></div>
-      <div class="kpi wide">
-        <span class="name">{t('kpi.left')}</span>
-        {#if summary.planned_expenses > 0}
-          <span class="value num" class:expense={summary.left_in_budget < 0}>
-            {moneyShort(summary.left_in_budget, app.baseCurrency)}
-            <small class="muted">{t('kpi.of', { amount: moneyShort(summary.planned_expenses, app.baseCurrency) })}</small>
-          </span>
-          <div class="bar-track thin"><div class="bar-fill" class:over={summary.left_in_budget < 0} style:width="{usedShare}%"></div></div>
-        {:else}
-          <span class="value muted small">{t('kpi.no_plan')}</span>
-        {/if}
-      </div>
+      {#if app.settings.module_budget === '1'}
+        <div class="kpi wide">
+          <span class="name">{t('kpi.left')}</span>
+          {#if summary.planned_expenses > 0}
+            <span class="value num" class:expense={summary.left_in_budget < 0}>
+              {moneyShort(summary.left_in_budget, app.baseCurrency)}
+              <small class="muted">{t('kpi.of', { amount: moneyShort(summary.planned_expenses, app.baseCurrency) })}</small>
+            </span>
+            <div class="bar-track thin"><div class="bar-fill" class:over={summary.left_in_budget < 0} style:width="{usedShare}%"></div></div>
+          {:else}
+            <span class="value muted small">{t('kpi.no_plan')}</span>
+          {/if}
+        </div>
+      {/if}
       <div class="kpi">
         <span class="name">{t('kpi.savings_rate')}</span>
         <span class="value num">{percent(summary.savings_rate)}</span>
@@ -144,7 +190,7 @@
     border-bottom: 1px solid var(--line);
     display: flex;
     align-items: center;
-    gap: clamp(12px, 2vw, 28px);
+    gap: clamp(12px, 3vw - 16px, 28px);
     position: sticky;
     top: 0;
     z-index: 5;
@@ -154,16 +200,19 @@
     flex: none;
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 2px;
   }
 
-  .label {
-    min-width: 7.5em;
-    padding: 0 4px;
-    text-align: center;
-    font-size: 18px;
-    font-weight: 700;
-    white-space: nowrap;
+  .month .btn {
+    width: 30px;
+  }
+
+  .period {
+    flex: none;
+    width: auto;
+    padding: 0 2px 0 8px;
+    font-size: 14px;
+    font-weight: 600;
   }
 
   .values {
@@ -190,7 +239,7 @@
   }
 
   .name {
-    font-size: 12px;
+    font-size: calc(12px * max(var(--fit), 0.85));
     color: var(--muted);
   }
 
@@ -205,7 +254,7 @@
   }
 
   small {
-    font-size: 12px;
+    font-size: calc(12px * max(var(--fit), 0.85));
     font-weight: 600;
   }
 
@@ -220,6 +269,12 @@
     width: 1px;
     height: 36px;
     background: var(--line);
+  }
+
+  @media (max-width: 1279px) {
+    .sep {
+      display: none;
+    }
   }
 
   .thin {

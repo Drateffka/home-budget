@@ -2,7 +2,7 @@
   import { page } from '$app/state';
   import { api, type Asset, type Category, type FuelFill, type FuelSegment, type VehicleDetail, type VehicleLine } from '$lib/api';
   import { app, openQuickAdd, rememberAssetGroups, showPropertyTransactions } from '$lib/app.svelte';
-  import { filterProperties, filterVehicles } from '$lib/properties';
+  import { filterInvestments, filterProperties, filterVehicles } from '$lib/properties';
   import { dateLabel, money, moneyShort, monthInText, monthLabel, monthShort, numberText } from '$lib/format';
   import { intlLocale, t } from '$lib/i18n/index.svelte';
   import { isVehicle } from '$lib/categoryRules';
@@ -40,7 +40,7 @@
     if (!enabled) return;
     Promise.all([api.listAssets(true), api.listCategories()]).then(([assets, items]) => {
       if (id !== assetId) return;
-      rememberAssetGroups(filterProperties(assets), filterVehicles(assets));
+      rememberAssetGroups(filterProperties(assets), filterVehicles(assets), filterInvestments(assets));
       asset = assets.find((a) => a.id === id && isVehicle(a)) ?? null;
       categories = items;
       loaded = true;

@@ -204,6 +204,7 @@ pub struct AccountOption {
     pub currency: String,
     pub opening_date: String,
     pub last_four: Option<String>,
+    pub investment_name: Option<String>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -444,7 +445,8 @@ fn is_linked(number_ids: &[usize], links: &[Link], account_id: i64) -> bool {
 pub fn account_options(conn: &Connection) -> Res<Vec<AccountOption>> {
     let mut stmt = conn
         .prepare(
-            "SELECT a.id, a.name, a.currency, a.opening_date, b.number FROM accounts a LEFT JOIN bank_accounts b ON b.account_id = a.id
+            "SELECT a.id, a.name, a.currency, a.opening_date, b.number, (SELECT s.name FROM assets s WHERE s.account_id = a.id)
+             FROM accounts a LEFT JOIN bank_accounts b ON b.account_id = a.id
              WHERE a.archived_at IS NULL ORDER BY a.sort_order, a.name",
         )
         .map_err(err)?;
@@ -457,6 +459,7 @@ pub fn account_options(conn: &Connection) -> Res<Vec<AccountOption>> {
                 currency: r.get(2)?,
                 opening_date: r.get(3)?,
                 last_four: number.map(|number| last_four(&number)),
+                investment_name: r.get(5)?,
             })
         })
         .map_err(err)?;

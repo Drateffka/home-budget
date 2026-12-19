@@ -158,7 +158,9 @@ fn a_blocked_or_failed_import_undo_changes_nothing_and_keeps_the_undo_log() {
     assert!(home.everything() == before);
     home.run("DELETE FROM note; UPDATE assets SET sale_transaction_id = 2");
     assert_eq!(undo_import(&home.db, batch).unwrap_err(), "sale_transaction_locked");
-    home.run("UPDATE assets SET sale_transaction_id = NULL");
+    home.run("UPDATE assets SET sale_transaction_id = NULL, purchase_transaction_id = 2");
+    assert_eq!(undo_import(&home.db, batch).unwrap_err(), "sale_transaction_locked");
+    home.run("UPDATE assets SET purchase_transaction_id = NULL");
     assert!(home.view(session).is_ok());
     home.undo_deletion(deleted).unwrap();
     assert_eq!(home.links(), ["1 created 1 -", "2 created 2 -"]);

@@ -31,7 +31,7 @@ test('RFD-01 part of a split is refunded to a EUR account in a later month; line
   const dialog = quickAdd(page);
   const save = dialog.getByRole('button', { name: 'Save', exact: true });
   const amount = dialog.getByRole('textbox', { name: /^Amount\s*PLN$/ });
-  const period = page.getByRole('heading', { level: 1 }).getByRole('button');
+  const period = page.getByRole('heading', { level: 1 });
   const purchase = page.locator('button.row:not(.refund)');
   const mark = purchase.locator('.refunded');
   const refundRow = page.locator('button.row.refund');

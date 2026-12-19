@@ -74,7 +74,7 @@ test('ONB-07 the wizard creates all accounts and the edited categories, Finish l
   const expenses = wizard(page).getByRole('region', { name: 'Expense categories' });
   const incomes = wizard(page).getByRole('region', { name: 'Income categories' });
   await expect(expenses.getByRole('listitem')).toHaveText(['Housing', 'Bills', 'Food', 'Transport', 'Health', 'Entertainment', 'Clothes', 'Gifts', 'Irregular', 'Other']);
-  await expect(incomes.getByRole('listitem')).toHaveText(['Salary', 'Interest', 'Refunds', 'Other income']);
+  await expect(incomes.getByRole('listitem')).toHaveText(['Salary', 'Interest', 'Dividends', 'Refunds', 'Other income']);
 
   await button(page, 'Remove category Gifts').click();
   await expect(expenses.getByText('Gifts', { exact: true })).toHaveCount(0);
@@ -99,7 +99,7 @@ test('ONB-07 the wizard creates all accounts and the edited categories, Finish l
   await expect(wizard(page)).toHaveCount(0);
   await expect(sidebar(page)).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
-  await expect(sidebar(page).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
+  await expect(sidebar(page).getByRole('link', { name: 'Summary' })).toHaveAttribute('aria-current', 'page');
   await expect(kpi(page, 'Net worth')).toContainText('1,201');
   await goTo(page, 'Accounts & rates');
   await expect(page.locator('.card.account')).toHaveCount(2);
@@ -120,7 +120,7 @@ test('ONB-07 the wizard creates all accounts and the edited categories, Finish l
   await openProfile(app.page, 'My budget');
   page = app.page;
   await expect(wizard(page)).toHaveCount(0);
-  await expect(sidebar(page).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
+  await expect(sidebar(page).getByRole('link', { name: 'Summary' })).toHaveAttribute('aria-current', 'page');
 });
 
 test('ONB-08 Skip for now on step 4 keeps the step-3 accounts and lands on Accounts', async ({ page }) => {

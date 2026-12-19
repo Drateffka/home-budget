@@ -3,7 +3,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect, type App } from './fixtures';
-import { goTo, lastProfile, readRegistry, startApp } from './helpers';
+import { goTo, lastProfile, openFinanceSettings, readRegistry, startApp } from './helpers';
 import { workbook, type SheetData, type TableData, type Value } from './excel-workbook';
 
 test.describe.configure({ timeout: 90_000 });
@@ -121,12 +121,11 @@ function excelCard(page: Page) {
 }
 
 async function openExcelImport(page: Page) {
-  await goTo(page, 'Import');
-  await expect(page.getByRole('heading', { level: 1, name: 'Import', exact: true })).toBeVisible();
+  await goTo(page, 'Settings');
   await expect(excelCard(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: excelButton, exact: true })).toHaveCount(0);
+  await openFinanceSettings(page);
   await expect(page.getByText('Last import report', { exact: true })).toHaveCount(0);
-  await goTo(page, 'Settings');
   const button = excelCard(page).getByRole('button', { name: excelButton, exact: true });
   await expect(button).toBeEnabled();
   await expect(excelCard(page).getByText("The import always creates a new profile. The current profile doesn't change.", { exact: true })).toBeVisible();
@@ -259,10 +258,10 @@ test('EXI-01 an invented workbook imports into a new profile: summary with the r
   expect(lastProfile(app).name).toBe(profileName);
   await expectBalances(page, { 'Account A': 'PLN 3,450.00', 'Account B': 'PLN 420.00', 'Account X': 'XTS 100.00' });
 
-  await goTo(page, 'Import');
-  const lastReport = excelCard(page).locator('details').filter({ has: page.locator('summary', { hasText: 'Last import report' }) });
+  await openFinanceSettings(page);
+  const lastReport = page.locator('details').filter({ has: page.locator('summary', { hasText: 'Last import report' }) });
   await expect(excelCard(page).getByRole('heading', { level: 2 })).toHaveText('Old Excel file import');
-  await expect(excelCard(page).getByRole('button', { name: excelButton, exact: true })).toHaveCount(0);
+  await expect(excelCard(page).getByRole('button', { name: excelButton, exact: true })).toBeVisible();
   await expect(lastReport).toHaveCount(1);
   await expect(lastReport).not.toHaveAttribute('open');
   await expect(lastReport.locator('pre')).toBeHidden();
@@ -276,8 +275,8 @@ test('EXI-01 an invented workbook imports into a new profile: summary with the r
   await goTo(page, 'Settings');
   const settingsSections = page.getByRole('group', { name: 'Settings sections' });
   for (const [section, excelButtons] of [
-    ['App', 1],
-    ['Finances', 0],
+    ['App', 0],
+    ['Finances', 1],
   ] as const) {
     await settingsSections.getByRole('link', { name: section, exact: true }).click();
     await expect(settingsSections.getByRole('link', { name: section, exact: true })).toHaveAttribute('aria-current', 'page');
@@ -342,7 +341,7 @@ test('EXI-03 at 1280x650 and 960x640 the Excel card in Settings keeps its button
     { width: 1280, height: 650 },
     { width: 960, height: 640 },
   ];
-  await goTo(page, 'Settings');
+  await openFinanceSettings(page);
   for (const size of sizes) {
     await page.setViewportSize(size);
     await expectExcelCardFits(page);

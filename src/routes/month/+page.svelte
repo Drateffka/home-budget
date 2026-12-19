@@ -1,8 +1,8 @@
 <script lang="ts">
   import { api, type Account, type BudgetRow, type DateRange, type Kind, type Line, type PendingOccurrence, type PropertyScope, type Refund, type Transaction } from '$lib/api';
-  import { app, matchesProperty, openQuickAdd, openRefundDetails, propertyFilter, refresh, scopeKind } from '$lib/app.svelte';
-  import { tick } from 'svelte';
-  import { billNames, dayLabel, money, monthInText, monthLabel, monthShort, moneyShort, signedMoney, today } from '$lib/format';
+  import { app, matchesProperty, openQuickAdd, openRefundDetails, propertyFilter, refresh, scopeKind, toastDeleted } from '$lib/app.svelte';
+  import { ask } from '$lib/confirm.svelte';
+  import { billNames, dayLabel, money, monthInText, monthLabel, moneyShort, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import FiltersPanel from '$lib/components/FiltersPanel.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -172,9 +172,20 @@
 
   function categoryLabel(tx: Transaction): string {
     if (tx.kind === 'transfer') return t('kind.transfer');
-    if (tx.sale_asset_id !== null) return t('month.sale');
+    if (tx.booking) return t(`month.${tx.booking}`);
     if (tx.lines.length > 1) return t('tx.split', { count: tx.lines.length });
     return tx.lines[0]?.category_name ?? '';
+  }
+
+  async function undoForgiveness(tx: Transaction) {
+    if (!(await ask({ title: t('confirm.delete_transaction_title'), confirmLabel: t('common.delete'), danger: true }))) return;
+    try {
+      const token = await api.deleteTransaction(tx.id);
+      refresh();
+      toastDeleted(t('tx.deleted_done'), token);
+    } catch (e) {
+      toast.error(errorText(e));
+    }
   }
 
   function fuelText(tx: Transaction): string {
@@ -304,12 +315,12 @@
   }
 
   function amountEffect(tx: Transaction): number {
-    if (tx.kind === 'transfer') return 0;
+    if (tx.kind === 'transfer' || tx.booking) return 0;
     return tx.kind === 'expense' ? -shownAmount(tx) : shownAmount(tx);
   }
 
   function amountLabel(tx: Transaction): string {
-    if (tx.kind === 'transfer') return money(shownAmount(tx), tx.currency);
+    if (tx.kind === 'transfer' || tx.booking) return money(shownAmount(tx), tx.currency);
     const change = amountEffect(tx);
     const sign = change < 0 ? '−' : change > 0 ? '+' : '';
     return `${sign}${money(Math.abs(change), tx.currency)}`;
@@ -326,17 +337,21 @@
   const filtered = $derived(extraFiltersOn ? source.filter(passesFilters) : source);
   const filteredRefunds = $derived(refundSource.filter(refundPassesFilters));
 
+  function chipKind(tx: Transaction): Kind | null {
+    return tx.booking ? null : tx.kind;
+  }
+
   const counts = $derived({
     all: filtered.length + filteredRefunds.length,
-    expense: filtered.filter((x) => x.kind === 'expense').length,
-    income: filtered.filter((x) => x.kind === 'income').length,
-    transfer: filtered.filter((x) => x.kind === 'transfer').length,
+    expense: filtered.filter((x) => chipKind(x) === 'expense').length,
+    income: filtered.filter((x) => chipKind(x) === 'income').length,
+    transfer: filtered.filter((x) => chipKind(x) === 'transfer').length,
   });
 
   const visible = $derived.by(() => {
     const needle = query.toLowerCase();
     return filtered.filter((tx) => {
-      if (filter !== 'all' && tx.kind !== filter) return false;
+      if (filter !== 'all' && chipKind(tx) !== filter) return false;
       if (showAllYears || !needle) return true;
       const haystack = [tx.description, categoryLabel(tx), assetLabel(tx), accountLabel(tx), ...amountTexts(tx.amount)].join(' ').toLowerCase();
       return haystack.includes(needle);
@@ -379,8 +394,8 @@
         monthGroup.days.push(group);
       }
       group.rows.push(row);
-      if (row.tx?.kind === 'income' && row.tx.sale_asset_id === null) group.sum += shownNetBase(row.tx);
-      if (row.tx?.kind === 'expense') group.sum -= shownNetBase(row.tx);
+      if (row.tx && chipKind(row.tx) === 'income') group.sum += shownNetBase(row.tx);
+      if (row.tx && chipKind(row.tx) === 'expense') group.sum -= shownNetBase(row.tx);
     }
     return groups;
   });
@@ -389,65 +404,21 @@
     let income = 0;
     let expenses = 0;
     for (const tx of visible) {
-      if (tx.kind === 'income' && tx.sale_asset_id === null) income += matchedNetBase(tx);
-      if (tx.kind === 'expense') expenses += matchedNetBase(tx);
+      if (chipKind(tx) === 'income') income += matchedNetBase(tx);
+      if (chipKind(tx) === 'expense') expenses += matchedNetBase(tx);
     }
     return { income, expenses };
   });
   const showTotals = $derived(anyFilterOn || query !== '');
 
   const planned = $derived(budget.filter((b) => b.kind === 'expense' && (b.planned ?? 0) > 0));
-  const showBudget = $derived(!app.wholeYear || plannedMonths > 0);
+  const showBudget = $derived(app.settings.module_budget === '1' && (!app.wholeYear || plannedMonths > 0));
   const monthHeadings = $derived(showAllYears || app.wholeYear);
 
   function emptyKey(): string {
     const suffix = app.wholeYear ? '_year' : '';
     if (assetId === null) return `month.empty${suffix}`;
     return `month.empty_${scopeKind(assetId)}${suffix}`;
-  }
-
-  let pickerOpen = $state(false);
-  let pickerYear = $state(0);
-  let periodButton = $state<HTMLButtonElement>();
-  let picker = $state<HTMLDivElement>();
-  const pickerMonths = $derived(Array.from({ length: 12 }, (_, i) => `${pickerYear}-${String(i + 1).padStart(2, '0')}`));
-
-  async function openPicker() {
-    pickerYear = Number(year);
-    pickerOpen = true;
-    await tick();
-    picker?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
-  }
-
-  function closePicker() {
-    pickerOpen = false;
-    periodButton?.focus();
-  }
-
-  function chooseMonth(month: string) {
-    app.month = month;
-    app.wholeYear = false;
-    allYears = false;
-    closePicker();
-  }
-
-  function chooseWholeYear() {
-    app.month = `${pickerYear}-${app.month.slice(5)}`;
-    app.wholeYear = true;
-    allYears = false;
-    closePicker();
-  }
-
-  function onPickerKeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape') return;
-    event.stopPropagation();
-    closePicker();
-  }
-
-  function onWindowPointerdown(event: PointerEvent) {
-    if (!pickerOpen || !(event.target instanceof Node)) return;
-    if (picker?.contains(event.target) || periodButton?.contains(event.target)) return;
-    closePicker();
   }
 
   function backToPeriod() {
@@ -458,7 +429,7 @@
     return asset ? `${category} · ${asset}` : category;
   }
 
-  const activeAccounts = $derived(accounts.filter((a) => !a.archived || a.month_change !== 0));
+  const activeAccounts = $derived(accounts.filter((a) => !a.paired && (!a.archived || a.month_change !== 0)));
 
   const filters: { value: Kind | 'all'; key: string }[] = [
     { value: 'all', key: 'month.all' },
@@ -469,8 +440,8 @@
 </script>
 
 {#snippet rowContent(tx: Transaction)}
-  <span class="icon {tx.kind}">
-    <Icon name={tx.kind} size={18} stroke={2} />
+  <span class="icon {tx.booking ? 'transfer' : tx.kind}">
+    <Icon name={tx.booking_asset_id !== null ? 'property' : tx.kind} size={18} stroke={2} />
     {#if tx.imported}<span class="imported" role="img" aria-label={t('month.imported')} title={t('month.imported')}><Icon name="import" size={12} stroke={2.4} /></span>{/if}
   </span>
   <span class="what">
@@ -505,48 +476,22 @@
   </span>
 {/snippet}
 
-<svelte:window onpointerdown={onWindowPointerdown} />
-
 <div class="page">
   <div class="page-head">
-    <div class="period">
-      <h1>
-        <button class="period-button" type="button" bind:this={periodButton} aria-haspopup="dialog" aria-expanded={pickerOpen} title={t('month.picker')} onclick={() => (pickerOpen ? closePicker() : openPicker())}>
-          {app.wholeYear ? t('month.year', { year }) : monthLabel(app.month)}
-          <Icon name="chevron-down" size={20} stroke={2} />
-        </button>
-      </h1>
-      {#if pickerOpen}
-        <div class="picker card" role="dialog" tabindex="-1" aria-label={t('month.picker')} bind:this={picker} onkeydown={onPickerKeydown}>
-          <div class="picker-year">
-            <button class="btn icon ghost" type="button" aria-label={t('kpi.prev_year')} onclick={() => (pickerYear -= 1)}><Icon name="left" size={18} stroke={2} /></button>
-            <strong class="num" aria-live="polite">{pickerYear}</strong>
-            <button class="btn icon ghost" type="button" aria-label={t('kpi.next_year')} onclick={() => (pickerYear += 1)}><Icon name="right" size={18} stroke={2} /></button>
-          </div>
-          <div class="picker-grid">
-            {#each pickerMonths as month (month)}
-              <button class="chip" type="button" aria-label={monthLabel(month)} aria-pressed={!app.wholeYear && app.month === month} onclick={() => chooseMonth(month)}>{monthShort(month)}</button>
-            {/each}
-          </div>
-          <button class="chip whole" type="button" aria-pressed={app.wholeYear && Number(year) === pickerYear} onclick={chooseWholeYear}>{t('month.whole_year', { year: pickerYear })}</button>
-        </div>
-      {/if}
-    </div>
+    <h1>{app.wholeYear ? t('kpi.year', { year }) : monthLabel(app.month)}</h1>
     <div class="tools">
       <label class="search">
         <Icon name="search" size={18} stroke={2} />
         <input type="search" bind:value={search} placeholder={t('month.search')} aria-label={t('month.search')} />
       </label>
+      <a class="btn import-file" href="/month/import"><Icon name="import" size={18} stroke={2} />{t('month.import_file')}</a>
       <button class="btn primary" type="button" onclick={() => openQuickAdd()}><Icon name="plus" size={18} stroke={2} />{t('month.add')}</button>
     </div>
   </div>
 
   {#if pending.length > 0 || pendingLoadError || app.startupError}
     <section class="card pending">
-      <div>
-        <h2>{t('month.pending', { count: pending.length })}</h2>
-        <span class="muted small">{t('month.pending_hint')}</span>
-      </div>
+      <h2>{t('month.pending', { count: pending.length })}</h2>
       {#if pendingError}<p class="error" role="alert">{pendingError}</p>{/if}
       {#if pendingLoadError}<p class="error" role="alert">{pendingLoadError}</p>{/if}
       {#if app.startupError}<p class="error" role="alert">{app.startupError}</p>{/if}
@@ -578,7 +523,6 @@
     usedAccounts={shownError ? undefined : usedAccounts}
     kindFilterOn={filter !== 'all'}
     onclear={() => (filter = 'all')}
-    note="filter.month_note"
   >
     {#snippet bar(filtersButton)}
       <div class="filter-bar">
@@ -620,7 +564,7 @@
             <button class="link" type="button" onclick={() => (allYears = true)}>{t('month.search_all_years')}</button>
           {:else}
             <p>{t('month.none_in_month', { period: monthInText(app.month) })}</p>
-            <button class="link" type="button" onclick={() => (app.wholeYear = true)}>{t('month.search_year', { year })}</button>
+            <button class="link" type="button" onclick={() => { app.wholeYear = true; app.last12 = false; }}>{t('month.search_year', { year })}</button>
           {/if}
           {#if anyFilterOn}<button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>{/if}
         </div>
@@ -656,8 +600,13 @@
             {#each day.rows as { key, tx, refund } (key)}
               {#if refund}
                 <button class="row refund" type="button" onclick={() => openRefundDetails(refund.transaction_id, refund.id, false)}>{@render refundContent(refund)}</button>
-              {:else if tx && tx.sale_asset_id !== null}
-                <a class="row" href="/properties/{tx.sale_asset_id}" title={t('month.sale_hint')}>{@render rowContent(tx)}</a>
+              {:else if tx && tx.booking_asset_id !== null}
+                <a class="row" href="/properties/{tx.booking_asset_id}" title={t(tx.booking === 'purchase' ? 'month.purchase_hint' : 'month.sale_hint')}>{@render rowContent(tx)}</a>
+              {:else if tx && tx.booking === 'forgiveness'}
+                <div class="booking-row">
+                  <a class="row" href="/accounts" title={t('month.forgiveness_hint')}>{@render rowContent(tx)}</a>
+                  <button class="btn icon ghost undo-booking" type="button" aria-label={t('month.undo_forgiveness', { name: tx.description })} title={t('month.undo_forgiveness', { name: tx.description })} onclick={() => undoForgiveness(tx)}><Icon name="trash" size={16} /></button>
+                </div>
               {:else if tx}
                 <button class="row" type="button" onclick={() => openQuickAdd(tx)}>{@render rowContent(tx)}</button>
               {/if}
@@ -755,6 +704,10 @@
     flex-wrap: wrap;
   }
 
+  .import-file {
+    text-decoration: none;
+  }
+
   .search {
     display: flex;
     align-items: center;
@@ -774,65 +727,6 @@
     background: transparent;
     flex: 1;
     color: var(--ink);
-  }
-
-  .period {
-    position: relative;
-  }
-
-  .period-button {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 2px 8px;
-    margin-left: -8px;
-    border: 0;
-    border-radius: var(--radius-s);
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-  }
-
-  .period-button:hover {
-    background: var(--surface-2);
-  }
-
-  .period-button:focus-visible {
-    outline: 2px solid var(--accent);
-  }
-
-  .picker {
-    position: absolute;
-    top: calc(100% + 8px);
-    left: 0;
-    z-index: 10;
-    width: 280px;
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
-  }
-
-  .picker-year {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .picker-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
-  }
-
-  .picker-grid .chip {
-    padding: 0;
-  }
-
-  .whole {
-    width: 100%;
   }
 
   .list-head {
@@ -966,6 +860,23 @@
   a.row {
     color: inherit;
     text-decoration: none;
+  }
+
+  .booking-row {
+    display: flex;
+    align-items: center;
+    border-top: 1px solid var(--line);
+  }
+
+  .booking-row .row {
+    flex: 1;
+    min-width: 0;
+    border-top: 0;
+  }
+
+  .undo-booking {
+    flex: none;
+    margin-right: 8px;
   }
 
   .icon {

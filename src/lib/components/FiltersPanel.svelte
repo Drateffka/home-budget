@@ -4,7 +4,7 @@
   import { app, dropMissingAsset, propertyFilter, rememberAssetGroups, resetSharedFilters } from '$lib/app.svelte';
   import { currentMonth, dateLabel } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
-  import { filterProperties, filterVehicles, propertyLabel } from '$lib/properties';
+  import { filterInvestments, filterProperties, filterVehicles, propertyLabel } from '$lib/properties';
   import { toast } from '$lib/toast.svelte';
   import Icon from '$lib/components/Icon.svelte';
 
@@ -29,7 +29,7 @@
     usedAccounts?: Set<number>;
     kindFilterOn?: boolean;
     onclear?: () => void;
-    note: string;
+    note?: string;
   } = $props();
 
   const panelWidth = 360;
@@ -41,6 +41,7 @@
   let accounts = $state<Account[]>([]);
   let properties = $state<Asset[]>([]);
   let vehicles = $state<Asset[]>([]);
+  let investments = $state<Asset[]>([]);
   let loaded = $state(false);
   let loadError = $state('');
   let open = $state(false);
@@ -52,24 +53,28 @@
 
   const propertiesOn = $derived(app.settings.module_properties === '1');
   const vehiclesOn = $derived(app.settings.module_vehicles === '1');
-  const assetChoices = $derived((propertiesOn && properties.length > 0) || (vehiclesOn && vehicles.length > 0));
-  const bothModules = $derived(propertiesOn && properties.length > 0 && vehiclesOn && vehicles.length > 0);
-  const assetLegend = $derived(bothModules ? 'filter.asset' : propertiesOn && properties.length > 0 ? 'filter.property' : 'filter.vehicle');
+  const investmentsOn = $derived(app.settings.module_investments === '1');
+  const assetGroupCount = $derived([properties, vehicles, investments].filter((group) => group.length > 0).length);
+  const assetChoices = $derived(assetGroupCount > 0);
+  const bothModules = $derived(assetGroupCount > 1);
+  const assetLegend = $derived(bothModules ? 'filter.asset' : properties.length > 0 ? 'filter.property' : vehicles.length > 0 ? 'filter.vehicle' : 'filter.investment');
   const scope = $derived(propertyFilter());
 
   $effect(() => {
     void app.version;
     const withProperties = propertiesOn;
     const withVehicles = vehiclesOn;
+    const withInvestments = investmentsOn;
     let current = true;
-    Promise.all([api.listCategories(), api.listAccounts(currentMonth()), withProperties || withVehicles ? api.listAssets(true) : []]).then(
+    Promise.all([api.listCategories(), api.listAccounts(currentMonth()), withProperties || withVehicles || withInvestments ? api.listAssets(true) : []]).then(
       ([c, a, assets]) => {
         if (!current) return;
         categories = c.filter((category) => category.scope !== 'property_group' && category.scope !== 'vehicle_group' && (!category.archived || category.usage > 0));
-        accounts = a;
-        rememberAssetGroups(filterProperties(assets), filterVehicles(assets));
+        accounts = a.filter((account) => !account.paired);
+        rememberAssetGroups(filterProperties(assets), filterVehicles(assets), filterInvestments(assets));
         properties = withProperties ? filterProperties(assets) : [];
         vehicles = withVehicles ? filterVehicles(assets) : [];
+        investments = withInvestments ? filterInvestments(assets) : [];
         loaded = true;
         loadError = '';
         dropMissing();
@@ -93,13 +98,13 @@
   function dropMissing() {
     app.categoryFilter = existing(app.categoryFilter, categories);
     app.accountFilter = existing(app.accountFilter, accounts);
-    dropMissingAsset(properties, vehicles);
+    dropMissingAsset(properties, vehicles, investments);
   }
 
-  const periodYear = $derived(Number(period.slice(0, 4)));
-  const firstMonth = $derived(period.length === 4 ? 0 : Number(period.slice(5, 7)) - 1);
-  const nextMonth = $derived(period.length === 4 ? 12 : firstMonth + 1);
-  const lastDay = $derived(daysBetween(new Date(periodYear, firstMonth, 1), new Date(periodYear, nextMonth, 0)));
+  const span = $derived(period.includes(':') ? period.split(':') : period.length === 4 ? [`${period}-01`, `${period}-12`] : [period, period]);
+  const periodYear = $derived(Number(span[0].slice(0, 4)));
+  const firstMonth = $derived(Number(span[0].slice(5, 7)) - 1);
+  const lastDay = $derived(daysBetween(new Date(periodYear, firstMonth, 1), new Date(Number(span[1].slice(0, 4)), Number(span[1].slice(5, 7)), 0)));
 
   function daysBetween(from: Date, to: Date): number {
     return Math.round((to.getTime() - from.getTime()) / 86400000);
@@ -173,6 +178,9 @@
   function propertyName(chosen: PropertyScope): string {
     if (chosen === 'any') return t('filter.only_properties');
     if (chosen === 'vehicles') return t('filter.only_vehicles');
+    if (chosen === 'investments') return t('filter.only_investments');
+    const investment = investments.find((i) => i.id === chosen);
+    if (investment) return vehicleLabel(investment);
     const property = properties.find((p) => p.id === chosen);
     if (property) return propertyLabel(property);
     const vehicle = vehicles.find((v) => v.id === chosen);
@@ -291,16 +299,21 @@
         {#if assetChoices}
           <fieldset>
             <legend>{t(assetLegend)}</legend>
-            {@render propertyChoice(null, t(bothModules || properties.length === 0 ? 'filter.any_asset' : 'filter.any'))}
+            {@render propertyChoice(null, t(bothModules || (properties.length === 0 && investments.length === 0) ? 'filter.any_asset' : 'filter.any'))}
             {#if properties.length > 0}{@render propertyChoice('any', t('filter.only_properties'))}{/if}
             {#if vehicles.length > 0}{@render propertyChoice('vehicles', t('filter.only_vehicles'))}{/if}
-            {#if bothModules}<span class="group-title">{t('filter.group_properties')}</span>{/if}
+            {#if investments.length > 0}{@render propertyChoice('investments', t('filter.only_investments'))}{/if}
+            {#if bothModules && properties.length > 0}<span class="group-title">{t('filter.group_properties')}</span>{/if}
             {#each properties as property (property.id)}
               {@render propertyChoice(property.id, propertyLabel(property))}
             {/each}
-            {#if bothModules}<span class="group-title">{t('filter.group_vehicles')}</span>{/if}
+            {#if bothModules && vehicles.length > 0}<span class="group-title">{t('filter.group_vehicles')}</span>{/if}
             {#each vehicles as vehicle (vehicle.id)}
               {@render propertyChoice(vehicle.id, vehicleLabel(vehicle))}
+            {/each}
+            {#if bothModules && investments.length > 0}<span class="group-title">{t('filter.group_investments')}</span>{/if}
+            {#each investments as investment (investment.id)}
+              {@render propertyChoice(investment.id, vehicleLabel(investment))}
             {/each}
           </fieldset>
         {/if}
@@ -371,7 +384,7 @@
       <button class="link" type="button" onclick={clear}>{t('month.filters_clear')}</button>
     </div>
   {/if}
-  <p class="note muted" aria-live="polite">{anyFilterOn ? t(note) : ''}</p>
+  <p class="note muted" aria-live="polite">{anyFilterOn && note ? t(note) : ''}</p>
 </div>
 
 <style>

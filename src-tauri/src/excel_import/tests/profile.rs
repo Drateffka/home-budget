@@ -114,8 +114,9 @@ break|Account A|-250|1.0|-250|Expense A",
         texts(&conn, settings),
         [
             "locale=pl",
+            "module_budget=1",
             "module_goals=0",
-            "module_loans=0",
+            "module_investments=0",
             "module_properties=0",
             "module_vehicles=0",
             "nbp_enabled=0",
@@ -139,6 +140,7 @@ fn the_profile_gets_its_name_avatar_photo_language_and_property_lists_but_no_def
     assert_eq!(texts(&conn, lists), ["general 3", "property 10", "property_group 1"]);
     assert_eq!(texts(&conn, "SELECT name FROM categories WHERE scope = 'property_group'"), ["Properties"]);
     assert_eq!(texts(&conn, "SELECT name FROM property_types WHERE id = 1"), ["Apartment"]);
+    assert_eq!(texts(&conn, "SELECT name FROM investment_types ORDER BY sort_order"), ["Bonds", "Shares", "ETF", "Funds", "Other"]);
     assert!(report_of(&conn).starts_with("Old Excel file import report\n"));
     drop(conn);
 
@@ -161,6 +163,18 @@ fn accounts_alone_make_a_profile_that_starts_this_month_without_onboarding() {
     assert_eq!(texts(&conn, "SELECT DISTINCT opening_date FROM accounts"), ["2030-06-01"]);
     assert!(texts(&conn, GENERAL_CATEGORIES).is_empty());
     assert!(!needs_onboarding(&conn).unwrap());
+    assert_eq!(texts(&conn, "SELECT value FROM settings WHERE key = 'module_budget'"), ["0"]);
+}
+
+#[test]
+fn a_file_whose_plans_are_all_zero_leaves_the_budget_module_off() {
+    let home = Home::new("zero-plans");
+    let (mut plan, rates) = planned();
+    plan.budgets.iter_mut().for_each(|budget| budget.planned = 0);
+    let profile = save::create_profile(&home.base, &NEW, |conn| save::write(conn, &plan, &rates, &NEW, TODAY)).unwrap();
+    let conn = home.open(&profile);
+    assert_eq!(texts(&conn, "SELECT CAST(COUNT(*) AS TEXT) FROM budgets WHERE planned = 0"), ["2"]);
+    assert_eq!(texts(&conn, "SELECT value FROM settings WHERE key = 'module_budget'"), ["0"]);
 }
 
 #[test]

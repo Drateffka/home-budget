@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { addTransaction, createAccount, goTo, isoDate, kpi, quickAdd, startApp, startWithAccount } from './helpers';
+import { addTransaction, createAccount, enableBudget, goTo, isoDate, kpi, periodSelect, quickAdd, startApp, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 async function openExpense(page: Page) {
@@ -597,10 +597,6 @@ async function measureKpiBar(page: Page) {
     const items = [...header.querySelectorAll('.month, .kpi')].map((element) => element.getBoundingClientRect());
     const centers = items.map((box) => box.top + box.height / 2);
     const values = [...header.querySelectorAll('.kpi .value')];
-    const label = header.querySelector('.month .label')!;
-    const range = document.createRange();
-    range.selectNodeContents(label);
-    const labelLines = new Set([...range.getClientRects()].filter((rect) => rect.width > 0).map((rect) => Math.round(rect.top)));
     return {
       height: headerBox.height,
       items: items.length,
@@ -610,7 +606,6 @@ async function measureKpiBar(page: Page) {
       clippedValues: values.filter((element) => element.scrollWidth > element.clientWidth + 1).length,
       headerOverflow: header.scrollWidth - header.clientWidth,
       pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
-      labelLines: labelLines.size,
     };
   });
 }
@@ -626,7 +621,7 @@ async function addLongKpiValues(page: Page) {
   await expect(page.locator('header .kpi small.change')).not.toHaveText(/^\D*0\D*$/);
 }
 
-test('KPI-06 at 1280x672 the KPI bar stays one row with a 9-digit net worth (TST-020)', async ({ page }) => {
+test('KPI-06 at 1280x672 the KPI bar stays one row with a 9-digit net worth, and at 960x640 with the Budget module and a long month name too (TST-020, TST-079)', async ({ page }) => {
   await startWithAccount(page);
   await expect(page.getByRole('status')).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 672 });
@@ -645,7 +640,26 @@ test('KPI-06 at 1280x672 the KPI bar stays one row with a 9-digit net worth (TST
   expect(long.clippedValues).toBe(0);
   expect(long.headerOverflow).toBeLessThanOrEqual(1);
   expect(long.pageOverflow).toBeLessThanOrEqual(0);
-  expect(long.labelLines).toBe(1);
+
+  await enableBudget(page);
+  await goTo(page, 'Summary');
+  await expect(page.locator('header .kpi .name', { hasText: 'Left in budget' })).toHaveCount(1);
+  const budget = await measureKpiBar(page);
+  await page.setViewportSize({ width: 960, height: 640 });
+  const steps = (new Date().getMonth() - 8 + 12) % 12;
+  for (let step = 0; step < steps; step++) await page.getByRole('button', { name: 'Previous month', exact: true }).click();
+  await expect(periodSelect(page).locator('option:checked')).toHaveText(/^September \d{4}$/);
+  const narrow = await measureKpiBar(page);
+  test.info().annotations.push({ type: '960x640 with Budget and September', description: JSON.stringify({ budget, narrow }) });
+  expect(narrow.items).toBe(budget.items);
+  expect(narrow.items).toBe(short.items + 1);
+  expect(narrow.centerSpread).toBeLessThanOrEqual(4);
+  expect(narrow.height).toBeLessThanOrEqual(short.height + 2);
+  expect(narrow.outsideHeader).toBe(0);
+  expect(narrow.outsideViewport).toBe(0);
+  expect(narrow.clippedValues).toBe(0);
+  expect(narrow.headerOverflow).toBeLessThanOrEqual(1);
+  expect(narrow.pageOverflow).toBeLessThanOrEqual(0);
 });
 
 test('KPI-07 at 960x640 the KPI bar with a 9-digit net worth does not overflow or cut anything off (TST-020)', async ({ page }) => {
@@ -660,5 +674,4 @@ test('KPI-07 at 960x640 the KPI bar with a 9-digit net worth does not overflow o
   expect(long.outsideHeader).toBe(0);
   expect(long.outsideViewport).toBe(0);
   expect(long.clippedValues).toBe(0);
-  expect(long.labelLines).toBe(1);
 });

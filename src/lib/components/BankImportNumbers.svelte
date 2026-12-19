@@ -154,7 +154,7 @@
             >
               <option value={unchosen} disabled>{t('import.numbers.choose')}</option>
               <option value={skip}>{t('import.accounts.skip')}</option>
-              {#each view.accounts as account (account.id)}
+              {#each view.accounts.filter((option) => !option.investment_name) as account (account.id)}
                 <option value={String(account.id)} disabled={!inCurrency(number, account) || isTaken(number, account)}>{accountLabel(number, account)}</option>
               {/each}
             </select>

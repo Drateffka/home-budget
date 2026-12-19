@@ -27,6 +27,15 @@ Excel showed only the sum of account balances. A large part of wealth was not vi
 - Liabilities in v1 are limited to `borrowed` personal loans and leasing contracts ([ADR-0015](ADR-0015-loans-and-leasing.md)). Bank credits and mortgages are out of scope, so loan instalments do not need to be split into principal and interest.
 - `lent` personal loans are receivables and count towards net worth with a plus sign.
 
+## Amendments (2026-12-12)
+
+- **Financial investments** (bonds, shares, ETFs, funds) are an asset paired with its own investment account: [ADR-0027](ADR-0027-investments-asset-account-pair.md).
+  - The market-value updates for investment accounts described above are replaced by valuations on the paired asset.
+  - Net worth counts each investment once, on the asset side.
+  - "Model each asset as an account" stays rejected for every other asset.
+- There is no separate equity panel. Net worth and its structure are a card on "Podsumowanie" (the renamed Dashboard, BBB-051, BBB-125).
+- The monthly decomposition of the net worth change is dropped for now (BBB-052, moved to Ideas).
+
 ## Alternatives
 
 - Track only cash accounts (Excel behaviour): misses most of the client's wealth. Rejected.

@@ -49,3 +49,12 @@ The asset field on transactions appears when Properties or Vehicles is on and at
 
 - Two app editions (simple / advanced): two code paths, confusing for the family. Rejected.
 - Everything always visible: fastest to build, but it overwhelms users who do not need it. Rejected.
+
+## Amendments (2026-12-12)
+
+- Modules after the phase 7 scope review (owner decision):
+  - **Budget** becomes a module, off by default. Profiles that already have a budget plan keep it on (migration 0017).
+  - **Investments** is a new module ([ADR-0027](ADR-0027-investments-asset-account-pair.md)).
+  - **Loans and leasing** is removed: loans are always available as a section of "Konta i kursy", and leasing is deferred.
+  - Goals stays a module, planned for the next phase.
+- Menu with eight items: Podsumowanie, Transakcje, Budżet, Konta i kursy, Nieruchomości (with the Bills tab), Pojazdy, Inwestycje, Ustawienia. The Import page is removed: the bank import starts from Transakcje, and the old Excel import is in Settings.

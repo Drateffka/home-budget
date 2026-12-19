@@ -338,7 +338,7 @@ mod tests {
             conn.query_row("SELECT name, expense_class FROM categories WHERE scope = 'property_group'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
         assert_eq!(group, ("Properties".to_string(), None));
         let general: i64 = conn.query_row("SELECT COUNT(*) FROM categories WHERE scope = 'general'", [], |r| r.get(0)).unwrap();
-        assert_eq!(general, 5);
+        assert_eq!(general, 6);
         let property: i64 = conn.query_row("SELECT COUNT(*) FROM categories WHERE scope = 'property'", [], |r| r.get(0)).unwrap();
         assert_eq!(property, 11);
     }
@@ -392,7 +392,7 @@ mod tests {
             assert_eq!(capital[0], equipment);
             assert_eq!(capital.len(), 2);
             let general = scoped_names(&conn, "general");
-            assert_eq!(general.len(), 14);
+            assert_eq!(general.len(), 15);
             assert_eq!(general[0].0, first_general);
         }
     }

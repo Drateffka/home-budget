@@ -5,6 +5,7 @@
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
+  import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
 
   let { scope = 'general', headingLevel = 2 }: { scope?: 'general' | 'property' | 'vehicle'; headingLevel?: 2 | 3 } = $props();
@@ -136,7 +137,10 @@
 <div class="editor">
   <div class="cat-head">
     <div class="cat-title">
-      <svelte:element this={`h${headingLevel}`} id={scope === 'general' ? 'categories' : `${scope}-categories`} tabindex="-1" bind:this={heading}>{title}</svelte:element>
+      <span class="with-help">
+        <svelte:element this={`h${headingLevel}`} id={scope === 'general' ? 'categories' : `${scope}-categories`} tabindex="-1" bind:this={heading}>{title}</svelte:element>
+        {#if scope !== 'vehicle'}<HelpTip text={scope === 'property' ? t('property_categories.hint') : t('settings.categories_hint')} />{/if}
+      </span>
       {#if scope === 'general'}
         <div class="segmented" role="tablist" aria-label={t('settings.cat_kind')}>
           <button type="button" role="tab" aria-selected={kind === 'expense'} onclick={() => (kind = 'expense')}>{t('budget.expenses')}</button>
@@ -231,7 +235,6 @@
       {/each}
     </div>
   {/if}
-  {#if scope !== 'vehicle'}<p class="muted hint">{scope === 'property' ? t('property_categories.hint') : t('settings.categories_hint')}</p>{/if}
 </div>
 
 <style>
@@ -239,12 +242,6 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
-  }
-
-  .hint {
-    margin: 0;
-    font-size: 13px;
-    line-height: 1.5;
   }
 
   .cat-head {

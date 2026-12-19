@@ -1,6 +1,16 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
+Next version (unreleased)
+-------------------------
+New menu:
+- The menu has eight items: Summary, Transactions, Budget, Accounts & rates, Properties, Vehicles, Investments, Settings.
+- "Dashboard" is now "Summary". You choose the period once, in the top bar, and the cards and charts follow it.
+- Bank import is on Transactions (the "Import from file" button), and the Excel import is in Settings > Finances.
+- Bills are a tab of Properties. It appears once you add the first bill on a property page. The missing bills badge is on "Properties".
+- Loans are part of Accounts & rates.
+- Investments: a new module (turn it on in Settings > Modules) with the value and gain of each investment and an "Invested" card on Summary.
+
 Version 0.3.0 (12.12.2026)
 --------------------------
 Important when updating:

@@ -222,7 +222,7 @@ fn the_revolut_migration_keeps_every_import_and_then_takes_revolut_rows() {
     let refused = home.with(|conn| conn.execute("INSERT INTO import_batches (bank, files) VALUES ('revolut', '[]')", []).unwrap_err());
     assert_eq!(refused.sqlite_extended_error_code(), Some(rusqlite::ffi::SQLITE_CONSTRAINT_CHECK));
     assert!(home.everything() == before);
-    home.run("DROP INDEX idx_categories_fuel; ALTER TABLE categories DROP COLUMN fuel; DROP TABLE vehicle_readings; ALTER TABLE assets DROP COLUMN created_at;");
+    home.run("DROP INDEX idx_categories_fuel; ALTER TABLE categories DROP COLUMN fuel; DROP TABLE vehicle_readings; ALTER TABLE assets DROP COLUMN created_at; DROP INDEX idx_assets_account; ALTER TABLE assets DROP COLUMN account_id; ALTER TABLE assets DROP COLUMN investment_type_id; ALTER TABLE assets DROP COLUMN purchase_transaction_id; DROP TABLE investment_types; ALTER TABLE asset_valuations DROP COLUMN included_moves;");
 
     let profile = home.profile();
     crate::profiles::open_active(&home.db, &home.root, &profile).unwrap();

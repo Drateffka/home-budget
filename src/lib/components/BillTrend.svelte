@@ -155,7 +155,6 @@
             {/each}
           </select>
         </label>
-        <p class="muted small note">{t('bills.trend_hint', { currency: app.baseCurrency })}</p>
       </div>
 
       <ul class="legend" aria-label={t('bills.trend_legend')}>
@@ -279,10 +278,6 @@
     line-height: 1.5;
     flex: 1;
     min-width: 220px;
-  }
-
-  .small {
-    font-size: 12px;
   }
 
   .legend {

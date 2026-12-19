@@ -9,6 +9,7 @@
   import { ask } from '$lib/confirm.svelte';
   import { amountMask } from '$lib/mask';
   import { categoriesForLine, fitsLine, isActiveProperty, isActiveVehicle, isVehicle, vehicleIdsOf } from '$lib/categoryRules';
+  import { targetName, transferGroups } from '$lib/transferTargets';
   import BankDataButton from './BankDataButton.svelte';
   import Icon from './Icon.svelte';
 
@@ -36,20 +37,20 @@
   let categories = $state<Category[]>([]);
   let assets = $state<Asset[]>([]);
   let schedules = $state<BillSchedule[]>([]);
-  let kind = $state<Kind>(source?.kind ?? 'expense');
-  let amountText = $state(source ? amountInput(source.amount) : '');
-  let amountToText = $state(source?.amount_to ? amountInput(source.amount_to) : '');
   const preset = source ? null : app.quickAdd.preset;
+  let kind = $state<Kind>(source?.kind ?? preset?.kind ?? 'expense');
+  let amountText = $state(source ? amountInput(source.amount) : preset?.amount ? amountInput(preset.amount) : '');
+  let amountToText = $state(source?.amount_to ? amountInput(source.amount_to) : '');
   let categoryId = $state<number | null>(source?.lines[0]?.category_id ?? preset?.categoryId ?? null);
   let assetId = $state<number | null>(source?.lines[0]?.asset_id ?? preset?.assetId ?? null);
   let lineId = $state<number | null>(editing?.lines[0]?.id ?? null);
   let fuel = $state<FuelState>(source && source.lines.length === 1 ? fuelOf(source.lines[0]) : emptyFuel());
   let increasesValue = $state(source?.lines.length === 1 && !!source.lines[0].increases_asset_value);
-  let assetTouched = $state(source?.lines.some((l) => l.asset_id !== null) ?? !!preset);
+  let assetTouched = $state(source?.lines.some((l) => l.asset_id !== null) ?? preset?.assetId !== undefined);
   let accountId = $state<number | null>(source?.account_id ?? null);
   let toAccountId = $state<number | null>(source?.to_account_id ?? null);
   let date = $state(source?.date ?? (app.month === currentMonth() ? today() : `${app.month}-01`));
-  let description = $state(source?.description ?? '');
+  let description = $state(source?.description ?? preset?.description ?? '');
   let suggestions = $state<Suggestion[]>([]);
   let error = $state('');
   let saving = $state(false);
@@ -76,7 +77,7 @@
   let repeatAuto = $state(rule?.auto_confirm ?? false);
   let repeatUntil = $state(rule?.end_date ?? '');
   let accountTouched = $state(false);
-  const pristine = formState();
+  let pristine = formState();
 
   const repeatOptions = ['none', 'weekly.1', 'weekly.2', 'monthly.1', 'monthly.2', 'monthly.3', 'monthly.6', 'yearly.1'].filter(
     (option) => !rule || option !== 'none',
@@ -148,8 +149,11 @@
   }
 
   const usable = $derived(accounts.filter((a) => (!a.archived || a.id === rule?.template.account_id) && (!hasRefunds || a.currency === savedExpense?.currency)));
+  const fromAccounts = $derived(usable.filter((a) => !a.paired || a.id === source?.account_id));
+  const toGroups = $derived(transferGroups(usable.filter((a) => a.id !== accountId)));
   const propertiesOn = $derived(app.settings.module_properties === '1');
   const vehiclesOn = $derived(app.settings.module_vehicles === '1');
+  const investmentsOn = $derived(app.settings.module_investments === '1');
   const vehicleIds = $derived(vehicleIdsOf(assets));
   const lineAssetIds = $derived(kind !== 'expense' ? [] : splitting ? splitLines.map((l) => l.assetId) : [assetId]);
   const editorScope = $derived<CategoryScope>(
@@ -162,15 +166,53 @@
   const keptAssetIds = new Set((source?.lines ?? []).map((l) => l.asset_id).filter((id) => id !== null));
   const byArchivedAndName = (a: Asset, b: Asset) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, intlLocale());
   const propertyOptions = $derived(
-    propertiesOn ? assets.filter((a) => !isVehicle(a) && (isActiveProperty(a) || keptAssetIds.has(a.id))).sort(byArchivedAndName) : [],
+    propertiesOn ? assets.filter((a) => !isVehicle(a) && !isInvestment(a) && (isActiveProperty(a) || keptAssetIds.has(a.id))).sort(byArchivedAndName) : [],
   );
   const vehicleOptions = $derived(vehiclesOn ? assets.filter((a) => isVehicle(a) && (isActiveVehicle(a) || keptAssetIds.has(a.id))).sort(byArchivedAndName) : []);
-  const assetOptions = $derived([...propertyOptions, ...vehicleOptions]);
+  const investmentOptions = $derived(
+    investmentsOn && kind === 'income' ? assets.filter((a) => isInvestment(a) && (!a.archived || keptAssetIds.has(a.id))).sort(byArchivedAndName) : [],
+  );
+  const assetOptions = $derived([...propertyOptions, ...vehicleOptions, ...investmentOptions]);
   const showAssets = $derived(assetOptions.length > 0);
-  const assetGroups = $derived(propertyOptions.length > 0 && vehicleOptions.length > 0);
-  const assetLabelKey = $derived(assetGroups ? 'tx.asset_or_vehicle' : vehicleOptions.length > 0 ? 'tx.vehicle' : 'tx.asset');
-  const assetNoneKey = $derived(assetGroups ? 'tx.asset_or_vehicle_none' : vehicleOptions.length > 0 ? 'tx.vehicle_none' : 'tx.asset_none');
-  const lineAssetKey = $derived(assetGroups ? 'tx.line_asset_or_vehicle' : vehicleOptions.length > 0 ? 'tx.line_vehicle' : 'tx.line_asset');
+  const assetGroupList = $derived(
+    [
+      { key: 'tx.group_properties', items: propertyOptions },
+      { key: 'tx.group_vehicles', items: vehicleOptions },
+      { key: 'tx.group_investments', items: investmentOptions },
+    ].filter((group) => group.items.length > 0),
+  );
+  const assetGroups = $derived(assetGroupList.length > 1);
+  const withInvestments = $derived(investmentOptions.length > 0);
+  const assetLabelKey = $derived(
+    withInvestments ? (assetGroups ? 'tx.asset_any' : 'tx.investment') : assetGroups ? 'tx.asset_or_vehicle' : vehicleOptions.length > 0 ? 'tx.vehicle' : 'tx.asset',
+  );
+  const assetNoneKey = $derived(
+    withInvestments ? (assetGroups ? 'tx.asset_or_vehicle_none' : 'tx.investment_none') : assetGroups ? 'tx.asset_or_vehicle_none' : vehicleOptions.length > 0 ? 'tx.vehicle_none' : 'tx.asset_none',
+  );
+  const lineAssetKey = $derived(
+    withInvestments
+      ? assetGroups
+        ? 'tx.line_asset_any'
+        : 'tx.line_investment'
+      : assetGroups
+        ? 'tx.line_asset_or_vehicle'
+        : vehicleOptions.length > 0
+          ? 'tx.line_vehicle'
+          : 'tx.line_asset',
+  );
+
+  function isInvestment(asset: Asset) {
+    return asset.kind === 'securities';
+  }
+
+  $effect(() => {
+    if (!loaded || kind === 'income') return;
+    const investmentIds = new Set(assets.filter(isInvestment).map((a) => a.id));
+    if (assetId !== null && investmentIds.has(assetId)) assetId = null;
+    for (const line of splitLines) {
+      if (line.assetId !== null && investmentIds.has(line.assetId)) line.assetId = null;
+    }
+  });
   function canIncreaseValue(lineCategoryId: number | null, lineAssetId: number | null) {
     return (
       kind === 'expense' &&
@@ -293,10 +335,21 @@
       categories = c;
       assets = s;
       loaded = true;
-      if (accountId === null) {
-        const remembered = Number(localStorage.getItem('last_account'));
-        const fallback = a.find((x) => !x.archived && x.type !== 'loan') ?? a.find((x) => !x.archived);
-        accountId = a.some((x) => x.id === remembered && !x.archived) ? remembered : (fallback?.id ?? null);
+      const remembered = Number(localStorage.getItem('last_account'));
+      if (preset?.loan) {
+        const bank = a.find((x) => x.id === remembered && !x.archived && x.type !== 'loan') ?? a.find((x) => !x.archived && x.type !== 'loan' && !x.paired);
+        const bankId = bank?.id ?? null;
+        accountId = preset.loan.side === 'from' ? preset.loan.id : bankId;
+        if (preset.loan.side !== 'none') toAccountId = preset.loan.side === 'from' ? bankId : preset.loan.id;
+        const loanCurrency = a.find((x) => x.id === preset.loan?.id)?.currency;
+        if (preset.loan.side === 'to' && bank && loanCurrency && bank.currency !== loanCurrency) {
+          amountToText = amountText;
+          amountText = '';
+        }
+        pristine = formState();
+      } else if (accountId === null) {
+        const fallback = a.find((x) => !x.archived && x.type !== 'loan' && !x.paired) ?? a.find((x) => !x.archived && !x.paired);
+        accountId = a.some((x) => x.id === remembered && !x.archived && !x.paired) ? remembered : (fallback?.id ?? null);
       }
     }).finally(() => (loadFinished = true));
     descriptionField?.focus();
@@ -513,6 +566,7 @@
   }
 
   function assetLabel(asset: Asset) {
+    if (isInvestment(asset)) return asset.name;
     if (isVehicle(asset)) return asset.archived ? t('tx.vehicle_archived', { name: asset.name }) : asset.name;
     return asset.archived ? t(asset.disposal === 'sold' ? 'tx.asset_sold' : 'tx.asset_handed_over', { name: asset.name }) : asset.name;
   }
@@ -566,12 +620,11 @@
 {#snippet assetChoices()}
   <option value={null}>{t(assetNoneKey)}</option>
   {#if assetGroups}
-    <optgroup label={t('tx.group_properties')}>
-      {#each propertyOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
-    </optgroup>
-    <optgroup label={t('tx.group_vehicles')}>
-      {#each vehicleOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
-    </optgroup>
+    {#each assetGroupList as group (group.key)}
+      <optgroup label={t(group.key)}>
+        {#each group.items as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
+      </optgroup>
+    {/each}
   {:else}
     {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
   {/if}
@@ -723,8 +776,8 @@
             <label class="field">
               {kind === 'income' ? t('tx.to_account') : t('tx.from_account')}
               <select class="input" bind:value={accountId} onchange={() => (accountTouched = true)}>
-                {#each usable as account (account.id)}
-                  <option value={account.id}>{account.name} · {account.currency}</option>
+                {#each fromAccounts as account (account.id)}
+                  <option value={account.id}>{targetName(account)} · {account.currency}</option>
                 {/each}
               </select>
             </label>
@@ -733,9 +786,16 @@
                 {t('tx.to_account')}
                 <select class="input" bind:value={toAccountId}>
                   <option value={null}>–</option>
-                  {#each usable.filter((a) => a.id !== accountId) as account (account.id)}
-                    <option value={account.id}>{account.name} · {account.currency}</option>
-                  {/each}
+                  {#if toGroups.investments.length > 0}
+                    <optgroup label={t('tx.group_accounts')}>
+                      {#each toGroups.accounts as account (account.id)}<option value={account.id}>{account.name} · {account.currency}</option>{/each}
+                    </optgroup>
+                    <optgroup label={t('tx.group_investments')}>
+                      {#each toGroups.investments as account (account.id)}<option value={account.id}>{targetName(account)} · {account.currency}</option>{/each}
+                    </optgroup>
+                  {:else}
+                    {#each toGroups.accounts as account (account.id)}<option value={account.id}>{account.name} · {account.currency}</option>{/each}
+                  {/if}
                 </select>
               </label>
             {/if}

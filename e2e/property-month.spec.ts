@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { fillTransaction, goTo, isoDate, quickAdd, startWithAccount, type TransactionData } from './helpers';
+import { fillTransaction, goTo, isoDate, periodSelect, quickAdd, startWithAccount, type TransactionData } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'en' | 'pl';
@@ -8,7 +8,7 @@ type Role = 'rental' | 'own_use';
 const texts = {
   en: {
     nav: 'Properties',
-    dashboard: 'Dashboard',
+    dashboard: 'Summary',
     settings: 'Settings',
     toggle: /^Properties/,
     rental: 'Rental',
@@ -45,7 +45,7 @@ const texts = {
   },
   pl: {
     nav: 'Nieruchomości',
-    dashboard: 'Panel',
+    dashboard: 'Podsumowanie',
     settings: 'Ustawienia',
     toggle: /^Nieruchomości/,
     rental: 'Na wynajem',
@@ -231,8 +231,8 @@ async function cardHint(page: Page, label: string, language: Language = 'en') {
   return found ? normalise(found.slice(2).join(' ')) : null;
 }
 
-function monthSubtitle(page: Page, language: Language = 'en') {
-  return page.getByText(new RegExp(`^${texts[language].monthPrefix}`));
+function shownMonth(page: Page) {
+  return periodSelect(page).locator('option:checked');
 }
 
 async function openQuickAdd(page: Page, language: Language = 'en') {
@@ -260,7 +260,8 @@ test('PMON-01 a rental property shows the month income, operating costs and the 
   await record(page, 'expense', account, today, 'Fees', [{ amount: 15_040, category: category('Heating'), asset: flat }]);
 
   await openProperties(page);
-  await expect(monthSubtitle(page)).toHaveText(`Month: ${monthLabel(0)}`);
+  await expect(page.getByText(new RegExp(`^${texts.en.monthPrefix}`))).toHaveCount(0);
+  await expect(shownMonth(page)).toHaveText(monthLabel(0));
   await expect(group(page, 'Rental').getByRole('columnheader')).toHaveText(texts.en.rentalHeaders);
   await expect.poll(() => rowFigures(page, 'Rental', 'Flat A').then((f) => f.cells)).toMatchObject({ Income: 'PLN 2,500', Costs: 'PLN 450', Result: '+PLN 2,050' });
   expect((await rowFigures(page, 'Rental', 'Flat A')).outlays).toEqual({});
@@ -293,7 +294,7 @@ test('PMON-05 capital outlays are shown separately and never in costs, result or
   expect((await rowFigures(page, 'Own use', 'Home')).cells).toMatchObject({ 'Cost of living': 'PLN 0' });
   expect(await outlays(page, 'Own use', 'Home', 'Cost of living')).toBe('outlays PLN 1,200');
   expect(await cards(page)).toEqual({ 'Rental income': 'PLN 2,500', 'Rental costs': 'PLN 340', 'Rental result': '+PLN 2,160', 'Cost of living': 'PLN 0' });
-  await expect(page.getByText(texts.en.note)).toBeVisible();
+  await expect(page.getByText(texts.en.note)).toHaveCount(0);
 });
 
 test('PMON-12 Quick add, also opened with N, and editing a property update the figures without a reload', async ({ page }) => {

@@ -1,5 +1,5 @@
 use super::Bank;
-use crate::commands::{Db, Res, delete_with_refunds, ensure_not_sale, err};
+use crate::commands::{Db, Res, delete_with_refunds, ensure_not_system_booking, err};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use serde::Serialize;
 
@@ -61,7 +61,7 @@ fn remove_batch(conn: &mut Connection, id: i64) -> Res<()> {
         .and_then(|mut stmt| stmt.query_map(params![id], |r| r.get(0))?.collect())
         .map_err(err)?;
     for transaction_id in &transactions {
-        ensure_not_sale(&tx, *transaction_id)?;
+        ensure_not_system_booking(&tx, *transaction_id)?;
     }
     tx.execute("DELETE FROM refunds WHERE id IN (SELECT refund_id FROM import_rows WHERE batch_id = ?1 AND status = 'refund')", params![id])
         .map_err(undo_error)?;

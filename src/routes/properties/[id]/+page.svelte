@@ -2,13 +2,15 @@
   import { closeOnBackdrop } from '$lib/backdrop';
   import { tick } from 'svelte';
   import { page } from '$app/state';
-  import { api, type Account, type Asset, type BillCell, type BillFrequency, type BillSchedule, type Category, type Disposal, type PropertyDetail } from '$lib/api';
+  import { api, type Account, type Asset, type BillCell, type BillFrequency, type BillSchedule, type Category, type Disposal, type PropertyDetail, type ValuePoint } from '$lib/api';
   import { app, openCategoryEditor, refresh, showPropertyTransactions, toastDeleted, transactionDialogOpen } from '$lib/app.svelte';
-  import { amountInput, currentMonth, dateLabel, money, moneyShort, monthLabel, monthShort, parseAmount, signedMoney, today } from '$lib/format';
+  import { amountInput, currentMonth, dateLabel, money, moneyShort, monthLabel, monthShort, parseAmount, plainPercent, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import BillStatus from '$lib/components/BillStatus.svelte';
+  import HelpTip from '$lib/components/HelpTip.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import ValueChart from '$lib/components/ValueChart.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
 
@@ -28,6 +30,7 @@
 
   let asset = $state<Asset | null>(null);
   let detail = $state<PropertyDetail | null>(null);
+  let series = $state<{ assetId: number; points: ValuePoint[] } | null>(null);
   let loaded = $state(false);
   let bills = $state<{ assetId: number; items: BillSchedule[] } | null>(null);
   let categories = $state<Category[]>([]);
@@ -57,6 +60,20 @@
       asset = assets.find((a) => a.id === id && kinds.includes(a.kind) && a.role !== 'vehicle') ?? null;
       loaded = true;
     });
+  });
+
+  $effect(() => {
+    void app.version;
+    const id = assetId;
+    if (!enabled || !Number.isInteger(id)) return;
+    api.assetValueSeries(id, today()).then(
+      (points) => {
+        if (id === assetId) series = { assetId: id, points };
+      },
+      () => {
+        if (id === assetId) series = null;
+      },
+    );
   });
 
   $effect(() => {
@@ -128,7 +145,7 @@
     };
   });
 
-  const saleAccounts = $derived(accounts.filter((a) => !a.archived && a.type !== 'loan'));
+  const saleAccounts = $derived(accounts.filter((a) => !a.archived && a.type !== 'loan' && !a.paired));
   const saleCurrency = $derived(saleAccounts.find((a) => a.id === disposer?.accountId)?.currency ?? app.baseCurrency);
   const activeBills = $derived(bills && bills.assetId === assetId ? bills.items.filter((b) => b.active_to === null) : []);
   const editedCategoryId = $derived(billEditor && billEditor.id !== null ? (activeBills.find((b) => b.id === billEditor?.id)?.category_id ?? null) : null);
@@ -184,8 +201,7 @@
   }
 
   function billRule(bill: BillSchedule) {
-    const rule = t('property.bill_rule', { frequency: t(`property.bill_frequency.${bill.frequency}`), day: bill.due_day });
-    return `${rule} · ${t('property.bill_first', { month: monthLabel(bill.active_from.slice(0, 7)) })}`;
+    return t('property.bill_rule', { frequency: t(`property.bill_frequency.${bill.frequency}`), day: bill.due_day });
   }
 
   function firstFreeCategory() {
@@ -306,7 +322,7 @@
         return;
       }
     }
-    const usable = accounts.filter((a) => !a.archived && a.type !== 'loan');
+    const usable = accounts.filter((a) => !a.archived && a.type !== 'loan' && !a.paired);
     disposer = { asset, disposal, dateText: today(), priceText: '', accountId: usable[0]?.id ?? null, note: '' };
     await tick();
     disposerDateInput?.focus();
@@ -404,12 +420,36 @@
         {#if current}
           <p class="period">
             <strong>{t('property.period', { from: monthLabel(current.months[0]), to: monthLabel(current.months[lastIndex]) })}</strong>
-            <span class="muted small">{t('property.period_hint')}</span>
           </p>
         {/if}
       </div>
       <a class="btn" href="/month" onclick={() => showMonth(app.month)}><Icon name="month" size={18} stroke={2} />{t('property.show_transactions')}</a>
     </div>
+
+    {#if current?.gain}
+      {@const gain = current.gain}
+      <section class="cards" aria-label={t('property.value_and_gain')}>
+        <div class="card stat">
+          <span class="muted">{gain.realised ? t('property.sale_price') : t('property.value')}</span>
+          <strong class="num">{amount(gain.value, asset.currency)}</strong>
+          {#if !gain.realised && asset.value_date}<span class="muted small">{t('property.value_as_of', { date: dateLabel(asset.value_date) })}</span>{/if}
+        </div>
+        <div class="card stat">
+          <span class="muted">{t('property.cost_basis')}</span>
+          <strong class="num">{amount(gain.cost_basis, asset.currency)}</strong>
+          {#if gain.outlays !== 0}<span class="muted small">{t('property.cost_basis_sub', { price: amount(gain.purchase_price, asset.currency), outlays: amount(gain.outlays, asset.currency) })}</span>{/if}
+        </div>
+        <div class="card stat">
+          <span class="muted">{gain.realised ? t('property.gain_on_sale') : t('property.gain')}</span>
+          <strong class="num" class:income={gain.gain > 0} class:expense={gain.gain < 0}>{signedMoney(gain.gain, asset.currency)}</strong>
+          {#if gain.gain_rate !== null}<span class="muted small">{t('property.gain_rate', { rate: plainPercent(gain.gain_rate) })}</span>{/if}
+        </div>
+      </section>
+    {/if}
+
+    {#if series && series.assetId === asset.id && series.points.length >= 2}
+      <ValueChart points={series.points} currency={asset.currency} />
+    {/if}
 
     {#if current}
       <section class="cards" aria-label={t('property.summary')}>
@@ -427,7 +467,6 @@
           <div class="card stat">
             <span class="muted">{t('property.result')}</span>
             <strong class="num" class:income={current.totals.result > 0} class:expense={current.totals.result < 0}>{signedMoney(current.totals.result, app.baseCurrency)}</strong>
-            <span class="muted small">{t('property.result_hint')}</span>
           </div>
           <div class="card stat">
             <span class="muted">{t('property.yield')}</span>
@@ -438,30 +477,29 @@
           <div class="card stat">
             <span class="muted">{t('property.month_cost', { month: monthLabel(current.months[lastIndex]) })}</span>
             <strong class="num expense">{base(current.costs[lastIndex])}</strong>
-            <span class="muted small">{t('property.month_cost_hint')}</span>
           </div>
           <div class="card stat">
             <span class="muted">{t('property.average')}</span>
             <strong class="num">{base(current.totals.average_costs)}</strong>
-            <span class="muted small">{t('property.average_hint')}</span>
           </div>
           <div class="card stat">
             <span class="muted">{t('property.total_costs')}</span>
             <strong class="num">{base(current.totals.costs)}</strong>
             <span class="muted small">{t('property.costs_hint')}</span>
           </div>
-          <div class="card stat">
-            <span class="muted">{t('property.value')}</span>
-            <strong class="num">{current.value === null ? '–' : amount(current.value, asset.currency)}</strong>
-            <span class="muted small">{current.value_date ? t('property.value_hint', { date: dateLabel(current.value_date) }) : t('property.value_none')}</span>
-          </div>
+          {#if !current.gain}
+            <div class="card stat">
+              <span class="muted">{t('property.value')}</span>
+              <strong class="num">{current.value === null ? '–' : amount(current.value, asset.currency)}</strong>
+              <span class="muted small">{current.value_date ? t('property.value_hint', { date: dateLabel(current.value_date) }) : t('property.value_none')}</span>
+            </div>
+          {/if}
         {/if}
       </section>
 
       <section class="card section" aria-labelledby="property-matrix-title">
         <div class="section-head">
           <h2 id="property-matrix-title">{rental ? t('property.matrix_rental') : t('property.matrix_own_use')}</h2>
-          <span class="muted small">{t('property.matrix_hint', { currency: app.baseCurrency })}</span>
         </div>
         {#if shownRows === 0}
           <p class="muted empty-note">{t('property.matrix_empty')}</p>
@@ -529,10 +567,11 @@
       <div class="columns">
         <section class="card section" aria-labelledby="property-capex-title">
           <div class="section-head">
-            <h2 id="property-capex-title">{t('property.capex_title')}</h2>
+            <span class="with-help capex-head">
+              <h2 id="property-capex-title">{t('property.capex_title')}</h2>
+              <HelpTip text={t('property.capex_help')} />
+            </span>
           </div>
-          <p class="muted small hint">{t('property.capex_hint')}</p>
-          <p class="muted small hint">{t('property.capex_hint_increases')}</p>
           {#if current.capex_lines.length === 0}
             <p class="muted empty-note">{t('property.capex_empty')}</p>
           {:else}
@@ -571,7 +610,6 @@
           <div class="section-head">
             <h2 id="property-compare-title">{t('property.compare_title')}</h2>
           </div>
-          <p class="muted small hint">{t('property.compare_hint')}</p>
           <table class="list" aria-labelledby="property-compare-title">
             <thead>
               <tr>
@@ -605,7 +643,6 @@
           <div class="section-head">
             <h2 id="property-bills-title">{t('property.bills_title')}</h2>
           </div>
-          <p class="muted small hint">{t('property.bills_hint', { currency: app.baseCurrency })}</p>
           {#if activeBills.length === 0}
             <p class="muted empty-note">{t('property.bills_empty')}</p>
           {:else}
@@ -688,24 +725,22 @@
               {#each billCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
             </select>
           </div>
-          <label class="field">{t('property.bill_grace')}<input class="input num" type="number" min="0" max="60" step="1" inputmode="numeric" bind:value={billEditor.graceDays} required aria-describedby="bill-grace-hint" /></label>
+          <label class="field"><span class="with-help">{t('property.bill_grace')}<HelpTip text={t('property.bill_grace_hint')} /></span><input class="input num" type="number" min="0" max="60" step="1" inputmode="numeric" bind:value={billEditor.graceDays} required aria-label={t('property.bill_grace')} /></label>
         </div>
         {#if billCategories.length === 0}<p class="muted small form-hint">{t('property.bill_no_categories')}</p>{/if}
-        <p class="muted small form-hint" id="bill-grace-hint">{t('property.bill_grace_hint')}</p>
         <div class="three">
           <label class="field">{t('property.bill_frequency')}
             <select class="input" bind:value={billEditor.frequency}>
               {#each frequencies as frequency (frequency)}<option value={frequency}>{t(`property.bill_frequency.${frequency}`)}</option>{/each}
             </select>
           </label>
-          <label class="field">{t('property.bill_due_day')}<input class="input num" type="number" min="1" max="31" step="1" inputmode="numeric" bind:value={billEditor.dueDay} required aria-describedby="bill-dates-hint" /></label>
-          <label class="field">{t('property.bill_start')}<input class="input" type="month" bind:value={billEditor.startMonth} required aria-describedby="bill-dates-hint" /></label>
+          <label class="field"><span class="with-help">{t('property.bill_due_day')}<HelpTip text={t('property.bill_dates_hint')} /></span><input class="input num" type="number" min="1" max="31" step="1" inputmode="numeric" bind:value={billEditor.dueDay} required aria-label={t('property.bill_due_day')} /></label>
+          <label class="field">{t('property.bill_start')}<input class="input" type="month" bind:value={billEditor.startMonth} required /></label>
         </div>
-        <p class="muted small form-hint" id="bill-dates-hint">{t('property.bill_dates_hint')}</p>
-        <fieldset class="amount-mode">
-          <legend>{t('property.bill_amount')}</legend>
+        <fieldset class="amount-mode" aria-labelledby="bill-amount-legend">
+          <legend class="with-help"><span id="bill-amount-legend">{t('property.bill_amount')}</span><HelpTip text={t('property.bill_average_hint', { month: monthLabel(app.month) })} /></legend>
           <label class="radio">
-            <input type="radio" name="bill-amount-mode" value={false} bind:group={billEditor.fixed} aria-describedby="bill-average-hint" />
+            <input type="radio" name="bill-amount-mode" value={false} bind:group={billEditor.fixed} />
             {billAverage === null || billAverage === 0 ? t('property.bill_amount_average_none') : t('property.bill_amount_average', { amount: `≈ ${base(billAverage)}` })}
           </label>
           <label class="radio">
@@ -715,7 +750,6 @@
           {#if billEditor.fixed}
             <label class="field">{t('property.bill_amount_value', { currency: app.baseCurrency })}<input class="input num" bind:value={billEditor.amountText} use:amountMask inputmode="decimal" required /></label>
           {/if}
-          <p class="muted small form-hint" id="bill-average-hint">{t('property.bill_average_hint', { month: monthLabel(app.month) })}</p>
         </fieldset>
         {#if billError}<p class="error" role="alert">{billError}</p>{/if}
         <div class="dialog-actions" data-dialog-footer>
@@ -895,6 +929,10 @@
 
   .section-head h2 {
     font-size: 16px;
+  }
+
+  .capex-head {
+    margin-right: auto;
   }
 
   .hint,
@@ -1167,10 +1205,6 @@
     padding: 0 0 4px;
     font-size: 13px;
     font-weight: 600;
-  }
-
-  .amount-mode .form-hint {
-    margin: 0;
   }
 
   .radio {
