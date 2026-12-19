@@ -310,6 +310,7 @@ TST-078 (Excel export counts a property sale in the dashboard amount column) is 
 | TST-082 | Net worth table and history are hidden until the first income or expense | 0.4.0 | 0.4.0 | Done |
 | TST-083 | Summary cards wrap their labels at 960x640 and the net worth card shows a future date | 0.4.0 | 0.4.0 | Done |
 | TST-084 | The "?" tip does not show when focusing it scrolls the page | 0.4.0 | 0.4.0 | Done |
+| TST-085 | Description suggestions in Quick add do not close and cover the category | 0.4.0 | 0.4.1 | Done |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -849,6 +850,13 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** accounts, two investments, a property with a purchase price and two loans, but no income or expense yet; open Podsumowanie (month or year).
 - **Expected:** the "Majątek netto" table and "Historia majątku netto" show (net worth 379 000 zł is known); only the income/expense charts wait for transactions.
 - **Actual:** the whole lower area is replaced by "Dodaj pierwsze transakcje, a tutaj pojawią się wykresy.", so the net worth breakdown is hidden. After one expense it appears, with correct figures.
+
+### TST-085 (P2, Quick add)
+
+- **Found by:** owner, 0.4.0, 2026-12-19.
+- **Steps:** Quick add, type at least 2 letters of a description that matches earlier transactions, do not pick a suggestion; click elsewhere in the dialog or move to another field (Category).
+- **Expected:** the suggestion list closes when the description field loses focus, on a click outside the list and on Esc (Esc closes only the list, not the dialog); the category field can be used.
+- **Actual:** the list stays open over the fields below it, so the category cannot be set. In QuickAdd.svelte the list is cleared only by picking a suggestion, by reset or by a description shorter than 2 characters.
 
 ### TST-084 (P3, BBB-129)
 

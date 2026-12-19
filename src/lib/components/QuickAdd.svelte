@@ -381,9 +381,26 @@
       return;
     }
     suggestTimer = setTimeout(async () => {
-      suggestions = (await api.suggest(prefix)).filter((s) => s.description !== description && ((!rule && !hasRefunds) || s.kind === kind));
+      const found = (await api.suggest(prefix)).filter((s) => s.description !== description && ((!rule && !hasRefunds) || s.kind === kind));
+      if (!suggestionsFocused()) return;
+      suggestions = found;
       placeSuggestions();
     }, 150);
+  }
+
+  let suggestionsBox = $state<HTMLDivElement>();
+
+  function suggestionsFocused(target: EventTarget | null = document.activeElement) {
+    return target instanceof Node && (target === descriptionField || (suggestionsBox?.contains(target) ?? false));
+  }
+
+  function closeSuggestions() {
+    clearTimeout(suggestTimer);
+    suggestions = [];
+  }
+
+  function onSuggestionsFocusOut(event: FocusEvent) {
+    if (!suggestionsFocused(event.relatedTarget)) closeSuggestions();
   }
 
   function placeSuggestions() {
@@ -574,7 +591,8 @@
   function onWindowKeydown(event: KeyboardEvent) {
     if (event.key === 'Escape') {
       event.preventDefault();
-      closeQuickAdd();
+      if (suggestions.length > 0) closeSuggestions();
+      else closeQuickAdd();
     } else if (event.key === 'Enter' && !event.isComposing) {
       const addAnother = event.ctrlKey || event.metaKey;
       if (!addAnother && !enterSavesFrom(event.target)) return;
@@ -665,12 +683,12 @@
           {/if}
           <label class="field">
             {t('tx.description')}
-            <input class="input" bind:this={descriptionField} bind:value={description} oninput={onDescription} autocomplete="off" />
+            <input class="input" bind:this={descriptionField} bind:value={description} oninput={onDescription} onfocusout={onSuggestionsFocusOut} autocomplete="off" />
           </label>
           {#if suggestions.length > 0}
-            <div class="suggestions" style={suggestionsStyle}>
+            <div class="suggestions" style={suggestionsStyle} bind:this={suggestionsBox} onfocusout={onSuggestionsFocusOut}>
               {#each suggestions as s (s.description)}
-                <button type="button" onclick={() => applySuggestion(s)}>{s.description}</button>
+                <button type="button" onmousedown={(event) => event.preventDefault()} onclick={() => applySuggestion(s)}>{s.description}</button>
               {/each}
             </div>
           {/if}
