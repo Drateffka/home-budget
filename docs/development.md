@@ -17,7 +17,8 @@ Technical overview of Bad Boy Budget for developers. End-user installation steps
 - Version 0.2.0: tagged but not released; its changes are part of 0.2.1.
 - Version 0.2.1: bank import (Erste, Alior, Pekao, Revolut), import rules, old Excel import, credit card accounts, wider descriptions in the transaction list.
 - Version 0.2.2: negative and zero income and expense amounts, typed dates in the filters, updates from inside the app.
-- Version 0.3.0 (current): vehicles (categories, fuel log, vehicle page with charts, odometer, reminders, comparison), the vehicle filter, vehicles in the import review, Excel export from the dashboard. See [version-history.txt](version-history.txt).
+- Version 0.3.0: vehicles (categories, fuel log, vehicle page with charts, odometer, reminders, comparison), the vehicle filter, vehicles in the import review, Excel export from the dashboard.
+- Version 0.4.0 (current): new menu with Summary and one shared period, loans with repayment, interest and forgiveness, investments, net worth parts and history, property valuation charts and gains, fewer explanation texts. See [version-history.txt](version-history.txt).
 
 See [spec/features.md](spec/features.md#implementation-status) for the detailed status and [backlog.md](backlog.md) for what is next.
 
@@ -52,7 +53,7 @@ Setting `BBB_DATA_DIR` makes the app keep its registry, profile databases, backu
 
 ## Releases
 
-Push a version tag (for example `git tag v0.3.0 && git push origin v0.3.0`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows installers into a draft release. The macOS build is off since 0.2.1. The installers are not code-signed (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
+Push a version tag (for example `git tag v0.4.0 && git push origin v0.4.0`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows installers into a draft release. The macOS build is off since 0.2.1. The installers are not code-signed (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
 
 ### Updates (BBB-116)
 

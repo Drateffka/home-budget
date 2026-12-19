@@ -1,15 +1,30 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
-Next version (unreleased)
--------------------------
+Version 0.4.0 (19.12.2026)
+--------------------------
+Important when updating:
+- Backup before the update: the first time you open a profile that has transactions, the app first backs it up and then updates its data.
+- A "Dividends" income category is added.
+
 New menu:
 - The menu has eight items: Summary, Transactions, Budget, Accounts & rates, Properties, Vehicles, Investments, Settings.
 - "Dashboard" is now "Summary". You choose the period once, in the top bar, and the cards and charts follow it.
 - Bank import is on Transactions (the "Import from file" button), and the Excel import is in Settings > Finances.
 - Bills are a tab of Properties. It appears once you add the first bill on a property page. The missing bills badge is on "Properties".
 - Loans are part of Accounts & rates.
-- Investments: a new module (turn it on in Settings > Modules) with the value and gain of each investment and an "Invested" card on Summary.
+- Budget is a module in Settings > Modules. It is on in profiles that already have a budget plan.
+
+New:
+- Loans: repayment, interest and forgiveness from the loan row in Accounts & rates.
+- Investments: a new module (turn it on in Settings > Modules) with the value and gain of each investment, a value chart and an "Invested" card on Summary.
+- Net worth on Summary: a table of what it is made of (assets and debts) and its history. The same figures are in the Excel export.
+- Properties: valuation history with a value chart and the gain or loss in value.
+- A property purchase can be paid from an account.
+- Fewer explanation texts on the screens. Some of them are now behind a "?" next to the heading.
+
+Fixes and changes:
+- The Excel export no longer counts a property sale in the dashboard amount column.
 
 Version 0.3.0 (12.12.2026)
 --------------------------

@@ -1,15 +1,30 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
-Następna wersja (niewydana)
----------------------------
+Wersja 0.4.0 (19.12.2026)
+-------------------------
+Ważne przy aktualizacji:
+- Kopia przed aktualizacją: gdy pierwszy raz otworzysz profil, w którym są transakcje, aplikacja najpierw zrobi jego kopię zapasową, a potem zaktualizuje dane.
+- W przychodach pojawia się kategoria "Dywidendy".
+
 Nowe menu:
 - Menu ma osiem pozycji: Podsumowanie, Transakcje, Budżet, Konta i kursy, Nieruchomości, Pojazdy, Inwestycje, Ustawienia.
 - "Panel" nazywa się teraz "Podsumowanie". Okres wybierasz raz, na górnym pasku, a karty i wykresy się do niego dopasowują.
 - Import z banku jest w Transakcjach (przycisk "Importuj z pliku"), a import z Excela w Ustawieniach > Finanse.
 - Rachunki są zakładką w Nieruchomościach. Pojawia się ona, gdy dodasz pierwszy rachunek na stronie nieruchomości. Plakietka brakujących rachunków jest przy "Nieruchomości".
 - Pożyczki są częścią Kont i kursów.
-- Inwestycje: nowy moduł (włączasz go w Ustawieniach > Moduły) z wartością i zyskiem każdej inwestycji oraz kartą "Zainwestowano" w Podsumowaniu.
+- Budżet jest modułem w Ustawieniach > Moduły. W profilach, które mają już plan budżetu, jest włączony.
+
+Nowe funkcje:
+- Pożyczki: spłata, odsetki i umorzenie pożyczki z jej wiersza w Kontach i kursach.
+- Inwestycje: nowy moduł (włączasz go w Ustawieniach > Moduły) z wartością i zyskiem każdej inwestycji, wykresem wartości i kartą "Zainwestowano" w Podsumowaniu.
+- Majątek netto w Podsumowaniu: tabela, z czego się składa (majątek i długi), oraz jego historia. Te same dane są w eksporcie do Excela.
+- Nieruchomości: historia wycen z wykresem wartości i zysk albo strata na wartości.
+- Zakup nieruchomości można opłacić z konta.
+- Mniej objaśnień na ekranach. Część z nich jest teraz pod znakiem "?" obok nagłówka.
+
+Poprawki i zmiany:
+- Eksport do Excela nie liczy już sprzedaży nieruchomości w kolumnie kwot pulpitu.
 
 Wersja 0.3.0 (12.12.2026)
 -------------------------

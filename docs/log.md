@@ -1952,3 +1952,8 @@ EN:
 - Import rules choose a category when a bank transaction's data contains a given text. You can change it before saving.
   - You can create a rule after choosing a category in the import, or in Settings, under Finances. The app can also suggest rules from your history.
 - A failed backup restore no longer changes the profile's data. If the profile can't be opened afterwards, the app shows the profile picker and the path of the copy from before the restore.
+
+## 2026-12-19 (release 0.4.0)
+
+- The owner passed the manual test of phase 7 (RC dca01f19: BBB-048, 049, 051, 070, 122..129, TST-078..084) and wants to release 0.4.0. The import line in Settings > Finances stays unchanged.
+- The owner approved all release actions in the developer session: version 0.4.0, feature/net-worth squash-merged into main with a separate release commit, main and the tag v0.4.0 pushed. feature/net-worth is never pushed. The owner publishes the draft herself after checking that it has latest.json and the .sig.
