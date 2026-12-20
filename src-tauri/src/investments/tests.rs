@@ -107,8 +107,14 @@ fn creating_an_investment_moves_money_but_not_net_worth_or_month_figures() {
     assert_eq!(account_balance(&s.conn, account, "2026-01-31").unwrap(), 1_000_000);
     assert_eq!(crate::assets::asset_value(&s.conn, id, "2026-01-31").unwrap(), Some((1_000_000, "2026-01-10".into())));
     assert_eq!(net_worth(&s.conn, "2026-01-31").unwrap(), before);
-    let month_after = summary(&s.conn, "2026-01").unwrap();
-    assert_eq!(serde_json::to_value(&month_after).unwrap(), serde_json::to_value(&month_before).unwrap());
+    let mut month_after = serde_json::to_value(summary(&s.conn, "2026-01").unwrap()).unwrap();
+    let mut month_before = serde_json::to_value(&month_before).unwrap();
+    assert_eq!(month_after["funds"].as_i64().unwrap(), month_before["funds"].as_i64().unwrap() - 1_000_000);
+    for key in ["funds", "funds_change"] {
+        month_after[key] = serde_json::Value::Null;
+        month_before[key] = serde_json::Value::Null;
+    }
+    assert_eq!(month_after, month_before);
     let (kind, role, type_id, name): (String, String, i64, String) = s
         .conn
         .query_row("SELECT kind, role, investment_type_id, (SELECT name FROM accounts WHERE id = ?2) FROM assets WHERE id = ?1", params![id, account], |r| {

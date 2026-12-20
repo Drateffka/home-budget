@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { app, closeHelp, markHelpSeen } from '$lib/app.svelte';
   import { getLocale, t } from '$lib/i18n/index.svelte';
-  import { releaseNotes } from '$lib/releaseNotes';
+  import { allReleaseNotes, releaseNotes } from '$lib/releaseNotes';
   import Icon from './Icon.svelte';
   import TourImage from './TourImage.svelte';
   import { version } from '../../../package.json';
@@ -33,6 +33,7 @@
   let nextButton: HTMLButtonElement | undefined = $state();
   const last = $derived(step === steps.length - 1);
   const notes = $derived(releaseNotes(getLocale(), version));
+  const history = $derived(allReleaseNotes(getLocale()));
 
   onMount(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -102,28 +103,29 @@
 
     {#if tab === 'news'}
       <div class="body" role="tabpanel" id="help-panel-news" aria-labelledby="help-tab-news" tabindex="0">
-        {#if notes}
-          <h3>{notes.title}</h3>
-          {#each notes.groups as group, g (g)}
-            {#if group.heading}<p class="group">{group.heading}</p>{/if}
-            {#if group.items.length}
-              <ul>
-                {#each group.items as item, i (i)}
-                  <li>
-                    {item.text}
-                    {#if item.children.length}
-                      <ul>
-                        {#each item.children as child, c (c)}<li>{child}</li>{/each}
-                      </ul>
-                    {/if}
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          {/each}
-        {:else}
-          <p class="muted">{t('help.news_missing', { version })}</p>
-        {/if}
+        {#if !notes}<p class="muted">{t('help.news_missing', { version })}</p>{/if}
+        {#each history as entry, e (entry.title)}
+          <details class="version" open={e === 0}>
+            <summary><h3>{entry.title}</h3></summary>
+            {#each entry.groups as group, g (g)}
+              {#if group.heading}<p class="group">{group.heading}</p>{/if}
+              {#if group.items.length}
+                <ul>
+                  {#each group.items as item, i (i)}
+                    <li>
+                      {item.text}
+                      {#if item.children.length}
+                        <ul>
+                          {#each item.children as child, c (c)}<li>{child}</li>{/each}
+                        </ul>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            {/each}
+          </details>
+        {/each}
       </div>
     {:else}
       <div class="body tour" role="tabpanel" id="help-panel-tour" aria-labelledby="help-tab-tour">
@@ -214,6 +216,60 @@
     margin: 0 0 8px;
     font-size: 15px;
     font-weight: 700;
+  }
+
+  .version {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .version:last-child {
+    border-bottom: 0;
+  }
+
+  .version[open] {
+    padding-bottom: 14px;
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    list-style: none;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
+  summary::before {
+    content: '';
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid var(--muted);
+    border-bottom: 2px solid var(--muted);
+    transform: rotate(-45deg);
+    transition: transform 0.15s;
+  }
+
+  .version[open] > summary::before {
+    transform: rotate(45deg);
+  }
+
+  summary h3 {
+    margin: 0;
+  }
+
+  summary:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  .version[open] > summary {
+    margin-bottom: 4px;
   }
 
   .group {

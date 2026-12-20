@@ -367,17 +367,19 @@ fn the_net_worth_block_lists_the_parts_at_the_end_of_the_period() {
     let card = crate::net_worth::query_parts(&conn, "2026-11-30").unwrap();
     let block = block_after(&sheets, "Majątek netto na koniec okresu");
     assert_eq!(block[0], &vec![xlsx::header("Część"), xlsx::header("Kwota"), xlsx::header("Udział")]);
-    assert_eq!(block[block.len() - 1], &vec![xlsx::bold("Majątek netto"), xlsx::bold_amount(card.total)]);
+    assert_eq!(block[block.len() - 2], &vec![xlsx::bold("Majątek netto"), xlsx::bold_amount(card.total)]);
+    assert_eq!(block[block.len() - 1], &vec![xlsx::text("Środki"), xlsx::amount(card.funds)]);
+    assert_eq!(card.funds, crate::net_worth::funds(&conn, "2026-11-30").unwrap().0);
     assert_eq!(card.total, net_worth(&conn, "2026-11-30").unwrap().0);
-    let labels: Vec<Cell> = block[1..block.len() - 1].iter().map(|row| row[0].clone()).collect();
+    let labels: Vec<Cell> = block[1..block.len() - 2].iter().map(|row| row[0].clone()).collect();
     assert_eq!(
         labels,
         ["Konta bieżące", "Nieruchomości", &format!("Inwestycje: {type_name}"), "Pozostały majątek", "Pożyczki otrzymane"].map(xlsx::text).to_vec()
     );
-    let amounts: Vec<Cell> = block[1..block.len() - 1].iter().map(|row| row[1].clone()).collect();
+    let amounts: Vec<Cell> = block[1..block.len() - 2].iter().map(|row| row[1].clone()).collect();
     let expected: Vec<Cell> = card.parts.iter().map(|p| xlsx::amount(p.amount)).collect();
     assert_eq!(amounts, expected);
-    let shares: Vec<Cell> = block[1..block.len() - 1].iter().map(|row| row[2].clone()).collect();
+    let shares: Vec<Cell> = block[1..block.len() - 2].iter().map(|row| row[2].clone()).collect();
     let expected: Vec<Cell> = card.parts.iter().map(|p| p.share.map_or(Cell::Empty, |s| Cell::Number(s, xlsx::PERCENT))).collect();
     assert_eq!(shares, expected);
     assert_eq!(shares[4], Cell::Empty);

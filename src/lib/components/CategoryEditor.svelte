@@ -8,7 +8,7 @@
   import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
 
-  let { scope = 'general', headingLevel = 2 }: { scope?: 'general' | 'property' | 'vehicle'; headingLevel?: 2 | 3 } = $props();
+  let { scope = 'general', headingLevel = 2, inSection = false }: { scope?: 'general' | 'property' | 'vehicle'; headingLevel?: 2 | 3; inSection?: boolean } = $props();
 
   let categories = $state<Category[]>([]);
   let kind = $state<'expense' | 'income'>('expense');
@@ -138,8 +138,8 @@
   <div class="cat-head">
     <div class="cat-title">
       <span class="with-help">
-        <svelte:element this={`h${headingLevel}`} id={scope === 'general' ? 'categories' : `${scope}-categories`} tabindex="-1" bind:this={heading}>{title}</svelte:element>
-        {#if scope !== 'vehicle'}<HelpTip text={scope === 'property' ? t('property_categories.hint') : t('settings.categories_hint')} />{/if}
+        <svelte:element this={`h${headingLevel}`} id={scope === 'general' ? 'categories' : `${scope}-categories`} class={inSection ? 'visually-hidden' : undefined} tabindex="-1" bind:this={heading}>{title}</svelte:element>
+        {#if scope !== 'vehicle' && !inSection}<HelpTip text={scope === 'property' ? t('property_categories.hint') : t('settings.categories_hint')} />{/if}
       </span>
       {#if scope === 'general'}
         <div class="segmented" role="tablist" aria-label={t('settings.cat_kind')}>

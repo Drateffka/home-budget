@@ -6,6 +6,7 @@
   import { toast } from '$lib/toast.svelte';
   import Icon from './Icon.svelte';
 
+  let { inSection = false }: { inSection?: boolean } = $props();
   let types = $state<InvestmentType[]>([]);
   let newName = $state('');
   let renaming = $state<{ id: number; name: string } | null>(null);
@@ -78,7 +79,7 @@
 </script>
 
 <div class="types">
-  <h2 tabindex="-1" bind:this={heading}>{t('investment_types.title')}</h2>
+  <h2 class:visually-hidden={inSection} tabindex="-1" bind:this={heading}>{t('investment_types.title')}</h2>
   <ul class="list" aria-label={t('investment_types.title')}>
     {#each types as type, index (type.id)}
       <li class="row">

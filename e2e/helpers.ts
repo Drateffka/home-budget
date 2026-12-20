@@ -236,6 +236,17 @@ export async function openFinanceSettings(page: Page, language: 'English' | 'Pol
   await expect(finances).toHaveAttribute('aria-current', 'page');
 }
 
+export function financeSectionToggle(page: Page, name: string) {
+  return page.locator('.panel-head').getByRole('button', { name, exact: true });
+}
+
+export async function openFinanceSection(page: Page, name: string) {
+  const toggle = financeSectionToggle(page, name);
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 export type FiltersTitle = 'Transaction filters' | 'Summary filters';
 
 export function filtersButton(page: Page) {

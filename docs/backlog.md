@@ -202,6 +202,12 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 | BBB-127 | Help and tour for the new menu | S | Owner 2026-12-12: the tour, its images and the help texts follow the eight-item menu (Podsumowanie, Transakcje, Budżet, Konta i kursy, Nieruchomości, Pojazdy, Inwestycje, Ustawienia; no Import and no Rachunki items); "What's new" explains the moves | Done |
 | BBB-128 | Property purchase paid from an account | S | Owner 2026-12-12 (point 11), ADR-0020 amendment: optional "Zapłacono z konta" in the property dialog books an expense without lines on that account for the purchase price on the purchase date, linked by `assets.purchase_transaction_id`; excluded from KPIs, budget, Podsumowanie spending and the Excel export (TST-078 fix); locked like the sale and changed only through the property dialog, no orphans; Rust tests: net worth unchanged when the value equals the price, the balance drops, KPIs and budget unchanged, edit and delete keep the link consistent | Done |
 | BBB-129 | Fewer explanation texts | S | Owner 2026-12-13, before 0.4.0: property page lines removed (bills, comparison, period and matrix hints; "first period" in the bill list; "do 10 dnia miesiąca"); capex note behind a "?" tooltip; sweep A removes budget.subtitle, dashboard.heatmap_hint, three property list captions (costs caption stays), property result/average/month-cost captions, bills board, trend and history hints, month.pending_hint; sweep B moves the rates note, valuations hint, bill form hints and the category, property type and property category hints behind a shared "?" tooltip (keyboard reachable, not clipped at 1280x650 and 960x640, also in dialogs); dialog warnings, Settings file/NBP hints and module hints stay; Quick add still does not scroll | Done |
+| BBB-130 | Settings > Finance as collapsed sections | S | Owner 2026-12-19, 0.4.2, variant A of docs/design/v0.4.2 (local): every list on Ustawienia > Finanse is a collapsed section with its name, a short count and a chevron, in three groups (Kategorie: ogólne, nieruchomości, pojazdów; Typy: nieruchomości, inwestycji; Transakcje i import: cykliczne, reguły importu, import z Excela); always collapsed on entry, open state not remembered; opening shows the current editor unchanged; sections of modules that are off are hidden; works with the keyboard (button with aria-expanded) | Done |
+| BBB-131 | "Środki": money on accounts next to net worth | S | Owner 2026-12-19, 0.4.2: sum of all accounts in Konta i kursy (current, savings, cash, credit cards as minus, loans given plus and received minus) without properties, vehicles, investments and accounts of type "Inwestycje"; on the date of net worth (period end or today); shown in the top bar right after "Majątek netto" and in the Podsumowanie net worth card; layout per the owner's choice of the mockup | Done |
+| BBB-132 | Amount filter in Transakcje filters | S | Owner 2026-12-19, 0.4.2: "Kwota" in the filters panel with two sliders and two typed fields, like the date range; details per the owner's answers | Done |
+| BBB-133 | "Co nowego" with all versions | S | Owner 2026-12-19, 0.4.2: Pomoc > Co nowego lists every released version from docs/version-history(-en).txt, newest first, each as a collapsible section titled as in the file ("Wersja 0.4.1 (19.12.2026)"); the newest is expanded, the rest collapsed; an unreleased header is not shown; keyboard and screen reader friendly (details/summary or a button with aria-expanded) | Done |
+| BBB-134 | Podsumowanie: three blocks in one row | S | Owner 2026-12-19/20, 0.4.2: the cards Przychody, Wydatki and Bilans become one block: the period once in its header, Przychody with Wydatki below it separated by the same thin line as Majątek netto / Środki, and Bilans with the savings rate next to them; then "Zainwestowano" (when the module is on) and "Majątek netto" with the "Środki" line (BBB-131); the blocks spread evenly across the row; the filtered view keeps its rules; fits at 1280x650 and 960x640 without overlapping labels | Done |
+| BBB-135 | Konta i kursy: no monthly change, "Transakcje" button | S | Owner 2026-12-19/20, 0.4.2: the account card drops the "… w tym miesiącu" line (the ≈ base amount for a foreign currency account stays); each account card and each loan row gets a "Transakcje" action with an eye icon that opens Transakcje with ALL transactions of that account from every year (not limited to the period at the top), newest first, with the account shown as an active filter that can be removed; for a loan, its loan account | Done |
 
 TST-078 (Excel export counts a property sale in the dashboard amount column) is fixed in this phase, 0.4.0 (owner 2026-12-12); the fix (`l.id IS NOT NULL`) also covers property purchases (BBB-128) and loan forgiveness entries (BBB-049). Leasing (BBB-050) and the net worth change breakdown (BBB-052) moved to Ideas. BBB-053 is merged into BBB-122.
 
@@ -311,6 +317,8 @@ TST-078 (Excel export counts a property sale in the dashboard amount column) is 
 | TST-083 | Summary cards wrap their labels at 960x640 and the net worth card shows a future date | 0.4.0 | 0.4.0 | Done |
 | TST-084 | The "?" tip does not show when focusing it scrolls the page | 0.4.0 | 0.4.0 | Done |
 | TST-085 | Description suggestions in Quick add do not close and cover the category | 0.4.0 | 0.4.1 | Done |
+| TST-086 | Property page: capital outlays and cost comparison leave an empty column | 0.4.1 | 0.4.2 | Done |
+| TST-087 | Top bar shortens ordinary amounts to "tys. zł" at 960 | 0.4.2 | 0.4.2 | Done |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -850,6 +858,20 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** accounts, two investments, a property with a purchase price and two loans, but no income or expense yet; open Podsumowanie (month or year).
 - **Expected:** the "Majątek netto" table and "Historia majątku netto" show (net worth 379 000 zł is known); only the income/expense charts wait for transactions.
 - **Actual:** the whole lower area is replaced by "Dodaj pierwsze transakcje, a tutaj pojawią się wykresy.", so the net worth breakdown is hidden. After one expense it appears, with correct figures.
+
+### TST-087 (P2, BBB-131)
+
+- **Found by:** tester, retest of the 0.4.2 batch, 2026-12-20, debug build of c76dc7c, new Polish profile at 960x640, modules Budżet, Nieruchomości, Pojazdy and Inwestycje on.
+- **Steps:** Podsumowanie with net worth 507 701 zł, Środki 42 701 zł, income 8000 zł, expenses 1200 zł.
+- **Expected:** full amounts in the top bar ("507 701 zł", "8000 zł"). The short form ("132,1 mln zł") is only a fallback for amounts that cannot fit in any layout. Wrapping the bar to two rows, as before 0.4.2, is fine.
+- **Actual:** every top bar amount is shortened ("507,7 tys. zł", "8 tys. zł", "1,2 tys. zł", "+6,8 tys. zł"), and the bar still takes two rows. At 1280x650 the amounts are full.
+
+### TST-086 (P3, property page)
+
+- **Found by:** owner, 0.4.1, 2026-12-19; confirmed by the tester on a new profile.
+- **Steps:** open an own-use or a rental property at 1280x650 and scroll to "Nakłady inwestycyjne".
+- **Expected:** the two cards "Nakłady inwestycyjne" and "Porównanie kosztów" fill the row width, like the cards above.
+- **Actual:** both cards sit at the left and about a third of the row is empty on the right. At 960x640 they already fill the width.
 
 ### TST-085 (P2, Quick add)
 

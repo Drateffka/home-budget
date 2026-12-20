@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
-import { addTransaction, fillTransaction, firstOfMonth, goTo, isoDate, kpi, openFinanceSettings, openProfileAfterRestart, quickAdd, startWithAccount } from './helpers';
+import { addTransaction, fillTransaction, firstOfMonth, goTo, isoDate, kpi, openFinanceSection, openFinanceSettings, openProfileAfterRestart, quickAdd, startWithAccount } from './helpers';
 
 function pendingBox(page: Page) {
   return page.locator('section.pending');
@@ -39,6 +39,7 @@ test('REC-06 automatic rule fills missed months once on start', async ({ app }) 
   await goTo(app.page, 'Transactions');
   await expect(app.page.getByRole('button', { name: /Phone/ })).toHaveCount(1);
   await openFinanceSettings(app.page);
+  await openFinanceSection(app.page, 'Recurring transactions');
   await expect(app.page.locator('.rule', { hasText: 'Phone' })).toBeVisible();
 });
 
@@ -48,6 +49,7 @@ test('REC-25 a rule opened by its name gets a new amount that the next occurrenc
   await expect(page.getByRole('status').filter({ hasText: 'Earlier occurrences wait for confirmation in the Transactions view: 2.' })).toBeVisible();
 
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'Recurring transactions');
   const ruleButton = page.getByRole('button', { name: 'Edit: Rent', exact: true });
   await ruleButton.click();
   const dialog = page.getByRole('dialog', { name: 'Edit recurring transaction' });
@@ -82,5 +84,6 @@ test('REC-25 a rule opened by its name gets a new amount that the next occurrenc
   await expect(page.getByRole('status').filter({ hasText: 'Earlier occurrences added too: 1.' })).toBeVisible();
   await expect(kpi(page, 'Net worth')).toContainText('750');
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'Recurring transactions');
   await expect(page.locator('.rule', { hasText: 'Phone' })).toContainText('ended');
 });

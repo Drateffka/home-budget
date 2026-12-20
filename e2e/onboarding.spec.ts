@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { goTo, openFinanceSettings, kpi, openProfile, wizard } from './helpers';
+import { goTo, openFinanceSection, openFinanceSettings, kpi, openProfile, wizard } from './helpers';
 
 async function createFirstProfile(page: Page, language: 'English' | 'Polski' = 'English') {
   await page.getByRole('radio', { name: language }).click();
@@ -107,6 +107,7 @@ test('ONB-07 the wizard creates all accounts and the edited categories, Finish l
   await expect(accountCard(page, 'Wallet')).toContainText('200.50');
   await expect(page.getByRole('form', { name: 'New account' })).toHaveCount(0);
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'General categories');
   const names = page.locator('.cat .name');
   await page.getByRole('tab', { name: 'Expenses' }).click();
   await expect(names.filter({ hasText: /^Pets$/ })).toBeVisible();

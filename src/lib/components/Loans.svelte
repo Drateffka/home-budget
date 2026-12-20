@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type Loan, type LoanDirection } from '$lib/api';
-  import { app, openQuickAdd, resetSharedFilters } from '$lib/app.svelte';
+  import { app, openQuickAdd, resetSharedFilters, showAccountTransactions } from '$lib/app.svelte';
   import { dateLabel, money, moneyShort } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
@@ -93,6 +93,7 @@
               </td>
               <td class="actions-col">
                 <div class="actions">
+                  <button class="btn ghost icon-btn" type="button" aria-label={t('loans.transactions', { name: loan.name })} title={t('loans.transactions', { name: loan.name })} onclick={() => showAccountTransactions(loan.id)}><Icon name="eye" size={16} /></button>
                   <button class="btn ghost icon-btn" type="button" aria-label={t('loans.repay', { name: loan.name })} title={t('loans.repay', { name: loan.name })} onclick={() => repay(loan)}><Icon name="transfer" size={16} /></button>
                   <button class="btn ghost icon-btn" type="button" aria-label={t('loans.interest', { name: loan.name })} title={t('loans.interest', { name: loan.name })} onclick={() => addInterest(loan)}><Icon name="percent" size={16} /></button>
                   <button class="btn ghost icon-btn" type="button" aria-label={t('loans.forgive', { name: loan.name })} title={t('loans.forgive', { name: loan.name })} onclick={() => (forgiving = loan)}><Icon name="forgive" size={16} /></button>

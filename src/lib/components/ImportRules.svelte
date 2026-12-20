@@ -11,6 +11,8 @@
   import ImportRuleForm from './ImportRuleForm.svelte';
   import ImportRuleProposals from './ImportRuleProposals.svelte';
 
+  let { inSection = false }: { inSection?: boolean } = $props();
+
   const searchFrom = 10;
 
   let rules = $state.raw<ImportRule[] | null>(null);
@@ -105,7 +107,7 @@
 </script>
 
 <div class="head">
-  <h2 id="import-rules" tabindex="-1" bind:this={heading}>{t('import_rules.title')}</h2>
+  <h2 id="import-rules" class:visually-hidden={inSection} tabindex="-1" bind:this={heading}>{t('import_rules.title')}</h2>
   {#if open !== 'proposals'}
     <button class="btn" type="button" bind:this={suggestButton} onclick={() => (open = 'proposals')}>{t('import_rules.suggest')}</button>
     <button class="btn" type="button" bind:this={addButton} disabled={rules === null} onclick={() => (open = 'new')}><Icon name="plus" size={16} stroke={2} />{t('import_rules.add')}</button>

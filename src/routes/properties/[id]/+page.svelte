@@ -1059,7 +1059,7 @@
 
   .columns {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(max(300px, calc((100% - 16px) / 2)), 1fr));
     gap: 16px;
   }
 

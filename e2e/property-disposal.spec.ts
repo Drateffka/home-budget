@@ -193,6 +193,8 @@ interface YearMonth {
   capital_expenses: number;
   net_worth: number | null;
   net_worth_change: number | null;
+  funds?: number;
+  funds_change?: number;
 }
 
 interface Summary {
@@ -204,6 +206,8 @@ interface Summary {
   cash_flow: number;
   savings_rate: number | null;
   net_worth: number;
+  funds?: number;
+  funds_change?: number;
 }
 
 async function accounts(page: Page, month = monthKey(0)) {
@@ -293,7 +297,7 @@ async function summary(page: Page, month = monthKey(0)) {
 }
 
 function figures(s: Summary | YearMonth) {
-  const { net_worth: _, net_worth_change: __, ...rest } = s;
+  const { net_worth: _, net_worth_change: __, funds: ___, funds_change: ____, ...rest } = s;
   return rest;
 }
 
@@ -429,7 +433,16 @@ async function dayTotals(page: Page) {
 }
 
 async function dashboardCards(page: Page) {
-  return page.locator('.kpis .kpi').evaluateAll((cards) => cards.map((card) => [...card.children].map((child) => (child as HTMLElement).innerText.replace(/\s+/g, ' ').trim())));
+  return page.locator('.kpis').evaluate((row) => {
+    const text = (element: Element) => (element as HTMLElement).innerText.replace(/\s+/g, ' ').trim();
+    return [...row.querySelectorAll(':scope > .kpi')].flatMap((card) =>
+      card.classList.contains('flows') ? [...card.querySelectorAll('.flow')].map((flow) => [...flow.children].map(text)) : [[...card.children].map(text)],
+    );
+  });
+}
+
+function flowsPeriod(page: Page) {
+  return page.locator('.kpis .flows .period');
 }
 
 async function kpiTexts(page: Page) {
@@ -538,7 +551,7 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
 
   await goTo(page, en.dashboard);
   await refreshKpi(page);
-  await expect(page.locator('.kpis .kpi').first()).toContainText(`Income · ${monthInText(monthKey(0))}`);
+  await expect(flowsPeriod(page)).toHaveText(monthInText(monthKey(0)));
   const cardsBefore = (await dashboardCards(page)).slice(0, 3);
   const kpiBefore = await kpiTexts(page);
   const summaryBefore = await summary(page);
@@ -554,6 +567,7 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
   const summaryAfter = await summary(page);
   expect(figures(summaryAfter)).toEqual(figures(summaryBefore));
   expect(summaryAfter.net_worth - summaryBefore.net_worth).toBe(60_000_000 - 50_000_000);
+  expect(summaryAfter.funds! - summaryBefore.funds!).toBe(60_000_000);
   expect((await invoke<YearMonth[]>(page, 'range_months', { fromMonth: `${year}-01`, toMonth: `${year}-12`, filter: {} })).map(figures)).toEqual(yearBefore);
   expect((await invoke<YearMonth[]>(page, 'range_months', { fromMonth: `${year}-01`, toMonth: `${year}-12`, filter: { asset_id: flat } })).map(figures)).toEqual(flatYearBefore.map(figures));
   expect(await invoke(page, 'property_month', { month: monthKey(0) })).toEqual(propertyMonthBefore);

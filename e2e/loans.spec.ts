@@ -48,6 +48,8 @@ interface Summary {
   savings_rate: number | null;
   net_worth: number;
   net_worth_change: number;
+  funds: number;
+  funds_change: number;
 }
 
 const now = new Date();
@@ -110,8 +112,8 @@ async function transactions(page: Page) {
 }
 
 async function moneyState(page: Page) {
-  const { net_worth, net_worth_change: _, ...figures } = await invoke<Summary>(page, 'month_summary', { month: thisMonth });
-  return { figures, netWorth: net_worth, budget: await invoke(page, 'budget', { month: thisMonth }) };
+  const { net_worth, net_worth_change: _, funds, funds_change: __, ...figures } = await invoke<Summary>(page, 'month_summary', { month: thisMonth });
+  return { figures, netWorth: net_worth, funds, budget: await invoke(page, 'budget', { month: thisMonth }) };
 }
 
 async function createLoan(page: Page, direction: 'lent' | 'borrowed', counterparty: string, amount: number, account: number | null, dueDate: string | null = null) {
@@ -271,6 +273,7 @@ test('LOAN-01 New loan in both directions and without a transfer: the Loans sect
   const opened = await moneyState(page);
   expect(opened.figures).toEqual(before.figures);
   expect(opened.netWorth - before.netWorth).toBe(15_000 - 5_000);
+  expect(opened.funds - before.funds).toBe(15_000 - 5_000);
 
   await expect(page.locator('.card.account')).toHaveCount(2);
   await expect(loansSection(page).getByRole('heading', { level: 2 })).toHaveText('Loans');
@@ -303,6 +306,58 @@ test('LOAN-01 New loan in both directions and without a transfer: the Loans sect
   await loansSection(page).getByRole('link', { name: 'Colleague', exact: true }).click();
   await expect(page).toHaveURL(/\/month$/);
   await expect(page.locator('section.list .row').filter({ hasText: 'Back to Colleague' })).toHaveCount(1);
+
+  const periodHeading = (await page.getByRole('heading', { level: 1 }).innerText()).trim();
+  const savings = await accountId(page, 'Savings');
+  const oldYear = now.getFullYear() - 1;
+  await invoke(page, 'create_transaction', {
+    input: { kind: 'expense', date: `${oldYear}-06-15`, description: 'Old savings fee', account_id: savings, to_account_id: null, amount: 1_000, amount_to: null, lines: [{ amount: 1_000, category_id: await categoryId(page, 'Food'), asset_id: null }] },
+  });
+  const touching = async (id: number) => {
+    const years = [oldYear, now.getFullYear()];
+    const lists = await Promise.all(years.map((year) => invoke<TransactionRow[]>(page, 'list_transactions', { month: String(year), assetId: null })));
+    return lists.flat().filter((t) => t.account_id === id || t.to_account_id === id);
+  };
+  const activeChips = page.getByRole('group', { name: 'Active filters' }).getByRole('button', { name: /^Remove filter: / });
+  const listRows = page.locator('section.list .row');
+  const allYearsHead = page.locator('section.list .list-head');
+  const savingsRows = await touching(savings);
+  expect(savingsRows.map((t) => t.description)).toEqual(expect.arrayContaining(['Back to Colleague', 'Old savings fee']));
+
+  await openAccounts(page);
+  const savingsCard = page.locator('.card.account').filter({ has: page.locator('strong', { hasText: /^Savings$/ }) });
+  await expect(savingsCard.locator('.actions').getByRole('button').first()).toHaveAccessibleName('Transactions');
+  await savingsCard.getByRole('button', { name: 'Transactions', exact: true }).click();
+  await expect(page).toHaveURL(/\/month$/);
+  await expect(allYearsHead.getByRole('heading', { level: 2 })).toHaveText('Results from all years');
+  await expect(allYearsHead.getByRole('button', { name: /^Back to: / })).toBeVisible();
+  await expect(activeChips).toHaveCount(1);
+  await expect(activeChips.first()).toHaveAccessibleName('Remove filter: Savings');
+  await expect(listRows).toHaveCount(savingsRows.length);
+  await expect(listRows.filter({ hasText: 'Back to Colleague' })).toHaveCount(1);
+  await expect(listRows.filter({ hasText: 'Old savings fee' })).toHaveCount(1);
+  await expect(listRows.last()).toContainText('Old savings fee');
+  await activeChips.first().click();
+  await expect(activeChips).toHaveCount(0);
+  await expect(allYearsHead).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(periodHeading);
+  await expect(listRows.filter({ hasText: 'Old savings fee' })).toHaveCount(0);
+
+  const friendRows = await touching(await accountId(page, 'Friend'));
+  expect(friendRows.length).toBeGreaterThan(0);
+  await openAccounts(page);
+  const friendRow = loanTable(page, 'Loans given').locator('tbody tr').filter({ hasText: 'Friend' });
+  await expect(friendRow.getByRole('button').first()).toHaveAccessibleName('Transactions: Friend');
+  await friendRow.getByRole('button', { name: 'Transactions: Friend', exact: true }).click();
+  await expect(page).toHaveURL(/\/month$/);
+  await expect(allYearsHead.getByRole('heading', { level: 2 })).toHaveText('Results from all years');
+  await expect(activeChips).toHaveCount(1);
+  await expect(activeChips.first()).toHaveAccessibleName('Remove filter: Friend');
+  await expect(listRows).toHaveCount(friendRows.length);
+  await expect(listRows.filter({ hasText: 'Back to Colleague' })).toHaveCount(0);
+  await allYearsHead.getByRole('button', { name: /^Back to: / }).click();
+  await expect(allYearsHead).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(periodHeading);
 });
 
 test('LOAN-02 Repayment and Interest open Quick add filled in for both directions; a full repayment settles the loan (BBB-049)', async ({ page }) => {
@@ -360,6 +415,7 @@ test('LOAN-02 Repayment and Interest open Quick add filled in for both direction
   const after = await moneyState(page);
   expect(after.figures.income - before.figures.income).toBe(1_500);
   expect(after.netWorth - before.netWorth).toBe(1_500);
+  expect(after.funds - before.funds).toBe(1_500);
   await expect.poll(() => tableRows(loanTable(page, 'Loans given'))).toEqual([['Friend', 'PLN 200', `${dateText(today)} · PLN 100`, '–']]);
 });
 
@@ -404,6 +460,7 @@ test('LOAN-03 Forgive: amount checks, a partial and a full forgiveness, the neut
   expect(partly.figures).toEqual(before.figures);
   expect(partly.budget).toEqual(before.budget);
   expect(partly.netWorth - before.netWorth).toBe(-20_000);
+  expect(partly.funds - before.funds).toBe(-20_000);
   expect(await invokeError(page, 'update_transaction', { id: forgiveness.id, input: { kind: 'expense', date: today, description: 'Changed', account_id: neighbour, to_account_id: null, amount: 100, amount_to: null, lines: [{ amount: 100, category_id: food, asset_id: null }] } })).toBe('sale_transaction_locked');
 
   await goTo(page, 'Transactions');
@@ -449,6 +506,7 @@ test('LOAN-03 Forgive: amount checks, a partial and a full forgiveness, the neut
   expect(full.figures).toEqual(before.figures);
   expect(full.budget).toEqual(before.budget);
   expect(full.netWorth - before.netWorth).toBe(-50_000);
+  expect(full.funds - before.funds).toBe(-50_000);
   expect(await invokeError(page, 'forgive_loan', { accountId: neighbour, amount: 100, date: today, today })).toBe('loan_settled');
 });
 

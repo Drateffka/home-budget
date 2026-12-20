@@ -286,12 +286,13 @@
   const categoryMax = $derived(Math.max(1, ...expenseCategories.map((c) => c.total)));
   const heatMonths = $derived(summaries.slice(0, shownIndex + 1).map((s) => s.month));
 
-  function cardLabel(name: 'income' | 'expenses' | 'result'): string {
-    if (rangeMonth) return t(`dashboard.${name}_month`, { month: monthInText(rangeMonth) });
-    if (dateRange || app.last12) return t(`dashboard.${name}_period`);
-    if (oneMonth) return t(`dashboard.${name}_month`, { month: monthInText(bounds.from) });
-    return t(`dashboard.${name}_year`, { year });
-  }
+  const periodTitle = $derived.by(() => {
+    if (rangeMonth) return monthLabel(rangeMonth);
+    if (dateRange) return `${dateLabel(dateRange.from)} – ${dateLabel(dateRange.to)}`;
+    if (app.last12) return t('kpi.last_12');
+    if (oneMonth) return monthLabel(bounds.from);
+    return String(year);
+  });
 
   function emptyText(): string {
     if (!filtered) return t('dashboard.empty');
@@ -370,20 +371,27 @@
       <button class="btn" type="button" onclick={() => (attempt += 1)}>{t('common.retry')}</button>
     </div>
   {:else if summaries.length > 0}
-    <div class="kpis" class:filtered class:five={showInvested} bind:this={kpiRow}>
-      <div class="card kpi">
-        <span class="muted label">{cardLabel('income')}</span>
-        <span class="big num income">{moneyShort(totals.income, app.baseCurrency)}</span>
-      </div>
-      <div class="card kpi">
-        <span class="muted label">{cardLabel('expenses')}</span>
-        <span class="big num expense">{moneyShort(totals.expenses, app.baseCurrency)}</span>
-        {#if totals.capital > 0}<span class="small muted">{t('dashboard.capex', { amount: moneyShort(totals.capital, app.baseCurrency) })}</span>{/if}
-      </div>
-      <div class="card kpi">
-        <span class="muted label">{cardLabel('result')}</span>
-        <span class="big num">{signedMoney(totals.result, app.baseCurrency)}</span>
-        <span class="small muted">{t(filtered ? 'dashboard.margin' : 'dashboard.savings_rate', { rate: percent(savingsRate) })}</span>
+    <div class="kpis" class:filtered class:with-invested={showInvested} bind:this={kpiRow}>
+      <div class="card kpi flows">
+        <span class="muted label period">{periodTitle}</span>
+        <div class="flow-row">
+          <div class="flow-pair">
+            <div class="flow">
+              <span class="muted label">{t('kpi.income')}</span>
+              <span class="big num income">{moneyShort(totals.income, app.baseCurrency)}</span>
+            </div>
+            <div class="flow divided">
+              <span class="muted label">{t('kpi.expenses')}</span>
+              <span class="big num expense">{moneyShort(totals.expenses, app.baseCurrency)}</span>
+              {#if totals.capital > 0}<span class="small muted">{t('dashboard.capex', { amount: moneyShort(totals.capital, app.baseCurrency) })}</span>{/if}
+            </div>
+          </div>
+          <div class="flow">
+            <span class="muted label">{t('kpi.result')}</span>
+            <span class="big num">{signedMoney(totals.result, app.baseCurrency)}</span>
+            <span class="small muted">{t(filtered ? 'dashboard.margin' : 'dashboard.savings_rate', { rate: percent(savingsRate) })}</span>
+          </div>
+        </div>
       </div>
       {#if showInvested}
         <div class="card kpi">
@@ -396,6 +404,9 @@
           <span class="label">{t('kpi.net_worth')}</span>
           <span class="big num">{moneyShort(netWorth, app.baseCurrency)}</span>
           <span class="small">{t(yearPeriod ? 'dashboard.since_start' : 'dashboard.change_period', { amount: signedMoney(netWorth - startWorth, app.baseCurrency) })}</span>
+          {#if worthParts && worthParts.date === worthDate}
+            <span class="funds">{t('kpi.funds')} <strong class="num">{moneyShort(worthParts.funds, app.baseCurrency)}</strong></span>
+          {/if}
         </div>
       {/if}
     </div>
@@ -562,16 +573,56 @@
     --fit: 1;
     --gap: 16px;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
     gap: var(--gap);
   }
 
-  .kpis.filtered {
+  .kpis.with-invested {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-  .kpis.five {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+  .kpis.filtered {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  @media (max-width: 1099px) {
+    .kpis:not(.filtered) {
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    }
+
+    .kpis.with-invested:not(.filtered) {
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+    }
+  }
+
+  .flow-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: calc(16px * var(--fit));
+  }
+
+  .flow-pair {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .divided {
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+
+  .flow {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .period {
+    font-weight: 600;
   }
 
   .bills {
@@ -648,16 +699,17 @@
     color: var(--on-accent);
   }
 
+  .funds {
+    margin-top: 4px;
+    padding-top: 8px;
+    border-top: 1px solid color-mix(in srgb, var(--on-accent) 35%, transparent);
+    font-size: calc(14px * max(var(--fit), 0.8));
+  }
+
   .big {
     font-size: calc(24px * var(--fit));
     font-weight: 700;
     white-space: nowrap;
-  }
-
-  @media (max-width: 1279px) {
-    .kpis:not(.filtered):not(.five) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
 
   @media (max-width: 1099px) {

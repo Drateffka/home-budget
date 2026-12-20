@@ -100,6 +100,7 @@ struct Texts {
     worth_parts: &'static str,
     part: &'static str,
     net_worth: &'static str,
+    funds: &'static str,
     account_types: [&'static str; 5],
     lent: &'static str,
     borrowed: &'static str,
@@ -159,6 +160,7 @@ const PL: Texts = Texts {
     worth_parts: "Majątek netto na koniec okresu",
     part: "Część",
     net_worth: "Majątek netto",
+    funds: "Środki",
     account_types: ["Konta bieżące", "Karty kredytowe", "Oszczędności", "Gotówka", "Konta inwestycyjne"],
     lent: "Pożyczki udzielone",
     borrowed: "Pożyczki otrzymane",
@@ -237,6 +239,7 @@ const EN: Texts = Texts {
     worth_parts: "Net worth at the end of the period",
     part: "Part",
     net_worth: "Net worth",
+    funds: "Cash",
     account_types: ["Current accounts", "Credit cards", "Savings", "Cash", "Investment accounts"],
     lent: "Loans given",
     borrowed: "Loans received",
@@ -546,6 +549,7 @@ fn worth_part_rows(rows: &mut Vec<Vec<Cell>>, worth: &NetWorthParts, date: Optio
         rows.push(vec![text(part_label(part, texts)), amount(part.amount), part_share]);
     }
     rows.push(vec![bold(texts.net_worth), bold_amount(worth.total)]);
+    rows.push(vec![text(texts.funds), amount(worth.funds)]);
     rows.push(Vec::new());
 }
 

@@ -116,14 +116,20 @@ async function chooseDates(page: Page, title: FiltersTitle) {
 }
 
 function cards(page: Page) {
-  return page.locator('.kpis .kpi');
+  return page.locator('.kpis > .kpi');
+}
+
+function flows(page: Page) {
+  return page.locator('.kpis .flows .flow');
 }
 
 async function expectCards(page: Page, income: string, expenses: string, balance: string, rate: string) {
-  await expect(cards(page).locator('.big').nth(0)).toHaveText(income);
-  await expect(cards(page).locator('.big').nth(1)).toHaveText(expenses);
-  await expect(cards(page).locator('.big').nth(2)).toHaveText(balance);
-  await expect(cards(page).nth(2)).toContainText(rate);
+  await expect(flows(page)).toHaveCount(3);
+  await expect(flows(page).locator('.label')).toHaveText(['Income', 'Expenses', 'Balance']);
+  await expect(flows(page).nth(0).locator('.big')).toHaveText(income);
+  await expect(flows(page).nth(1).locator('.big')).toHaveText(expenses);
+  await expect(flows(page).nth(2).locator('.big')).toHaveText(balance);
+  await expect(flows(page).nth(2)).toContainText(rate);
 }
 
 async function expectChips(page: Page, names: string[]) {
@@ -140,7 +146,7 @@ async function expectShown(page: Page, income: string, expenses: string) {
 }
 
 async function expectNetWorth(page: Page, shown: boolean) {
-  await expect(cards(page)).toHaveCount(shown ? 4 : 3);
+  await expect(cards(page)).toHaveCount(shown ? 2 : 1);
   await expect(cards(page).filter({ hasText: 'Net worth' })).toHaveCount(shown ? 1 : 0);
   await expect(page.getByRole('heading', { name: 'Net worth', exact: true })).toHaveCount(shown ? 1 : 0);
   await expect(page.getByRole('heading', { name: 'Net worth history', exact: true })).toHaveCount(shown ? 1 : 0);

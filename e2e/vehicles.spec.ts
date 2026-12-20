@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import type { Locator, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
-import { chooseBankFiles, choosePeriod, closeFilters, goTo, isoDate, monthInText, openBankImport, openFilters, openFinanceSettings, quickAdd, skipOnboarding, startApp, startWithAccount } from './helpers';
+import { chooseBankFiles, choosePeriod, closeFilters, goTo, isoDate, monthInText, openBankImport, openFilters, openFinanceSection, openFinanceSettings, quickAdd, skipOnboarding, startApp, startWithAccount } from './helpers';
 
 type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
 
@@ -176,8 +176,9 @@ function texts(locator: Locator) {
 }
 
 async function dashboardExpenses(page: Page) {
-  const cards = await page.locator('.kpis .kpi').evaluateAll((elements) => elements.map((card) => [...card.children].map((child) => (child as HTMLElement).innerText.replace(/\s+/g, ' ').trim())));
-  return cards[1]?.slice(0, 2);
+  const period = (await page.locator('.kpis .flows .period').innerText()).trim();
+  const expenses = await page.locator('.kpis .flows .flow').nth(1).evaluate((flow) => [...flow.children].map((child) => (child as HTMLElement).innerText.replace(/\s+/g, ' ').trim()));
+  return [period, ...expenses.slice(0, 2)];
 }
 
 async function chooseAsset(page: Page, title: 'Transaction filters' | 'Summary filters', label: string) {
@@ -435,10 +436,10 @@ test('VEH-04 with both modules, "Vehicles only" and one vehicle give the same ex
   const remindersCard = page.getByRole('region', { name: 'Vehicle reminders', exact: true });
   await expect(bills).toBeVisible();
   await expect(remindersCard).toBeVisible();
-  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses · ${monthInText(thisMonth)}`, 'PLN 730']);
+  await expect.poll(() => dashboardExpenses(page)).toEqual([monthInText(thisMonth), 'Expenses', 'PLN 730']);
 
   await chooseAsset(page, 'Summary filters', 'Vehicles only');
-  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses · ${monthInText(thisMonth)}`, 'PLN 350']);
+  await expect.poll(() => dashboardExpenses(page)).toEqual([monthInText(thisMonth), 'Expenses', 'PLN 350']);
   await expect(bills).toHaveCount(0);
   await expect(remindersCard).toBeVisible();
   await goTo(page, 'Transactions');
@@ -448,7 +449,7 @@ test('VEH-04 with both modules, "Vehicles only" and one vehicle give the same ex
 
   await goTo(page, 'Summary');
   await chooseAsset(page, 'Summary filters', 'Car A');
-  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses · ${monthInText(thisMonth)}`, 'PLN 200']);
+  await expect.poll(() => dashboardExpenses(page)).toEqual([monthInText(thisMonth), 'Expenses', 'PLN 200']);
   await expect(bills).toHaveCount(0);
   await expect(remindersCard).toHaveCount(0);
   await goTo(page, 'Transactions');
@@ -460,7 +461,7 @@ test('VEH-04 with both modules, "Vehicles only" and one vehicle give the same ex
   await chooseAsset(page, 'Transaction filters', 'Flat A');
   await expect(page.locator('section.list .totals')).toHaveText('Shown: income PLN 0.00, expenses −PLN 300.00');
   await goTo(page, 'Summary');
-  await expect.poll(() => dashboardExpenses(page)).toEqual([`Expenses · ${monthInText(thisMonth)}`, 'PLN 300']);
+  await expect.poll(() => dashboardExpenses(page)).toEqual([monthInText(thisMonth), 'Expenses', 'PLN 300']);
   await expect(bills).toBeVisible();
   await expect(remindersCard).toHaveCount(0);
   await expectNoPageSideways(page, 'the filtered dashboard');
@@ -474,6 +475,7 @@ test('VEH-05 Settings > Finances: the fuel category of the vehicle categories ca
   await record(page, 'expense', await accountId(page, 'PKO'), day(0, 1), 'Fill', [{ amount: 10_000, category: fuel, asset: car, litres: 20 }]);
 
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'Vehicle categories');
   const card = page.locator('section.card').filter({ has: page.getByRole('heading', { name: 'Expense categories for vehicles', exact: true }) });
   const fuelChoice = card.getByRole('combobox', { name: /^Fuel category/ });
   await expect(fuelChoice.locator('option:checked')).toHaveText('Fuel');

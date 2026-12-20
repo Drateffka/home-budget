@@ -20,8 +20,17 @@ export function money(minor: number, currency = 'PLN', decimals = 2): string {
   }).format(minor / 100);
 }
 
+export function currencySymbol(currency: string): string {
+  const parts = new Intl.NumberFormat(intlLocale(), { style: 'currency', currency }).formatToParts(0);
+  return parts.find((part) => part.type === 'currency')?.value ?? currency;
+}
+
 export function moneyShort(minor: number, currency = 'PLN'): string {
   return money(minor, currency, 0);
+}
+
+export function moneyCompact(minor: number, currency = 'PLN'): string {
+  return new Intl.NumberFormat(intlLocale(), { style: 'currency', currency, notation: 'compact', maximumFractionDigits: 1 }).format(minor / 100);
 }
 
 export function signedMoney(minor: number, currency = 'PLN', decimals = 0): string {

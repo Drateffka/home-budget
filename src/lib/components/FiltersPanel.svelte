@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
-  import { api, type Account, type Asset, type Category, type DateRange, type PropertyScope } from '$lib/api';
+  import { api, type Account, type AmountRange, type Asset, type Category, type DateRange, type PropertyScope } from '$lib/api';
   import { app, dropMissingAsset, propertyFilter, rememberAssetGroups, resetSharedFilters } from '$lib/app.svelte';
-  import { currentMonth, dateLabel } from '$lib/format';
+  import { amountInput, currencySymbol, currentMonth, dateLabel, moneyShort, parseAmount } from '$lib/format';
+  import { amountMask } from '$lib/mask';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { filterInvestments, filterProperties, filterVehicles, propertyLabel } from '$lib/properties';
   import { toast } from '$lib/toast.svelte';
@@ -13,6 +14,8 @@
     title,
     period,
     range = $bindable(),
+    amount = $bindable(null),
+    amounts,
     allYears = false,
     usedCategories,
     usedAccounts,
@@ -24,6 +27,8 @@
     title: string;
     period: string;
     range: DateRange | null;
+    amount?: AmountRange | null;
+    amounts?: number[];
     allYears?: boolean;
     usedCategories?: Set<number>;
     usedAccounts?: Set<number>;
@@ -136,6 +141,38 @@
     input.value = dayDate(end === 'from' ? rangeFrom : rangeTo);
   }
 
+  const amountTop = $derived(amounts && amounts.length > 0 ? amounts[amounts.length - 1] : 0);
+  const amountFrom = $derived(amount?.from ?? 0);
+  const amountTo = $derived(amount?.to ?? amountTop);
+  const amountFromStop = $derived(stopAtOrAbove(amountFrom));
+  const amountToStop = $derived(stopAtOrBelow(amountTo));
+
+  function stopAtOrAbove(value: number): number {
+    const index = (amounts ?? []).findIndex((stop) => stop >= value);
+    return index < 0 ? Math.max((amounts?.length ?? 1) - 1, 0) : index;
+  }
+
+  function stopAtOrBelow(value: number): number {
+    const index = (amounts ?? []).findLastIndex((stop) => stop <= value);
+    return Math.max(index, 0);
+  }
+
+  function setAmount(from: number, to: number) {
+    amount = from <= 0 && to >= amountTop ? null : { from, to };
+  }
+
+  function typeAmount(input: HTMLInputElement, end: 'from' | 'to') {
+    const value = parseAmount(input.value);
+    if (end === 'from') {
+      const from = Math.max(value ?? 0, 0);
+      setAmount(from, Math.max(from, amountTo));
+    } else {
+      const to = value === null ? amountTop : Math.max(value, 0);
+      setAmount(Math.min(amountFrom, to), to);
+    }
+    input.value = amountInput(end === 'from' ? amountFrom : amountTo);
+  }
+
   const groups = $derived(
     [
       { key: 'month.filter_expense_categories', items: categories.filter((c) => c.kind === 'expense' && !ownGroup(c)) },
@@ -195,6 +232,10 @@
     const list: Chip[] = [];
     if (scope !== null) list.push({ key: 'property', name: propertyName(scope), remove: () => (app.assetFilter = null) });
     if (range && !allYears) list.push({ key: 'dates', name: `${dateLabel(range.from)} – ${dateLabel(range.to)}`, remove: () => (range = null) });
+    if (amount && amounts) {
+      const name = t('month.filter_amount_chip', { from: moneyShort(amount.from, app.baseCurrency), to: moneyShort(amount.to, app.baseCurrency) });
+      list.push({ key: 'amount', name, remove: () => (amount = null) });
+    }
     for (const id of app.categoryFilter) {
       list.push({ key: `c${id}`, name: nameOf(categories, id), remove: () => (app.categoryFilter = toggled(app.categoryFilter, id, false)) });
     }
@@ -215,6 +256,7 @@
   export async function clear() {
     resetSharedFilters();
     range = null;
+    amount = null;
     onclear?.();
     if (open) return;
     await tick();
@@ -340,6 +382,31 @@
               <input type="range" min="0" max={lastDay} step="1" value={rangeTo} aria-label={t('month.filter_to')} aria-valuetext={dateLabel(dayDate(rangeTo))} oninput={(e) => {
                   setRange(rangeFrom, Math.max(Number(e.currentTarget.value), rangeFrom));
                   e.currentTarget.value = String(rangeTo);
+                }} />
+            </div>
+          </fieldset>
+        {/if}
+        {#if amounts}
+          <fieldset>
+            <legend>{t('month.filter_amount', { symbol: currencySymbol(app.baseCurrency) })}</legend>
+            <div class="range">
+              <div class="range-head">
+                <span>{t('month.filter_amount_from')}:</span>
+                <input class="input num amount" inputmode="decimal" value={amountInput(amountFrom)} aria-label={t('month.filter_amount_min_input')} use:amountMask onchange={(e) => typeAmount(e.currentTarget, 'from')} />
+              </div>
+              <input type="range" min="0" max={Math.max(amounts.length - 1, 0)} step="1" value={amountFromStop} aria-label={t('month.filter_amount_min')} aria-valuetext={moneyShort(amounts[amountFromStop] ?? 0, app.baseCurrency)} oninput={(e) => {
+                  setAmount(Math.min(amounts[Number(e.currentTarget.value)] ?? 0, amountTo), amountTo);
+                  e.currentTarget.value = String(amountFromStop);
+                }} />
+            </div>
+            <div class="range">
+              <div class="range-head">
+                <span>{t('month.filter_amount_to')}:</span>
+                <input class="input num amount" inputmode="decimal" value={amountInput(amountTo)} aria-label={t('month.filter_amount_max_input')} use:amountMask onchange={(e) => typeAmount(e.currentTarget, 'to')} />
+              </div>
+              <input type="range" min="0" max={Math.max(amounts.length - 1, 0)} step="1" value={amountToStop} aria-label={t('month.filter_amount_max')} aria-valuetext={moneyShort(amounts[amountToStop] ?? 0, app.baseCurrency)} oninput={(e) => {
+                  setAmount(amountFrom, Math.max(amounts[Number(e.currentTarget.value)] ?? 0, amountFrom));
+                  e.currentTarget.value = String(amountToStop);
                 }} />
             </div>
           </fieldset>
@@ -494,7 +561,8 @@
     gap: 8px;
   }
 
-  .range-head .date {
+  .range-head .date,
+  .range-head .amount {
     width: 150px;
     height: 28px;
     padding: 0 8px;

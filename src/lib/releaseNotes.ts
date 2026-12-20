@@ -12,10 +12,17 @@ function isUnderline(line: string | undefined) {
   return line !== undefined && /^-{3,}$/.test(line.trim());
 }
 
-export function parseReleaseNotes(text: string, version: string): ReleaseNotes | null {
-  const lines = text.replace(/\r/g, '').split('\n');
-  const start = lines.findIndex((line, i) => isUnderline(lines[i + 1]) && line.split(/\s+/).includes(version));
-  if (start < 0) return null;
+const versionPattern = /^\d+\.\d+\.\d+$/;
+
+function splitLines(text: string) {
+  return text.replace(/\r/g, '').split('\n');
+}
+
+function isHeader(lines: string[], i: number) {
+  return isUnderline(lines[i + 1]) && !isUnderline(lines[i]);
+}
+
+function readSection(lines: string[], start: number): ReleaseNotes {
   const groups: NoteGroup[] = [];
   for (let i = start + 2; i < lines.length && !isUnderline(lines[i + 1]); i++) {
     const line = lines[i];
@@ -30,6 +37,21 @@ export function parseReleaseNotes(text: string, version: string): ReleaseNotes |
   return { title: lines[start].trim(), groups };
 }
 
+export function parseReleaseNotes(text: string, version: string): ReleaseNotes | null {
+  const lines = splitLines(text);
+  const start = lines.findIndex((line, i) => isHeader(lines, i) && line.split(/\s+/).includes(version));
+  return start < 0 ? null : readSection(lines, start);
+}
+
+export function parseAllReleaseNotes(text: string): ReleaseNotes[] {
+  const lines = splitLines(text);
+  return lines.flatMap((line, i) => (isHeader(lines, i) && line.split(/\s+/).some((word) => versionPattern.test(word)) ? [readSection(lines, i)] : []));
+}
+
 export function releaseNotes(locale: Locale, version: string) {
   return parseReleaseNotes(sources[locale], version);
+}
+
+export function allReleaseNotes(locale: Locale) {
+  return parseAllReleaseNotes(sources[locale]);
 }

@@ -29,6 +29,7 @@ pub struct NetWorthPart {
 pub struct NetWorthParts {
     pub(crate) date: String,
     pub(crate) total: i64,
+    pub(crate) funds: i64,
     pub(crate) missing_rate: bool,
     pub(crate) parts: Vec<NetWorthPart>,
 }
@@ -173,7 +174,30 @@ pub(crate) fn query_parts(conn: &Connection, date: &str) -> rusqlite::Result<Net
         p.share = (assets_total > 0).then(|| p.amount as f64 / assets_total as f64);
     }
     let total = parts.iter().map(|p| p.amount).sum();
-    Ok(NetWorthParts { date: date.to_string(), total, missing_rate, parts })
+    let funds = parts
+        .iter()
+        .filter(|p| match p.kind.as_str() {
+            "accounts" => p.account_type.as_deref() != Some("investment"),
+            "lent" | "borrowed" => true,
+            _ => false,
+        })
+        .map(|p| p.amount)
+        .sum();
+    Ok(NetWorthParts { date: date.to_string(), total, funds, missing_rate, parts })
+}
+
+pub(crate) fn funds(conn: &Connection, date: &str) -> rusqlite::Result<(i64, bool)> {
+    let mut stmt = conn.prepare(
+        "SELECT id, currency FROM accounts a
+         WHERE opening_date <= ?1 AND type <> 'investment' AND NOT EXISTS (SELECT 1 FROM assets s WHERE s.account_id = a.id)",
+    )?;
+    let accounts: Vec<(i64, String)> = stmt.query_map(params![date], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    let mut sum = Sum::new();
+    for (id, currency) in accounts {
+        let balance = account_balance(conn, id, date)?;
+        sum.add(conn, balance, &currency, date, false)?;
+    }
+    Ok((sum.amount, sum.missing_rate))
 }
 
 #[tauri::command]

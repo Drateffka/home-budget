@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { activeFilters, choosePeriod, closeFilters, goTo, isoDate, monthInText, openFilters, startApp } from './helpers';
+import { activeFilters, choosePeriod, closeFilters, goTo, isoDate, kpi, monthInText, openFilters, periodSelect, startApp } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
@@ -16,6 +16,7 @@ interface NetWorthPart {
 interface NetWorthParts {
   date: string;
   total: number;
+  funds: number;
   missing_rate: boolean;
   parts: NetWorthPart[];
 }
@@ -109,7 +110,26 @@ async function openSummary(page: Page) {
 }
 
 async function dashboardCards(page: Page) {
-  return page.locator('.kpis .kpi').evaluateAll((cards) => cards.map((card) => [...card.children].map((child) => (child as HTMLElement).innerText.replace(/\s+/g, ' ').trim())));
+  return page.locator('.kpis').evaluate((row) => {
+    const text = (element: Element) => (element as HTMLElement).innerText.replace(/\s+/g, ' ').trim();
+    return [...row.querySelectorAll(':scope > .kpi')].flatMap((card) =>
+      card.classList.contains('flows') ? [...card.querySelectorAll('.flow')].map((flow) => [...flow.children].map(text)) : [[...card.children].map(text)],
+    );
+  });
+}
+
+function flowsPeriod(page: Page) {
+  return page.locator('.kpis .flows .period');
+}
+
+function fundsLine(page: Page) {
+  return page.locator('.kpis .kpi.accent .funds');
+}
+
+async function refreshKpi(page: Page) {
+  await page.locator('header').getByRole('button', { name: 'Previous month', exact: true }).click();
+  await page.locator('header').getByRole('button', { name: 'Next month', exact: true }).click();
+  await expect(periodSelect(page)).toHaveValue(`month:${thisMonth}`);
 }
 
 async function cellRows(rows: Locator) {
@@ -190,14 +210,18 @@ test('NW-01 the Net worth card splits net worth into parts with shares, gains an
   await openSummary(page);
   const month = monthInText(thisMonth);
   await expect.poll(() => dashboardCards(page).then((cards) => cards.map((card) => card.slice(0, 3)))).toEqual([
-    [`Income · ${month}`, 'PLN 6,000'],
-    [`Expenses · ${month}`, 'PLN 0'],
-    [`Balance · ${month}`, '+PLN 6,000', 'savings rate 100%'],
+    ['Income', 'PLN 6,000'],
+    ['Expenses', 'PLN 0'],
+    ['Balance', '+PLN 6,000', 'savings rate 100%'],
     ['Invested', '+PLN 2,000'],
     expect.arrayContaining(['Net worth', 'PLN 382,250']),
   ]);
-  const boxes = await page.locator('.kpis .kpi').evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().top)));
+  await expect(flowsPeriod(page)).toHaveText(month);
+  await expect(page.locator('.kpis > .kpi')).toHaveCount(3);
+  const boxes = await page.locator('.kpis > .kpi').evaluateAll((cards) => cards.map((card) => Math.round(card.getBoundingClientRect().top)));
   expect(new Set(boxes).size).toBe(1);
+  expect(parts.funds).toBe(4_825_000);
+  await expect(fundsLine(page)).toHaveText(/^Cash\sPLN\s48,250$/);
 
   const card = worthCard(page);
   await expect(card.getByRole('heading', { level: 2, name: 'Net worth', exact: true })).toBeVisible();
@@ -243,6 +267,7 @@ test('NW-02 Investments in the Filters panel: "Investments only" keeps the incom
   await startApp(page);
   await enableInvestments(page);
   const pko = await createAccount(page, 'PKO', 'current', 'PLN', 2_000_000);
+  await createAccount(page, 'Card', 'credit_card', 'PLN', -20_000);
   const fund = await createInvestment(page, 'Fund Oak', 'Shares', pko, day(-40), 500_000);
   const bond = await createInvestment(page, 'Bond Old', 'Bonds', pko, day(-40), 200_000);
   await invoke(page, 'sell_investment', { id: bond, input: { account_id: pko, date: today, amount: 200_000, amount_to: null, all: true }, today });
@@ -250,16 +275,21 @@ test('NW-02 Investments in the Filters panel: "Investments only" keeps the incom
   await record(page, 'income', pko, firstDay, 'Salary payment', 600_000, await categoryId(page, 'Salary', 'income'));
   await record(page, 'expense', pko, today, 'Groceries', 5_000, await categoryId(page, 'Food', 'expense'));
   expect(await invoke<number>(page, 'invested_in_period', { from: firstDay, to: monthEnd })).toBe(-200_000);
+  expect((await invoke<NetWorthParts>(page, 'net_worth_parts', { date: today })).funds).toBe(2_105_000);
+  expect((await invoke<{ funds: number }>(page, 'month_summary', { month: thisMonth })).funds).toBe(2_105_000);
 
   await openSummary(page);
+  await refreshKpi(page);
+  await expect(kpi(page, 'Cash')).toHaveText(/^PLN\s21,050$/);
   const month = monthInText(thisMonth);
   await expect.poll(() => dashboardCards(page).then((cards) => cards.map((card) => card.slice(0, 2)))).toEqual([
-    [`Income · ${month}`, 'PLN 6,300'],
-    [`Expenses · ${month}`, 'PLN 50'],
-    [`Balance · ${month}`, '+PLN 6,250'],
+    ['Income', 'PLN 6,300'],
+    ['Expenses', 'PLN 50'],
+    ['Balance', '+PLN 6,250'],
     ['Invested', '−PLN 2,000'],
     expect.arrayContaining(['Net worth']),
   ]);
+  await expect(fundsLine(page)).toHaveText(/^Cash\sPLN\s21,050$/);
   await expectWorthCards(page, true);
 
   const panel = await openFilters(page, 'Summary filters');
@@ -273,10 +303,13 @@ test('NW-02 Investments in the Filters panel: "Investments only" keeps the incom
   await chooseAsset(page, 'Investments only', 'Summary filters');
   await expect(activeFilters(page).getByRole('button', { name: 'Remove filter: Investments only', exact: true })).toBeVisible();
   await expect.poll(() => dashboardCards(page)).toEqual([
-    [`Income · ${month}`, 'PLN 300'],
-    [`Expenses · ${month}`, 'PLN 0'],
-    [`Balance · ${month}`, '+PLN 300', 'margin 100%'],
+    ['Income', 'PLN 300'],
+    ['Expenses', 'PLN 0'],
+    ['Balance', '+PLN 300', 'margin 100%'],
   ]);
+  await expect(flowsPeriod(page)).toHaveText(month);
+  await expect(page.locator('.kpis > .kpi')).toHaveCount(1);
+  await expect(fundsLine(page)).toHaveCount(0);
   await expectWorthCards(page, false);
   await expect(page.locator('.kpis').getByText('Invested', { exact: true })).toHaveCount(0);
 

@@ -1,21 +1,72 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { api, type RecurringRule } from '$lib/api';
+  import { api, type Category, type RecurringRule } from '$lib/api';
   import { app, openRuleEdit, refresh } from '$lib/app.svelte';
   import { billNames, money, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import CategoryEditor from '$lib/components/CategoryEditor.svelte';
   import ExcelImport from '$lib/components/ExcelImport.svelte';
   import ExcelImportReport from '$lib/components/ExcelImportReport.svelte';
+  import HelpTip from '$lib/components/HelpTip.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import ImportRules from '$lib/components/ImportRules.svelte';
   import InvestmentTypes from '$lib/components/InvestmentTypes.svelte';
   import PropertyTypes from '$lib/components/PropertyTypes.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
+  import { pluralKey } from '$lib/vehicles';
+  import type { Snippet } from 'svelte';
 
   let recurring = $state<RecurringRule[]>([]);
   let recurringError = $state('');
+  let categories = $state<Category[]>([]);
+  let propertyTypes = $state<number | null>(null);
+  let investmentTypes = $state<number | null>(null);
+  let importRules = $state<number | null>(null);
+
+  const startHash = typeof location === 'undefined' ? '' : location.hash;
+  let opened = $state<string[]>(startHash === '#import-rules' || startHash === '#suggest-rules' ? ['import-rules'] : []);
+
+  const properties = $derived(app.settings.module_properties === '1');
+  const vehicles = $derived(app.settings.module_vehicles === '1');
+  const investments = $derived(app.settings.module_investments === '1');
+
+  $effect(() => {
+    const wanted = app.financeSection;
+    if (wanted === null) return;
+    app.financeSection = null;
+    if (!opened.includes(wanted)) opened = [...opened, wanted];
+  });
+
+  $effect(() => {
+    void app.version;
+    const withProperties = properties;
+    const withInvestments = investments;
+    api.listCategories().then((c) => (categories = c), () => (categories = []));
+    api.listImportRules().then((r) => (importRules = r.length), () => (importRules = null));
+    if (withProperties) api.listPropertyTypes().then((r) => (propertyTypes = r.length), () => (propertyTypes = null));
+    if (withInvestments) api.listInvestmentTypes().then((r) => (investmentTypes = r.length), () => (investmentTypes = null));
+  });
+
+  function counted(key: string, count: number): string {
+    return t(pluralKey(key, count), { count });
+  }
+
+  function active(scope: string, kind: Category['kind'] = 'expense') {
+    return categories.filter((c) => c.scope === scope && c.kind === kind && !c.archived);
+  }
+
+  const generalCount = $derived(`${counted('finance.count.expenses', active('general').length)} · ${counted('finance.count.incomes', active('general', 'income').length)}`);
+  const propertyCount = $derived(counted('finance.count.categories', active('property').length));
+  const fuel = $derived(active('vehicle').find((c) => c.fuel));
+  const vehicleCount = $derived(
+    [counted('finance.count.categories', active('vehicle').length), ...(fuel ? [t('finance.count.fuel', { name: fuel.name })] : [])].join(' · '),
+  );
+  const recurringCount = $derived(recurringError ? '' : counted('finance.count.active', recurring.filter((rule) => rule.next_date !== null).length));
+
+  function toggle(id: string) {
+    opened = opened.includes(id) ? opened.filter((other) => other !== id) : [...opened, id];
+  }
 
   $effect(() => {
     void app.version;
@@ -78,24 +129,34 @@
   }
 </script>
 
-<section class="card block">
-  <CategoryEditor />
-</section>
-
-{#if app.settings.module_properties === '1'}
-  <section class="card block">
-    <CategoryEditor scope="property" />
+{#snippet section(id: string, name: string, count: string, help: string, content: Snippet)}
+  {@const open = opened.includes(id)}
+  <section class="card panel" class:open>
+    <div class="panel-head">
+      <button class="toggle" type="button" aria-expanded={open} aria-controls="finance-{id}" aria-describedby={count ? `finance-${id}-count` : undefined} onclick={() => toggle(id)}>{name}</button>
+      {#if help}<HelpTip text={help} />{/if}
+      <button class="toggle rest" type="button" tabindex="-1" aria-hidden="true" onclick={() => toggle(id)}>
+        {#if count}<span class="count muted" id="finance-{id}-count">{count}</span>{/if}
+        <span class="chevron"><Icon name="chevron-down" size={18} /></span>
+      </button>
+    </div>
+    {#if open}
+      <div class="panel-body" id="finance-{id}">
+        {@render content()}
+      </div>
+    {/if}
   </section>
-{/if}
+{/snippet}
 
-{#if app.settings.module_vehicles === '1'}
-  <section class="card block">
-    <CategoryEditor scope="vehicle" />
-  </section>
-{/if}
-
-<section class="card block">
-  <h2 tabindex="-1" bind:this={recurringHeading}>{t('settings.recurring')}</h2>
+{#snippet general()}<CategoryEditor inSection />{/snippet}
+{#snippet propertyCategories()}<CategoryEditor scope="property" inSection />{/snippet}
+{#snippet vehicleCategories()}<CategoryEditor scope="vehicle" inSection />{/snippet}
+{#snippet propertyTypeList()}<PropertyTypes inSection />{/snippet}
+{#snippet investmentTypeList()}<InvestmentTypes inSection />{/snippet}
+{#snippet rules()}<ImportRules inSection />{/snippet}
+{#snippet excel()}<ExcelImport inSection />{/snippet}
+{#snippet recurringList()}
+  <h2 class="visually-hidden" tabindex="-1" bind:this={recurringHeading}>{t('settings.recurring')}</h2>
   {#if recurringError}
     <p class="error" role="alert">{recurringError}</p>
   {:else if recurring.length === 0}
@@ -119,31 +180,114 @@
       {/each}
     </div>
   {/if}
-</section>
+{/snippet}
 
-{#if app.settings.module_investments === '1'}
-  <section class="card block">
-    <InvestmentTypes />
-  </section>
+<div class="group">
+  <h2 class="group-title">{t('finance.group.categories')}</h2>
+  {@render section('general', t('finance.section.general'), generalCount, t('settings.categories_hint'), general)}
+  {#if properties}{@render section('property', t('finance.section.property'), propertyCount, t('property_categories.hint'), propertyCategories)}{/if}
+  {#if vehicles}{@render section('vehicle', t('finance.section.vehicle'), vehicleCount, '', vehicleCategories)}{/if}
+</div>
+
+{#if properties || investments}
+  <div class="group">
+    <h2 class="group-title">{t('finance.group.types')}</h2>
+    {#if properties}{@render section('property-types', t('property_types.title'), propertyTypes === null ? '' : counted('finance.count.types', propertyTypes), t('property_types.hint'), propertyTypeList)}{/if}
+    {#if investments}{@render section('investment-types', t('investment_types.title'), investmentTypes === null ? '' : counted('finance.count.types', investmentTypes), '', investmentTypeList)}{/if}
+  </div>
 {/if}
-<section class="card block">
-  <ImportRules />
-</section>
 
-<ExcelImport />
+<div class="group">
+  <h2 class="group-title">{t('finance.group.transactions')}</h2>
+  {@render section('recurring', t('settings.recurring'), recurringCount, '', recurringList)}
+  {@render section('import-rules', t('import_rules.title'), importRules === null ? '' : counted('finance.count.rules', importRules), '', rules)}
+  {@render section('excel', t('import.excel_section'), '', '', excel)}
+</div>
+
 <ExcelImportReport />
 
-{#if app.settings.module_properties === '1'}
-  <section class="card block">
-    <PropertyTypes />
-  </section>
-{/if}
-
 <style>
-  .block {
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .group-title {
+    margin: 0 0 4px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .panel {
+    padding: 0;
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 52px;
+    padding: 0 12px 0 0;
+  }
+
+  .toggle {
+    align-self: stretch;
+    padding: 0 0 0 18px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+    border-radius: var(--radius) 0 0 var(--radius);
+  }
+
+  .toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .toggle.rest {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    min-width: 0;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  .count {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chevron {
+    display: flex;
+    color: var(--muted);
+    transition: transform 0.15s;
+  }
+
+  .open .chevron {
+    transform: rotate(180deg);
+  }
+
+  .panel-body {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 14px;
+    padding: 16px 18px 18px;
+    border-top: 1px solid var(--line);
   }
 
   .hint {

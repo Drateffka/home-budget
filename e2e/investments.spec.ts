@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { acceptConfirm, chooseBankFiles, createAccount, fillTransaction, goTo, isoDate, openBankImport, openFinanceSettings, quickAdd, startApp, startWithAccount } from './helpers';
+import { acceptConfirm, chooseBankFiles, createAccount, fillTransaction, goTo, isoDate, openBankImport, openFinanceSection, openFinanceSettings, quickAdd, startApp, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
@@ -42,6 +42,8 @@ interface InvestmentList {
 interface Summary {
   net_worth: number;
   net_worth_change: number;
+  funds: number;
+  funds_change: number;
   [key: string]: unknown;
 }
 
@@ -119,8 +121,12 @@ function figuresOf(item: InvestmentRow) {
 }
 
 async function moneyState(page: Page) {
-  const { net_worth, net_worth_change: _, ...figures } = await invoke<Summary>(page, 'month_summary', { month: thisMonth });
+  const { net_worth, net_worth_change: _, funds: __, funds_change: ___, ...figures } = await invoke<Summary>(page, 'month_summary', { month: thisMonth });
   return { figures, netWorth: net_worth };
+}
+
+async function fundsNow(page: Page) {
+  return (await invoke<Summary>(page, 'month_summary', { month: thisMonth })).funds;
 }
 
 async function renameAccount(page: Page, account: AccountRow, name: string) {
@@ -255,6 +261,7 @@ test('INV-01 the Investments module: toggle, sidebar, empty list, the Investment
   await expect(page.getByRole('region', { name: 'All active investments', exact: true })).toHaveCount(0);
 
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'Investment types');
   await expect(page.getByRole('heading', { level: 2, name: 'Investment types', exact: true })).toBeVisible();
   expect(await typeRows(page)).toEqual(['Bonds | 0 items', 'Shares | 0 items', 'ETF | 0 items', 'Funds | 0 items', 'Other | 0 items']);
   await expect(page.getByRole('button', { name: 'Move up: Bonds', exact: true })).toHaveCount(0);
@@ -278,6 +285,7 @@ test('INV-01 the Investments module: toggle, sidebar, empty list, the Investment
   });
   await goTo(page, 'Transactions');
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'Investment types');
   await expect.poll(() => typeRows(page)).toContain('Shares | 1 items');
   await expect(page.getByRole('button', { name: 'Delete: Shares', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Rename: Shares', exact: true })).toBeVisible();
@@ -297,6 +305,7 @@ test('INV-02 an investment from an account: buy more, a value update, a partial 
   await createAccount(page, { name: 'Savings', balance: '5000' });
   await enableInvestments(page);
   const before = await moneyState(page);
+  const fundsBefore = await fundsNow(page);
   await openInvestments(page);
 
   await page.getByRole('button', { name: 'New investment', exact: true }).click();
@@ -328,6 +337,7 @@ test('INV-02 an investment from an account: buy more, a value update, a partial 
   expect(await balances(page)).toEqual({ PKO: 1_000_000, Savings: 500_000 });
   expect((await accounts(page)).filter((a) => a.paired).map((a) => a.name)).toEqual(['Fund Alpha']);
   expect(await moneyState(page)).toEqual(before);
+  expect((await fundsNow(page)) - fundsBefore).toBe(-1_000_000);
 
   const buy = await trade(page, 'Buy more', { account: 'PKO · PLN', date: day(-10) });
   await expect(buy).toContainText('Fund Alpha · PLN');
@@ -342,6 +352,7 @@ test('INV-02 an investment from an account: buy more, a value update, a partial 
   ]);
   expect(await balances(page)).toEqual({ PKO: 800_000, Savings: 500_000 });
   expect(await moneyState(page)).toEqual(before);
+  expect((await fundsNow(page)) - fundsBefore).toBe(-1_200_000);
 
   const value = await trade(page, 'Update value', { date: day(-5) });
   await expect(value).toContainText('Fund Alpha · currently PLN 12,000.00');

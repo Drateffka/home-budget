@@ -161,7 +161,16 @@ async function chips(page: Page) {
 }
 
 async function dashboardCards(page: Page) {
-  return page.locator('.kpis .kpi').evaluateAll((cards) => cards.map((card) => [...card.children].map((child) => (child as HTMLElement).innerText.replace(/\s+/g, ' ').trim())));
+  return page.locator('.kpis').evaluate((row) => {
+    const text = (element: Element) => (element as HTMLElement).innerText.replace(/\s+/g, ' ').trim();
+    return [...row.querySelectorAll(':scope > .kpi')].flatMap((card) =>
+      card.classList.contains('flows') ? [...card.querySelectorAll('.flow')].map((flow) => [...flow.children].map(text)) : [[...card.children].map(text)],
+    );
+  });
+}
+
+function flowsPeriod(page: Page) {
+  return page.locator('.kpis .flows .period');
 }
 
 async function barTitles(page: Page) {
@@ -269,10 +278,11 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
   await refreshKpi(page);
   await choosePeriod(page, String(year));
   await expect.poll(() => dashboardCards(page).then((cards) => cards.slice(0, 3))).toEqual([
-    [`Income ${year}`, 'PLN 7,000'],
-    [`Expenses ${year}`, 'PLN 2,200', 'Including capital outlays: PLN 1,000'],
-    ['Balance of the year', '+PLN 4,800', 'savings rate 69%'],
+    ['Income', 'PLN 7,000'],
+    ['Expenses', 'PLN 2,200', 'Including capital outlays: PLN 1,000'],
+    ['Balance', '+PLN 4,800', 'savings rate 69%'],
   ]);
+  await expect(flowsPeriod(page)).toHaveText(String(year));
   expect((await dashboardCards(page))[3]?.[0]).toBe('Net worth');
   await expect(page.getByRole('heading', { name: 'Net worth', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Net worth history', exact: true })).toBeVisible();
@@ -295,10 +305,11 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
 
   await chooseFilterProperty(page, 'Summary filters', 'Flat A');
   await expect.poll(() => dashboardCards(page)).toEqual([
-    [`Income ${year}`, 'PLN 2,000'],
-    [`Expenses ${year}`, 'PLN 1,420', 'Including capital outlays: PLN 1,000'],
-    ['Balance of the year', '+PLN 580', 'margin 29%'],
+    ['Income', 'PLN 2,000'],
+    ['Expenses', 'PLN 1,420', 'Including capital outlays: PLN 1,000'],
+    ['Balance', '+PLN 580', 'margin 29%'],
   ]);
+  await expect(flowsPeriod(page)).toHaveText(String(year));
   await expect(page.getByRole('heading', { name: 'Net worth', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Net worth history', exact: true })).toHaveCount(0);
   await expect(page.locator('.kpis').getByText('Net worth')).toHaveCount(0);
@@ -334,15 +345,15 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
 
   await chooseFilterProperty(page, 'Summary filters', 'Flat B');
   await expect.poll(() => dashboardCards(page)).toEqual([
-    [`Income ${year}`, 'PLN 0'],
-    [`Expenses ${year}`, 'PLN 500'],
-    ['Balance of the year', '−PLN 500', 'margin –'],
+    ['Income', 'PLN 0'],
+    ['Expenses', 'PLN 500'],
+    ['Balance', '−PLN 500', 'margin –'],
   ]);
   expect(await categoryList(page)).toEqual([['Water', 'PLN 500', '100%']]);
 
   await chip(page, 'Flat B').click();
   await expect.poll(() => dashboardCards(page).then((cards) => cards.length)).toBe(4);
-  await expect.poll(() => dashboardCards(page).then((cards) => cards[2])).toEqual(['Balance of the year', '+PLN 4,800', 'savings rate 69%']);
+  await expect.poll(() => dashboardCards(page).then((cards) => cards[2])).toEqual(['Balance', '+PLN 4,800', 'savings rate 69%']);
   await expect(page.getByRole('heading', { name: 'Net worth', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Net worth history', exact: true })).toBeVisible();
 });
@@ -383,10 +394,11 @@ test('PFLT-13 "Property: Any" shows everything, "Properties only" only the prope
   await openDashboard(page);
   await expect(chip(page, 'Properties only')).toBeVisible();
   await expect.poll(() => dashboardCards(page)).toEqual([
-    [`Income · ${monthName(0)}`, 'PLN 2,000'],
-    [`Expenses · ${monthName(0)}`, 'PLN 800'],
-    [`Balance · ${monthName(0)}`, '+PLN 1,200', 'margin 60%'],
+    ['Income', 'PLN 2,000'],
+    ['Expenses', 'PLN 800'],
+    ['Balance', '+PLN 1,200', 'margin 60%'],
   ]);
+  await expect(flowsPeriod(page)).toHaveText(monthName(0));
   await expect(page.getByRole('heading', { name: 'Net worth', exact: true })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Net worth history', exact: true })).toHaveCount(0);
   expect(await categoryList(page)).toEqual([['Water', 'PLN 800', '100%']]);
@@ -394,9 +406,9 @@ test('PFLT-13 "Property: Any" shows everything, "Properties only" only the prope
 
   await chooseFilterProperty(page, 'Summary filters', 'Any');
   await expect.poll(() => dashboardCards(page).then((cards) => cards.slice(0, 3))).toEqual([
-    [`Income · ${monthName(0)}`, 'PLN 2,000'],
-    [`Expenses · ${monthName(0)}`, 'PLN 950'],
-    [`Balance · ${monthName(0)}`, '+PLN 1,050', 'savings rate 53%'],
+    ['Income', 'PLN 2,000'],
+    ['Expenses', 'PLN 950'],
+    ['Balance', '+PLN 1,050', 'savings rate 53%'],
   ]);
   expect((await dashboardCards(page))[3]?.[0]).toBe('Net worth');
   await expect(filterNote(page)).toHaveText('');

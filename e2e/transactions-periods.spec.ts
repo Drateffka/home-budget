@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import type { Page } from '@playwright/test';
-import { addTransaction, choosePeriod, createAccount, enableBudget, fillTransaction, goTo, kpi, periodSelect, quickAdd, startWithAccount } from './helpers';
+import { activeFilters, addTransaction, choosePeriod, createAccount, enableBudget, fillTransaction, filtersButton, goTo, kpi, openFilters, periodSelect, quickAdd, startWithAccount } from './helpers';
 
 type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
 
@@ -222,4 +222,35 @@ test('FLT-01 filters: categories, account and date range combine, a split shows 
   await expect(rows(page)).toHaveCount(8);
   await expect(page.locator('section.list .totals')).toHaveCount(0);
   await expect(kinds.getByRole('button', { name: /^Transfers · 1$/ })).toBeVisible();
+});
+
+test('FLT-02 the amount filter: typed From and To keep the rows whose unsigned base amount is in range, income and expense alike; the chip counts and Clear filters resets it (BBB-132)', async ({ page }) => {
+  await startWithAccount(page, { name: 'PKO', balance: '5000' });
+  await addWithAccount(page, 'PKO', { amount: '100', category: 'Food', description: 'Shoes' });
+  await addWithAccount(page, 'PKO', { kind: 'Income', amount: '110', category: 'Salary', description: 'Side job' });
+  await addWithAccount(page, 'PKO', { amount: '5', category: 'Food', description: 'Coffee' });
+  await addWithAccount(page, 'PKO', { kind: 'Income', amount: '3000', category: 'Salary', description: 'Pay' });
+  await goTo(page, 'Transactions');
+  const titles = async () => (await rows(page).locator('.what strong').allTextContents()).map((text) => text.trim()).sort();
+  await expect.poll(titles).toEqual(['Coffee', 'Pay', 'Shoes', 'Side job']);
+
+  const panel = await openFilters(page, 'Transaction filters');
+  const amount = panel.getByRole('group', { name: 'Amount (PLN)', exact: true });
+  await expect(amount.getByRole('slider')).toHaveCount(2);
+  await amount.getByRole('textbox', { name: 'Type the amount from', exact: true }).fill('100');
+  await amount.getByRole('textbox', { name: 'Type the amount from', exact: true }).press('Tab');
+  await amount.getByRole('textbox', { name: 'Type the amount to', exact: true }).fill('150');
+  await amount.getByRole('textbox', { name: 'Type the amount to', exact: true }).press('Tab');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+
+  await expect.poll(titles).toEqual(['Shoes', 'Side job']);
+  await expect(filtersButton(page)).toHaveText(/Filters · 1/);
+  await expect(activeFilters(page).getByRole('button', { name: /^Remove filter: Amount: PLN\s100 – PLN\s150$/ })).toBeVisible();
+  await expect(page.locator('section.list .totals')).toHaveText('Shown: income +PLN 110.00, expenses −PLN 100.00');
+
+  await activeFilters(page).getByRole('button', { name: 'Clear filters' }).click();
+  await expect(activeFilters(page)).toHaveCount(0);
+  await expect(filtersButton(page)).toHaveText(/^\s*Filters\s*$/);
+  await expect.poll(titles).toEqual(['Coffee', 'Pay', 'Shoes', 'Side job']);
 });

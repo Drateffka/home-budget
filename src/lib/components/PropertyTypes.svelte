@@ -7,7 +7,7 @@
   import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
 
-  let { headingLevel = 2 }: { headingLevel?: 2 | 3 } = $props();
+  let { headingLevel = 2, inSection = false }: { headingLevel?: 2 | 3; inSection?: boolean } = $props();
 
   let types = $state<PropertyType[]>([]);
   let newName = $state('');
@@ -67,8 +67,8 @@
 
 <div class="types">
   <span class="with-help">
-    <svelte:element this={`h${headingLevel}`} tabindex="-1" bind:this={heading}>{t('property_types.title')}</svelte:element>
-    <HelpTip text={t('property_types.hint')} />
+    <svelte:element this={`h${headingLevel}`} class={inSection ? 'visually-hidden' : undefined} tabindex="-1" bind:this={heading}>{t('property_types.title')}</svelte:element>
+    {#if !inSection}<HelpTip text={t('property_types.hint')} />{/if}
   </span>
   <ul class="list" aria-label={t('property_types.title')}>
     {#each types as type (type.id)}

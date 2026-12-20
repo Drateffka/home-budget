@@ -129,3 +129,32 @@ fn a_missing_rate_is_reported_like_net_worth() {
     assert_eq!((parts.total, parts.missing_rate), net_worth(&w.conn, "2026-09-30").unwrap());
     assert!(!kinds(&parts).contains(&"accounts:savings".to_string()));
 }
+
+#[test]
+fn funds_are_the_accounts_and_loans_without_investments() {
+    let w = world();
+    account(&w.conn, "Broker", "investment", "PLN", 300_000);
+    w.conn
+        .execute("INSERT INTO accounts (name, type, currency, opening_balance, opening_date) VALUES ('Wallet', 'cash', 'PLN', 20000, '2026-07-01')", [])
+        .unwrap();
+    let main = |date: &str| crate::commands::account_balance(&w.conn, w.main, date).unwrap();
+
+    let march = main("2026-03-31") - 50_000 + 40_000 + 100_000;
+    assert_eq!(funds(&w.conn, "2026-03-31").unwrap(), (march, false));
+    assert_eq!(query_parts(&w.conn, "2026-03-31").unwrap().funds, march);
+
+    let september = main("2026-09-30") - 50_000 + 45_000 + 20_000 - 200_000;
+    assert_eq!(funds(&w.conn, "2026-09-30").unwrap(), (september, false));
+    assert_eq!(query_parts(&w.conn, "2026-09-30").unwrap().funds, september);
+    assert!(query_parts(&w.conn, "2026-09-30").unwrap().parts.iter().any(|p| p.account_type.as_deref() == Some("investment")));
+}
+
+#[test]
+fn funds_report_a_missing_rate_and_count_nothing_before_any_account_opens() {
+    let w = world();
+    assert_eq!(funds(&w.conn, "2025-12-31").unwrap(), (0, false));
+    w.conn.execute("DELETE FROM exchange_rates WHERE currency = 'EUR'", []).unwrap();
+    let (amount, missing) = funds(&w.conn, "2026-09-30").unwrap();
+    assert!(missing);
+    assert_eq!(amount, query_parts(&w.conn, "2026-09-30").unwrap().funds);
+}

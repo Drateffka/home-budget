@@ -283,8 +283,9 @@ fn a_forgiveness_changes_no_figure_is_locked_and_deleting_it_undoes_it() {
     let entry = forgive(&mut conn, id, 100000, "2026-05-02", TODAY).unwrap();
     let mut after = serde_json::to_value(crate::commands::summary(&conn, "2026-05").unwrap()).unwrap();
     let mut before = summary.clone();
+    assert_eq!(after["funds"].as_i64().unwrap(), before["funds"].as_i64().unwrap() - 100000);
     for value in [&mut after, &mut before] {
-        value.as_object_mut().unwrap().retain(|key, _| !key.contains("worth"));
+        value.as_object_mut().unwrap().retain(|key, _| !key.contains("worth") && !key.starts_with("funds"));
     }
     assert_eq!(after, before);
     assert_eq!(serde_json::to_value(crate::commands::budget_rows(&conn, "2026-05").unwrap()).unwrap(), budget);

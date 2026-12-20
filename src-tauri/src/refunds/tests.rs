@@ -576,7 +576,7 @@ fn refunds_are_listed_by_their_own_date_with_their_lines_and_accounts() {
     let row = figure(&read_refunds(&conn, None, None, Some(purchase)).unwrap().pop().unwrap());
     let expected = json!({
         "id": first, "transaction_id": purchase, "date": "2026-03-05", "amount": 3000, "currency": "PLN", "description": "ŻABKA duża",
-        "purchase_date": "2025-12-10", "purchase_amount": 10000, "purchase_refunded": 4250,
+        "purchase_date": "2025-12-10", "purchase_amount": 10000, "purchase_refunded": 4250, "rate_to_base": 1.0,
         "lines": [
             { "line_id": lines[0], "category_id": food, "category_name": "Jedzenie", "asset_id": null, "asset_name": null, "amount": 1000 },
             { "line_id": lines[1], "category_id": power, "category_name": "Prąd", "asset_id": FLAT, "asset_name": "Flat", "amount": 2000 },

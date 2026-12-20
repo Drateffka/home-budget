@@ -2,7 +2,7 @@ import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { test, expect } from './fixtures';
 import type { App } from './fixtures';
 import type { Locator, Page } from '@playwright/test';
-import { acceptConfirm, addTransaction, cancelConfirm, confirmation, createAccount, goTo, openFinanceSettings, kpi, profileFolder, quickAdd, startWithAccount } from './helpers';
+import { acceptConfirm, addTransaction, cancelConfirm, confirmation, createAccount, goTo, openFinanceSection, openFinanceSettings, kpi, profileFolder, quickAdd, startWithAccount } from './helpers';
 
 const deleteTransactionConfirm = { title: 'Delete this transaction?', button: 'Delete' };
 const deleteSpareConfirm = { title: 'Delete the account Spare?', button: 'Delete' };
@@ -143,6 +143,7 @@ test('ACC-20 deleting an unused account or category offers Undo, which brings it
   await expect(kpi(page, 'Net worth')).toContainText('1,050');
 
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'General categories');
   await expect(categoryRow(page, 'Gifts')).toBeVisible();
   await page.getByRole('button', { name: 'Delete: Gifts', exact: true }).click();
   await expect(confirmation(page)).toHaveCount(0);
@@ -160,6 +161,7 @@ test('ACC-20 deleting an unused account or category offers Undo, which brings it
 test('TX-28 Undo of a transaction whose category was deleted after it is blocked, kept, and works after the category is restored', async ({ page }) => {
   await startWithAccount(page, { name: 'PKO', balance: '1000' });
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'General categories');
   await page.getByLabel('Category name').fill('Cinema');
   await page.getByRole('button', { name: 'New category' }).click();
   await expect(categoryRow(page, 'Cinema')).toBeVisible();
@@ -169,6 +171,7 @@ test('TX-28 Undo of a transaction whose category was deleted after it is blocked
   const txToast = statusToast(page, 'Transaction deleted.');
   await expect(txToast).toBeVisible();
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'General categories');
   await page.getByRole('button', { name: 'Delete: Cinema', exact: true }).click();
   const catToast = statusToast(page, 'Category Cinema deleted.');
   await expect(catToast).toBeVisible();
@@ -285,6 +288,7 @@ test('CONF-09 deleting a recurring transaction asks with its own message; Cancel
   await startWithAccount(page);
   await addTransaction(page, { amount: '50', category: 'Bills', description: 'Rent', repeat: 'Every month' });
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'Recurring transactions');
   const rule = page.locator('.rule', { hasText: 'Rent' });
   await expect(rule).toBeVisible();
   const expected = { title: 'Delete the recurring transaction Rent?', message: 'Transactions already added stay; no new ones are created. This cannot be undone.', button: 'Delete' };

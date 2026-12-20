@@ -2236,7 +2236,13 @@ mod tests {
         assert_eq!(balance("2026-04-09") - balance("2026-04-10"), 5000000);
         assert_eq!(worth(&conn, "2026-04-09"), worth(&conn, "2026-04-10"));
         assert_eq!(worth(&conn, "2026-04-30"), worth_before);
-        assert_eq!(serde_json::to_value(crate::commands::summary(&conn, "2026-04").unwrap()).unwrap(), summary_before);
+        let mut summary_after = serde_json::to_value(crate::commands::summary(&conn, "2026-04").unwrap()).unwrap();
+        let mut summary_before = summary_before;
+        assert_eq!(summary_after["funds"].as_i64().unwrap(), summary_before["funds"].as_i64().unwrap() - 5000000);
+        for value in [&mut summary_after, &mut summary_before] {
+            value.as_object_mut().unwrap().retain(|key, _| !key.starts_with("funds"));
+        }
+        assert_eq!(summary_after, summary_before);
         assert_eq!(serde_json::to_value(crate::commands::budget_rows(&conn, "2026-04").unwrap()).unwrap(), budget_before);
         let exported = crate::analysis_export::analysis(&conn, "2026-04-01", "2026-04-30").unwrap();
         assert_eq!(exported.months.iter().map(|m| (m.income, m.operating + m.capital)).collect::<Vec<_>>(), vec![(900000, 20000)]);

@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type App } from './fixtures';
-import { acceptConfirm, addTransaction, cancelConfirm, confirmation, enableBudget, fillTransaction, goTo, isoDate, kpi, lastProfile, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
+import { acceptConfirm, addTransaction, cancelConfirm, confirmation, enableBudget, fillTransaction, goTo, isoDate, kpi, lastProfile, openFinanceSection, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 const latestVersion = readdirSync('src-tauri/migrations').filter((file) => /^\d{4}_.+\.sql$/.test(file)).length;
@@ -248,11 +248,14 @@ test('PCAT-01 Quick add with a property offers only property categories; the amo
 test('PCAT-03 a fresh profile has the Properties group row and the ten property defaults next to the unchanged general list; the same editor opens from the Properties page (BBB-086)', async ({ page }) => {
   await startWithAccount(page);
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'General categories');
   await expect(editorCard(page, 'Categories').locator('.cats .cat .name')).toHaveText(generalExpenses);
   await expect(editorCard(page, 'Expense categories for properties')).toHaveCount(0);
 
   await setModule(page, true);
   await openFinanceSettings(page);
+  await openFinanceSection(page, 'General categories');
+  await openFinanceSection(page, 'Property categories');
   await expect(editorCard(page, 'Categories').locator('.cats .cat .name')).toHaveText(generalExpenses);
   const card = editorCard(page, 'Expense categories for properties');
   const group = card.locator('.cat.group');
@@ -285,7 +288,9 @@ test('PCAT-06 "Edit categories" in Quick add opens the matching editor; with typ
   await dialog.getByRole('button', { name: 'Edit categories', exact: true }).click();
   await expect(confirmation(page)).toHaveCount(0);
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('heading', { level: 2, name: 'Categories', exact: true })).toBeFocused();
+  const generalHeading = page.locator('#categories');
+  await expect(generalHeading).toHaveText('Categories');
+  await expect(generalHeading).toBeFocused();
 
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
   await dialog.getByRole('combobox', { name: /^Property/ }).selectOption({ label: 'Flat' });

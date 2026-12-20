@@ -329,6 +329,7 @@ pub struct RefundRow {
     purchase_date: String,
     purchase_amount: i64,
     purchase_refunded: i64,
+    rate_to_base: f64,
     lines: Vec<RefundLine>,
     payouts: Vec<RefundPayout>,
 }
@@ -337,7 +338,7 @@ fn read_refunds(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, 
     let asset = crate::commands::asset_matches("l.asset_id", "?2");
     let mut stmt = conn.prepare(&format!(
         "SELECT r.id, r.transaction_id, r.date, (SELECT SUM(amount) FROM refund_lines WHERE refund_id = r.id), a.currency, t.description, t.date, t.amount,
-                (SELECT SUM(l.amount) FROM refunds o JOIN refund_lines l ON l.refund_id = o.id WHERE o.transaction_id = t.id)
+                (SELECT SUM(l.amount) FROM refunds o JOIN refund_lines l ON l.refund_id = o.id WHERE o.transaction_id = t.id), t.rate_to_base
          FROM refunds r
          JOIN transactions t ON t.id = r.transaction_id
          JOIN accounts a ON a.id = t.account_id
@@ -360,6 +361,7 @@ fn read_refunds(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, 
                 purchase_date: r.get(6)?,
                 purchase_amount: r.get(7)?,
                 purchase_refunded: r.get(8)?,
+                rate_to_base: r.get(9)?,
                 lines: Vec::new(),
                 payouts: Vec::new(),
             })
@@ -409,6 +411,12 @@ fn refund_matches(refund: &RefundRow, search: &SearchText, with_assets: bool) ->
         texts.extend(refund.lines.iter().filter_map(|l| l.asset_name.as_deref()));
     }
     search.matches(&amounts, &texts)
+}
+
+pub(crate) fn account_refunds(conn: &Connection, account_id: i64, asset_id: Option<i64>) -> rusqlite::Result<Vec<RefundRow>> {
+    let mut found = read_refunds(conn, None, asset_id, None)?;
+    found.retain(|refund| refund.payouts.iter().any(|payout| payout.account_id == account_id));
+    Ok(found)
 }
 
 pub(crate) fn find_refunds(conn: &Connection, period: Option<&str>, query: Option<&str>, asset_id: Option<i64>, limit: Option<usize>) -> rusqlite::Result<Vec<RefundRow>> {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Account, type BudgetRow, type DateRange, type Kind, type Line, type PendingOccurrence, type PropertyScope, type Refund, type Transaction } from '$lib/api';
+  import { api, type Account, type AmountRange, type BudgetRow, type DateRange, type Kind, type Line, type PendingOccurrence, type PropertyScope, type Refund, type Transaction } from '$lib/api';
   import { app, matchesProperty, openQuickAdd, openRefundDetails, propertyFilter, refresh, scopeKind, toastDeleted } from '$lib/app.svelte';
   import { ask } from '$lib/confirm.svelte';
   import { billNames, dayLabel, money, monthInText, monthLabel, moneyShort, signedMoney, today } from '$lib/format';
@@ -123,6 +123,49 @@
 
   const query = $derived(search.trim());
   const showAllYears = $derived(allYears && query !== '');
+  const historyAccount = $derived(app.accountFilter.length === 1 && app.accountFilter[0] === app.accountHistory ? app.accountHistory : null);
+  const historyMode = $derived(historyAccount !== null && !showAllYears);
+  const wideView = $derived(showAllYears || historyMode);
+  let historyRows = $state<Transaction[]>([]);
+  let historyRefunds = $state<Refund[]>([]);
+  let historyFor = $state('');
+  let historyError = $state('');
+  const historyKey = $derived(`${historyAccount}|${assetId}|${app.version}|${attempt}`);
+  let periodSeen = '';
+
+  $effect(() => {
+    const shown = `${period}|${app.last12}`;
+    const changed = periodSeen !== '' && shown !== periodSeen;
+    periodSeen = shown;
+    if (changed) app.accountHistory = null;
+  });
+
+  $effect(() => {
+    if (app.accountHistory !== null && historyAccount === null) app.accountHistory = null;
+  });
+
+  $effect(() => {
+    if (!historyMode || historyAccount === null) return;
+    const key = historyKey;
+    let current = true;
+    api.accountHistory(historyAccount, assetId).then(
+      (found) => {
+        if (!current) return;
+        historyRows = found.transactions;
+        historyRefunds = found.refunds;
+        historyError = '';
+        historyFor = key;
+      },
+      (e) => {
+        if (!current) return;
+        historyError = errorText(e);
+        historyFor = key;
+      },
+    );
+    return () => {
+      current = false;
+    };
+  });
 
   $effect(() => {
     if (!query) allYears = false;
@@ -163,12 +206,13 @@
     };
   });
 
-  const shownError = $derived(showAllYears ? searchError : loadError);
-  const listed = $derived(showAllYears ? (resultsQuery === query ? results : []) : transactions);
+  const historyReady = $derived(historyFor === historyKey);
+  const shownError = $derived(showAllYears ? searchError : historyMode ? (historyReady ? historyError : '') : loadError);
+  const listed = $derived(showAllYears ? (resultsQuery === query ? results : []) : historyMode ? (historyReady ? historyRows : []) : transactions);
   const source = $derived(shownError ? [] : listed);
-  const listedRefunds = $derived(showAllYears ? (resultsQuery === query ? refundResults : []) : refunds);
+  const listedRefunds = $derived(showAllYears ? (resultsQuery === query ? refundResults : []) : historyMode ? (historyReady ? historyRefunds : []) : refunds);
   const refundSource = $derived(shownError ? [] : listedRefunds);
-  const searchPending = $derived(showAllYears && resultsQuery !== query);
+  const searchPending = $derived((showAllYears && resultsQuery !== query) || (historyMode && !historyReady));
 
   function categoryLabel(tx: Transaction): string {
     if (tx.kind === 'transfer') return t('kind.transfer');
@@ -212,11 +256,15 @@
     void period;
     return null;
   });
+  let amountRange = $derived.by<AmountRange | null>(() => {
+    void period;
+    return null;
+  });
   const categoryIds = $derived(app.categoryFilter);
   const accountIds = $derived(app.accountFilter);
-  const shownRange = $derived(showAllYears ? null : dateRange);
+  const shownRange = $derived(wideView ? null : dateRange);
   const lineFilterOn = $derived(assetId !== null || categoryIds.length > 0);
-  const extraFiltersOn = $derived(categoryIds.length > 0 || accountIds.length > 0 || shownRange !== null);
+  const extraFiltersOn = $derived(categoryIds.length > 0 || accountIds.length > 0 || shownRange !== null || amountRange !== null);
   const anyFilterOn = $derived(extraFiltersOn || assetId !== null || filter !== 'all');
   const usedCategories = $derived(new Set([...source, ...refundSource].flatMap((row) => row.lines.map((l) => l.category_id)).filter((id) => id !== null)));
   const usedAccounts = $derived(
@@ -291,11 +339,21 @@
     return isRefundPart(refund) ? [] : refund.payouts.filter((p) => p.currency !== refund.currency);
   }
 
+  function refundBase(refund: Refund): number {
+    return Math.round(refundAmount(refund) * refund.rate_to_base);
+  }
+
+  const amountStops = $derived([...new Set([0, ...source.map((tx) => Math.abs(shownBase(tx))), ...refundSource.map((r) => Math.abs(refundBase(r)))])].sort((a, b) => a - b));
+
+  function amountMatches(base: number): boolean {
+    return amountRange === null || (Math.abs(base) >= amountRange.from && Math.abs(base) <= amountRange.to);
+  }
+
   function refundPassesFilters(refund: Refund): boolean {
     if (lineFilterOn && matchedRefundLines(refund).length === 0) return false;
     if (accountIds.length > 0 && !refund.payouts.some((p) => accountIds.includes(p.account_id))) return false;
     if (shownRange && (refund.date < shownRange.from || refund.date > shownRange.to)) return false;
-    return true;
+    return amountMatches(refundBase(refund));
   }
 
   function amountTexts(minor: number): string[] {
@@ -307,7 +365,7 @@
     if (categoryIds.length > 0 && matchedLines(tx).length === 0) return false;
     if (accountIds.length > 0 && !accountIds.includes(tx.account_id) && !(tx.to_account_id !== null && accountIds.includes(tx.to_account_id))) return false;
     if (shownRange && (tx.date < shownRange.from || tx.date > shownRange.to)) return false;
-    return true;
+    return amountMatches(shownBase(tx));
   }
 
   function clearFilters() {
@@ -413,7 +471,7 @@
 
   const planned = $derived(budget.filter((b) => b.kind === 'expense' && (b.planned ?? 0) > 0));
   const showBudget = $derived(app.settings.module_budget === '1' && (!app.wholeYear || plannedMonths > 0));
-  const monthHeadings = $derived(showAllYears || app.wholeYear);
+  const monthHeadings = $derived(wideView || app.wholeYear);
 
   function emptyKey(): string {
     const suffix = app.wholeYear ? '_year' : '';
@@ -424,6 +482,7 @@
   function backToPeriod() {
     allYears = false;
     search = '';
+    app.accountHistory = null;
   }
   function withAsset(category: string, asset: string): string {
     return asset ? `${category} · ${asset}` : category;
@@ -518,7 +577,9 @@
     title="month.filters_dialog"
     {period}
     bind:range={dateRange}
-    allYears={showAllYears}
+    bind:amount={amountRange}
+    amounts={shownError ? undefined : amountStops}
+    allYears={wideView}
     usedCategories={shownError ? undefined : usedCategories}
     usedAccounts={shownError ? undefined : usedAccounts}
     kindFilterOn={filter !== 'all'}
@@ -538,7 +599,7 @@
 
   <div class="layout">
     <section class="card list" aria-label={t('nav.month')}>
-      {#if showAllYears}
+      {#if wideView}
         <div class="list-head">
           <h2>{t('month.all_years')}</h2>
           <button class="link" type="button" onclick={backToPeriod}>{t('month.back_to', { period: app.wholeYear ? year : monthLabel(app.month) })}</button>
@@ -557,7 +618,7 @@
         </div>
       {:else if searchPending}
         <div class="empty"></div>
-      {:else if query && nothingVisible && !showAllYears}
+      {:else if query && nothingVisible && !wideView}
         <div class="empty fallback">
           {#if app.wholeYear}
             <p>{t('month.none_in_year', { year })}</p>
@@ -568,7 +629,7 @@
           {/if}
           {#if anyFilterOn}<button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>{/if}
         </div>
-      {:else if !showAllYears && transactions.length === 0 && refunds.length === 0}
+      {:else if !wideView && transactions.length === 0 && refunds.length === 0}
         <div class="empty fallback">
           <p>{t(emptyKey())}</p>
           {#if assetId !== null}<button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>{/if}
@@ -616,7 +677,7 @@
       {/if}
     </section>
 
-    {#if !showAllYears && !loadError}
+    {#if !wideView && !loadError}
       <aside>
         {#if showBudget}
           <section class="card side">

@@ -966,6 +966,24 @@ pub fn search_transactions(state: State<Db>, query: String, limit: usize, asset_
     with_db(&state, |conn| find_transactions(conn, &query, limit, asset_id))
 }
 
+#[derive(Serialize)]
+pub struct AccountHistory {
+    transactions: Vec<TransactionRow>,
+    refunds: Vec<crate::refunds::RefundRow>,
+}
+
+#[tauri::command]
+pub fn account_history(state: State<Db>, account_id: i64, asset_id: Option<i64>) -> Res<AccountHistory> {
+    with_db(&state, |conn| read_account_history(conn, account_id, asset_id))
+}
+
+pub(crate) fn read_account_history(conn: &Connection, account_id: i64, asset_id: Option<i64>) -> rusqlite::Result<AccountHistory> {
+    let mut transactions = read_transactions(conn, None, asset_id)?;
+    transactions.retain(|row| row.account_id == account_id || row.to_account_id == Some(account_id));
+    let refunds = crate::refunds::account_refunds(conn, account_id, asset_id)?;
+    Ok(AccountHistory { transactions, refunds })
+}
+
 #[tauri::command]
 pub fn get_transaction(state: State<Db>, id: i64) -> Res<TransactionRow> {
     with_conn(&state, |conn| single_transaction(conn, id))
@@ -1615,6 +1633,8 @@ pub struct MonthSummary {
     savings_rate: Option<f64>,
     net_worth: i64,
     net_worth_change: i64,
+    funds: i64,
+    funds_change: i64,
     missing_rate: bool,
     planned_expenses: i64,
     left_in_budget: i64,
@@ -1712,6 +1732,8 @@ pub(crate) fn dated_flow(conn: &Connection, month: &str, from: &str, to: &str) -
 fn period_summary(conn: &Connection, label: &str, flow: Flow, end: &str, previous_end: &str) -> rusqlite::Result<MonthSummary> {
     let (worth, missing_now) = net_worth(conn, end)?;
     let (worth_prev, missing_prev) = net_worth(conn, previous_end)?;
+    let (funds, _) = crate::net_worth::funds(conn, end)?;
+    let (funds_prev, _) = crate::net_worth::funds(conn, previous_end)?;
     let result = flow.income - flow.operating;
     let cash_flow = result - flow.capital;
     Ok(MonthSummary {
@@ -1724,6 +1746,8 @@ fn period_summary(conn: &Connection, label: &str, flow: Flow, end: &str, previou
         savings_rate: if flow.income > 0 { Some(cash_flow as f64 / flow.income as f64) } else { None },
         net_worth: worth,
         net_worth_change: worth - worth_prev,
+        funds,
+        funds_change: funds - funds_prev,
         missing_rate: missing_now || missing_prev,
         planned_expenses: flow.planned,
         left_in_budget: flow.planned - flow.operating - flow.capital,
@@ -2570,6 +2594,32 @@ mod tests {
         assert!(found_ids(&conn, "brak", 200).is_empty());
         let row = &find_transactions(&conn, "apteka", 200, None).unwrap()[0];
         assert_eq!((row.date.as_str(), row.account_name.as_str(), row.lines[0].category_name.as_deref()), ("2026-03-05", "PKO", Some("Zdrowie")));
+    }
+
+    #[test]
+    fn account_history_lists_every_year_of_one_account_newest_first() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        let january = add_described(&mut conn, "2026-01-10", 1, 1000, food, "Sklep");
+        let other = add_described(&mut conn, "2026-02-10", 3, 2000, food, "Kiosk");
+        let next_year = add_described(&mut conn, "2027-03-05", 1, 3000, food, "Sklep");
+        let transfer = TransactionInput {
+            kind: "transfer".into(),
+            date: "2026-06-01".into(),
+            description: String::new(),
+            account_id: 3,
+            to_account_id: Some(1),
+            amount: 500,
+            amount_to: None,
+            lines: Vec::new(),
+        };
+        let incoming = save_transaction(&mut conn, None, &transfer).unwrap();
+
+        let ids = |account: i64| read_account_history(&conn, account, None).unwrap().transactions.iter().map(|r| r.id).collect::<Vec<_>>();
+        assert_eq!(ids(1), vec![next_year, incoming, january]);
+        assert_eq!(ids(3), vec![incoming, other]);
+        assert!(ids(2).is_empty());
+        assert!(read_account_history(&conn, 1, None).unwrap().refunds.is_empty());
     }
 
     #[test]

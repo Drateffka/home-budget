@@ -16,6 +16,7 @@ function scopeParam(scope: PropertyScope): number | null {
 }
 
 export type DateRange = { from: string; to: string };
+export type AmountRange = { from: number; to: number };
 
 export interface LineFilter {
   scope: PropertyScope;
@@ -570,6 +571,7 @@ export interface NetWorthPart {
 export interface NetWorthParts {
   date: string;
   total: number;
+  funds: number;
   missing_rate: boolean;
   parts: NetWorthPart[];
 }
@@ -942,6 +944,7 @@ export interface Refund {
   purchase_date: string;
   purchase_amount: number;
   purchase_refunded: number;
+  rate_to_base: number;
   lines: RefundLine[];
   payouts: RefundPayout[];
 }
@@ -965,6 +968,8 @@ export interface MonthSummary {
   savings_rate: number | null;
   net_worth: number;
   net_worth_change: number;
+  funds: number;
+  funds_change: number;
   missing_rate: boolean;
   planned_expenses: number;
   left_in_budget: number;
@@ -1191,6 +1196,8 @@ export const api = {
   listTransactions: (period: string, scope: PropertyScope = null) => invoke<Transaction[]>('list_transactions', { month: period, assetId: scopeParam(scope) }),
   searchTransactions: (query: string, limit: number, scope: PropertyScope = null) =>
     invoke<Transaction[]>('search_transactions', { query, limit, assetId: scopeParam(scope) }),
+  accountHistory: (accountId: number, scope: PropertyScope = null) =>
+    invoke<{ transactions: Transaction[]; refunds: Refund[] }>('account_history', { accountId, assetId: scopeParam(scope) }),
   getTransaction: (id: number) => invoke<Transaction>('get_transaction', { id }),
   createTransaction: (input: TransactionInput) => invoke<number>('create_transaction', { input }),
   updateTransaction: (id: number, input: TransactionInput) => invoke<number>('update_transaction', { id, input }),

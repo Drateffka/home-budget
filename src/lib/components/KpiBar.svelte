@@ -1,13 +1,17 @@
 <script lang="ts">
   import { api, type MonthSummary } from '$lib/api';
   import { app, choosePeriod, periodBounds, periodValue } from '$lib/app.svelte';
-  import { currentMonth, monthLabel, moneyShort, percent, shiftMonth, signedMoney } from '$lib/format';
+  import { tick, untrack } from 'svelte';
+  import { currentMonth, monthLabel, moneyCompact, moneyShort, percent, shiftMonth, signedMoney } from '$lib/format';
   import { getLocale, t } from '$lib/i18n/index.svelte';
   import Icon from './Icon.svelte';
 
   let summary = $state<MonthSummary | null>(null);
   let values = $state<HTMLDivElement>();
   let firstMonth = $state<string | null>(null);
+  let compact = $state(false);
+  let fitRun = 0;
+  const hugeAmount = 10_000_000_000;
 
   const bounds = $derived(periodBounds());
   const step = $derived(app.wholeYear ? 12 : 1);
@@ -68,8 +72,38 @@
     return boxes.some((box) => box.top >= firstBottom - 1);
   }
 
-  function fit() {
-    if (!values) return;
+  function hasHugeAmount(): boolean {
+    if (!summary) return false;
+    const amounts = [summary.net_worth, summary.net_worth_change, summary.funds, summary.funds_change, summary.income, summary.operating_expenses + summary.capital_expenses, summary.cash_flow];
+    if (app.settings.module_budget === '1') amounts.push(summary.left_in_budget, summary.planned_expenses);
+    return amounts.some((minor) => Math.abs(minor) >= hugeAmount);
+  }
+
+  function amount(minor: number): string {
+    return compact ? moneyCompact(minor, app.baseCurrency) : moneyShort(minor, app.baseCurrency);
+  }
+
+  function signedAmount(minor: number): string {
+    if (!compact) return signedMoney(minor, app.baseCurrency);
+    const text = moneyCompact(Math.abs(minor), app.baseCurrency);
+    return minor > 0 ? `+${text}` : minor < 0 ? `−${text}` : text;
+  }
+
+  async function fit() {
+    const run = ++fitRun;
+    if (compact) {
+      compact = false;
+      await tick();
+    }
+    if (run !== fitRun || !values) return;
+    squeeze(values);
+    if (!wraps(values) || !hasHugeAmount()) return;
+    compact = true;
+    await tick();
+    if (run === fitRun && values) squeeze(values);
+  }
+
+  function squeeze(values: HTMLElement) {
     let gap = 26;
     let scale = 1;
     values.style.setProperty('--gap', `${gap}px`);
@@ -89,7 +123,7 @@
     void app.baseCurrency;
     void app.settings.module_budget;
     void getLocale();
-    fit();
+    untrack(() => fit());
   });
 
   $effect(() => {
@@ -139,26 +173,33 @@
     <div class="values" bind:this={values}>
       <div class="kpi">
         <span class="name">{t('kpi.net_worth')}</span>
-        <span class="value num">{moneyShort(summary.net_worth, app.baseCurrency)}</span>
+        <span class="value num">{amount(summary.net_worth)}</span>
         <small class="change num" class:income={summary.net_worth_change >= 0} class:expense={summary.net_worth_change < 0}>
-          {signedMoney(summary.net_worth_change, app.baseCurrency)}
+          {signedAmount(summary.net_worth_change)}
         </small>
         {#if summary.missing_rate}
           <span class="warn">{t('kpi.missing_rate')}</span>
         {/if}
       </div>
+      <div class="kpi">
+        <span class="name">{t('kpi.funds')}</span>
+        <span class="value num">{amount(summary.funds)}</span>
+        <small class="change num" class:income={summary.funds_change >= 0} class:expense={summary.funds_change < 0}>
+          {signedAmount(summary.funds_change)}
+        </small>
+      </div>
       <div class="sep"></div>
       <div class="kpi">
         <span class="name">{t('kpi.income')}</span>
-        <span class="value num income">{moneyShort(summary.income, app.baseCurrency)}</span>
+        <span class="value num income">{amount(summary.income)}</span>
       </div>
       <div class="kpi">
         <span class="name">{t('kpi.expenses')}</span>
-        <span class="value num expense">{moneyShort(summary.operating_expenses + summary.capital_expenses, app.baseCurrency)}</span>
+        <span class="value num expense">{amount(summary.operating_expenses + summary.capital_expenses)}</span>
       </div>
       <div class="kpi">
         <span class="name">{t('kpi.result')}</span>
-        <span class="value num">{signedMoney(summary.cash_flow, app.baseCurrency)}</span>
+        <span class="value num">{signedAmount(summary.cash_flow)}</span>
       </div>
       <div class="sep"></div>
       {#if app.settings.module_budget === '1'}
@@ -166,8 +207,8 @@
           <span class="name">{t('kpi.left')}</span>
           {#if summary.planned_expenses > 0}
             <span class="value num" class:expense={summary.left_in_budget < 0}>
-              {moneyShort(summary.left_in_budget, app.baseCurrency)}
-              <small class="muted">{t('kpi.of', { amount: moneyShort(summary.planned_expenses, app.baseCurrency) })}</small>
+              {amount(summary.left_in_budget)}
+              <small class="muted">{t('kpi.of', { amount: amount(summary.planned_expenses) })}</small>
             </span>
             <div class="bar-track thin"><div class="bar-fill" class:over={summary.left_in_budget < 0} style:width="{usedShare}%"></div></div>
           {:else}

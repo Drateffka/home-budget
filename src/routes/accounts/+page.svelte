@@ -1,11 +1,11 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
   import { api, type Account, type AccountInput, type AccountType, type Currency, type Loan } from '$lib/api';
-  import { app, refresh, toastDeleted } from '$lib/app.svelte';
+  import { app, refresh, showAccountTransactions, toastDeleted } from '$lib/app.svelte';
   import { tick } from 'svelte';
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { accountNumberText, currencyName, dateLabel, money, moneyShort, signedMoney, today } from '$lib/format';
+  import { accountNumberText, currencyName, dateLabel, money, moneyShort, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import { openingBalanceForType, openingBalanceText, parseOpeningBalance } from '$lib/openingBalance';
@@ -373,13 +373,11 @@
                   <span class="badge">{account.currency}</span>
                 </div>
                 <span class="balance num">{money(account.balance, account.currency)}</span>
-                <span class="muted small num">
-                  {#if account.currency !== app.baseCurrency}
-                    {account.base_balance !== null ? `≈ ${moneyShort(account.base_balance, app.baseCurrency)} · ` : `${t('accounts.no_rate')} · `}
-                  {/if}
-                  {t('accounts.month_change', { amount: signedMoney(account.month_change, account.currency) })}
-                </span>
+                {#if account.currency !== app.baseCurrency}
+                  <span class="muted small num">{account.base_balance !== null ? `≈ ${moneyShort(account.base_balance, app.baseCurrency)}` : t('accounts.no_rate')}</span>
+                {/if}
                 <div class="actions">
+                  <button class="btn ghost small-btn" type="button" onclick={() => showAccountTransactions(account.id)}><Icon name="eye" size={16} />{t('nav.month')}</button>
                   <button class="btn ghost small-btn" type="button" onclick={() => openEditor(account)}><Icon name="edit" size={16} />{t('common.edit')}</button>
                   {#if account.archived || account.in_use}
                     <button class="btn ghost small-btn" type="button" onclick={() => toggleArchive(account)}><Icon name="archive" size={16} />{account.archived ? t('common.restore') : t('common.archive')}</button>
@@ -597,14 +595,15 @@
 
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
-    margin-left: -12px;
+    margin-left: -10px;
   }
 
   .small-btn {
     height: 34px;
     font-size: 12px;
-    padding: 0 12px;
+    padding: 0 10px;
   }
 
   .rates {

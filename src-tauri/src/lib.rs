@@ -191,6 +191,7 @@ pub fn run() {
             commands::merge_category,
             commands::list_transactions,
             commands::search_transactions,
+            commands::account_history,
             commands::get_transaction,
             commands::create_transaction,
             commands::update_transaction,

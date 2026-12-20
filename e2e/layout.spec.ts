@@ -618,7 +618,10 @@ async function addLongKpiValues(page: Page) {
   await expect(kpi(page, 'Net worth')).toContainText('132,099,764');
   await expect(kpi(page, 'Income')).toContainText('9,876,543');
   await expect(kpi(page, 'Expenses')).toContainText('1,234,568');
-  await expect(page.locator('header .kpi small.change')).not.toHaveText(/^\D*0\D*$/);
+  const kpiChange = (name: string) => page.locator('header .kpi').filter({ has: page.locator('.name', { hasText: new RegExp(`^${name}$`) }) }).locator('small.change');
+  await expect(kpiChange('Net worth')).not.toHaveText(/^\D*0\D*$/);
+  await expect(kpi(page, 'Cash')).toContainText('132,099,764');
+  await expect(kpiChange('Cash')).not.toHaveText(/^\D*0\D*$/);
 }
 
 test('KPI-06 at 1280x672 the KPI bar stays one row with a 9-digit net worth, and at 960x640 with the Budget module and a long month name too (TST-020, TST-079)', async ({ page }) => {
@@ -674,4 +677,37 @@ test('KPI-07 at 960x640 the KPI bar with a 9-digit net worth does not overflow o
   expect(long.outsideHeader).toBe(0);
   expect(long.outsideViewport).toBe(0);
   expect(long.clippedValues).toBe(0);
+
+  await goTo(page, 'Summary');
+  await expect(page.locator('.kpis .flows .period')).toBeVisible();
+  const summaryBar = await measureKpiBar(page);
+  expect(summaryBar.centerSpread).toBeLessThanOrEqual(4);
+  expect(summaryBar.outsideHeader).toBe(0);
+  expect(summaryBar.outsideViewport).toBe(0);
+  expect(summaryBar.clippedValues).toBe(0);
+  const blocks = page.locator('.kpis > .kpi');
+  await expect(blocks).toHaveCount(2);
+  const layout = await page.locator('.kpis').evaluate((row) => {
+    const box = (element: Element) => element.getBoundingClientRect();
+    const rows = (elements: Element[]) => elements.map(box).map(({ left, right, top, bottom, height }) => ({ left, right, top, bottom, height }));
+    return {
+      blocks: rows([...row.querySelectorAll(':scope > .kpi')]),
+      flows: rows([...row.querySelectorAll('.flows .flow')]),
+      clipped: [...row.querySelectorAll<HTMLElement>('.label, .big')].filter((element) => element.scrollWidth > element.clientWidth + 1).length,
+    };
+  });
+  test.info().annotations.push({ type: 'Summary at 960x640', description: JSON.stringify({ summaryBar, layout }) });
+  for (let i = 1; i < layout.blocks.length; i++) {
+    expect(Math.abs(layout.blocks[i].top - layout.blocks[0].top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(layout.blocks[i].height - layout.blocks[0].height)).toBeLessThanOrEqual(1);
+    expect(layout.blocks[i].left).toBeGreaterThanOrEqual(layout.blocks[i - 1].right);
+  }
+  expect(layout.flows).toHaveLength(3);
+  const [income, expenses, balance] = layout.flows;
+  expect(expenses.top).toBeGreaterThanOrEqual(income.bottom);
+  expect(Math.abs(expenses.left - income.left)).toBeLessThanOrEqual(1);
+  expect(balance.left).toBeGreaterThanOrEqual(Math.max(income.right, expenses.right));
+  expect(Math.abs(balance.top - income.top)).toBeLessThanOrEqual(1);
+  expect(layout.blocks[layout.blocks.length - 1].right).toBeLessThanOrEqual(960);
+  expect(layout.clipped).toBe(0);
 });

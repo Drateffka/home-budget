@@ -34,8 +34,10 @@ export const app = $state({
   assetGroups: { properties: [] as number[], vehicles: [] as number[], investments: [] as number[] },
   categoryFilter: [] as number[],
   accountFilter: [] as number[],
+  accountHistory: null as number | null,
   version: 0,
   quickAdd: { open: false, editing: null as Transaction | null, rule: null as RecurringRule | null, preset: null as QuickAddPreset | null },
+  financeSection: null as string | null,
   refund: null as RefundView | null,
   helpOpen: false,
   startupError: '',
@@ -80,6 +82,14 @@ export function resetSharedFilters() {
   app.assetFilter = null;
   app.categoryFilter = [];
   app.accountFilter = [];
+  app.accountHistory = null;
+}
+
+export function showAccountTransactions(accountId: number) {
+  resetSharedFilters();
+  app.accountFilter = [accountId];
+  app.accountHistory = accountId;
+  void goto('/month');
 }
 
 export function rememberAssetGroups(properties: Asset[], vehicles: Asset[], investments?: Asset[]) {
@@ -455,6 +465,7 @@ export async function openCategoryEditor(scope: CategoryScope) {
   const id = scope === 'general' ? 'categories' : `${scope}-categories`;
   refundWasOpen = false;
   closeQuickAdd();
+  app.financeSection = scope;
   await goto('/settings/finance');
   setTimeout(() => {
     const heading = document.getElementById(id);

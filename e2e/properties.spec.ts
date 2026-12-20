@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { confirmation, goTo, isoDate, kpi, openFinanceSettings, startApp } from './helpers';
+import { confirmation, goTo, isoDate, kpi, openFinanceSection, openFinanceSettings, startApp } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 type Language = 'pl' | 'en';
@@ -513,6 +513,7 @@ test('PROP-15 a property type added in Settings is offered in the form; a type i
   await expect(typesDialog).toBeHidden();
 
   await openFinanceSettings(page, 'Polski');
+  await openFinanceSection(page, 'Typy nieruchomości');
   const settingsTypes = page.getByRole('list', { name: 'Typy nieruchomości' });
   await page.getByLabel('Nazwa typu', { exact: true }).fill('Garaż');
   await page.getByRole('button', { name: 'Dodaj typ', exact: true }).click();
@@ -528,6 +529,7 @@ test('PROP-15 a property type added in Settings is offered in the form; a type i
   await expect(garageRow.getByRole('rowheader')).toHaveText(/^\s*Garaż\s*Garaż\s*$/);
 
   await openFinanceSettings(page, 'Polski');
+  await openFinanceSection(page, 'Typy nieruchomości');
   await expect(settingsTypes.getByRole('listitem').filter({ hasText: 'Działka' })).toContainText('nieruchomości: 0');
   await page.getByRole('button', { name: 'Usuń: Działka', exact: true }).click();
   await expect(toast(page, 'Usunięto typ Działka.')).toBeVisible();

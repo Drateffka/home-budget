@@ -20,6 +20,7 @@
 
   const countKeys: (keyof Counts)[] = ['accounts', 'categories', 'currencies', 'months', 'income', 'expenses', 'transfers', 'plans'];
 
+  let { inSection = false }: { inSection?: boolean } = $props();
   let choosing = $state(false);
   let failure = $state('');
   let summary = $state.raw<Summary | null>(null);
@@ -135,8 +136,8 @@
   }
 </script>
 
-<section class="card excel" aria-labelledby="excel-import-heading">
-  <h2 id="excel-import-heading">{t('import.excel_section')}</h2>
+<section class="excel" class:card={!inSection} aria-labelledby="excel-import-heading">
+  <h2 id="excel-import-heading" class:visually-hidden={inSection}>{t('import.excel_section')}</h2>
   <div class="row">
     <p class="muted note">{t('excel_import.new_profile_note')}</p>
     <button class="btn primary" type="button" disabled={choosing} onclick={choose}>
