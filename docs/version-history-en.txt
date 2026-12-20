@@ -1,6 +1,21 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
+Version 0.4.2 (20.12.2026)
+--------------------------
+New features:
+- Cash: the money on your accounts (without properties, vehicles and investments) in the top bar, right after net worth, and in the net worth card on the Summary.
+- Summary: income, expenses and balance are in one block, with the period shown once.
+- Transactions: an amount filter with two sliders and typed fields, like the date range.
+- Accounts & rates: a "Transactions" button on every account and loan shows all transactions of that account from every year.
+- Settings > Finance: the lists are collapsed sections in three groups. Click a name to open it.
+- Help > What's new lists every version. The newest is open.
+
+Fixes and changes:
+- Accounts & rates: the account card no longer shows the change in this month.
+- Property page: the capital outlays and cost comparison cards fill the whole row.
+- Very large amounts in the top bar are shortened (for example "PLN 132.1M") when the bar cannot fit them.
+
 Version 0.4.1 (19.12.2026)
 --------------------------
 Fixes and changes:

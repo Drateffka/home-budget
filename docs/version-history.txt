@@ -1,6 +1,21 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
+Wersja 0.4.2 (20.12.2026)
+-------------------------
+Nowe funkcje:
+- Środki: suma pieniędzy na kontach (bez nieruchomości, pojazdów i inwestycji) na górnym pasku, zaraz po majątku netto, i w karcie majątku netto w Podsumowaniu.
+- Podsumowanie: przychody, wydatki i bilans są w jednym bloku, a okres jest podany raz.
+- Transakcje: filtr kwoty z dwoma suwakami i polami do wpisania, jak zakres dat.
+- Konta i kursy: przycisk "Transakcje" przy każdym koncie i każdej pożyczce pokazuje wszystkie transakcje tego konta ze wszystkich lat.
+- Ustawienia > Finanse: listy są zwiniętymi sekcjami w trzech grupach. Kliknij nazwę, żeby rozwinąć.
+- Pomoc > Co nowego pokazuje wszystkie wersje. Najnowsza jest rozwinięta.
+
+Poprawki i zmiany:
+- Konta i kursy: karta konta nie pokazuje już zmiany w tym miesiącu.
+- Strona nieruchomości: karty nakładów i porównania kosztów wypełniają cały wiersz.
+- Bardzo duże kwoty na górnym pasku są skracane (np. "132,1 mln zł"), gdy pasek się nie mieści.
+
 Wersja 0.4.1 (19.12.2026)
 -------------------------
 Poprawki i zmiany:

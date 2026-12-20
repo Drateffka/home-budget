@@ -1962,3 +1962,8 @@ EN:
 
 - The owner found TST-085 in 0.4.0 (Quick add description suggestions never close) and passed the manual test of RC 612f7760 from fix/0.4.1.
 - The owner approved all release actions in the developer session: version 0.4.1, fix/0.4.1 squash-merged into main with a separate release commit, main and the tag v0.4.1 pushed. fix/0.4.1 is never pushed. The owner publishes the draft herself.
+
+## 2026-12-20 (release 0.4.2)
+
+- The owner passed the manual test of RC d12d6140 from fix/0.4.2 (BBB-130..135, TST-086, TST-087) and wants to release 0.4.2.
+- The owner approved all release actions in the developer session: version 0.4.2, fix/0.4.2 squash-merged into main with a separate release commit, main and the tag v0.4.2 pushed. fix/0.4.2 is never pushed. The owner publishes the draft herself.
