@@ -40,3 +40,16 @@ What went wrong:
 - 2026-12-19: new-data and date cases were missed again. Net worth was hidden until the first transaction (TST-082), and a card showed a date in the future (TST-083). The phase 6 lesson held: check every screen with a brand-new profile and with the current period.
 - 2026-12-19: the new "?" tip was checked with the mouse only. With the keyboard it closed itself whenever focus scrolled the page (TST-084). Lesson: test a new shared control with the keyboard, starting at the top of a long page and inside a dialog that scrolls.
 - 2026-12-19: the tester's temporary spec kept the debug exe locked and blocked the developer's build. Low memory also killed release builds twice. Lesson: agree on who uses the debug exe ("exe free"), and stop leftover build processes before rebuilding.
+
+## Process: quick fixes after phase 7 (0.4.1 and 0.4.2)
+
+What worked:
+
+- 2026-12-21: small owner requests were collected on one fix branch and released together after her test in the test app, instead of one release per request.
+- 2026-12-21: for layout requests (summary blocks, accordion sections) the mockups were shown inside the real app at both window sizes, so the owner chose from real screens.
+- 2026-12-21: a reported bug (loan forgiveness "not saved") was reproduced first on a fresh profile. It worked there, so no ticket was opened until the owner checks her own data.
+
+What went wrong:
+
+- 2026-12-21: a regression in quick add (suggestions that did not close, TST-085) reached the owner in 0.4.0. Lesson: test text fields with suggestions by clicking elsewhere and with Tab and Esc, not only by picking a suggestion.
+- 2026-12-21: a top bar fix shortened ordinary amounts at the smaller window size (TST-087). Lesson: when a layout fix changes how amounts are shown, check typical amounts at both window sizes, not only the extreme case.
