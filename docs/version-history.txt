@@ -1,8 +1,8 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
-Następna wersja (niewydana)
----------------------------
+Wersja 0.5.0 (22.12.2026)
+-------------------------
 Nowe funkcje:
 - Podróże: nowy moduł (włączasz go w Ustawieniach > Moduły). Każda podróż ma daty, osoby, notatkę i swoje koszty.
   - Koszty z kont: w Szybkim dodawaniu i przy edycji transakcji przypiszesz wydatek do podróży albo dołączysz go na stronie podróży.
@@ -13,9 +13,11 @@ Nowe funkcje:
   - Porównanie od 2 do 5 podróży: koszt na osobę i na osobę dziennie.
   - Filtr "Podróże" w Transakcjach i wyszukiwanie po nazwie podróży.
   - Eksport: podróż każdej pozycji w CSV i Excelu oraz arkusz "Podróże" w Excelu.
+- Strona pojazdu: wykres kosztów w miesiącach, z jedną linią na każdą kategorię.
 
 Poprawki i zmiany:
 - Zwrot może być większy niż zakup. Część do kwoty, która została, zmniejsza wydatek, a nadwyżka jest przychodem w kategorii "Inne przychody". Działa w zwrocie ręcznym i w imporcie z banku.
+- Strona nieruchomości: nakłady inwestycyjne są zwiniętą sekcją z liczbą i sumą w nagłówku, więc rachunki są wyżej.
 
 Wersja 0.4.2 (20.12.2026)
 -------------------------

@@ -20,7 +20,8 @@ Technical overview of Bad Boy Budget for developers. End-user installation steps
 - Version 0.3.0: vehicles (categories, fuel log, vehicle page with charts, odometer, reminders, comparison), the vehicle filter, vehicles in the import review, Excel export from the dashboard.
 - Version 0.4.0: new menu with Summary and one shared period, loans with repayment, interest and forgiveness, investments, net worth parts and history, property valuation charts and gains, fewer explanation texts.
 - Version 0.4.1: Quick add closes the description suggestions when you leave the field or press Esc.
-- Version 0.4.2 (current): Cash next to net worth, an amount filter in Transactions, all transactions of one account, collapsed sections in Settings > Finance, every version in What's new. See [version-history.txt](version-history.txt).
+- Version 0.4.2: Cash next to net worth, an amount filter in Transactions, all transactions of one account, collapsed sections in Settings > Finance, every version in What's new.
+- Version 0.5.0 (current): trips (costs from and outside the accounts, splitting, settlement and repayments, comparison, filter and export), a monthly cost chart on the vehicle page, collapsed capital outlays on the property page, refunds larger than the purchase. See [version-history.txt](version-history.txt).
 
 See [spec/features.md](spec/features.md#implementation-status) for the detailed status and [backlog.md](backlog.md) for what is next.
 
@@ -55,7 +56,7 @@ Setting `BBB_DATA_DIR` makes the app keep its registry, profile databases, backu
 
 ## Releases
 
-Push a version tag (for example `git tag v0.4.2 && git push origin v0.4.2`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows installers into a draft release. The macOS build is off since 0.2.1. The installers are not code-signed (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
+Push a version tag (for example `git tag v0.5.0 && git push origin v0.5.0`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows installers into a draft release. The macOS build is off since 0.2.1. The installers are not code-signed (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
 
 ### Updates (BBB-116)
 

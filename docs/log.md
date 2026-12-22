@@ -2012,3 +2012,7 @@ EN:
 
 - The owner's manual test of the phase 12 RC passed except TST-089 (the repayment switch said "Na konto" when the user pays). Fixed in 3b4084e: the label is derived from "Kto oddaje" ("Z konta" when it is Ja, "Na konto" otherwise) and follows changes in the dialog; the related error text is neutral. Accepted by code read (label only, no logic change; the owner waived a manual recheck). TST-089 Done.
 - Final RC 79a67244 (release build of 3b4084e) was not copied into the test app because the test app was running; it keeps 4a6363ed. Phase 12 is accepted by the owner and ready for the 0.5.0 release steps.
+
+## 2026-12-22 (release 0.5.0)
+
+- The owner approved the 0.5.0 release: feature/trips squash-merged into main as one commit, then the release commit (version 0.5.0, version history dated 22.12.2026, docs/release/v0.5.0.md). The tag and the push follow after the tester checks the final build.

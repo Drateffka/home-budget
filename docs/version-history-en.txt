@@ -1,8 +1,8 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
-Next version (unreleased)
--------------------------
+Version 0.5.0 (22.12.2026)
+--------------------------
 New features:
 - Trips: a new module (turn it on in Settings > Modules). Each trip has dates, people, a note and its own costs.
   - Costs from accounts: assign an expense to a trip in Quick add or when editing a transaction, or attach it on the trip page.
@@ -13,9 +13,11 @@ New features:
   - Compare 2 to 5 trips: the cost per person and per person per day.
   - A "Trips" filter in Transactions and search by trip name.
   - Export: the trip of each line in CSV and Excel, and a "Trips" sheet in Excel.
+- Vehicle page: a chart of the costs by month, with one line per category.
 
 Fixes and changes:
 - A refund can be larger than the purchase. The part up to what is left lowers the expense, and the rest is income in the "Other income" category. This works for manual refunds and in the bank import.
+- Property page: capital outlays are a collapsed section with the count and the total in its head, so the bills are higher up.
 
 Version 0.4.2 (20.12.2026)
 --------------------------
