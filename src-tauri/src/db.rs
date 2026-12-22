@@ -23,9 +23,11 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0017_net_worth.sql"),
     include_str!("../migrations/0018_dividends_category.sql"),
     include_str!("../migrations/0019_valuation_same_day_moves.sql"),
+    include_str!("../migrations/0020_trips.sql"),
+    include_str!("../migrations/0021_refund_excess.sql"),
 ];
 
-const REBUILD_MIGRATION_VERSIONS: [usize; 4] = [11, 12, 13, 15];
+const REBUILD_MIGRATION_VERSIONS: [usize; 5] = [11, 12, 13, 15, 20];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[
     ("locale", "pl"),
@@ -34,6 +36,7 @@ const DEFAULT_SETTINGS: &[(&str, &str)] = &[
     ("module_vehicles", "0"),
     ("module_budget", "0"),
     ("module_investments", "0"),
+    ("module_trips", "0"),
     ("module_goals", "0"),
     ("nbp_enabled", "0"),
 ];
@@ -195,6 +198,9 @@ fn in_transaction(conn: &Connection, number: usize, apply: impl FnOnce() -> rusq
         if number == crate::vehicles::categories::MIGRATION_VERSION {
             crate::vehicles::categories::migrate_existing(conn)?;
         }
+        if number == crate::trips::MIGRATION_VERSION {
+            crate::trips::migrate_existing(conn)?;
+        }
         conn.execute_batch(&format!("PRAGMA user_version = {number}; COMMIT;"))
     });
     if let Err(error) = applied {
@@ -269,6 +275,7 @@ pub(crate) fn seed_defaults(conn: &Connection) -> rusqlite::Result<()> {
 pub fn seed_categories(conn: &Connection, locale: &str) -> rusqlite::Result<()> {
     if seed_categories_before_vehicles(conn, locale)? {
         crate::vehicles::categories::seed(conn, locale)?;
+        crate::trips::seed(conn, locale)?;
         localize_investment_types(conn, locale)?;
     }
     Ok(())
@@ -353,3 +360,5 @@ mod vehicle_reading_tests;
 mod net_worth_migration_tests;
 #[cfg(test)]
 mod dividends_migration_tests;
+#[cfg(test)]
+mod trip_migration_tests;

@@ -141,6 +141,8 @@ pub(crate) fn with_vehicle_columns(mut rows: Snapshot) -> Snapshot {
             "categories" => vec![Value::Integer(0)],
             "asset_valuations" => vec![Value::Integer(0)],
             "vehicle_reminders" => vec![Value::Null, Value::Null, Value::Text(String::new()), Value::Null],
+            "transaction_lines" | "line_values" => vec![Value::Null],
+            "refunds" => vec![Value::Null, Value::Null],
             _ => continue,
         };
         for row in table.iter_mut() {
@@ -149,16 +151,43 @@ pub(crate) fn with_vehicle_columns(mut rows: Snapshot) -> Snapshot {
         if name == "categories" && !table.is_empty() {
             table.extend(seeded_vehicle_categories(table));
             add_dividends(table, english);
+            table.extend(seeded_trip_categories(table, english));
             table.sort_by_key(|row| format!("{row:?}"));
         }
     }
-    for (table, added) in [("vehicle_readings", Rows::new()), ("investment_types", default_investment_types())] {
+    let trip_tables = ["trip_cost_shares", "trip_costs", "trip_participants", "trip_settlements", "trips"].map(|table| (table, Rows::new()));
+    for (table, added) in [("vehicle_readings", Rows::new()), ("investment_types", default_investment_types())].into_iter().chain(trip_tables) {
         if !rows.iter().any(|(name, _)| name == table) {
             let at = rows.iter().position(|(name, _)| name.as_str() > table || ["account_movements", "line_values"].contains(&name.as_str())).unwrap_or(rows.len());
             rows.insert(at, (table.to_string(), added));
         }
     }
-    with_budget_module(rows)
+    with_trips_module(with_budget_module(rows))
+}
+
+pub(crate) fn with_trips_module(mut rows: Snapshot) -> Snapshot {
+    if let Some((_, settings)) = rows.iter_mut().find(|(name, _)| name == "settings") {
+        if !settings.is_empty() && !settings.iter().any(|row| row.first() == Some(&Value::Text("module_trips".into()))) {
+            settings.push(vec![Value::Text("module_trips".into()), Value::Text("0".into())]);
+            settings.sort_by_key(|row| format!("{row:?}"));
+        }
+    }
+    rows
+}
+
+fn seeded_trip_categories(table: &Rows, english: bool) -> Rows {
+    let last = table.iter().filter_map(|row| if let Value::Integer(id) = row[0] { Some(id) } else { None }).max().unwrap_or(0);
+    let text = |s: &str| Value::Text(s.into());
+    let (group, names) = if english {
+        ("Trips", ["Transport", "Accommodation", "Food", "Attractions", "Insurance", "Other"])
+    } else {
+        ("Podróże", ["Transport", "Noclegi", "Jedzenie", "Atrakcje", "Ubezpieczenie", "Inne"])
+    };
+    let mut seeded = vec![vec![Value::Integer(last + 1), text("expense"), Value::Null, text(group), Value::Null, Value::Integer(-1), Value::Null, text("trip_group"), Value::Integer(0)]];
+    for (i, name) in names.iter().enumerate() {
+        seeded.push(vec![Value::Integer(last + 2 + i as i64), text("expense"), text("operating"), text(name), Value::Null, Value::Integer(i as i64), Value::Null, text("trip"), Value::Integer(0)]);
+    }
+    seeded
 }
 
 pub(crate) fn add_dividends(table: &mut Rows, english: bool) {
@@ -364,6 +393,21 @@ fn upgrading_from_version_ten_keeps_everything_and_allows_credit_cards() {
     for entry in expected_schema.iter_mut().filter(|(kind, name, _, _)| kind == "table" && name == "asset_valuations") {
         *entry = fresh_valuations.clone();
     }
+    let fresh_schema = schema(&fresh);
+    for entry in expected_schema.iter_mut() {
+        if entry.0 == "table" && ["transaction_lines", "refunds"].contains(&entry.1.as_str()) {
+            let text = entry.3.as_ref().unwrap();
+            let column = if entry.1 == "refunds" {
+                "trip_settlement_id INTEGER REFERENCES trip_settlements(id) ON DELETE CASCADE, excess_transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL"
+            } else { "trip_id INTEGER REFERENCES trips(id) ON DELETE SET NULL" };
+            entry.3 = Some(format!("{}\n, {column})", text.strip_suffix("\n)").unwrap()));
+        }
+        if entry.0 == "view" && entry.1 == "line_values" {
+            *entry = fresh_schema.iter().find(|(kind, name, _, _)| kind == "view" && name == "line_values").unwrap().clone();
+        }
+    }
+    expected_schema.extend(fresh_schema.iter().filter(|(_, name, table, _)| table.starts_with("trip") || name == "transaction_lines_trip").cloned());
+    expected_schema.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
     let fresh_vehicle_schema: Schema = schema(&fresh).into_iter().filter(|(_, _, table, _)| VEHICLE_TABLES.contains(&table.as_str())).collect();
     assert_eq!(vehicle_schema, fresh_vehicle_schema);
     let (added, kept): (Schema, Schema) =

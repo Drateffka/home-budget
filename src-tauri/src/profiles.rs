@@ -753,7 +753,7 @@ mod tests {
         let registry = load_registry(&base).unwrap();
         assert_eq!(registry.profiles[0].name, "Mój budżet");
         let conn = Connection::open(profile_db_path(&base, &registry.profiles[0].id)).unwrap();
-        let categories: i64 = conn.query_row("SELECT COUNT(*) FROM categories WHERE name = 'Jedzenie'", [], |r| r.get(0)).unwrap();
+        let categories: i64 = conn.query_row("SELECT COUNT(*) FROM categories WHERE name = 'Jedzenie' AND scope = 'general'", [], |r| r.get(0)).unwrap();
         assert_eq!(categories, 1);
         drop(conn);
         fs::remove_dir_all(base).unwrap();
@@ -775,7 +775,7 @@ mod tests {
                     [],
                 )
                 .unwrap();
-            let food: i64 = active.conn.query_row("SELECT COUNT(*) FROM categories WHERE name = 'Food'", [], |r| r.get(0)).unwrap();
+            let food: i64 = active.conn.query_row("SELECT COUNT(*) FROM categories WHERE name = 'Food' AND scope = 'general'", [], |r| r.get(0)).unwrap();
             assert_eq!(food, 1);
         }
         let active = open(&base, &jan.id, None).unwrap();

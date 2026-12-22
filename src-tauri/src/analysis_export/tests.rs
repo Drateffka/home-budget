@@ -158,7 +158,7 @@ fn the_file_is_a_valid_zip_with_numeric_amounts_and_real_dates() {
     assert!(workbook_xml.contains("<sheet name=\"Podsumowanie\"") && workbook_xml.contains("<sheet name=\"Transakcje\""));
     let transactions = read("xl/worksheets/sheet2.xml");
     assert!(transactions.contains("state=\"frozen\""));
-    assert!(transactions.contains("<autoFilter ref=\"A1:R2\"/>"));
+    assert!(transactions.contains("<autoFilter ref=\"A1:S2\"/>"));
     assert!(transactions.contains(&format!("<c r=\"A2\" s=\"{DATE}\" t=\"n\"><v>46024</v></c>")));
     assert!(transactions.contains(&format!("<c r=\"F2\" s=\"{AMOUNT}\" t=\"n\"><v>-164.2</v></c>")));
     assert!(transactions.contains("Kwota (PLN)"));
@@ -491,4 +491,57 @@ fn the_net_worth_at_the_end_is_taken_today_when_the_range_ends_later() {
     let sheets = workbook_on(&conn, "Invented", "2026-01-01", "2026-06-30", "2026-11-15").unwrap();
     let title = sheets[0].rows.iter().find(|row| row.first() == Some(&xlsx::bold("Majątek netto na koniec okresu"))).unwrap();
     assert_eq!(title.len(), 1);
+}
+
+fn trip_sheet(sheets: &[Sheet]) -> &Sheet {
+    sheets.iter().find(|s| s.name == "Podróże").unwrap()
+}
+
+fn base_total(row: &[Cell]) -> i64 {
+    match row[7] {
+        Cell::Number(value, _) => (value * 100.0).round() as i64,
+        _ => panic!("no amount in {row:?}"),
+    }
+}
+
+#[test]
+fn the_trips_sheet_lists_every_cost_and_its_total_equals_the_trip_page() {
+    let conn = setup();
+    year_of_data(&conn);
+    assert!(workbook(&conn, "Invented", "2026-01-01", "2026-12-31").unwrap().iter().all(|s| s.name != "Podróże"));
+    let trip = crate::trips::insert_trip(
+        &conn,
+        &crate::trips::TripInput { name: "Lisbon".into(), destination: String::new(), description: String::new(), start_date: Some("2026-05-10".into()), end_date: Some("2026-05-17".into()), people: 2, participants: None },
+    )
+    .unwrap();
+    let trip_food: i64 = conn.query_row("SELECT id FROM categories WHERE scope = 'trip' AND name = 'Jedzenie'", [], |r| r.get(0)).unwrap();
+    let id = add(&conn, "expense", "2026-05-12", 2, 4.0, &[(trip_food, 5_000, None)]);
+    conn.execute_batch(&format!(
+        "UPDATE transaction_lines SET trip_id = {trip} WHERE transaction_id = {id};
+         INSERT INTO trip_participants (id, trip_id, name, is_me, sort_order) VALUES (21, {trip}, 'Me', 1, 0), (22, {trip}, 'Ana', 0, 1);"
+    ))
+    .unwrap();
+    let before = workbook(&conn, "Invented", "2026-01-01", "2026-12-31").unwrap();
+    conn.execute_batch(&format!(
+        "INSERT INTO trip_costs (id, trip_id, date, description, category_id, amount, currency, rate_to_base, paid_by) VALUES (1, {trip}, '2026-05-13', 'Hotel', {trip_food}, 30000, 'PLN', 1.0, 22);
+         INSERT INTO trip_cost_shares (trip_cost_id, participant_id, amount) VALUES (1, 21, 10000), (1, 22, 20000);
+         INSERT INTO trip_settlements (trip_id, from_participant, to_participant, date, amount, currency, rate_to_base) VALUES ({trip}, 22, 21, '2026-05-20', 4500, 'PLN', 1.0);"
+    ))
+    .unwrap();
+    let sheets = workbook(&conn, "Invented", "2026-01-01", "2026-12-31").unwrap();
+    assert_eq!(sheets[0].rows, before[0].rows);
+    assert_eq!(sheets[1].rows, before[1].rows);
+    let rows = &trip_sheet(&sheets).rows;
+    assert_eq!(rows.len(), 8);
+    assert_eq!(rows[5], vec![xlsx::bold("Zwroty")]);
+    assert_eq!(rows[7][..5], [xlsx::text("Lisbon"), xlsx::date("2026-05-20"), xlsx::text("Ana"), xlsx::text("Me"), Cell::Number(45.0, AMOUNT)]);
+    let detail = serde_json::to_value(crate::trips::query_trip(&conn, trip).unwrap()).unwrap();
+    assert_eq!(base_total(&rows[3]), detail["total"].as_i64().unwrap());
+    assert_eq!(base_total(&rows[1]) + base_total(&rows[2]), base_total(&rows[3]));
+    assert_eq!((&rows[1][4], &rows[1][8], &rows[1][9]), (&xlsx::text("Z konta"), &xlsx::text("tak"), &xlsx::text("Me")));
+    assert_eq!((&rows[2][4], &rows[2][8], &rows[2][9], &rows[2][10]), (&xlsx::text("Poza kontami"), &xlsx::text("nie"), &xlsx::text("Ana"), &xlsx::text("Me 100,00; Ana 200,00")));
+    assert_eq!(rows[3][0], xlsx::bold("Razem: Lisbon"));
+    let transactions = &sheets[1].rows;
+    let tagged = transactions.iter().find(|row| row[0] == xlsx::date("2026-05-12")).unwrap();
+    assert_eq!((&tagged[12], &tagged[18]), (&xlsx::text("podróż"), &xlsx::text("Lisbon")));
 }

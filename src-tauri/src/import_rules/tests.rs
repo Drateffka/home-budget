@@ -45,6 +45,10 @@ fn exists(id: i64, pattern: &str, category: &str) -> String {
 }
 
 impl Home {
+    fn scoped(&self, scope: &str) -> i64 {
+        self.conn.query_row("SELECT MIN(id) FROM categories WHERE scope = ?1", params![scope], |r| r.get(0)).unwrap()
+    }
+
     fn new() -> Home {
         let conn = db::open(Path::new(":memory:")).unwrap();
         db::seed_categories(&conn, "pl").unwrap();
@@ -189,6 +193,8 @@ fn every_wrong_rule_is_refused_and_nothing_is_saved() {
         (rule(" - 12 - ", h.food), "import_rule_too_short"),
         (rule("shop", 999), "import_category_unavailable"),
         (rule("shop", h.group), "import_category_unavailable"),
+        (rule("shop", h.scoped("trip")), "import_category_unavailable"),
+        (rule("shop", h.scoped("trip_group")), "import_category_unavailable"),
         (rule("shop", h.home), "import_category_unavailable"),
         (on(OLD, rule("shop", h.food)), "import_account_unavailable"),
         (on(99, rule("shop", h.food)), "import_account_unavailable"),

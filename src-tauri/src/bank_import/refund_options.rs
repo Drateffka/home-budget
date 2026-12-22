@@ -35,7 +35,6 @@ pub struct RefundOption {
 
 struct WantedPurchase<'a> {
     account: &'a Account,
-    amount: i64,
     until: &'a str,
     suggested_from: String,
     bank_text: String,
@@ -67,7 +66,6 @@ pub fn find(import: &Import, conn: &Connection, row_id: usize, query: &str, toda
     }
     let wanted = WantedPurchase {
         account,
-        amount: row.amount,
         until: &row.transaction_date,
         suggested_from: dates::add_days(&row.transaction_date, -SUGGESTED_DAYS),
         bank_text: comparable(&description(&row.counterparty, &row.title)),
@@ -78,7 +76,7 @@ pub fn find(import: &Import, conn: &Connection, row_id: usize, query: &str, toda
         let purchase = import.bank_row(id);
         let Some(Outcome::Review(Some(account))) = placed(id) else { continue };
         let same_currency = purchase.currency == wanted.account.currency && account.currency == wanted.account.currency;
-        if !same_currency || purchase.transaction_date.as_str() > wanted.until || -purchase.amount < wanted.amount {
+        if !same_currency || purchase.transaction_date.as_str() > wanted.until || purchase.amount >= 0 {
             continue;
         }
         let same_text = comparable(&description(&purchase.counterparty, &purchase.title)) == wanted.bank_text;
@@ -134,11 +132,11 @@ fn saved_purchases(conn: &Connection, wanted: &WantedPurchase) -> Res<Vec<Refund
              JOIN transaction_lines l ON l.transaction_id = t.id
              LEFT JOIN categories c ON c.id = l.category_id
              LEFT JOIN assets s ON s.id = l.asset_id
-             WHERE t.kind = 'expense' AND t.amount > 0 AND a.currency = ?1 AND t.date <= ?2 AND l.to_account_id IS NULL AND l.amount - {LINE_REFUNDED} >= ?3
+             WHERE t.kind = 'expense' AND t.amount > 0 AND a.currency = ?1 AND t.date <= ?2 AND l.to_account_id IS NULL AND l.amount - {LINE_REFUNDED} > 0
              ORDER BY t.date DESC, t.id DESC, l.id"
         ))
         .map_err(err)?;
-    let mut rows = stmt.query(params![wanted.account.currency, wanted.until, wanted.amount]).map_err(err)?;
+    let mut rows = stmt.query(params![wanted.account.currency, wanted.until]).map_err(err)?;
     let mut options: Vec<RefundOption> = Vec::new();
     while let Some(row) = rows.next().map_err(err)? {
         let id: i64 = row.get(0).map_err(err)?;

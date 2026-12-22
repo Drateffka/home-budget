@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type BillsBoard, type CategoryMonth, type DateRange, type LineFilter, type NetWorthPart, type NetWorthParts, type YearMonth } from '$lib/api';
-  import { app, matchesProperty, periodBounds, propertyFilter, scopeKind } from '$lib/app.svelte';
+  import { activeTripFilter, app, matchesProperty, periodBounds, propertyFilter, scopeKind } from '$lib/app.svelte';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import ExcelExportDialog from '$lib/components/ExcelExportDialog.svelte';
   import FiltersPanel from '$lib/components/FiltersPanel.svelte';
@@ -44,13 +44,14 @@
     return dateRange.from === `${month}-01` && dateRange.to === lastDay ? month : null;
   });
   const periodLabel = $derived(rangeMonth ? monthInText(rangeMonth) : null);
-  const lineFilter = $derived<LineFilter>({ scope: assetId, categoryIds: app.categoryFilter, accountIds: app.accountFilter, range: dateRange });
+  const tripScope = $derived(activeTripFilter());
+  const lineFilter = $derived<LineFilter>({ scope: assetId, trip: tripScope, categoryIds: app.categoryFilter, accountIds: app.accountFilter, range: dateRange });
 
   $effect(() => {
     const from = windowFrom;
     const to = bounds.to;
     const filter = lineFilter;
-    const filterOn = filter.scope !== null || filter.categoryIds.length > 0 || filter.accountIds.length > 0 || filter.range !== null;
+    const filterOn = filter.scope !== null || filter.trip !== null || filter.categoryIds.length > 0 || filter.accountIds.length > 0 || filter.range !== null;
     void app.version;
     void attempt;
     const delay = filter.range && filter.range !== requestedRange ? rangeDelay : 0;
@@ -103,7 +104,7 @@
   });
 
   const reminderAlerts = $derived(
-    app.settings.module_vehicles === '1' ? vehicleAlerts.reminders.filter((r) => assetId === null || assetId === 'vehicles' || assetId === r.asset_id) : [],
+    app.settings.module_vehicles === '1' && tripScope === null ? vehicleAlerts.reminders.filter((r) => assetId === null || assetId === 'vehicles' || assetId === r.asset_id) : [],
   );
   const reminderCounts = $derived([
     { key: 'dashboard.reminders_overdue', count: reminderAlerts.filter((r) => r.status === 'overdue').length },
@@ -112,7 +113,7 @@
 
   const vehicleScope = $derived(scopeKind(assetId) === 'vehicle' || scopeKind(assetId) === 'vehicles');
   const billAlerts = $derived(
-    (vehicleScope ? [] : (bills?.rows ?? []))
+    (vehicleScope || tripScope !== null ? [] : (bills?.rows ?? []))
       .filter((row) => matchesProperty(assetId, row.asset_id) && (app.categoryFilter.length === 0 || app.categoryFilter.includes(row.category_id)))
       .flatMap((row) => row.cells.filter((cell) => (cell.status === 'missing' || cell.status === 'unusual') && !cell.acknowledged).map((cell) => ({ row, cell })))
       .sort((a, b) => Number(b.cell.status === 'missing') - Number(a.cell.status === 'missing')),
@@ -297,7 +298,7 @@
   function emptyText(): string {
     if (!filtered) return t('dashboard.empty');
     if (dateRange || !yearPeriod) return t('dashboard.empty_filters_period');
-    if (assetId === null || app.categoryFilter.length > 0 || app.accountFilter.length > 0) return t('dashboard.empty_filters', { year });
+    if (assetId === null || tripScope !== null || app.categoryFilter.length > 0 || app.accountFilter.length > 0) return t('dashboard.empty_filters', { year });
     return t(`dashboard.empty_${scopeKind(assetId)}`, { year });
   }
 

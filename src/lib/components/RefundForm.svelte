@@ -41,7 +41,7 @@
   const single = $derived(payouts.length === 1);
   const anyForeign = $derived(payouts.some(isForeign));
   const total = $derived(sumOf(payouts));
-  const aboveLeft = $derived(leftToRefund === null ? -1 : payouts.findIndex((_, i) => sumOf(payouts.slice(0, i + 1)) > leftToRefund));
+  const aboveLeft = $derived(leftToRefund !== null && total - leftToRefund > sumOf(payouts.slice(-1)) ? payouts.length - 1 : -1);
 
   function leftOn(line: Line): number {
     return line.amount - (line.refunded ?? 0);

@@ -154,13 +154,11 @@ fn every_refused_decision_changes_nothing_and_the_review_stays_usable() {
         ([expense.clone(), transfer(1, home.euro, Some(-1))], 1, "import_other_amount_required"),
         ([refund(0, (bought, lines[0])), skip(1)], 0, "import_refund_not_allowed"),
         ([refund_of_row(0, 1), skip(1)], 0, "import_refund_not_allowed"),
-        ([expense.clone(), refund(1, (bought, lines[0]))], 1, "refund_above_left|3000|PLN|Jedzenie"),
         ([expense.clone(), refund(1, (bought, 999))], 1, "refund_line_invalid"),
         ([expense.clone(), refund(1, (999, lines[0]))], 1, "not_found"),
         ([expense.clone(), refund(1, (90, lines[0]))], 1, "refund_only_expenses"),
         ([expense.clone(), refund(1, (later, later_lines[0]))], 1, "refund_before_purchase"),
         ([expense.clone(), refund(1, (foreign, foreign_lines[0]))], 1, "import_refund_currency"),
-        ([expense.clone(), refund_of_row(1, 0)], 1, "refund_above_left|1000|PLN|Jedzenie"),
         ([skip(0), refund_of_row(1, 0)], 1, "import_refund_row_invalid"),
         ([expense.clone(), refund_of_row(1, 1)], 1, "import_refund_row_invalid"),
         ([expense.clone(), refund_of_row(1, 99)], 1, "import_refund_row_invalid"),
@@ -187,7 +185,7 @@ fn every_refused_decision_changes_nothing_and_the_review_stays_usable() {
 }
 
 #[test]
-fn several_refunds_of_one_purchase_stay_within_what_is_left() {
+fn refunds_above_what_is_left_book_the_excess_as_other_income_until_the_undo() {
     let home = Household::new("save-refunds");
     let (bought, lines) = home.purchase(home.main, "2030-02-01", &[3000, 5000]);
     let token = home.pekao(&[
@@ -197,17 +195,23 @@ fn several_refunds_of_one_purchase_stay_within_what_is_left() {
         main_line("14", "20,00", "Zwrot"),
         main_line("14", "15,00", "Zwrot"),
     ]);
-    let before = home.everything();
+    let counts = || home.number("SELECT (SELECT COUNT(*) FROM transactions) * 100 + (SELECT COUNT(*) FROM refunds)");
+    let before = counts();
     let line = (bought, lines[0]);
-    let purchase = category(2, home.food);
-    let new_over = [refund_of_row(0, 2), refund_of_row(1, 2), purchase.clone(), skip(3), skip(4)];
-    assert_eq!(home.decide(token, &new_over).unwrap_err(), row(1, "refund_above_left|400|PLN|Jedzenie"));
-    let saved_over = [refund_of_row(0, 2), skip(1), purchase.clone(), refund(3, line), refund(4, line)];
-    assert_eq!(home.decide(token, &saved_over).unwrap_err(), row(4, "refund_above_left|1000|PLN|Jedzenie"));
-    assert!(home.everything() == before);
-    home.decide(token, &[refund_of_row(0, 2), skip(1), purchase, refund(3, line), refund(4, (bought, lines[1]))]).unwrap();
-    assert_eq!(home.texts("SELECT concat_ws(' ', transaction_id, date) FROM refunds ORDER BY id"), ["1 2030-02-14", "1 2030-02-14", "2 2030-02-13"]);
-    assert_eq!(home.number("SELECT SUM(amount) FROM line_values WHERE kind = 'income'  OR kind = 'expense'"), 8000 + 1000 - 3500 - 600);
+    let saved = home.decide(token, &[refund_of_row(0, 2), refund_of_row(1, 2), category(2, home.food), refund(3, line), refund(4, line)]).unwrap();
+    assert_eq!((saved.expenses, saved.refunds), (1, 4));
+    assert_eq!(home.texts("SELECT concat_ws(' ', transaction_id, date) FROM refunds ORDER BY id"), ["1 2030-02-14", "1 2030-02-14", "3 2030-02-13", "3 2030-02-13"]);
+    assert_eq!(home.texts("SELECT CAST(amount AS TEXT) FROM refund_lines ORDER BY refund_id"), ["2000", "1000", "600", "400"]);
+    let excess = "SELECT concat_ws(' ', t.amount, c.name, t.date) FROM refunds r
+                  JOIN transactions t ON t.id = r.excess_transaction_id JOIN transaction_lines l ON l.transaction_id = t.id JOIN categories c ON c.id = l.category_id ORDER BY r.id";
+    assert_eq!(home.texts(excess), ["500 Inne przychody 2030-02-14", "100 Inne przychody 2030-02-13"]);
+    assert_eq!(home.number("SELECT COUNT(*) FROM transactions WHERE kind = 'income' AND account_id = (SELECT account_id FROM transactions WHERE id = 1)"), 2);
+    assert_eq!(home.number("SELECT SUM(amount) FROM line_values WHERE kind = 'expense'"), 8000 + 1000 - 3000 - 1000);
+    assert_eq!(home.number("SELECT SUM(amount) FROM line_values WHERE kind = 'income'"), 600);
+    let excess_id = home.number("SELECT excess_transaction_id FROM refunds WHERE id = 2");
+    assert_eq!(home.with(|conn| crate::commands::remove_transaction(conn, excess_id)).unwrap_err(), "refund_excess_locked");
+    crate::bank_import::batches::undo_import(&home.db, saved.batch_id.unwrap()).unwrap();
+    assert_eq!(counts(), before);
     assert_eq!(home.number("SELECT COUNT(*) FROM transactions WHERE kind = 'income'"), 0);
 }
 
@@ -453,14 +457,16 @@ fn refund_options_fit_the_rules_and_suggest_the_same_text_on_the_same_account() 
     let ids = |options: &[refund_options::RefundOption]| options.iter().map(|o| (o.transaction_id, o.row_id, o.suggested)).collect::<Vec<_>>();
     let all = find("", 50);
     assert_eq!(ids(&all), [
+        (None, Some(4), true),
         (None, Some(1), true),
         (Some(imported), None, true),
         (None, Some(2), false),
         (Some(split), None, false),
+        (Some(split + 2), None, false),
     ]);
-    assert_eq!(all[3].lines.iter().map(|line| (line.line_id, line.left)).collect::<Vec<_>>(), [(lines[1], 5000), (lines[2], 600)]);
+    assert_eq!(all[4].lines.iter().map(|line| (line.line_id, line.left)).collect::<Vec<_>>(), [(lines[0], 300), (lines[1], 5000), (lines[2], 600)]);
     assert_eq!(ids(&find("", 2)), ids(&all[..2]));
-    assert_eq!(ids(&find("edited", 50)), ids(&all[1..2]));
+    assert_eq!(ids(&find("edited", 50)), ids(&all[2..3]));
     home.run(&format!("UPDATE transactions SET date = '2029-11-14' WHERE id = {imported}"));
     assert!(find("", 50).iter().any(|option| option.transaction_id == Some(imported) && option.suggested));
     home.run(&format!("UPDATE transactions SET date = '2029-11-13' WHERE id = {imported}"));

@@ -99,7 +99,7 @@ fn an_existing_profile_gets_the_vehicle_group_and_six_defaults_in_its_language()
         assert_eq!(version(&conn), schema_version());
         assert_eq!(vehicle_rows(&conn), expected_defaults(group, names));
         let kept: Vec<i64> = conn
-            .prepare("SELECT id FROM categories WHERE scope NOT IN ('vehicle', 'vehicle_group') ORDER BY id")
+            .prepare("SELECT id FROM categories WHERE scope NOT IN ('vehicle', 'vehicle_group', 'trip', 'trip_group') ORDER BY id")
             .unwrap()
             .query_map([], |r| r.get(0))
             .unwrap()

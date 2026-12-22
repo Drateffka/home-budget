@@ -7,6 +7,7 @@
   import { amountInput, currentMonth, dateLabel, money, moneyShort, monthLabel, monthShort, parseAmount, plainPercent, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
+  import { pluralKey } from '$lib/vehicles';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import HelpTip from '$lib/components/HelpTip.svelte';
   import Icon from '$lib/components/Icon.svelte';
@@ -50,6 +51,7 @@
 
   const enabled = $derived(app.settings.module_properties === '1');
   const assetId = $derived(Number(page.params.id));
+  let capexOpen = $state(false);
 
   $effect(() => {
     void app.version;
@@ -161,7 +163,18 @@
   const costRows = $derived(current ? current.rows.filter((r) => r.kind === 'expense') : []);
   const shownRows = $derived(rental ? incomeRows.length + costRows.length : costRows.length);
   const lastIndex = $derived(current ? current.months.length - 1 : 0);
+  const capexCount = $derived(current?.capex_lines.length ?? 0);
+  const capexCountText = $derived(t(pluralKey('property.capex_count', capexCount), { count: capexCount }));
   const compareMax = $derived(Math.max(1, ...(current?.comparison ?? []).map((c) => c.average)));
+
+  function toggleCapex() {
+    capexOpen = !capexOpen;
+  }
+
+  $effect(() => {
+    void assetId;
+    capexOpen = false;
+  });
 
   function base(minor: number) {
     return moneyShort(minor, app.baseCurrency);
@@ -565,48 +578,58 @@
       </section>
 
       <div class="columns">
-        <section class="card section" aria-labelledby="property-capex-title">
-          <div class="section-head">
-            <span class="with-help capex-head">
-              <h2 id="property-capex-title">{t('property.capex_title')}</h2>
-              <HelpTip text={t('property.capex_help')} />
-            </span>
+        <section class="card capex" class:open={capexOpen} aria-labelledby="property-capex-title">
+          <div class="capex-head">
+            <h2 id="property-capex-title">
+              <button class="capex-toggle" type="button" aria-expanded={capexOpen} aria-controls="property-capex-body" aria-describedby="property-capex-count" onclick={toggleCapex}>{t('property.capex_title')}</button>
+            </h2>
+            <HelpTip text={t('property.capex_help')} />
+            <button class="capex-toggle rest" type="button" tabindex="-1" aria-hidden="true" onclick={toggleCapex}>
+              <span class="count muted" id="property-capex-count">
+                {capexCountText}{#if capexCount > 0}{' · '}<span class="num">{base(current.totals.capex)}</span>{/if}
+              </span>
+              <span class="chevron"><Icon name="chevron-down" size={18} /></span>
+            </button>
           </div>
-          {#if current.capex_lines.length === 0}
-            <p class="muted empty-note">{t('property.capex_empty')}</p>
-          {:else}
-            <table class="list" aria-labelledby="property-capex-title">
-              <thead>
-                <tr>
-                  <th scope="col">{t('property.date')}</th>
-                  <th scope="col">{t('property.description')}</th>
-                  <th scope="col" class="num-col">{t('property.amount')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each current.capex_lines as line, i (`${line.transaction_id}-${i}`)}
-                  <tr>
-                    <td class="num">{dateLabel(line.date)}</td>
-                    <th scope="row">
-                      <span class="line-name">{line.description || line.category}</span>
-                      {#if line.description}<span class="muted small block">{line.category}</span>{/if}
-                      {#if line.increases_value}<span class="badge"><Icon name="up" size={12} stroke={2.5} />{t('property.increases_value')}</span>{/if}
-                    </th>
-                    <td class="num num-col">{base(line.amount)}</td>
-                  </tr>
-                {/each}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <th scope="row" colspan="2">{t('property.total')}</th>
-                  <td class="num num-col strong">{base(current.totals.capex)}</td>
-                </tr>
-              </tfoot>
-            </table>
+          {#if capexOpen}
+            <div class="capex-body" id="property-capex-body">
+              {#if current.capex_lines.length === 0}
+                <p class="muted empty-note">{t('property.capex_empty')}</p>
+              {:else}
+                <table class="list" aria-labelledby="property-capex-title">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t('property.date')}</th>
+                      <th scope="col">{t('property.description')}</th>
+                      <th scope="col" class="num-col">{t('property.amount')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each current.capex_lines as line, i (`${line.transaction_id}-${i}`)}
+                      <tr>
+                        <td class="num">{dateLabel(line.date)}</td>
+                        <th scope="row">
+                          <span class="line-name">{line.description || line.category}</span>
+                          {#if line.description}<span class="muted small block">{line.category}</span>{/if}
+                          {#if line.increases_value}<span class="badge"><Icon name="up" size={12} stroke={2.5} />{t('property.increases_value')}</span>{/if}
+                        </th>
+                        <td class="num num-col">{base(line.amount)}</td>
+                      </tr>
+                    {/each}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th scope="row" colspan="2">{t('property.total')}</th>
+                      <td class="num num-col strong">{base(current.totals.capex)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              {/if}
+            </div>
           {/if}
         </section>
 
-        <section class="card section" aria-labelledby="property-compare-title">
+        <section class="card section compare" aria-labelledby="property-compare-title">
           <div class="section-head">
             <h2 id="property-compare-title">{t('property.compare_title')}</h2>
           </div>
@@ -931,8 +954,101 @@
     font-size: 16px;
   }
 
+  .capex {
+    align-self: start;
+    padding: 0;
+    min-width: 0;
+    container-type: inline-size;
+  }
+
+  .compare {
+    align-self: start;
+  }
+
   .capex-head {
-    margin-right: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 52px;
+    padding-right: 12px;
+  }
+
+  .capex-head h2 .capex-toggle {
+    min-height: 24px;
+  }
+
+  .capex-head h2 {
+    display: flex;
+    align-self: stretch;
+    font-size: 16px;
+  }
+
+  .capex-toggle {
+    padding: 0 0 0 18px;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    border-radius: var(--radius) 0 0 var(--radius);
+  }
+
+  .capex-toggle:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  .capex-toggle.rest {
+    flex: 1;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    min-width: 0;
+    padding: 0;
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  .count {
+    min-width: 0;
+    white-space: nowrap;
+  }
+
+  @container (max-width: 420px) {
+    .capex-head {
+      flex-wrap: wrap;
+      padding-top: 14px;
+    }
+
+    .capex-toggle.rest {
+      flex-basis: 100%;
+      justify-content: space-between;
+      min-height: 34px;
+      padding-left: 18px;
+      border-radius: 0 0 var(--radius) var(--radius);
+    }
+  }
+
+  .chevron {
+    display: flex;
+    color: var(--muted);
+    transition: transform 0.15s;
+  }
+
+  .open .chevron {
+    transform: rotate(180deg);
+  }
+
+  .capex-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 18px 18px;
+    border-top: 1px solid var(--line);
   }
 
   .hint,

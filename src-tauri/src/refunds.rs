@@ -1,12 +1,16 @@
 use crate::assets::valid_date;
 use crate::bank_import::links::RowLinks;
-use crate::commands::{Db, Deleted, LINE_REFUNDED, Res, SearchText, TransactionInput, delete_with_undo, deleted, err, properties_on, rows_of, with_conn, with_db};
+use crate::commands::{
+    Db, Deleted, LINE_REFUNDED, LineInput, Res, SearchText, TransactionInput, delete_with_undo, deleted, err, properties_on, rows_of, rows_where, with_conn, with_db,
+    write_transaction_in,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use tauri::State;
 
 const MAX_ACCOUNTS: usize = 4;
+const OTHER_INCOME: [&str; 4] = ["Inne przychody", "Other income", "Inne", "Other"];
 
 #[derive(Deserialize, Clone)]
 pub struct RefundInput {
@@ -28,6 +32,7 @@ struct Purchase {
     amount: i64,
     date: String,
     currency: String,
+    description: String,
 }
 
 struct PurchaseLine {
@@ -39,9 +44,9 @@ struct PurchaseLine {
 
 fn purchase(conn: &Connection, id: i64) -> Res<Option<Purchase>> {
     conn.query_row(
-        "SELECT t.kind, t.amount, t.date, a.currency FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?1",
+        "SELECT t.kind, t.amount, t.date, a.currency, t.description FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE t.id = ?1",
         params![id],
-        |r| Ok(Purchase { kind: r.get(0)?, amount: r.get(1)?, date: r.get(2)?, currency: r.get(3)? }),
+        |r| Ok(Purchase { kind: r.get(0)?, amount: r.get(1)?, date: r.get(2)?, currency: r.get(3)?, description: r.get(4)? }),
     )
     .optional()
     .map_err(err)
@@ -109,13 +114,64 @@ fn check_payouts(conn: &Connection, payouts: &[RefundPayoutInput], currency: &st
     payouts.iter().map(|payout| received_amount(conn, payout, currency)).collect()
 }
 
-fn refund_amount(payouts: &[RefundPayoutInput], line: &PurchaseLine, currency: &str) -> Res<i64> {
+pub(crate) fn other_income(conn: &Connection) -> Res<i64> {
+    if let Some(id) = crate::trips::settlement::category_named(conn, "income", "general", &OTHER_INCOME)? {
+        return Ok(id);
+    }
+    let english = crate::commands::read_settings(conn).map_err(err)?.get("locale").map(String::as_str) == Some("en");
+    conn.execute(
+        "INSERT INTO categories (kind, expense_class, name, sort_order, scope) VALUES ('income', NULL, ?1, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE kind = 'income'), 'general')",
+        params![if english { OTHER_INCOME[1] } else { OTHER_INCOME[0] }],
+    )
+    .map_err(err)?;
+    Ok(conn.last_insert_rowid())
+}
+
+pub(crate) fn excess_income(conn: &Connection, date: &str, description: &str, account_id: i64, amount: i64) -> Res<i64> {
+    let line = LineInput { amount, category_id: Some(other_income(conn)?), ..Default::default() };
+    let input = TransactionInput {
+        kind: "income".into(),
+        date: date.into(),
+        description: description.into(),
+        account_id,
+        to_account_id: None,
+        amount,
+        amount_to: None,
+        lines: vec![line],
+    };
+    write_transaction_in(conn, None, &input)
+}
+
+struct Excess {
+    account_id: i64,
+    received: i64,
+}
+
+fn split_excess(conn: &Connection, payouts: &mut Vec<RefundPayoutInput>, received: &mut Vec<i64>, line: &PurchaseLine, currency: &str) -> Res<Option<Excess>> {
     let left = line.amount - line.refunded;
-    payouts
-        .iter()
-        .try_fold(0i64, |sum, payout| sum.checked_add(payout.amount))
-        .filter(|amount| *amount <= left)
-        .ok_or_else(|| format!("refund_above_left|{left}|{currency}|{}", line.category))
+    let above_left = || format!("refund_above_left|{left}|{currency}|{}", line.category);
+    let total = payouts.iter().try_fold(0i64, |sum, payout| sum.checked_add(payout.amount)).ok_or_else(above_left)?;
+    let excess = total - left;
+    if excess <= 0 {
+        return Ok(None);
+    }
+    let last = payouts.len() - 1;
+    let account_id = payouts[last].account_id;
+    if excess == payouts[last].amount && last > 0 {
+        payouts.pop();
+        return Ok(received.pop().map(|received| Excess { account_id, received }));
+    }
+    if excess >= payouts[last].amount {
+        return Err(above_left());
+    }
+    let same_currency = account_currency(conn, account_id)?.as_deref() == Some(currency);
+    let cut = if same_currency { excess } else { (received[last] as f64 * excess as f64 / payouts[last].amount as f64).round() as i64 };
+    if cut <= 0 || cut >= received[last] {
+        return Err(above_left());
+    }
+    payouts[last].amount -= excess;
+    received[last] -= cut;
+    Ok(Some(Excess { account_id, received: cut }))
 }
 
 pub(crate) fn add_refund(conn: &mut Connection, input: &RefundInput, today: &str) -> Res<i64> {
@@ -146,12 +202,22 @@ pub(crate) fn add_refund_in(tx: &Connection, input: &RefundInput, today: &str) -
         return Err("refund_in_future".into());
     }
     let line = line_to_refund(tx, input)?;
-    let received = check_payouts(tx, &input.payouts, &purchase.currency)?;
-    let amount = refund_amount(&input.payouts, &line, &purchase.currency)?;
-    tx.execute("INSERT INTO refunds (transaction_id, date) VALUES (?1, ?2)", params![input.transaction_id, input.date]).map_err(err)?;
+    let mut received = check_payouts(tx, &input.payouts, &purchase.currency)?;
+    let mut payouts = input.payouts.clone();
+    let excess = split_excess(tx, &mut payouts, &mut received, &line, &purchase.currency)?;
+    let amount: i64 = payouts.iter().map(|payout| payout.amount).sum();
+    let excess_id = match &excess {
+        Some(excess) => Some(excess_income(tx, &input.date, &purchase.description, excess.account_id, excess.received)?),
+        None => None,
+    };
+    tx.execute(
+        "INSERT INTO refunds (transaction_id, date, excess_transaction_id) VALUES (?1, ?2, ?3)",
+        params![input.transaction_id, input.date, excess_id],
+    )
+    .map_err(err)?;
     let id = tx.last_insert_rowid();
     tx.execute("INSERT INTO refund_lines (refund_id, line_id, amount) VALUES (?1, ?2, ?3)", params![id, line.id, amount]).map_err(err)?;
-    for (payout, received) in input.payouts.iter().zip(received) {
+    for (payout, received) in payouts.iter().zip(received) {
         tx.execute(
             "INSERT INTO refund_payouts (refund_id, account_id, amount, received) VALUES (?1, ?2, ?3, ?4)",
             params![id, payout.account_id, payout.amount, received],
@@ -275,6 +341,9 @@ pub(crate) fn check_for_deleted_purchase(conn: &Connection, transaction_id: i64)
 }
 
 pub(crate) fn remove_refund(conn: &mut Connection, id: i64) -> Res<Deleted> {
+    if crate::trips::settlement::refund_locked(conn, id)? {
+        return Err("repayment_locked".into());
+    }
     let tx = conn.transaction().map_err(err)?;
     let mut refund = tx
         .query_row(
@@ -290,9 +359,21 @@ pub(crate) fn remove_refund(conn: &mut Connection, id: i64) -> Res<Deleted> {
         .and_then(|mut stmt| stmt.query_map(params![id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .map_err(err)?;
     let check = UndoCheck { currencies: used_currencies(&tx, refund.transaction_id, Some(id))?, refund: Some(refund) };
-    let rows = vec![rows_of(&tx, "refunds", "id", id)?, rows_of(&tx, "refund_lines", "refund_id", id)?, rows_of(&tx, "refund_payouts", "refund_id", id)?];
+    let excess = "id = (SELECT excess_transaction_id FROM refunds WHERE id = ?1)";
+    let excess_lines = "transaction_id = (SELECT excess_transaction_id FROM refunds WHERE id = ?1)";
+    let rows = vec![
+        rows_where(&tx, "transactions", excess, id)?,
+        rows_where(&tx, "transaction_lines", excess_lines, id)?,
+        rows_of(&tx, "refunds", "id", id)?,
+        rows_of(&tx, "refund_lines", "refund_id", id)?,
+        rows_of(&tx, "refund_payouts", "refund_id", id)?,
+    ];
     let import_links = RowLinks::of_refund(&tx, id)?;
+    let excess_id: Option<i64> = tx.query_row("SELECT excess_transaction_id FROM refunds WHERE id = ?1", params![id], |r| r.get(0)).map_err(err)?;
     tx.execute("DELETE FROM refunds WHERE id = ?1", params![id]).map_err(err)?;
+    if let Some(excess_id) = excess_id {
+        tx.execute("DELETE FROM transactions WHERE id = ?1", params![excess_id]).map_err(err)?;
+    }
     tx.commit().map_err(err)?;
     let mut removed = deleted("refund", rows, Some(check));
     removed.import_links = import_links;
@@ -307,6 +388,7 @@ pub struct RefundLine {
     asset_id: Option<i64>,
     asset_name: Option<String>,
     amount: i64,
+    trip_id: Option<i64>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -368,7 +450,7 @@ fn read_refunds(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, 
         })?
         .collect::<rusqlite::Result<_>>()?;
     let mut lines = conn.prepare(
-        "SELECT l.id, l.category_id, c.name, l.asset_id, s.name, x.amount
+        "SELECT l.id, l.category_id, c.name, l.asset_id, s.name, x.amount, l.trip_id
          FROM refund_lines x
          JOIN transaction_lines l ON l.id = x.line_id
          LEFT JOIN categories c ON c.id = l.category_id
@@ -389,6 +471,7 @@ fn read_refunds(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, 
                     asset_id: r.get(3)?,
                     asset_name: r.get(4)?,
                     amount: r.get(5)?,
+                    trip_id: r.get(6)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;

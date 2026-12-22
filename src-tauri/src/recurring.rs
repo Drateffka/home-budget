@@ -415,9 +415,9 @@ fn template_of(conn: &Connection, transaction_id: i64) -> rusqlite::Result<Trans
             })
         },
     )?;
-    let mut stmt = conn.prepare("SELECT amount, category_id, asset_id, increases_asset_value FROM transaction_lines WHERE transaction_id = ?1 ORDER BY id")?;
+    let mut stmt = conn.prepare("SELECT amount, category_id, asset_id, increases_asset_value, trip_id FROM transaction_lines WHERE transaction_id = ?1 ORDER BY id")?;
     template.lines = stmt
-        .query_map(params![transaction_id], |r| Ok(LineInput { id: None, amount: r.get(0)?, category_id: r.get(1)?, asset_id: r.get(2)?, increases_asset_value: r.get(3)?, ..Default::default() }))?
+        .query_map(params![transaction_id], |r| Ok(LineInput { id: None, amount: r.get(0)?, category_id: r.get(1)?, asset_id: r.get(2)?, increases_asset_value: r.get(3)?, trip_id: r.get(4)?, ..Default::default() }))?
         .collect::<rusqlite::Result<_>>()?;
     Ok(template)
 }
@@ -447,6 +447,10 @@ fn check_schedule(frequency: &str, interval: i64, start_date: &str, end_date: Op
     Ok(())
 }
 
+fn ensure_no_trip(template: &TransactionInput) -> Res<()> {
+    if template.lines.iter().any(|line| line.trip_id.is_some()) { Err("trip_recurring".into()) } else { Ok(()) }
+}
+
 fn ensure_positive(template: &TransactionInput) -> Res<()> {
     if template.amount <= 0 || template.lines.iter().any(|line| line.amount <= 0) { Err("amount_positive".into()) } else { Ok(()) }
 }
@@ -456,6 +460,7 @@ pub(crate) fn create(conn: &Connection, transaction_id: i64, frequency: &str, in
     ensure_positive(&template)?;
     let end_date = end_date.filter(|d| !d.is_empty());
     check_schedule(frequency, interval, &template.date, end_date.as_deref())?;
+    ensure_no_trip(&template)?;
     ensure_category_scopes(conn, &template)?;
     insert_rule(conn, transaction_id, &template, frequency, interval, auto_confirm, end_date).map_err(err)
 }
@@ -525,6 +530,7 @@ pub(crate) fn update_rule(conn: &mut Connection, id: i64, input: RuleInput, toda
     check_schedule(&input.frequency, input.interval, &template.date, end_date.as_deref())?;
     ensure_positive(&template)?;
     validate_transaction(conn, &template)?;
+    ensure_no_trip(&template)?;
     ensure_category_scopes(conn, &template)?;
     ensure_kept_assets(conn, &old.template, &template)?;
     ensure_value_increases_allowed(conn, &template)?;

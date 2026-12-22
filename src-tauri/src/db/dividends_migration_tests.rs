@@ -6,7 +6,8 @@ fn version_seventeen(locale: &str) -> Connection {
     run_migrations(&conn, &MIGRATIONS[..17]).unwrap();
     seed_defaults(&conn).unwrap();
     conn.execute("UPDATE settings SET value = ?1 WHERE key = 'locale'", params![locale]).unwrap();
-    seed_categories(&conn, locale).unwrap();
+    seed_categories_before_vehicles(&conn, locale).unwrap();
+    crate::vehicles::categories::seed(&conn, locale).unwrap();
     conn.execute("DELETE FROM categories WHERE name IN ('Dywidendy', 'Dividends')", []).unwrap();
     conn
 }

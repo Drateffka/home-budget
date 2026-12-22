@@ -14,6 +14,7 @@
   const budget = $derived(app.settings.module_budget === '1');
   const vehicles = $derived(app.settings.module_vehicles === '1');
   const investments = $derived(app.settings.module_investments === '1');
+  const trips = $derived(app.settings.module_trips === '1');
   const steps = $derived([
     'quick_add',
     'dashboard',
@@ -24,6 +25,7 @@
     ...(properties ? propertySteps : []),
     ...(vehicles ? ['vehicles'] : []),
     ...(investments ? ['investments'] : []),
+    ...(trips ? ['trips'] : []),
     'settings',
   ]);
 
@@ -129,7 +131,7 @@
       </div>
     {:else}
       <div class="body tour" role="tabpanel" id="help-panel-tour" aria-labelledby="help-tab-tour">
-        <TourImage step={steps[step]} {budget} {properties} {vehicles} {investments} />
+        <TourImage step={steps[step]} {budget} {properties} {vehicles} {investments} {trips} />
         <h3 aria-live="polite">{t(`help.tour.${steps[step]}.title`)}</h3>
         <p>{t(`help.tour.${steps[step]}.text`)}</p>
       </div>

@@ -63,8 +63,18 @@ fn remove_batch(conn: &mut Connection, id: i64) -> Res<()> {
     for transaction_id in &transactions {
         ensure_not_system_booking(&tx, *transaction_id)?;
     }
+    let excess: Vec<i64> = tx
+        .prepare(
+            "SELECT excess_transaction_id FROM refunds WHERE excess_transaction_id IS NOT NULL
+               AND id IN (SELECT refund_id FROM import_rows WHERE batch_id = ?1 AND status = 'refund')",
+        )
+        .and_then(|mut stmt| stmt.query_map(params![id], |r| r.get(0))?.collect())
+        .map_err(err)?;
     tx.execute("DELETE FROM refunds WHERE id IN (SELECT refund_id FROM import_rows WHERE batch_id = ?1 AND status = 'refund')", params![id])
         .map_err(undo_error)?;
+    for transaction_id in excess {
+        tx.execute("DELETE FROM transactions WHERE id = ?1", params![transaction_id]).map_err(undo_error)?;
+    }
     for transaction_id in transactions {
         delete_with_refunds(&tx, transaction_id).map_err(undo_error)?;
     }

@@ -332,8 +332,8 @@ pub(crate) fn write_setting(conn: &Connection, key: &str, value: &str) -> Res<()
     Ok(())
 }
 
-const GROUP_SCOPES: [&str; 2] = ["property_group", "vehicle_group"];
-const ASSET_SCOPES: [&str; 2] = ["property", "vehicle"];
+const GROUP_SCOPES: [&str; 3] = ["property_group", "vehicle_group", "trip_group"];
+const ASSET_SCOPES: [&str; 3] = ["property", "vehicle", "trip"];
 
 #[derive(Serialize, Debug)]
 pub struct Currency {
@@ -715,7 +715,7 @@ pub fn list_categories(state: State<Db>) -> Res<Vec<Category>> {
 pub(crate) fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Category>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.scope, c.archived_at IS NOT NULL, c.fuel = 1,
-                (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id),
+                (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id) + (SELECT COUNT(*) FROM trip_costs tc WHERE tc.category_id = c.id),
                 (SELECT COUNT(*) FROM budgets b WHERE b.category_id = c.id), {RULES_USING_CATEGORY},
                 (SELECT COUNT(*) FROM bill_schedules s WHERE s.category_id = c.id),
                 (SELECT COUNT(*) FROM import_rules i WHERE i.category_id = c.id)
@@ -751,10 +751,10 @@ pub(crate) fn insert_category(conn: &Connection, kind: &str, name: &str, expense
     if name.trim().is_empty() {
         return Err("name_required".into());
     }
-    if !["general", "property", "vehicle"].contains(&scope) || (ASSET_SCOPES.contains(&scope) && kind != "expense") || !["income", "expense"].contains(&kind) {
+    if !["general", "property", "vehicle", "trip"].contains(&scope) || (ASSET_SCOPES.contains(&scope) && kind != "expense") || !["income", "expense"].contains(&kind) {
         return Err("invalid_category".into());
     }
-    let class = if kind == "expense" { Some(expense_class.unwrap_or_else(|| "operating".into())) } else { None };
+    let class = if scope == "trip" { Some("operating".into()) } else if kind == "expense" { Some(expense_class.unwrap_or_else(|| "operating".into())) } else { None };
     conn.execute(
         "INSERT INTO categories (kind, expense_class, name, scope, sort_order)
          VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM categories WHERE kind = ?1 AND scope = ?4))",
@@ -780,7 +780,7 @@ pub(crate) fn change_category(conn: &Connection, id: i64, name: &str, expense_cl
     category_scope(conn, id)?;
     conn.execute(
         "UPDATE categories SET name = ?2,
-                expense_class = CASE WHEN scope IN ('property_group', 'vehicle_group') OR kind <> 'expense' THEN NULL ELSE COALESCE(?3, expense_class) END
+                expense_class = CASE WHEN scope IN ('property_group', 'vehicle_group', 'trip_group') OR kind <> 'expense' THEN NULL WHEN scope = 'trip' THEN 'operating' ELSE COALESCE(?3, expense_class) END
          WHERE id = ?1",
         params![id, name.trim(), expense_class],
     )
@@ -818,7 +818,7 @@ pub(crate) fn remove_category(conn: &mut Connection, id: i64) -> Res<Deleted> {
         .query_row(
             &format!(
                 "SELECT (SELECT COUNT(*) FROM transaction_lines WHERE category_id = c.id) + (SELECT COUNT(*) FROM budgets WHERE category_id = c.id) + {RULES_USING_CATEGORY}
-                    + (SELECT COUNT(*) FROM bill_schedules WHERE category_id = c.id)
+                    + (SELECT COUNT(*) FROM bill_schedules WHERE category_id = c.id) + (SELECT COUNT(*) FROM trip_costs WHERE category_id = c.id)
                  FROM categories c WHERE c.id = ?1"
             ),
             params![id],
@@ -867,6 +867,7 @@ fn move_category(conn: &mut Connection, from_id: i64, into_id: i64) -> rusqlite:
     tx.execute("DELETE FROM budgets WHERE category_id = ?1", params![from_id])?;
     tx.execute("UPDATE bill_schedules SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
     tx.execute("UPDATE import_rules SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
+    tx.execute("UPDATE trip_costs SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
     let rules: Vec<(i64, String)> =
         tx.prepare("SELECT id, template FROM recurring_rules")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (rule_id, json) in rules {
@@ -925,6 +926,8 @@ pub struct LineRow {
     fuel_litres: Option<f64>,
     odometer_km: Option<i64>,
     full_tank: bool,
+    trip_id: Option<i64>,
+    trip_name: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -942,6 +945,10 @@ pub struct LineInput {
     pub odometer_km: Option<Option<i64>>,
     #[serde(default, skip_serializing)]
     pub full_tank: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trip_id: Option<i64>,
+    #[serde(default, skip_serializing, deserialize_with = "crate::vehicles::present")]
+    pub trip_shares: Option<Option<Vec<crate::trips::costs::ShareInput>>>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -1040,8 +1047,9 @@ pub(crate) fn vehicles_on(conn: &Connection) -> rusqlite::Result<bool> {
 pub(crate) fn find_transactions(conn: &Connection, query: &str, limit: usize, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
     let Some(search) = SearchText::new(query) else { return Ok(Vec::new()) };
     let named = searchable_assets(conn)?;
+    let trips = crate::trips::module_on(conn)?;
     let mut found = read_transactions(conn, None, asset_id)?;
-    found.retain(|row| transaction_matches(row, &search, &named));
+    found.retain(|row| transaction_matches(row, &search, &named, trips));
     found.truncate(limit);
     Ok(found)
 }
@@ -1060,11 +1068,14 @@ fn searchable_assets(conn: &Connection) -> rusqlite::Result<HashSet<i64>> {
     conn.prepare(&format!("SELECT id FROM assets WHERE {}", kinds.join(" OR ")))?.query_map([], |r| r.get(0))?.collect()
 }
 
-fn transaction_matches(row: &TransactionRow, search: &SearchText, named: &HashSet<i64>) -> bool {
+fn transaction_matches(row: &TransactionRow, search: &SearchText, named: &HashSet<i64>, trips: bool) -> bool {
     let amounts: Vec<i64> = std::iter::once(row.amount).chain(row.amount_to).collect();
     let mut texts = vec![row.description.as_str(), row.account_name.as_str(), row.to_account_name.as_deref().unwrap_or_default()];
     texts.extend(row.lines.iter().filter_map(|l| l.category_name.as_deref()));
     texts.extend(row.lines.iter().filter(|l| l.asset_id.is_some_and(|id| named.contains(&id))).filter_map(|l| l.asset_name.as_deref()));
+    if trips {
+        texts.extend(row.lines.iter().filter_map(|l| l.trip_name.as_deref()));
+    }
     search.matches(&amounts, &texts)
 }
 
@@ -1122,10 +1133,11 @@ fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option
     let mut line_stmt = conn.prepare(&format!(
         "SELECT l.id, l.amount, l.category_id, c.name, l.asset_id, s.name, l.increases_asset_value, CAST(ROUND(l.amount * t.rate_to_base) AS INTEGER),
                 {LINE_REFUNDED}, CAST(ROUND((l.amount - {LINE_REFUNDED}) * t.rate_to_base) AS INTEGER),
-                l.fuel_litres, l.odometer_km, COALESCE(l.full_tank, 0) = 1
+                l.fuel_litres, l.odometer_km, COALESCE(l.full_tank, 0) = 1, l.trip_id, p.name
          FROM transaction_lines l
          JOIN transactions t ON t.id = l.transaction_id
          LEFT JOIN categories c ON c.id = l.category_id
+         LEFT JOIN trips p ON p.id = l.trip_id
          LEFT JOIN assets s ON s.id = l.asset_id WHERE l.transaction_id = ?1 ORDER BY l.id"
     ))?;
     for row in list.iter_mut() {
@@ -1145,6 +1157,8 @@ fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option
                     fuel_litres: r.get(10)?,
                     odometer_km: r.get(11)?,
                     full_tank: r.get(12)?,
+                    trip_id: r.get(13)?,
+                    trip_name: r.get(14)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -1228,10 +1242,22 @@ fn ensure_line_ids(conn: &Connection, id: Option<i64>, input: &TransactionInput)
 
 fn ensure_edit_allowed(conn: &Connection, id: Option<i64>, input: &TransactionInput) -> Res<()> {
     ensure_line_ids(conn, id, input)?;
-    match id {
-        Some(id) => refunds::ensure_refunds_kept(conn, id, input),
-        None => Ok(()),
+    let Some(id) = id else { return Ok(()) };
+    if crate::trips::settlement::booked_transaction(conn, id)? {
+        return Err("repayment_locked".into());
     }
+    ensure_not_refund_excess(conn, id)?;
+    for line in &input.lines {
+        if let Some(line_id) = line.id
+            && crate::trips::settlement::line_has_repayment(conn, line_id)?
+        {
+            let trip: Option<i64> = conn.query_row("SELECT trip_id FROM transaction_lines WHERE id = ?1", params![line_id], |r| r.get(0)).map_err(err)?;
+            if trip != line.trip_id {
+                return Err("repayment_locked".into());
+            }
+        }
+    }
+    refunds::ensure_refunds_kept(conn, id, input)
 }
 
 #[cfg(test)]
@@ -1291,6 +1317,10 @@ fn store_transaction(tx: &Connection, id: Option<i64>, input: &TransactionInput)
 }
 
 fn store_lines(tx: &Connection, transaction_id: i64, lines: &[LineInput]) -> Res<()> {
+    let previous: Vec<(i64, Option<i64>, i64)> = tx
+        .prepare("SELECT id, trip_id, amount FROM transaction_lines WHERE transaction_id = ?1")
+        .and_then(|mut stmt| stmt.query_map(params![transaction_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
+        .map_err(err)?;
     let kept: HashSet<i64> = lines.iter().filter_map(|l| l.id).collect();
     for removed in line_ids(tx, transaction_id)?.into_iter().filter(|id| !kept.contains(id)) {
         tx.execute("DELETE FROM transaction_lines WHERE id = ?1", params![removed]).map_err(err)?;
@@ -1301,7 +1331,8 @@ fn store_lines(tx: &Connection, transaction_id: i64, lines: &[LineInput]) -> Res
                 "UPDATE transaction_lines SET amount = ?3, category_id = ?4, asset_id = ?5, increases_asset_value = ?6,
                         fuel_litres = CASE WHEN ?7 THEN ?8 ELSE fuel_litres END,
                         odometer_km = CASE WHEN ?9 THEN ?10 ELSE odometer_km END,
-                        full_tank = CASE WHEN ?11 THEN ?12 ELSE full_tank END
+                        full_tank = CASE WHEN ?11 THEN ?12 ELSE full_tank END,
+                        trip_id = ?13
                  WHERE id = ?1 AND transaction_id = ?2",
                 params![
                     line_id,
@@ -1316,11 +1347,12 @@ fn store_lines(tx: &Connection, transaction_id: i64, lines: &[LineInput]) -> Res
                     line.odometer_km.flatten(),
                     line.full_tank.is_some(),
                     line.full_tank.unwrap_or(false),
+                    line.trip_id,
                 ],
             ),
             None => tx.execute(
-                "INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id, increases_asset_value, fuel_litres, odometer_km, full_tank)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id, increases_asset_value, fuel_litres, odometer_km, full_tank, trip_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     transaction_id,
                     line.amount,
@@ -1330,10 +1362,14 @@ fn store_lines(tx: &Connection, transaction_id: i64, lines: &[LineInput]) -> Res
                     line.fuel_litres.flatten(),
                     line.odometer_km.flatten(),
                     line.full_tank,
+                    line.trip_id,
                 ],
             ),
         }
         .map_err(err)?;
+        let line_id = line.id.unwrap_or_else(|| tx.last_insert_rowid());
+        let before = line.id.and_then(|id| previous.iter().find(|(old, _, _)| *old == id));
+        crate::trips::costs::update_line_shares(tx, line_id, line, before.map(|(_, trip, amount)| (*trip, *amount)))?;
     }
     Ok(())
 }
@@ -1416,8 +1452,19 @@ pub(crate) fn ensure_not_system_booking(conn: &Connection, id: i64) -> Res<()> {
     if no_lines || linked { Err("sale_transaction_locked".into()) } else { Ok(()) }
 }
 
+fn ensure_not_refund_excess(conn: &Connection, id: i64) -> Res<()> {
+    let excess: bool = conn
+        .query_row("SELECT EXISTS (SELECT 1 FROM refunds WHERE excess_transaction_id = ?1)", params![id], |r| r.get(0))
+        .map_err(err)?;
+    if excess { Err("refund_excess_locked".into()) } else { Ok(()) }
+}
+
 fn ensure_deletable(conn: &Connection, id: i64) -> Res<()> {
     crate::investments::ensure_transaction_open(conn, id)?;
+    if crate::trips::settlement::transaction_locked(conn, id)? {
+        return Err("repayment_locked".into());
+    }
+    ensure_not_refund_excess(conn, id)?;
     if system_booking(conn, id)?.1 { Err("sale_transaction_locked".into()) } else { Ok(()) }
 }
 
@@ -1432,6 +1479,18 @@ pub(crate) fn ensure_category_scopes(conn: &Connection, input: &TransactionInput
         let Some(scope) = scope else { continue };
         if GROUP_SCOPES.contains(&scope.as_str()) {
             return Err("invalid_category".into());
+        }
+        if let Some(trip_id) = line.trip_id {
+            let found: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM trips WHERE id = ?1)", params![trip_id], |r| r.get(0)).map_err(err)?;
+            if !found {
+                return Err("trip_not_found".into());
+            }
+            if line.asset_id.is_some() {
+                return Err("trip_asset_conflict".into());
+            }
+            if input.kind == "expense" && scope != "trip" {
+                return Err("trip_category_required".into());
+            }
         }
         let (property, vehicle) = match line.asset_id {
             Some(asset_id) => (
@@ -1451,6 +1510,9 @@ pub(crate) fn ensure_category_scopes(conn: &Connection, input: &TransactionInput
         }
         if scope == "vehicle" && !vehicle {
             return Err("vehicle_required".into());
+        }
+        if scope == "trip" && line.trip_id.is_none() {
+            return Err("trip_required".into());
         }
     }
     Ok(())
@@ -1498,8 +1560,11 @@ pub(crate) fn remove_transaction(conn: &mut Connection, id: i64) -> Res<Deleted>
     let rows = vec![
         rows_of(&tx, "transactions", "id", id)?,
         rows_of(&tx, "transaction_lines", "transaction_id", id)?,
+        rows_where(&tx, "trip_cost_shares", "line_id IN (SELECT id FROM transaction_lines WHERE transaction_id = ?1)", id)?,
         rows_of(&tx, "transaction_tags", "transaction_id", id)?,
         rows_of(&tx, "bill_payment_overrides", "transaction_id", id)?,
+        rows_where(&tx, "transactions", "id IN (SELECT excess_transaction_id FROM refunds WHERE transaction_id = ?1)", id)?,
+        rows_where(&tx, "transaction_lines", "transaction_id IN (SELECT excess_transaction_id FROM refunds WHERE transaction_id = ?1)", id)?,
         rows_of(&tx, "refunds", "transaction_id", id)?,
         rows_where(&tx, "refund_lines", "refund_id IN (SELECT id FROM refunds WHERE transaction_id = ?1)", id)?,
         rows_where(&tx, "refund_payouts", "refund_id IN (SELECT id FROM refunds WHERE transaction_id = ?1)", id)?,
@@ -1519,8 +1584,15 @@ pub(crate) fn remove_transaction(conn: &mut Connection, id: i64) -> Res<Deleted>
 }
 
 pub(crate) fn delete_with_refunds(tx: &Connection, transaction_id: i64) -> rusqlite::Result<()> {
+    let excess: Vec<i64> = tx
+        .prepare("SELECT excess_transaction_id FROM refunds WHERE transaction_id = ?1 AND excess_transaction_id IS NOT NULL")?
+        .query_map(params![transaction_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
     tx.execute("DELETE FROM refunds WHERE transaction_id = ?1", params![transaction_id])?;
     tx.execute("DELETE FROM transactions WHERE id = ?1", params![transaction_id])?;
+    for id in excess {
+        tx.execute("DELETE FROM transactions WHERE id = ?1", params![id])?;
+    }
     Ok(())
 }
 
@@ -1542,7 +1614,8 @@ pub fn suggest(state: State<Db>, prefix: String) -> Res<Vec<Suggestion>> {
 pub(crate) fn suggestions(conn: &Connection, prefix: &str) -> rusqlite::Result<Vec<Suggestion>> {
     let mut stmt = conn.prepare(
         "SELECT t.description, t.kind,
-                (SELECT category_id FROM transaction_lines WHERE transaction_id = t.id ORDER BY id LIMIT 1),
+                (SELECT CASE WHEN c.scope = 'trip' THEN NULL ELSE l.category_id END FROM transaction_lines l LEFT JOIN categories c ON c.id = l.category_id
+                 WHERE l.transaction_id = t.id ORDER BY l.id LIMIT 1),
                 (SELECT asset_id FROM transaction_lines WHERE transaction_id = t.id ORDER BY id LIMIT 1),
                 t.account_id, t.amount
          FROM transactions t
@@ -1652,6 +1725,7 @@ struct Flow {
 #[serde(default)]
 pub struct LineFilter {
     asset_id: Option<i64>,
+    trip_id: Option<i64>,
     category_ids: Vec<i64>,
     account_ids: Vec<i64>,
     from: Option<String>,
@@ -1664,7 +1738,7 @@ impl LineFilter {
     }
 
     fn is_empty(&self) -> bool {
-        self.asset_id.is_none() && self.category_ids.is_empty() && self.account_ids.is_empty() && self.from.is_none() && self.to.is_none()
+        self.asset_id.is_none() && self.trip_id.is_none() && self.category_ids.is_empty() && self.account_ids.is_empty() && self.from.is_none() && self.to.is_none()
     }
 }
 
@@ -1675,6 +1749,7 @@ fn json_ids(ids: &[i64]) -> Option<String> {
 pub(crate) const ALL_PROPERTIES: i64 = 0;
 pub(crate) const ALL_VEHICLES: i64 = -1;
 pub(crate) const ALL_INVESTMENTS: i64 = -2;
+pub(crate) const ANY_TRIP: i64 = 0;
 
 pub(crate) fn asset_matches(column: &str, param: &str) -> String {
     format!(
@@ -1687,13 +1762,15 @@ pub(crate) fn asset_matches(column: &str, param: &str) -> String {
     )
 }
 
-fn filtered_lines() -> String {
+fn filtered_lines(filter: &LineFilter) -> String {
+    let trip = if filter.trip_id.is_some() { format!("(v.trip_id = :trip OR (:trip = {ANY_TRIP} AND v.trip_id IS NOT NULL))") } else { ":trip IS NULL".to_string() };
     format!("line_values v JOIN transactions t ON t.id = v.transaction_id
          WHERE {}
            AND (:categories IS NULL OR v.category_id IN (SELECT value FROM json_each(:categories)))
            AND (:accounts IS NULL OR t.account_id IN (SELECT value FROM json_each(:accounts)))
            AND (:from IS NULL OR v.date >= :from)
-           AND (:to IS NULL OR v.date <= :to)", asset_matches("v.asset_id", ":asset"))
+           AND (:to IS NULL OR v.date <= :to)
+           AND {trip}", asset_matches("v.asset_id", ":asset"))
 }
 
 fn month_flow(conn: &Connection, month: &str, filter: &LineFilter) -> rusqlite::Result<Flow> {
@@ -1703,11 +1780,12 @@ fn month_flow(conn: &Connection, month: &str, filter: &LineFilter) -> rusqlite::
                 COALESCE(SUM(CASE WHEN v.category_kind = 'income' THEN v.base_amount END), 0),
                 COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'operating' THEN v.base_amount END), 0),
                 COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'capital' THEN v.base_amount END), 0)
-             FROM {} AND v.month = :month", filtered_lines()
+             FROM {} AND v.month = :month", filtered_lines(filter)
         ),
         named_params! {
             ":month": month,
             ":asset": filter.asset_id,
+            ":trip": filter.trip_id,
             ":categories": json_ids(&filter.category_ids),
             ":accounts": json_ids(&filter.account_ids),
             ":from": filter.from,
@@ -1877,7 +1955,7 @@ pub fn category_months(state: State<Db>, from_month: String, to_month: String, f
 }
 
 pub(crate) fn query_category_months(conn: &Connection, from_month: &str, to_month: &str, filter: &LineFilter) -> rusqlite::Result<Vec<CategoryMonth>> {
-    let filtered = filtered_lines();
+    let filtered = filtered_lines(filter);
     let mut stmt = conn.prepare(&format!(
         "SELECT c.id, c.name, c.kind, f.month, SUM(f.base_amount)
          FROM (SELECT v.* FROM {filtered} AND v.month BETWEEN :from_month AND :to_month) f
@@ -1885,6 +1963,8 @@ pub(crate) fn query_category_months(conn: &Connection, from_month: &str, to_mont
                                           THEN COALESCE((SELECT g.id FROM categories g WHERE g.scope = 'property_group' ORDER BY g.id LIMIT 1), f.category_id)
                                           WHEN :asset IS NULL AND :categories IS NULL AND f.category_scope = 'vehicle'
                                           THEN COALESCE((SELECT g.id FROM categories g WHERE g.scope = 'vehicle_group' ORDER BY g.id LIMIT 1), f.category_id)
+                                          WHEN :asset IS NULL AND :categories IS NULL AND :trip IS NULL AND f.category_scope = 'trip'
+                                          THEN COALESCE((SELECT g.id FROM categories g WHERE g.scope = 'trip_group' ORDER BY g.id LIMIT 1), f.category_id)
                                           ELSE f.category_id END
          GROUP BY c.id, f.month ORDER BY c.kind, c.sort_order, f.month"
     ))?;
@@ -1893,6 +1973,7 @@ pub(crate) fn query_category_months(conn: &Connection, from_month: &str, to_mont
             ":from_month": from_month,
             ":to_month": to_month,
             ":asset": filter.asset_id,
+            ":trip": filter.trip_id,
             ":categories": json_ids(&filter.category_ids),
             ":accounts": json_ids(&filter.account_ids),
             ":from": filter.from,
@@ -1929,6 +2010,7 @@ pub(crate) fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Ve
              SELECT c.id AS category_id, v.month, v.base_amount
              FROM categories c JOIN line_values v
                ON (c.scope = 'property_group' AND v.category_scope = 'property') OR (c.scope = 'vehicle_group' AND v.category_scope = 'vehicle')
+               OR (c.scope = 'trip_group' AND v.category_scope = 'trip')
                OR (c.scope = 'general' AND v.category_id = c.id)
          )
          SELECT c.id, c.name, c.kind, c.scope,
@@ -1937,7 +2019,7 @@ pub(crate) fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Ve
                 COALESCE((SELECT SUM(base_amount) FROM matched m WHERE m.category_id = c.id AND m.month = ?2), 0),
                 COALESCE((SELECT SUM(base_amount) / NULLIF(COUNT(DISTINCT month), 0) FROM matched m
                           WHERE m.category_id = c.id AND m.month BETWEEN ?3 AND ?2), 0)
-         FROM categories c WHERE c.archived_at IS NULL AND c.scope NOT IN ('property', 'vehicle') ORDER BY c.kind DESC, c.sort_order, c.name",
+         FROM categories c WHERE c.archived_at IS NULL AND c.scope NOT IN ('property', 'vehicle', 'trip') ORDER BY c.kind DESC, c.sort_order, c.name",
     )?;
     let rows = stmt.query_map(params![month, previous, six_ago], |r| {
         Ok(BudgetRow {
@@ -1953,10 +2035,12 @@ pub(crate) fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Ve
     })?;
     let mut list: Vec<BudgetRow> = rows.collect::<rusqlite::Result<_>>()?;
     let with_vehicles = vehicles_on(conn)?;
+    let with_trips = crate::trips::module_on(conn)?;
     list.retain(|row| {
         let shown = match row.scope.as_str() {
             "property_group" => with_properties,
             "vehicle_group" => with_vehicles,
+            "trip_group" => with_trips,
             _ => true,
         };
         shown || row.planned.is_some() || row.actual != 0 || row.previous_actual != 0 || row.average != 0
@@ -3582,6 +3666,7 @@ mod tests {
         let FilterData { conn, food, health, property_food, salary, .. } = filter_data();
         let combined = LineFilter {
             asset_id: Some(1),
+            trip_id: None,
             category_ids: vec![property_food, health, salary],
             account_ids: vec![1],
             from: Some("2026-02-10".into()),
@@ -3683,6 +3768,7 @@ mod tests {
                     for (from, to) in ranges {
                         let filter = LineFilter {
                             asset_id,
+                            trip_id: None,
                             category_ids: category_ids.clone(),
                             account_ids: account_ids.clone(),
                             from: from.map(str::to_string),

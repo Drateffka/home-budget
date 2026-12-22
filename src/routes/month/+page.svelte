@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type Account, type AmountRange, type BudgetRow, type DateRange, type Kind, type Line, type PendingOccurrence, type PropertyScope, type Refund, type Transaction } from '$lib/api';
-  import { app, matchesProperty, openQuickAdd, openRefundDetails, propertyFilter, refresh, scopeKind, toastDeleted } from '$lib/app.svelte';
+  import { activeTripFilter, app, matchesProperty, matchesTrip, openQuickAdd, openRefundDetails, propertyFilter, refresh, scopeKind, toastDeleted } from '$lib/app.svelte';
   import { ask } from '$lib/confirm.svelte';
   import { billNames, dayLabel, money, monthInText, monthLabel, moneyShort, signedMoney, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
@@ -26,6 +26,7 @@
   let pendingError = $state('');
   let pendingLoadError = $state('');
   const assetId = $derived(propertyFilter());
+  const tripScope = $derived(activeTripFilter());
   const propertiesOn = $derived(app.settings.module_properties === '1');
 
   $effect(() => {
@@ -243,8 +244,10 @@
   }
 
   function assetLabel(tx: Transaction): string {
-    if (app.settings.module_properties !== '1' || tx.kind === 'transfer') return '';
-    return [...new Set(tx.lines.map((l) => l.asset_name).filter((name) => !!name))].join(', ');
+    if (tx.kind === 'transfer') return '';
+    const assets = app.settings.module_properties === '1' ? tx.lines.map((l) => l.asset_name) : [];
+    const trips = app.settings.module_trips === '1' ? tx.lines.map((l) => l.trip_name) : [];
+    return [...new Set([...assets, ...trips].filter((name) => !!name))].join(', ');
   }
 
   function accountLabel(tx: Transaction): string {
@@ -263,16 +266,16 @@
   const categoryIds = $derived(app.categoryFilter);
   const accountIds = $derived(app.accountFilter);
   const shownRange = $derived(wideView ? null : dateRange);
-  const lineFilterOn = $derived(assetId !== null || categoryIds.length > 0);
+  const lineFilterOn = $derived(assetId !== null || tripScope !== null || categoryIds.length > 0);
   const extraFiltersOn = $derived(categoryIds.length > 0 || accountIds.length > 0 || shownRange !== null || amountRange !== null);
-  const anyFilterOn = $derived(extraFiltersOn || assetId !== null || filter !== 'all');
+  const anyFilterOn = $derived(extraFiltersOn || assetId !== null || tripScope !== null || filter !== 'all');
   const usedCategories = $derived(new Set([...source, ...refundSource].flatMap((row) => row.lines.map((l) => l.category_id)).filter((id) => id !== null)));
   const usedAccounts = $derived(
     new Set([...source.flatMap((tx) => [tx.account_id, tx.to_account_id]), ...refundSource.flatMap((r) => r.payouts.map((p) => p.account_id))].filter((id) => id !== null)),
   );
 
-  function lineMatches(line: Pick<Line, 'asset_id' | 'category_id'>): boolean {
-    return matchesProperty(assetId, line.asset_id) && (categoryIds.length === 0 || (line.category_id !== null && categoryIds.includes(line.category_id)));
+  function lineMatches(line: Pick<Line, 'asset_id' | 'category_id' | 'trip_id'>): boolean {
+    return matchesProperty(assetId, line.asset_id) && matchesTrip(tripScope, line.trip_id) && (categoryIds.length === 0 || (line.category_id !== null && categoryIds.includes(line.category_id)));
   }
 
   function matchedLines(tx: Transaction) {
@@ -362,7 +365,7 @@
   }
 
   function passesFilters(tx: Transaction): boolean {
-    if (categoryIds.length > 0 && matchedLines(tx).length === 0) return false;
+    if ((categoryIds.length > 0 || tripScope !== null) && matchedLines(tx).length === 0) return false;
     if (accountIds.length > 0 && !accountIds.includes(tx.account_id) && !(tx.to_account_id !== null && accountIds.includes(tx.to_account_id))) return false;
     if (shownRange && (tx.date < shownRange.from || tx.date > shownRange.to)) return false;
     return amountMatches(shownBase(tx));
@@ -392,7 +395,7 @@
     return '';
   }
 
-  const filtered = $derived(extraFiltersOn ? source.filter(passesFilters) : source);
+  const filtered = $derived(extraFiltersOn || tripScope !== null ? source.filter(passesFilters) : source);
   const filteredRefunds = $derived(refundSource.filter(refundPassesFilters));
 
   function chipKind(tx: Transaction): Kind | null {
@@ -475,7 +478,7 @@
 
   function emptyKey(): string {
     const suffix = app.wholeYear ? '_year' : '';
-    if (assetId === null) return `month.empty${suffix}`;
+    if (assetId === null || tripScope !== null) return `month.empty${suffix}`;
     return `month.empty_${scopeKind(assetId)}${suffix}`;
   }
 
@@ -632,7 +635,7 @@
       {:else if !wideView && transactions.length === 0 && refunds.length === 0}
         <div class="empty fallback">
           <p>{t(emptyKey())}</p>
-          {#if assetId !== null}<button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>{/if}
+          {#if assetId !== null || tripScope !== null}<button class="link" type="button" onclick={clearFilters}>{t('month.filters_clear')}</button>{/if}
         </div>
       {:else if nothingVisible && anyFilterOn && !query}
         <div class="empty fallback">

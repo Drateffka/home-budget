@@ -65,7 +65,7 @@ export function newestFirst(rows: BankImportRow[]): BankImportRow[] {
   );
 }
 
-const groupScopes = ['property_group', 'vehicle_group'];
+const groupScopes = ['property_group', 'vehicle_group', 'trip', 'trip_group'];
 
 function vehicleIds(lists: ReviewLists): ReadonlySet<number> {
   return new Set(lists.vehicles.keys());

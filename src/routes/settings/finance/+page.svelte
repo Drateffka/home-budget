@@ -30,6 +30,7 @@
   const properties = $derived(app.settings.module_properties === '1');
   const vehicles = $derived(app.settings.module_vehicles === '1');
   const investments = $derived(app.settings.module_investments === '1');
+  const trips = $derived(app.settings.module_trips === '1');
 
   $effect(() => {
     const wanted = app.financeSection;
@@ -62,6 +63,7 @@
   const vehicleCount = $derived(
     [counted('finance.count.categories', active('vehicle').length), ...(fuel ? [t('finance.count.fuel', { name: fuel.name })] : [])].join(' · '),
   );
+  const tripCount = $derived(counted('finance.count.categories', active('trip').length));
   const recurringCount = $derived(recurringError ? '' : counted('finance.count.active', recurring.filter((rule) => rule.next_date !== null).length));
 
   function toggle(id: string) {
@@ -151,6 +153,7 @@
 {#snippet general()}<CategoryEditor inSection />{/snippet}
 {#snippet propertyCategories()}<CategoryEditor scope="property" inSection />{/snippet}
 {#snippet vehicleCategories()}<CategoryEditor scope="vehicle" inSection />{/snippet}
+{#snippet tripCategories()}<CategoryEditor scope="trip" inSection />{/snippet}
 {#snippet propertyTypeList()}<PropertyTypes inSection />{/snippet}
 {#snippet investmentTypeList()}<InvestmentTypes inSection />{/snippet}
 {#snippet rules()}<ImportRules inSection />{/snippet}
@@ -187,6 +190,7 @@
   {@render section('general', t('finance.section.general'), generalCount, t('settings.categories_hint'), general)}
   {#if properties}{@render section('property', t('finance.section.property'), propertyCount, t('property_categories.hint'), propertyCategories)}{/if}
   {#if vehicles}{@render section('vehicle', t('finance.section.vehicle'), vehicleCount, '', vehicleCategories)}{/if}
+  {#if trips}{@render section('trip', t('finance.section.trip'), tripCount, '', tripCategories)}{/if}
 </div>
 
 {#if properties || investments}

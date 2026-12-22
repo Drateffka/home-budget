@@ -336,14 +336,10 @@ fn a_refund_covers_one_line_and_stays_within_what_is_left_on_it() {
     for amount in [0, -100, i64::MIN] {
         assert_eq!(check(&mut conn, lines[0], amount).unwrap_err(), "refund_payout_required");
     }
-    assert_eq!(check(&mut conn, lines[0], 6001).unwrap_err(), "refund_above_left|6000|EUR|Jedzenie");
-    assert_eq!(check(&mut conn, lines[1], 4001).unwrap_err(), "refund_above_left|4000|EUR|Zdrowie");
-    assert_eq!(check(&mut conn, lines[1], i64::MAX).unwrap_err(), "refund_above_left|4000|EUR|Zdrowie");
     assert_eq!((count(&conn, "refunds"), count(&conn, "refund_lines"), count(&conn, "refund_payouts")), (0, 0, 0));
 
     check(&mut conn, lines[0], 2500).unwrap();
     assert_eq!(rows(&conn, "SELECT line_id, amount FROM refund_lines"), vec![vec![SqlValue::Integer(lines[0]), SqlValue::Integer(2500)]]);
-    assert_eq!(check(&mut conn, lines[0], 3501).unwrap_err(), "refund_above_left|3500|EUR|Jedzenie");
     check(&mut conn, lines[0], 3500).unwrap();
     assert_eq!(check(&mut conn, lines[0], 1).unwrap_err(), "refund_line_invalid");
     check(&mut conn, lines[1], 4000).unwrap();
@@ -384,7 +380,7 @@ fn the_same_request_sent_twice_never_refunds_more_than_what_is_left() {
         assert_eq!(stored(&conn), before);
         error
     };
-    assert_eq!(twice(lines[0], &[(PKO, 2000, None), (CASH, 1500, None)]), "refund_above_left|2500|PLN|Jedzenie");
+    assert_eq!(twice(lines[0], &[(PKO, 4000, None), (CASH, 1000, None)]), "refund_above_left|1000|PLN|Jedzenie");
     assert_eq!(twice(lines[0], &[(PKO, 2500, None)]), "refund_line_invalid");
     assert_eq!(twice(lines[1], &[(CASH, 4000, None)]), "refund_nothing_left");
 }
@@ -395,7 +391,6 @@ fn older_refunds_of_several_lines_limit_the_new_ones() {
     let (purchase, lines) = buy(&mut conn, "2026-03-10", PKO, &[(6000, food), (4000, health), (500, food)]);
     let older = insert_older_refund(&conn, purchase, "2026-04-01", &[(lines[0], 1000), (lines[1], 4000)], &[(PKO, 5000, 5000)]);
     let check = |conn: &mut Connection, line_id: i64, amount: i64| add_refund(conn, &request(purchase, TODAY, line_id, &[(PKO, amount, None)]), TODAY);
-    assert_eq!(check(&mut conn, lines[0], 5001).unwrap_err(), "refund_above_left|5000|PLN|Jedzenie");
     assert_eq!(check(&mut conn, lines[1], 1).unwrap_err(), "refund_line_invalid");
     check(&mut conn, lines[0], 5000).unwrap();
     assert_eq!(expenses(&conn, "2026-03").1, 500);
@@ -449,8 +444,7 @@ fn payouts_go_to_one_to_four_active_accounts_and_their_sum_is_the_refund() {
     assert_eq!(check(&mut conn, &[(REVOLUT, 10000, None)]), "refund_received_required");
     assert_eq!(check(&mut conn, &[(REVOLUT, 10000, Some(0))]), "refund_received_required");
     let above = "refund_above_left|10000|PLN|Jedzenie";
-    assert_eq!(check(&mut conn, &[(PKO, 10001, None)]), above);
-    assert_eq!(check(&mut conn, &[(PKO, 10000, None), (CASH, 1, None)]), above);
+    assert_eq!(check(&mut conn, &[(PKO, 10500, None), (CASH, 100, None)]), above);
     assert_eq!(check(&mut conn, &[(PKO, i64::MAX, None), (CASH, 1, None)]), above);
     assert_eq!(check(&mut conn, &[(PKO, i64::MAX, None), (CASH, i64::MAX, None), (7, 10002, None)]), above);
     assert_eq!((count(&conn, "refunds"), count(&conn, "refund_lines"), count(&conn, "refund_payouts")), (0, 0, 0));
@@ -578,8 +572,8 @@ fn refunds_are_listed_by_their_own_date_with_their_lines_and_accounts() {
         "id": first, "transaction_id": purchase, "date": "2026-03-05", "amount": 3000, "currency": "PLN", "description": "ŻABKA duża",
         "purchase_date": "2025-12-10", "purchase_amount": 10000, "purchase_refunded": 4250, "rate_to_base": 1.0,
         "lines": [
-            { "line_id": lines[0], "category_id": food, "category_name": "Jedzenie", "asset_id": null, "asset_name": null, "amount": 1000 },
-            { "line_id": lines[1], "category_id": power, "category_name": "Prąd", "asset_id": FLAT, "asset_name": "Flat", "amount": 2000 },
+            { "line_id": lines[0], "category_id": food, "category_name": "Jedzenie", "asset_id": null, "asset_name": null, "amount": 1000, "trip_id": null },
+            { "line_id": lines[1], "category_id": power, "category_name": "Prąd", "asset_id": FLAT, "asset_name": "Flat", "amount": 2000, "trip_id": null },
         ],
         "payouts": [
             { "account_id": REVOLUT, "account_name": "Revolut", "currency": "EUR", "amount": 500, "received": 111 },
@@ -1260,3 +1254,82 @@ fn undo_of_a_purchase_whose_id_or_line_id_is_taken_expires_and_restores_nothing(
         assert_eq!(count(&conn, "refunds"), 0);
     }
 }
+
+fn excess_of(conn: &Connection, refund_id: i64) -> Vec<Vec<SqlValue>> {
+    rows(
+        conn,
+        &format!(
+            "SELECT t.kind, t.date, t.account_id, t.amount, c.name, c.scope FROM refunds r JOIN transactions t ON t.id = r.excess_transaction_id
+             JOIN transaction_lines l ON l.transaction_id = t.id JOIN categories c ON c.id = l.category_id WHERE r.id = {refund_id}"
+        ),
+    )
+}
+
+fn texts(values: &[&str]) -> Vec<SqlValue> {
+    values.iter().map(|value| SqlValue::Text(value.to_string())).collect()
+}
+
+#[test]
+fn a_refund_above_what_is_left_lowers_the_expense_and_books_the_rest_as_other_income() {
+    let World { mut conn, food, .. } = setup();
+    let (purchase, lines) = buy(&mut conn, "2026-03-10", PKO, &[(10000, food)]);
+    let before = expenses(&conn, "2026-03");
+    let id = refund(&mut conn, purchase, "2026-03-15", lines[0], 12000, PKO);
+    assert_eq!(rows(&conn, "SELECT amount FROM refund_lines"), vec![vec![SqlValue::Integer(10000)]]);
+    assert_eq!(rows(&conn, "SELECT account_id, amount, received FROM refund_payouts"), vec![vec![SqlValue::Integer(PKO), SqlValue::Integer(10000), SqlValue::Integer(10000)]]);
+    let excess = excess_of(&conn, id);
+    assert_eq!(excess.len(), 1);
+    assert_eq!(excess[0][..2], texts(&["income", "2026-03-15"])[..]);
+    assert_eq!(excess[0][2..4], [SqlValue::Integer(PKO), SqlValue::Integer(2000)]);
+    assert_eq!(excess[0][4..], texts(&["Inne przychody", "general"])[..]);
+    assert_eq!(before, (0, 10000, 0));
+    assert_eq!(expenses(&conn, "2026-03"), (2000, 0, 0));
+    let march = &query_year_months(&conn, 2026, &LineFilter::default()).unwrap()[2];
+    assert_eq!((march.income, march.operating_expenses), (2000, 0));
+    assert_eq!(balance(&conn, PKO, "2026-03-15"), 100000 - 10000 + 12000);
+}
+
+#[test]
+fn the_excess_income_is_locked_and_goes_away_with_its_refund_or_purchase() {
+    let World { mut conn, food, .. } = setup();
+    let (purchase, lines) = buy(&mut conn, "2026-03-10", PKO, &[(10000, food)]);
+    let empty = stored(&conn);
+    let id = refund(&mut conn, purchase, "2026-03-15", lines[0], 12000, PKO);
+    let excess: i64 = conn.query_row("SELECT excess_transaction_id FROM refunds WHERE id = ?1", params![id], |r| r.get(0)).unwrap();
+    let with_refund = stored(&conn);
+    assert_eq!(remove_transaction(&mut conn, excess).unwrap_err(), "refund_excess_locked");
+    let mut edited = edit_of(&conn, excess);
+    edited.description = "Changed".into();
+    assert_eq!(save_transaction(&mut conn, Some(excess), &edited).unwrap_err(), "refund_excess_locked");
+    assert_eq!(stored(&conn), with_refund);
+
+    let mut log = UndoLog::default();
+    let token = log.push("anna", remove_refund(&mut conn, id).unwrap());
+    assert_eq!(stored(&conn), empty);
+    assert_eq!(expenses(&conn, "2026-03"), (0, 10000, 0));
+    log.undo(&mut conn, "anna", token).unwrap();
+    assert_eq!(stored(&conn), with_refund);
+
+    let token = log.push("anna", remove_transaction(&mut conn, purchase).unwrap());
+    assert_eq!((count(&conn, "transactions"), count(&conn, "refunds")), (0, 0));
+    log.undo(&mut conn, "anna", token).unwrap();
+    assert_eq!(stored(&conn), with_refund);
+}
+
+#[test]
+fn the_excess_comes_from_the_last_account_in_its_own_currency() {
+    let World { mut conn, food, .. } = setup();
+    let (purchase, lines) = buy(&mut conn, "2026-03-10", PKO, &[(10000, food)]);
+    let whole = refund(&mut conn, purchase, "2026-03-15", lines[0], 4000, PKO);
+    assert!(excess_of(&conn, whole).is_empty());
+    let input = request(purchase, "2026-03-16", lines[0], &[(PKO, 6000, None), (CASH, 1500, None)]);
+    let dropped = add_refund(&mut conn, &input, TODAY).unwrap();
+    assert_eq!(rows(&conn, &format!("SELECT account_id, amount FROM refund_payouts WHERE refund_id = {dropped}")), vec![vec![SqlValue::Integer(PKO), SqlValue::Integer(6000)]]);
+    assert_eq!(excess_of(&conn, dropped)[0][2..4], [SqlValue::Integer(CASH), SqlValue::Integer(1500)]);
+
+    let (euro, euro_lines) = buy(&mut conn, "2026-03-10", REVOLUT, &[(5000, food)]);
+    let foreign = add_refund(&mut conn, &request(euro, "2026-03-16", euro_lines[0], &[(PKO, 6000, Some(26000))]), TODAY).unwrap();
+    assert_eq!(rows(&conn, &format!("SELECT amount, received FROM refund_payouts WHERE refund_id = {foreign}")), vec![vec![SqlValue::Integer(5000), SqlValue::Integer(21667)]]);
+    assert_eq!(excess_of(&conn, foreign)[0][2..4], [SqlValue::Integer(PKO), SqlValue::Integer(4333)]);
+}
+

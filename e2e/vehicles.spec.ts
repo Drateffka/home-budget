@@ -305,6 +305,13 @@ test('VEH-02 the vehicle page with two full-tank fills shows the invented costs,
   expect(matrix).toHaveLength(4);
   expect(matrix).toEqual(expect.arrayContaining([['Fuel', '480'], ['Insurance', '600'], ['Parking', '40'], ['Total', '1,120']]));
   expect(matrix[3]).toEqual(['Total', '1,120']);
+  const chart = page.getByRole('region', { name: 'Costs by month', exact: true });
+  await expect(chart).toBeVisible();
+  expect((await chart.getByRole('list', { name: 'Chart legend', exact: true }).getByRole('listitem').allTextContents()).map((text) => text.trim()).sort()).toEqual(['Fuel', 'Insurance', 'Parking']);
+  await expect(chart.getByRole('img', { name: 'Costs by month', exact: true })).toBeVisible();
+  const chartTop = (await chart.boundingBox())!.y;
+  expect(chartTop).toBeGreaterThan((await page.getByRole('region', { name: 'Vehicle summary', exact: true }).boundingBox())!.y);
+  expect(chartTop).toBeLessThan((await page.getByRole('table', { name: 'Costs by category', exact: true }).boundingBox())!.y);
   expect(await texts(page.getByRole('table', { name: 'Fills', exact: true }).locator('tbody tr'))).toEqual([
     [dateLabel(day(-1, 20)), '28.00 l', 'PLN 6.43', 'PLN 180.00', '10,800 km', 'full tank', '6.0'],
     [dateLabel(day(-1, 5)), '20.00 l', 'PLN 5.00', 'PLN 100.00', '–', 'partial', '–'],
@@ -316,6 +323,12 @@ test('VEH-02 the vehicle page with two full-tank fills shows the invented costs,
   await expect(page).toHaveURL(/\/month$/);
   await expect(page.getByRole('group', { name: 'Active filters' }).getByRole('button', { name: 'Remove filter: Car A', exact: true })).toBeVisible();
   await expect(rows(page).locator('.what strong')).toHaveText(['Parking']);
+
+  await vehiclesLink(page).click();
+  await page.getByRole('link', { name: 'Car B', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Car B', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Vehicle summary', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Costs by month', exact: true })).toHaveCount(0);
 });
 
 test('VEH-03 reminders: a new upcoming reminder shows the sidebar badge until the module is opened; saves inside the module never bring it back; Done creates the next one and is undone from the toast and from Undo under Done; the dashboard card lists the upcoming reminders (BBB-046, BBB-118)', async ({ page }) => {

@@ -1967,3 +1967,48 @@ EN:
 
 - The owner passed the manual test of RC d12d6140 from fix/0.4.2 (BBB-130..135, TST-086, TST-087) and wants to release 0.4.2.
 - The owner approved all release actions in the developer session: version 0.4.2, fix/0.4.2 squash-merged into main with a separate release commit, main and the tag v0.4.2 pushed. fix/0.4.2 is never pushed. The owner publishes the draft herself.
+
+## 2026-12-21 (phases 12 and 13 planned)
+
+- 0.4.2 is published. Old local branches (feature/imports, feature/net-worth, feature/vehicles, fix/0.2.1, fix/0.2.2, fix/0.4.1, fix/0.4.2) were deleted with the owner's approval; all were squash-merged into main.
+- The owner asked for a "Trips" ("Podróże") module. Analysis in docs/analysis/phase8-trips.md, mockups in docs/design/phase8/ (local). All owner questions are answered there. Key decisions: option C (a cost paid from an account is a transaction line tagged with the trip; a cost outside the accounts lives only in the trip and never touches KPIs, net worth or Środki); trip categories folded under "Podróże" in Budżet and Podsumowanie; attaching a transaction changes its category to a trip category; per-cost split with "Po równo" or "Kwoty"; repayments recorded per person, partial allowed; a repayment received on an account works like a refund (Wydatki down, Przychody unchanged, trip total unchanged); the comparison marks only the lowest "Na osobę" and "Na osobę dziennie" among ended trips.
+- Trips become phase 12 (v0.5.0), tickets BBB-136..144, built on the local branch feature/trips. TST-088 (refunds above what is left: the excess becomes "Inne" income) is fixed in phase 12.
+- The owner asked for one profile shared by two people through Google Drive. Analysis in docs/analysis/sync-shared-profile.md with all answers: option 2 (Drive API from the app, drive.file scope), sync chosen per profile, offline editing, later sync wins with a -replaced-cloud backup and a notice, upload every minute. Phase 13 (v0.6.0), tickets BBB-145..159, built after phase 12. Agents never handle the Google client id or secret.
+- Goals (phase 8) moves to v0.7.0.
+- Trips Q21 (owner, 2026-12-21): when the user pays someone back from an account, it is an expense with trip_id and the trip category "Inne"; it counts in Wydatki under "Podróże" and stays out of the trip total.
+
+## 2026-12-21 (tester: phase 12 batch 1)
+
+- Batch 1 (BBB-136, BBB-139, BBB-138) retested on the debug build of 4be1b31 (sha256 ca8fab65...), new Polish profile, temporary spec (removed), screenshots at 1280x650 and 960x640.
+- Passed: module switch shows and hides the menu item and the Finanse section; empty module, new trip dialog (433 px) and cost dialog (336 px) never scroll; outside costs 240 EUR at 4,30 plus 350,50 zł give Razem 1383 zł, Na osobę 346 zł, Na dzień 198 zł; the top bar is unchanged by outside costs; a trip without dates shows "–" per day; 6 trip categories, kept out of the general category counts. Error codes of the batch have PL and EN texts.
+- No new bugs. The tickets stay In test until the owner's manual test at the end of phase 12.
+
+## 2026-12-21 (tester: phase 12 batch 2)
+
+- Batch 2 (BBB-137, BBB-142, BBB-143) retested on the debug build of 63e15fd (sha256 32d92d38...), new Polish profile with properties, vehicles, budget and trips on, temporary specs (removed), screenshots at 1280x650 and 960x640.
+- Passed: Quick add "Przypisz do" lists Mieszkanie, Kombi and Lizbona; choosing the trip switches the chips to trip categories; the dialog ends at 515/529 px with no scroll. Wydatki 300 -> 720 after a 420 zł trip payment, 750 after a 30 zł cost "Z konta"; attaching a 200 zł dinner keeps Wydatki at 750, moves it from Jedzenie to Podróże in Budżet (Podróże 650, Jedzenie 100) and gives the trip Razem 650, Na osobę 325. The attach dialog preselects the same-name trip category and shows the note line; detach preselects the same-name general category; Transakcje shows "Kategoria · Lizbona". Deleting a trip asks with both counts, removes the outside cost and moves its payments to the same-name general category or "Inne".
+- No new bugs. The tickets stay In test until the owner's manual test at the end of phase 12.
+## 2026-12-21 (BBB-160 and BBB-161)
+
+- The owner asked for a monthly cost chart per category on the vehicle page (BBB-160) and chose variant B of the mockups: one line per category in the BillTrend style, months without a cost at 0, legend and crosshair tooltip.
+- The owner asked for collapsible capital outlays on the property page (BBB-161): the card is always collapsed on entry and its head shows the count and the period total.
+- Both join phase 12 (0.5.0) as batch 4.
+
+## 2026-12-21 (tester: phase 12 batch 3)
+
+- Batch 3 (BBB-140, BBB-141, TST-088, BBB-144) retested on the debug build of 5951a93 (sha256 5773960a...), new Polish profile, temporary spec (removed), screenshots at 1280x650 and 960x640.
+- Settlement with three people (Ja paid a 900 zł flight from an account, Kuba a 600 zł hotel outside the accounts, Ola a 300 zł dinner split between Ja and Ola only): Razem 1800, shares 650/650/500, balances +250/-350/+100, transfers Ola -> Ja 250 and Ola -> Kuba 100, all as worked out by hand.
+- Repayment Ola -> Ja: the full 250 zł is prefilled; 150 zł "Na konto" lowers Wydatki 900 -> 750, leaves Przychody at 0 and the trip total at 1800. A further 200 zł (more than the 100 zł still owed to Ja) nets through: Ola 0, Ja -100, open transfer Ja -> Kuba 100; Wydatki 550.
+- TST-088: a manual refund of 120 zł on a 100 zł purchase is accepted; Wydatki -100 zł, Przychody +20 zł. Done.
+- Comparison of Lizbona, Mazury and the future Dolomity: lowest Na osobę (400 zł) and Na osobę dziennie (67 zł) marked on Mazury only; Dolomity shows "za 50 dni" and is never marked.
+- No new bugs. TST-088 is Done; the features stay In test until the owner's manual test.
+
+## 2026-12-21 (tester: phase 12 batch 4 and RC in the test app)
+
+- Batch 4 (BBB-160, BBB-161) retested on the debug build after 4a01231, new Polish profile, temporary spec (removed), screenshots at 1280x650 and 960x640. The vehicle line chart "Koszty w miesiącach" shows Paliwo, Ubezpieczenie, Opony and Serwis with the same monthly values as the table (Razem 12 740 zł). "Nakłady inwestycyjne" is collapsed on entry with the head "14 nakładów · 25 900 zł" (worked out by hand), opens on click, and the bills follow right below it. No new bugs.
+- The phase 12 RC (release build of 38434d3, sha256 4a6363ed...) is in the owner's test app. The previous test exe (d12d6140) is kept in %TEMP%\bbb-tester-old-exes, and the test data is copied to BBB-manual-test\data-before-0.5.0, because migrations 0020 and 0021 cannot be opened by 0.4.2.
+
+## 2026-12-22 (tester: TST-089 and the final 0.5.0 RC)
+
+- The owner's manual test of the phase 12 RC passed except TST-089 (the repayment switch said "Na konto" when the user pays). Fixed in 3b4084e: the label is derived from "Kto oddaje" ("Z konta" when it is Ja, "Na konto" otherwise) and follows changes in the dialog; the related error text is neutral. Accepted by code read (label only, no logic change; the owner waived a manual recheck). TST-089 Done.
+- Final RC 79a67244 (release build of 3b4084e) was not copied into the test app because the test app was running; it keeps 4a6363ed. Phase 12 is accepted by the owner and ready for the 0.5.0 release steps.

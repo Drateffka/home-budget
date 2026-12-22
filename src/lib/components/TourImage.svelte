@@ -5,7 +5,8 @@
     properties = false,
     vehicles = false,
     investments = false,
-  }: { step: string; budget?: boolean; properties?: boolean; vehicles?: boolean; investments?: boolean } = $props();
+    trips = false,
+  }: { step: string; budget?: boolean; properties?: boolean; vehicles?: boolean; investments?: boolean; trips?: boolean } = $props();
 
   const propertySteps = ['properties', 'property_detail', 'valuations', 'property_quick_add', 'bill_schedules', 'bills_board'];
   const menu = $derived([
@@ -16,6 +17,7 @@
     ...(properties ? ['properties'] : []),
     ...(vehicles ? ['vehicles'] : []),
     ...(investments ? ['investments'] : []),
+    ...(trips ? ['trips'] : []),
   ]);
   const current = $derived(step === 'import' ? 'month' : propertySteps.includes(step) ? 'properties' : step);
 </script>
@@ -159,6 +161,27 @@
       <rect class="line-fill" x="204" y={72 + i * 26} width="40" height="6" rx="3" />
       <rect class={i === 2 ? 'expense' : 'accent'} x="262" y={72 + i * 26} width="36" height="6" rx="3" />
     {/each}
+  {:else if step === 'trips'}
+    {#each [0, 1, 2] as i (i)}
+      <rect class="surface stroke" x={58 + i * 86} y="36" width="82" height="50" rx="7" />
+      <rect class="ink" x={66 + i * 86} y="45" width={[46, 38, 52][i]} height="6" rx="3" />
+      <rect class="muted" x={66 + i * 86} y="56" width="40" height="5" rx="2" />
+      <rect class="expense" x={66 + i * 86} y="70" width="44" height="8" rx="3" />
+    {/each}
+    <rect class="surface stroke" x="58" y="94" width="150" height="78" rx="8" />
+    <rect class="line-fill" x="68" y="103" width="60" height="6" rx="3" />
+    {#each [0, 1, 2] as i (i)}
+      <rect class="muted" x="68" y={120 + i * 16} width="34" height="5" rx="2" />
+      <rect class="track" x="110" y={120 + i * 16} width="88" height="5" rx="2" />
+      <rect class="expense" x="110" y={120 + i * 16} width={[70, 44, 22][i]} height="5" rx="2" />
+    {/each}
+    <rect class="surface stroke" x="214" y="94" width="98" height="78" rx="8" />
+    <rect class="line-fill" x="224" y="103" width="50" height="6" rx="3" />
+    {#each [0, 1] as i (i)}
+      <rect class="muted" x="224" y={120 + i * 18} width="30" height="5" rx="2" />
+      <rect class={i === 0 ? 'accent' : 'expense'} x="268" y={120 + i * 18} width="34" height="6" rx="3" />
+    {/each}
+    <rect class="accent" x="224" y="155" width="78" height="10" rx="4" />
   {:else if step === 'import'}
     <rect class="line-fill" x="58" y="36" width="70" height="9" rx="4" />
     <rect class="accent" x="242" y="33" width="70" height="15" rx="5" />

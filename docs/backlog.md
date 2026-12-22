@@ -32,8 +32,10 @@
 | 9 | 0.2.0 | Imports (bank CSV, old Excel) | Done |
 | 11 | 0.2.2 | Fixes: negative amounts, typed filter dates, in-app updates | Done |
 | 6 | 0.3.0 | Vehicles | Done |
-| 7 | 0.4.0 | Loans, investments and net worth | To do |
-| 8 | 0.5.0 | Goals | To do |
+| 7 | 0.4.0 | Loans, investments and net worth | Done |
+| 12 | 0.5.0 | Trips | In progress |
+| 13 | 0.6.0 | Shared profile synced through Google Drive | To do |
+| 8 | 0.7.0 | Goals | To do |
 | 10 | 1.0.0 | Release | To do |
 
 The rows are in the order of work. Owner decision 2026-11-30: imports (phase 9) come right after the current round (phases 4 and 5), because the bank import analysis is ready. The phases keep their numbers, because older documents refer to them; only the order and the planned versions changed. After that, vehicles come before the nice-to-haves.
@@ -211,7 +213,47 @@ Committed in `a8030b8`; waiting for the owner's manual test.
 
 TST-078 (Excel export counts a property sale in the dashboard amount column) is fixed in this phase, 0.4.0 (owner 2026-12-12); the fix (`l.id IS NOT NULL`) also covers property purchases (BBB-128) and loan forgiveness entries (BBB-049). Leasing (BBB-050) and the net worth change breakdown (BBB-052) moved to Ideas. BBB-053 is merged into BBB-122.
 
-## Phase 8: Goals, v0.5.0
+## Phase 12: Trips, v0.5.0
+
+Owner 2026-12-21. Analysis and accepted answers: `docs/analysis/phase8-trips.md`; mockups in `docs/design/phase8/` (local). Built on the local branch `feature/trips`. TST-088 is fixed in this phase (owner 2026-12-21).
+
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-136 | Trips module and trip records | L | Owner 2026-12-21, docs/analysis/phase8-trips.md (option C): migration 0020 (trips, participants, trip_costs, trip_cost_shares, trip_settlements, `refunds.trip_settlement_id`, `transaction_lines.trip_id`, categories rebuild with trip scopes and seeds, `line_values` with `trip_id`, `module_trips`); Moduły switch; sidebar item "Podróże"; list page with empty state; new trip dialog; trip page header and cards (Razem, Na osobę, Na dzień, totals in the base currency); archive, delete. Batch 1 | In test |
+| BBB-139 | Trip categories | S | "Kategorie podróży" section in Settings > Finanse; "+" quick add in the cost dialog; merge and delete rules. Batch 1 | In test |
+| BBB-138 | Trip costs outside the accounts | M | `trip_costs` commands; add cost dialog with the "Z konta" switch and the collapsed "Dzielone na" control (both kinds of cost, "Po równo" or "Kwoty" summing to the cost); `trip_cost_shares`; currencies with `rate_to_base`; costs table union on the trip page; outside costs never touch KPIs, net worth or Środki; the dialog does not scroll at 960x640. Batch 1 | In test |
+| BBB-137 | Trip costs from transactions | L | `LineInput.trip_id` and `trip_shares`; validation errors; shares cleared on detach, move and trip delete, "Kwoty" reset on amount edit, undo keeps the split; "PODRÓŻE" in the Quick add "Przypisz do" picker (Quick add does not grow or scroll) and the transaction editor; trip name in Transakcje and account history; "Dołącz z transakcji" changes the category to a trip category (owner Q4); Budżet and Podsumowanie fold trip categories under "Podróże"; suggestions, recurring, duplicate, import rules guards. Batch 2 | In test |
+| BBB-142 | Trips in filters, chips and search | S | `LineFilter.trip_id`; "Podróże" filter group and chip; search by trip name. Batch 2 | In test |
+| BBB-143 | Trips in Excel and CSV export | S | "Podróż" column; "Podróże" sheet with "Liczone w wydatkach", "Podział" and the recorded repayments; repayment refunds in the existing "Refunded" column; CSV column and `trip_costs.csv`, `trip_cost_shares.csv`, `trip_settlements.csv`. Batch 2 | In test |
+| BBB-140 | Per person, settlement and repayments | L | Participant names, payer, shares in the balances, open transfers; "Zapisz zwrot" per person (full open amount prefilled, partial allowed); "Na konto" books refunds through `refunds.rs` on the user's card payments for the trip (Wydatki and "Podróże" go down, Przychody unchanged, trip total and Na osobę unchanged, owner Q20); excess per the TST-088 rule ("Inne" income); locking; collapsed "Rozliczenie" and "Notatka" sections; the per-category bars card from the `Podroz` mockup. Batch 3 | In test |
+| BBB-141 | Trip comparison | M | Picker of 2 to 5 trips; side by side panel; lowest value marked only in "Na osobę" and "Na osobę dziennie" and only among ended trips; works at 960x640 with 5 columns. Batch 3 | In test |
+| BBB-144 | Help and What's new for trips | S | Tour step and help text when the module is on; version history entries (PL and EN). Batch 3 | In test |
+| BBB-160 | Vehicle page: monthly cost chart per category | S | Owner 2026-12-21: on the vehicle page, a chart of the monthly costs per category for the selected period, between the cards and the category x month table. Owner 2026-12-21 chose variant B of docs/design/phase8/Pojazd-wykres-B (local): one line per category in the BillTrend style, months without a cost at 0, legend, crosshair tooltip with each category and the total; 7 or more categories still get distinct series (colour plus dash and marker); fits 1280x650 and 960x640; no hint lines. Batch 4 | In test |
+| BBB-161 | Property page: collapsible capital outlays | S | Owner 2026-12-21: with many capital outlays it is hard to scroll down to the bills. The "Nakłady inwestycyjne" card becomes a collapsed section (like Settings > Finanse, BBB-130), always collapsed on entry; its head shows the count and the total for the period; the rows open on click; the "?" tip stays. Confirmed by the owner 2026-12-21. Fits 1280x650 and 960x640; no hint lines. Batch 4 | In test |
+
+## Phase 13: Shared profile synced through Google Drive, v0.6.0
+
+Owner 2026-12-21. Analysis and accepted answers: `docs/analysis/sync-shared-profile.md` (option 2: Drive API with `drive.file`, sync per profile, later sync wins with a backup). Built after phase 12.
+
+| Key | Title | Size | Done when | Status |
+|---|---|---|---|---|
+| BBB-145 | Spike with test accounts | S | Run by the owner with test Google accounts; agents only prepare the steps: desktop Picker shows "Shared with me" and gives file access; a properties write adds no revision and its effect on `modifiedTime`; who-am-I; `keyring` backend on Windows. If the Picker check fails, the plan moves to the shared-folder variant (2b) | To do |
+| BBB-146 | ADR and docs for sync | S | New ADR (per-profile sync through Google Drive), ADR-0019 amendment, `development.md` (CI secrets entered by the owner, the fake Drive, `BBB_SYNC_TEST`) | To do |
+| BBB-147 | Registry sync block | S | Optional `sync` block in `profiles.json`; old registries keep working; local profiles make no sync calls | To do |
+| BBB-148 | Read-only mode | M | Flag on `Active` plus `query_only`, `profile_read_only`; automatic writes skipped or kept in memory; temporary migrated copy for viewing a cloud copy | To do |
+| BBB-149 | Google sign-in | M | Loopback listener, PKCE, token refresh, `keyring` storage, sign-out; crates `keyring`, `getrandom`, `sha2` (owner Q16); client id only from the build environment, never seen by agents | To do |
+| BBB-150 | Drive client and fake | M | Drive calls over `ureq` (metadata, create, upload, download, properties, permissions, about) and a fake Drive for unit tests and E2E; no real Google calls in tests | To do |
+| BBB-151 | Lock | M | Lock in the file's properties with Google server time, 5-minute heartbeat, 30-minute stale takeover with confirmation, read-only open under a fresh lock held by someone else | To do |
+| BBB-152 | Sync engine | L | Copy comparison, download with `-before-download`, upload every minute while changed and on close and exit (owner Q5), schema guard, app-version mismatch | To do |
+| BBB-153 | Offline editing | M | Editable offline open (owner Q3), warning for a copy older than 3 days (Q18), reconnect cases A-C, waiting read-only while someone else edits (Q17) | To do |
+| BBB-154 | Later sync wins | M | `-replaced-cloud` backup, `bbb_replaced_*` properties, one-line notice on both sides, `-unsent-local` set-aside after a crash | To do |
+| BBB-155 | Sync on and off | M | Create-profile switch (off by default), "Synchronizacja" block in the profile settings, first upload with `-before-sync`, turning sync off, optional delete from Drive | To do |
+| BBB-156 | Invite and join | M | `writer` permission, people list and "Usuń dostęp" (file owner only), "Dołącz do wspólnego profilu" through the Picker | To do |
+| BBB-157 | Profile list and other actions | S | Cloud icon states on profile tiles, delete only the local copy, restore through the lock, `.bbb` import without sync | To do |
+| BBB-158 | Sync tests | M | E2E with the fake Drive, the tester's checklist, the owner's real test on a release candidate with `BBB_SYNC_TEST=1` and test accounts | To do |
+| BBB-159 | Help and What's new for sync | S | Help, "Co nowego", version history entries | To do |
+
+## Phase 8: Goals, v0.7.0
 
 | Key | Title | Size | Done when | Status |
 |---|---|---|---|---|
@@ -319,6 +361,8 @@ TST-078 (Excel export counts a property sale in the dashboard amount column) is 
 | TST-085 | Description suggestions in Quick add do not close and cover the category | 0.4.0 | 0.4.1 | Done |
 | TST-086 | Property page: capital outlays and cost comparison leave an empty column | 0.4.1 | 0.4.2 | Done |
 | TST-087 | Top bar shortens ordinary amounts to "tys. zł" at 960 | 0.4.2 | 0.4.2 | Done |
+| TST-088 | A refund larger than the purchase cannot be recorded (bank import and manual) | 0.4.2 | 0.5.0 | Done |
+| TST-089 | Repayment dialog says "Na konto" when the user pays someone back | 0.5.0 RC | 0.5.0 | Done |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -858,6 +902,21 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** accounts, two investments, a property with a purchase price and two loans, but no income or expense yet; open Podsumowanie (month or year).
 - **Expected:** the "Majątek netto" table and "Historia majątku netto" show (net worth 379 000 zł is known); only the income/expense charts wait for transactions.
 - **Actual:** the whole lower area is replaced by "Dodaj pierwsze transakcje, a tutaj pojawią się wykresy.", so the net worth breakdown is hidden. After one expense it appears, with correct figures.
+
+### TST-089 (P3, BBB-140)
+
+- **Found by:** owner, manual test of the 0.5.0 RC (4a6363ed), 2026-12-22.
+- **Steps:** a trip where "Ja" owes someone; Rozliczenie, "Zapisz zwrot" on the row "Ja → Kuba".
+- **Expected:** the account switch says "Z konta" ("From an account") when Ja pays, and "Na konto" ("To an account") only when someone pays Ja; the account field label follows. It also follows a change of the "Kto oddaje" / "Komu" selects inside the dialog.
+- **Actual:** the switch always says "Na konto".
+
+### TST-088 (P2, refunds)
+
+- **Found by:** owner, 0.4.2, 2026-12-21; confirmed by the tester in the code (`refund_above_left` in `src-tauri/src/refunds.rs`, `import.refund.left_too_low` in `BankImportRefund.svelte`).
+- **Steps:** an expense of 100,00 zł; in the bank import review, mark an incoming 120,00 zł as its refund, or record a manual refund of 120,00 zł on it.
+- **Expected:** the refund can be larger than what is left of the purchase, for example when someone pays back more out of gratitude or rounds up. The part up to what is left is the refund and lowers the expense. The difference is recorded as income in a general "Inne" income category (no category choice needed).
+- **Actual:** the import does not offer the purchase as a refund target ("left too low"), and the manual refund is refused with "refund_above_left".
+- **Fix:** the part up to what is left is the refund; the excess is an income in the general "Inne przychody" category (the BBB-140 rule), linked by `refunds.excess_transaction_id` (migration 0021), locked, and removed with the refund, the purchase or the bank import undo. The import offers any purchase with something left.
 
 ### TST-087 (P2, BBB-131)
 

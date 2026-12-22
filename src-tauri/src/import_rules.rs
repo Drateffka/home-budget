@@ -115,7 +115,7 @@ impl Targets {
         if account_id.is_some_and(|id| self.accounts.get(&id).is_none_or(|account| account.archived)) {
             problems.push(Problem::AccountArchived);
         }
-        let category = self.categories.get(&category_id).filter(|category| !["property_group", "vehicle_group"].contains(&category.scope.as_str()));
+        let category = self.categories.get(&category_id).filter(|category| !["property_group", "vehicle_group", "trip", "trip_group"].contains(&category.scope.as_str()));
         match category {
             None => problems.push(Problem::CategoryNotAllowed),
             Some(category) if category.archived => problems.push(Problem::CategoryArchived),

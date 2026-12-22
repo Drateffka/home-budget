@@ -319,7 +319,12 @@ fn upgrading_from_version_nine_keeps_every_row_and_figure_and_makes_a_backup() {
     }
     let csv = maintenance::transactions_csv(&conn, None).unwrap();
     let csv: Vec<Vec<&str>> = csv.lines().skip(1).map(|text| text.rsplitn(3, ',').collect()).collect();
-    assert_eq!(csv.iter().map(|parts| parts[2]).collect::<Vec<_>>(), old_csv);
+    let without_trip = |prefix: &str| {
+        let mut fields: Vec<&str> = prefix.split(',').collect();
+        assert_eq!(fields.remove(6), "");
+        fields.join(",")
+    };
+    assert_eq!(csv.iter().map(|parts| without_trip(parts[2])).collect::<Vec<_>>(), old_csv);
     assert!(csv.iter().all(|parts| parts[1].is_empty() && parts[2].ends_with(&format!(",{}", parts[0]))));
     for row in figure(&read_transactions(&conn, None, None).unwrap()).as_array().unwrap() {
         assert_eq!((&row["refunded"], &row["net_base_amount"]), (&json!(0), &row["base_amount"]));

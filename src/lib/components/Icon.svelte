@@ -25,6 +25,8 @@
     <path d="M12 5v14M19 12l-7 7-7-7" />
   {:else if name === 'investment'}
     <path d="M3 17l6-6 4 4 8-8M14 7h7v7" />
+  {:else if name === 'suitcase'}
+    <rect x="3" y="7" width="18" height="13" rx="2" /><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M8 11v4M16 11v4" />
   {:else if name === 'eye'}
     <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
   {:else if name === 'plus'}

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
   import { tick } from 'svelte';
-  import { api, type Account, type Asset, type BillSchedule, type Category, type Frequency, type Kind, type Line, type Suggestion } from '$lib/api';
+  import { api, type Account, type Asset, type BillSchedule, type Category, type Frequency, type Kind, type Line, type Suggestion, type TripRow } from '$lib/api';
   import { app, closeQuickAdd, forgetOpener, openCategoryEditor, openRefundDetails, openRefundForm, refresh, toastDeleted, type CategoryScope } from '$lib/app.svelte';
   import { amountInput, billNames, currentMonth, money, parseAmount, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
@@ -43,10 +43,12 @@
   let amountToText = $state(source?.amount_to ? amountInput(source.amount_to) : '');
   let categoryId = $state<number | null>(source?.lines[0]?.category_id ?? preset?.categoryId ?? null);
   let assetId = $state<number | null>(source?.lines[0]?.asset_id ?? preset?.assetId ?? null);
+  let tripId = $state<number | null>(editing?.lines[0]?.trip_id ?? null);
+  let trips = $state<TripRow[]>([]);
   let lineId = $state<number | null>(editing?.lines[0]?.id ?? null);
   let fuel = $state<FuelState>(source && source.lines.length === 1 ? fuelOf(source.lines[0]) : emptyFuel());
   let increasesValue = $state(source?.lines.length === 1 && !!source.lines[0].increases_asset_value);
-  let assetTouched = $state(source?.lines.some((l) => l.asset_id !== null) ?? preset?.assetId !== undefined);
+  let assetTouched = $state(source?.lines.some((l) => l.asset_id !== null || l.trip_id != null) ?? preset?.assetId !== undefined);
   let accountId = $state<number | null>(source?.account_id ?? null);
   let toAccountId = $state<number | null>(source?.to_account_id ?? null);
   let date = $state(source?.date ?? (app.month === currentMonth() ? today() : `${app.month}-01`));
@@ -61,12 +63,14 @@
   let dialog: HTMLDivElement | undefined = $state();
   let splitList: HTMLDivElement | undefined = $state();
   let suggestionsStyle = $state('');
-  let splitLines = $state<{ id: number | null; categoryId: number | null; assetId: number | null; increasesValue: boolean; amountText: string; fuel: FuelState }[]>(
+  type SplitLine = { id: number | null; categoryId: number | null; assetId: number | null; tripId: number | null; increasesValue: boolean; amountText: string; fuel: FuelState };
+  let splitLines = $state<SplitLine[]>(
     source && source.lines.length > 1
       ? source.lines.map((l) => ({
           id: editing ? (l.id ?? null) : null,
           categoryId: l.category_id,
           assetId: l.asset_id,
+          tripId: editing ? (l.trip_id ?? null) : null,
           increasesValue: !!l.increases_asset_value,
           amountText: amountInput(l.amount),
           fuel: fuelOf(l),
@@ -94,7 +98,7 @@
   }
 
   function formState() {
-    return JSON.stringify({ kind, amountText, amountToText, categoryId, assetId, increasesValue, fuel, toAccountId, date, description, splitLines, repeat, repeatAuto, repeatUntil });
+    return JSON.stringify({ kind, amountText, amountToText, categoryId, assetId, tripId, increasesValue, fuel, toAccountId, date, description, splitLines, repeat, repeatAuto, repeatUntil });
   }
 
   function isTouched() {
@@ -116,8 +120,8 @@
   function startSplit() {
     const amount = parseAmount(amountText);
     splitLines = [
-      { id: lineId, categoryId, assetId, increasesValue, amountText: amount ? amountInput(amount) : '', fuel: { ...fuel } },
-      { id: null, categoryId: null, assetId: null, increasesValue: false, amountText: '', fuel: emptyFuel() },
+      { id: lineId, categoryId, assetId, tripId, increasesValue, amountText: amount ? amountInput(amount) : '', fuel: { ...fuel } },
+      { id: null, categoryId: null, assetId: null, tripId: null, increasesValue: false, amountText: '', fuel: emptyFuel() },
     ];
   }
 
@@ -126,6 +130,7 @@
     lineId = splitLines[0]?.id ?? null;
     categoryId = splitLines[0]?.categoryId ?? null;
     assetId = splitLines[0]?.assetId ?? null;
+    tripId = splitLines[0]?.tripId ?? null;
     increasesValue = splitLines[0]?.increasesValue ?? false;
     fuel = splitLines[0] ? { ...splitLines[0].fuel } : emptyFuel();
     splitLines = [];
@@ -134,7 +139,7 @@
   }
 
   async function addLine() {
-    splitLines.push({ id: null, categoryId: null, assetId: null, increasesValue: false, amountText: remaining > 0 ? amountInput(remaining) : '', fuel: emptyFuel() });
+    splitLines.push({ id: null, categoryId: null, assetId: null, tripId: null, increasesValue: false, amountText: remaining > 0 ? amountInput(remaining) : '', fuel: emptyFuel() });
     await tick();
     splitList?.scrollTo(0, splitList.scrollHeight);
   }
@@ -156,8 +161,11 @@
   const investmentsOn = $derived(app.settings.module_investments === '1');
   const vehicleIds = $derived(vehicleIdsOf(assets));
   const lineAssetIds = $derived(kind !== 'expense' ? [] : splitting ? splitLines.map((l) => l.assetId) : [assetId]);
+  const lineTripIds = $derived(kind !== 'expense' ? [] : splitting ? splitLines.map((l) => l.tripId) : [tripId]);
   const editorScope = $derived<CategoryScope>(
-    vehiclesOn && lineAssetIds.some((id) => id !== null && vehicleIds.has(id))
+    lineTripIds.some((id) => id !== null)
+      ? 'trip'
+      : vehiclesOn && lineAssetIds.some((id) => id !== null && vehicleIds.has(id))
       ? 'vehicle'
       : propertiesOn && lineAssetIds.some((id) => id !== null && !vehicleIds.has(id))
         ? 'property'
@@ -173,33 +181,94 @@
     investmentsOn && kind === 'income' ? assets.filter((a) => isInvestment(a) && (!a.archived || keptAssetIds.has(a.id))).sort(byArchivedAndName) : [],
   );
   const assetOptions = $derived([...propertyOptions, ...vehicleOptions, ...investmentOptions]);
-  const showAssets = $derived(assetOptions.length > 0);
+  const keptTripIds = new Set((editing?.lines ?? []).map((l) => l.trip_id).filter((id) => id != null));
+  const tripsOn = $derived(app.settings.module_trips === '1');
+  const tripsOffered = $derived(!rule && repeat === 'none' && kind !== 'transfer');
+  const tripOptions = $derived(tripsOffered ? trips.filter((trip) => (tripsOn && !trip.archived) || keptTripIds.has(trip.id)) : []);
+  const showAssets = $derived(assetOptions.length > 0 || tripOptions.length > 0);
+  type TargetOption = { value: string; label: string };
   const assetGroupList = $derived(
     [
-      { key: 'tx.group_properties', items: propertyOptions },
-      { key: 'tx.group_vehicles', items: vehicleOptions },
-      { key: 'tx.group_investments', items: investmentOptions },
+      { key: 'tx.group_properties', items: propertyOptions.map(assetTarget) },
+      { key: 'tx.group_vehicles', items: vehicleOptions.map(assetTarget) },
+      { key: 'tx.group_investments', items: investmentOptions.map(assetTarget) },
+      { key: 'tx.group_trips', items: tripOptions.map((trip): TargetOption => ({ value: `t${trip.id}`, label: trip.name })) },
     ].filter((group) => group.items.length > 0),
   );
   const assetGroups = $derived(assetGroupList.length > 1);
   const withInvestments = $derived(investmentOptions.length > 0);
+  const onlyTrips = $derived(assetOptions.length === 0);
   const assetLabelKey = $derived(
-    withInvestments ? (assetGroups ? 'tx.asset_any' : 'tx.investment') : assetGroups ? 'tx.asset_or_vehicle' : vehicleOptions.length > 0 ? 'tx.vehicle' : 'tx.asset',
+    tripOptions.length > 0
+      ? onlyTrips
+        ? 'tx.trip'
+        : 'tx.assign_to'
+      : withInvestments
+        ? assetGroups
+          ? 'tx.asset_any'
+          : 'tx.investment'
+        : assetGroups
+          ? 'tx.asset_or_vehicle'
+          : vehicleOptions.length > 0
+            ? 'tx.vehicle'
+            : 'tx.asset',
   );
   const assetNoneKey = $derived(
-    withInvestments ? (assetGroups ? 'tx.asset_or_vehicle_none' : 'tx.investment_none') : assetGroups ? 'tx.asset_or_vehicle_none' : vehicleOptions.length > 0 ? 'tx.vehicle_none' : 'tx.asset_none',
+    tripOptions.length > 0
+      ? onlyTrips
+        ? 'tx.trip_none'
+        : 'tx.asset_or_vehicle_none'
+      : withInvestments
+        ? assetGroups
+          ? 'tx.asset_or_vehicle_none'
+          : 'tx.investment_none'
+        : assetGroups
+          ? 'tx.asset_or_vehicle_none'
+          : vehicleOptions.length > 0
+            ? 'tx.vehicle_none'
+            : 'tx.asset_none',
   );
   const lineAssetKey = $derived(
-    withInvestments
-      ? assetGroups
-        ? 'tx.line_asset_any'
-        : 'tx.line_investment'
-      : assetGroups
-        ? 'tx.line_asset_or_vehicle'
-        : vehicleOptions.length > 0
-          ? 'tx.line_vehicle'
-          : 'tx.line_asset',
+    tripOptions.length > 0
+      ? onlyTrips
+        ? 'tx.line_trip'
+        : 'tx.line_assign_to'
+      : withInvestments
+        ? assetGroups
+          ? 'tx.line_asset_any'
+          : 'tx.line_investment'
+        : assetGroups
+          ? 'tx.line_asset_or_vehicle'
+          : vehicleOptions.length > 0
+            ? 'tx.line_vehicle'
+            : 'tx.line_asset',
   );
+
+  function assetTarget(asset: Asset): TargetOption {
+    return { value: `a${asset.id}`, label: assetLabel(asset) };
+  }
+
+  function targetValue(lineAssetId: number | null, lineTripId: number | null) {
+    return lineTripId !== null ? `t${lineTripId}` : lineAssetId !== null ? `a${lineAssetId}` : '';
+  }
+
+  function readTarget(value: string): { assetId: number | null; tripId: number | null } {
+    const id = Number(value.slice(1)) || null;
+    return { assetId: value.startsWith('a') ? id : null, tripId: value.startsWith('t') ? id : null };
+  }
+
+  $effect(() => {
+    if (!loaded || tripOptions.length > 0 || trips.length === 0) return;
+    if (tripId !== null) {
+      tripId = null;
+      if (!fitsAsset(categoryId, assetId, null)) categoryId = null;
+    }
+    for (const line of splitLines) {
+      if (line.tripId === null) continue;
+      line.tripId = null;
+      if (!fitsAsset(line.categoryId, line.assetId, null)) line.categoryId = null;
+    }
+  });
 
   function isInvestment(asset: Asset) {
     return asset.kind === 'securities';
@@ -240,25 +309,28 @@
     billNames(paidBills.slice(0, listedBillsLimit)) + (paidBills.length > listedBillsLimit ? ` (+${paidBills.length - listedBillsLimit})` : ''),
   );
 
-  function categoriesFor(lineAssetId: number | null) {
-    return categoriesForLine(categories, kind, lineAssetId, vehicleIds);
+  function categoriesFor(lineAssetId: number | null, lineTripId: number | null) {
+    return categoriesForLine(categories, kind, lineAssetId, vehicleIds, lineTripId);
   }
 
-  function fitsAsset(lineCategoryId: number | null, lineAssetId: number | null) {
-    return fitsLine(categories.find((c) => c.id === lineCategoryId), kind, lineAssetId, vehicleIds);
+  function fitsAsset(lineCategoryId: number | null, lineAssetId: number | null, lineTripId: number | null) {
+    return fitsLine(categories.find((c) => c.id === lineCategoryId), kind, lineAssetId, vehicleIds, lineTripId);
   }
 
-  async function onAssetChange() {
+  async function onAssetChange(value: string) {
+    ({ assetId, tripId } = readTarget(value));
     assetTouched = true;
-    if (fitsAsset(categoryId, assetId)) return;
+    if (fitsAsset(categoryId, assetId, tripId)) return;
     categoryId = null;
     await tick();
     dialog?.querySelector<HTMLElement>('.chips .chip, .chips select')?.focus();
   }
 
-  async function onLineAssetChange(index: number) {
+  async function onLineAssetChange(index: number, value: string) {
     const line = splitLines[index];
-    if (!line || fitsAsset(line.categoryId, line.assetId)) return;
+    if (!line) return;
+    ({ assetId: line.assetId, tripId: line.tripId } = readTarget(value));
+    if (fitsAsset(line.categoryId, line.assetId, line.tripId)) return;
     line.categoryId = null;
     await tick();
     dialog?.querySelectorAll<HTMLSelectElement>('.split-row .line-category')[index]?.focus();
@@ -317,7 +389,7 @@
     return money(Math.round(amount / litres), fromAccount?.currency ?? app.baseCurrency, 2);
   });
 
-  const kindCategories = $derived(categoriesFor(assetId));
+  const kindCategories = $derived(categoriesFor(assetId, tripId));
   const frequent = $derived([...kindCategories].sort((a, b) => b.usage - a.usage || a.sort_order - b.sort_order).slice(0, 8));
   const others = $derived(kindCategories.filter((c) => !frequent.some((f) => f.id === c.id)));
   const fromAccount = $derived(accounts.find((a) => a.id === accountId));
@@ -330,10 +402,12 @@
   });
 
   $effect(() => {
-    Promise.all([api.listAccounts(app.month), api.listCategories(), api.listAssets(true)]).then(([a, c, s]) => {
+    const tripList = app.settings.module_trips === '1' || keptTripIds.size > 0 ? api.listTrips(true, today()) : Promise.resolve([]);
+    Promise.all([api.listAccounts(app.month), api.listCategories(), api.listAssets(true), tripList]).then(([a, c, s, tr]) => {
       accounts = a;
       categories = c;
       assets = s;
+      trips = tr;
       loaded = true;
       const remembered = Number(localStorage.getItem('last_account'));
       if (preset?.loan) {
@@ -417,7 +491,7 @@
     description = s.description;
     if (s.kind !== kind) kind = s.kind;
     if (!assetTouched) assetId = assetOptions.some((a) => a.id === s.asset_id && !a.archived) ? s.asset_id : null;
-    categoryId = categoriesFor(assetId).some((c) => c.id === s.category_id) ? s.category_id : null;
+    categoryId = categoriesFor(assetId, tripId).some((c) => c.id === s.category_id) ? s.category_id : null;
     accountId = s.account_id;
     if (!amountText) amountText = amountInput(s.amount);
     suggestions = [];
@@ -431,6 +505,7 @@
     lineId = null;
     categoryId = null;
     assetId = null;
+    tripId = null;
     increasesValue = false;
     fuel = emptyFuel();
     assetTouched = false;
@@ -487,6 +562,7 @@
                 amount: parseAmount(l.amountText) ?? 0,
                 category_id: l.categoryId,
                 asset_id: l.assetId,
+                trip_id: l.tripId,
                 increases_asset_value: l.increasesValue && canIncreaseValue(l.categoryId, l.assetId),
                 ...fuelFields(l.fuel, l.categoryId, l.assetId, editing ? l.id : null),
               }))
@@ -496,6 +572,7 @@
                   amount,
                   category_id: categoryId,
                   asset_id: assetId,
+                  trip_id: tripId,
                   increases_asset_value: increasesValue && canIncreaseValue(categoryId, assetId),
                   ...fuelFields(fuel, categoryId, assetId, editing ? lineId : null),
                 },
@@ -636,15 +713,15 @@
 {/snippet}
 
 {#snippet assetChoices()}
-  <option value={null}>{t(assetNoneKey)}</option>
+  <option value="">{t(assetNoneKey)}</option>
   {#if assetGroups}
     {#each assetGroupList as group (group.key)}
       <optgroup label={t(group.key)}>
-        {#each group.items as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
+        {#each group.items as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
       </optgroup>
     {/each}
   {:else}
-    {#each assetOptions as asset (asset.id)}<option value={asset.id}>{assetLabel(asset)}</option>{/each}
+    {#each assetGroupList.flatMap((group) => group.items) as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
   {/if}
 {/snippet}
 
@@ -706,13 +783,13 @@
                 {#each splitLines as line, i (i)}
                   <div class="split-row" class:with-asset={showAssets}>
                     {#if showAssets}
-                      <select class="input" aria-label={t(lineAssetKey, { n: i + 1 })} bind:value={line.assetId} onchange={() => onLineAssetChange(i)}>
+                      <select class="input" aria-label={t(lineAssetKey, { n: i + 1 })} value={targetValue(line.assetId, line.tripId)} onchange={(e) => onLineAssetChange(i, e.currentTarget.value)}>
                         {@render assetChoices()}
                       </select>
                     {/if}
                     <select class="input line-category" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
                       <option value={null}>–</option>
-                      {#each categoriesFor(line.assetId) as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
+                      {#each categoriesFor(line.assetId, line.tripId) as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
                     </select>
                     <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask={{ signed: !rule }} inputmode="decimal" autocomplete="off" />
                     <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} disabled={isRefunded(line.id)} title={isRefunded(line.id) ? t('refund.line_locked') : undefined} onclick={() => removeLine(i)}><Icon name="close" size={16} /></button>
@@ -738,7 +815,7 @@
             {#if showAssets}
               <label class="field">
                 {t(assetLabelKey)}
-                <select class="input" bind:value={assetId} onchange={onAssetChange}>
+                <select class="input" value={targetValue(assetId, tripId)} onchange={(e) => onAssetChange(e.currentTarget.value)}>
                   {@render assetChoices()}
                 </select>
               </label>

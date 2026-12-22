@@ -79,7 +79,7 @@
       return t(isLinked ? 'import.refund.linked' : 'import.refund.needs_category');
     }
     const left = leftAfterOtherRefunds(row.id, purchase, review.rows, review.drafts);
-    return left < row.amount ? t('import.refund.left_too_low', { amount: money(left, row.currency) }) : '';
+    return left <= 0 ? t('import.refund.left_too_low', { amount: money(left, row.currency) }) : '';
   }
 
   function choose(option: BankRefundOption, purchase: RefundPurchase) {

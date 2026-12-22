@@ -145,6 +145,17 @@ CREATE TABLE import_profiles (
     column_map TEXT NOT NULL
 );`;
 
+const undoVersion20 = `DROP TABLE trip_cost_shares;
+DROP TABLE trip_settlements;
+DROP TABLE trip_costs;
+DROP TABLE trip_participants;
+DROP INDEX transaction_lines_trip;
+ALTER TABLE transaction_lines DROP COLUMN trip_id;
+ALTER TABLE refunds DROP COLUMN trip_settlement_id;
+DROP TABLE trips;
+DELETE FROM categories WHERE scope IN ('trip', 'trip_group');
+DELETE FROM settings WHERE key = 'module_trips';`;
+
 function downgradeToVersion7(path: string, asset: number, descriptions: string[]) {
   const db = new DatabaseSync(path);
   try {
@@ -152,6 +163,7 @@ function downgradeToVersion7(path: string, asset: number, descriptions: string[]
     db.prepare(`UPDATE transaction_lines SET asset_id = ? WHERE transaction_id IN (SELECT id FROM transactions WHERE description IN (${placeholders}))`).run(asset, ...descriptions);
     db.exec(`PRAGMA foreign_keys = OFF;
       ${undoVersion11}
+      ${undoVersion20}
       PRAGMA foreign_keys = ON;
       DROP INDEX idx_categories_fuel;
       ALTER TABLE categories DROP COLUMN fuel;

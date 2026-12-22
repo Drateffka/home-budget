@@ -17,6 +17,7 @@ mod property_categories;
 mod property_types;
 mod recurring;
 mod refunds;
+mod trips;
 mod updates;
 mod vehicles;
 
@@ -192,6 +193,23 @@ pub fn run() {
             commands::list_transactions,
             commands::search_transactions,
             commands::account_history,
+            trips::list_trips,
+            trips::get_trip,
+            trips::create_trip,
+            trips::update_trip,
+            trips::set_trip_archived,
+            trips::set_trip_note,
+            trips::compare::compare_trips,
+            trips::settlement::create_trip_repayment,
+            trips::settlement::update_trip_repayment,
+            trips::settlement::delete_trip_repayment,
+            trips::delete_trip,
+            trips::costs::create_trip_cost,
+            trips::costs::update_trip_cost,
+            trips::costs::delete_trip_cost,
+            trips::links::trip_candidates,
+            trips::links::attach_trip_lines,
+            trips::links::detach_trip_line,
             commands::get_transaction,
             commands::create_transaction,
             commands::update_transaction,

@@ -431,6 +431,12 @@ test('PDET-04 own-use matrix: cost categories and the cost of living row, no inc
     [texts.en.value]: '€250,000',
   });
   expect((await cardHints(page))[texts.en.value]).toBe('valuation as of 01/01/2024');
+  const capexToggle = page.getByRole('heading', { level: 2, name: texts.en.capex, exact: true }).getByRole('button', { name: texts.en.capex, exact: true });
+  await expect(capexToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(capexToggle).toHaveAccessibleDescription(/^1 outlay · PLN\s5,000$/);
+  await expect(page.getByRole('table', { name: texts.en.capex, exact: true })).toHaveCount(0);
+  await capexToggle.click();
+  await expect(capexToggle).toHaveAttribute('aria-expanded', 'true');
   const capex = await tableRows(page, texts.en.capex);
   expect(capex.rows).toEqual([[dateText(day(-2, 4)), 'Roof Renovation', 'PLN 5,000']]);
 
@@ -439,6 +445,10 @@ test('PDET-04 own-use matrix: cost categories and the cost of living row, no inc
   await expect.poll(() => cards(page)).toEqual({ [texts.en.monthCost(monthLabel(0))]: 'PLN 0', [texts.en.average]: 'PLN 0', [texts.en.totalCosts]: 'PLN 0', [texts.en.value]: '–' });
   expect((await cardHints(page))[texts.en.value]).toBe('no valuation');
   await expect(page.getByText(texts.en.matrixEmpty, { exact: true })).toBeVisible();
+  await expect(capexToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(capexToggle).toHaveAccessibleDescription(/^0 outlays$/);
+  await capexToggle.click();
+  await expect(page.getByText(texts.en.capexEmpty, { exact: true })).toBeVisible();
   await page.getByRole('table', { name: texts.en.compare }).getByRole('link', { name: 'Home', exact: true }).click();
   await expectDetail(page, 'Home');
   await expect.poll(() => cards(page).then((c) => c[texts.en.totalCosts])).toBe('PLN 1,450');

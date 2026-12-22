@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};
 use xlsx::{Cell, Sheet, amount, bold, bold_amount, date, header, number, text};
 
+mod trips_sheet;
 pub mod xlsx;
 
 const EXTENSION: &str = "xlsx";
@@ -135,12 +136,20 @@ struct Texts {
     vehicle_suffix: &'static str,
     summary_sheet: &'static str,
     transactions_sheet: &'static str,
-    columns: [&'static str; 18],
+    columns: [&'static str; 19],
     kinds: [&'static str; 6],
     classes: [&'static str; 2],
-    lists: [&'static str; 3],
+    lists: [&'static str; 4],
     yes_no: [&'static str; 2],
     month_names: [&'static str; 12],
+    trips_sheet: &'static str,
+    trip_columns: [&'static str; 11],
+    trip_kinds: [&'static str; 2],
+    trip_total: &'static str,
+    trip_me: &'static str,
+    trip_split_people: &'static str,
+    trip_repayments: &'static str,
+    repayment_columns: [&'static str; 7],
 }
 
 const PL: Texts = Texts {
@@ -214,12 +223,21 @@ const PL: Texts = Texts {
         "Przebieg",
         "Do pełna",
         "Konto docelowe",
+        "Podróż",
     ],
     kinds: ["Wydatek", "Przychód", "Transfer", "Zakup nieruchomości", "Sprzedaż nieruchomości", "Umorzenie pożyczki"],
     classes: ["bieżący", "inwestycyjny"],
-    lists: ["ogólna", "nieruchomość", "pojazd"],
+    lists: ["ogólna", "nieruchomość", "pojazd", "podróż"],
     yes_no: ["tak", "nie"],
     month_names: ["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"],
+    trips_sheet: "Podróże",
+    trip_columns: ["Podróż", "Data", "Opis", "Kategoria", "Skąd", "Kwota", "Waluta", "Kwota ({base})", "Liczone w wydatkach", "Zapłacił", "Podział"],
+    trip_kinds: ["Z konta", "Poza kontami"],
+    trip_total: "Razem: {name}",
+    trip_me: "Ja",
+    trip_split_people: "{n} z {total} osób",
+    trip_repayments: "Zwroty",
+    repayment_columns: ["Podróż", "Data", "Kto oddał", "Komu", "Kwota", "Waluta", "Konto"],
 };
 
 const EN: Texts = Texts {
@@ -293,12 +311,21 @@ const EN: Texts = Texts {
         "Odometer",
         "Full tank",
         "Target account",
+        "Trip",
     ],
     kinds: ["Expense", "Income", "Transfer", "Property purchase", "Property sale", "Loan forgiveness"],
     classes: ["operating", "capital"],
-    lists: ["general", "property", "vehicle"],
+    lists: ["general", "property", "vehicle", "trip"],
     yes_no: ["yes", "no"],
     month_names: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    trips_sheet: "Trips",
+    trip_columns: ["Trip", "Date", "Description", "Category", "Source", "Amount", "Currency", "Amount ({base})", "Counted in expenses", "Paid by", "Split"],
+    trip_kinds: ["From an account", "Outside accounts"],
+    trip_total: "Total: {name}",
+    trip_me: "Me",
+    trip_split_people: "{n} of {total} people",
+    trip_repayments: "Repayments",
+    repayment_columns: ["Trip", "Date", "Paid back by", "To", "Amount", "Currency", "Account"],
 };
 
 pub(crate) fn file_name(profile: &str, from: &str, to: &str) -> String {
@@ -673,13 +700,14 @@ fn transactions_sheet(conn: &Connection, from: &str, to: &str, base: &str, texts
                 c.name, c.kind, COALESCE(c.expense_class, 'operating'), c.scope, s.name,
                 l.fuel_litres, l.odometer_km, l.full_tank, b.name,
                 t.kind <> 'transfer' AND l.id IS NOT NULL AND l.to_account_id IS NULL,
-                {BOOKING}
+                {BOOKING}, p.name
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id
          LEFT JOIN transaction_lines l ON l.transaction_id = t.id
          LEFT JOIN categories c ON c.id = l.category_id
          LEFT JOIN assets s ON s.id = l.asset_id
          LEFT JOIN accounts b ON b.id = COALESCE(l.to_account_id, t.to_account_id)
+         LEFT JOIN trips p ON p.id = l.trip_id
          WHERE t.date BETWEEN ?1 AND ?2
          ORDER BY t.date, t.id, l.id"
     ))?;
@@ -726,6 +754,7 @@ fn transactions_sheet(conn: &Connection, from: &str, to: &str, base: &str, texts
             match scope.as_deref() {
                 Some("property") => text(texts.lists[1]),
                 Some("vehicle") => text(texts.lists[2]),
+                Some("trip") => text(texts.lists[3]),
                 Some(_) => text(texts.lists[0]),
                 None => Cell::Empty,
             },
@@ -734,9 +763,10 @@ fn transactions_sheet(conn: &Connection, from: &str, to: &str, base: &str, texts
             number(odometer.map(|km| km as f64), xlsx::WHOLE),
             if fuel_line { text(if full_tank == Some(true) { texts.yes_no[0] } else { texts.yes_no[1] }) } else { Cell::Empty },
             r.get::<_, Option<String>>(16)?.map(text).unwrap_or(Cell::Empty),
+            r.get::<_, Option<String>>(19)?.map(text).unwrap_or(Cell::Empty),
         ]);
     }
-    let widths = vec![12.0, 11.0, 28.0, 18.0, 10.0, 16.0, 9.0, 14.0, 14.0, 14.0, 18.0, 12.0, 12.0, 22.0, 9.0, 10.0, 9.0, 18.0];
+    let widths = vec![12.0, 11.0, 28.0, 18.0, 10.0, 16.0, 9.0, 14.0, 14.0, 14.0, 18.0, 12.0, 12.0, 22.0, 9.0, 10.0, 9.0, 18.0, 18.0];
     Ok(Sheet { name: texts.transactions_sheet.to_string(), widths, rows, table: true })
 }
 
@@ -751,7 +781,9 @@ pub(crate) fn workbook_on(conn: &Connection, profile: &str, from: &str, to: &str
     let texts = if polish { &PL } else { &EN };
     let base = db::base_currency(conn).map_err(err)?;
     let found = analysis_on(conn, from, to, today).map_err(err)?;
-    Ok(vec![summary_sheet(&found, profile, &base, texts, polish), transactions_sheet(conn, from, to, &base, texts).map_err(err)?])
+    let mut sheets = vec![summary_sheet(&found, profile, &base, texts, polish), transactions_sheet(conn, from, to, &base, texts).map_err(err)?];
+    sheets.extend(trips_sheet::trips_sheet(conn, &base, texts, polish).map_err(err)?);
+    Ok(sheets)
 }
 
 pub(crate) fn write_file(path: &Path, sheets: &[Sheet]) -> Res<()> {

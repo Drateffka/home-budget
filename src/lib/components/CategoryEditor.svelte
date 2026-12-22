@@ -8,7 +8,7 @@
   import HelpTip from './HelpTip.svelte';
   import Icon from './Icon.svelte';
 
-  let { scope = 'general', headingLevel = 2, inSection = false }: { scope?: 'general' | 'property' | 'vehicle'; headingLevel?: 2 | 3; inSection?: boolean } = $props();
+  let { scope = 'general', headingLevel = 2, inSection = false }: { scope?: 'general' | 'property' | 'vehicle' | 'trip'; headingLevel?: 2 | 3; inSection?: boolean } = $props();
 
   let categories = $state<Category[]>([]);
   let kind = $state<'expense' | 'income'>('expense');
@@ -28,7 +28,7 @@
   const inScope = $derived(categories.filter((c) => c.scope === scope && c.kind === shownKind));
   const activeList = $derived(inScope.filter((c) => !c.archived));
   const archivedList = $derived(inScope.filter((c) => c.archived));
-  const group = $derived(scope === 'general' ? undefined : categories.find((c) => c.scope === `${scope}_group`));
+  const group = $derived(scope === 'general' || scope === 'trip' ? undefined : categories.find((c) => c.scope === `${scope}_group`));
   const title = $derived(scope === 'general' ? t('settings.categories') : t(`${scope}_categories.title`));
   const fuelCategory = $derived(scope === 'vehicle' ? activeList.find((c) => c.fuel) : undefined);
 
@@ -139,7 +139,7 @@
     <div class="cat-title">
       <span class="with-help">
         <svelte:element this={`h${headingLevel}`} id={scope === 'general' ? 'categories' : `${scope}-categories`} class={inSection ? 'visually-hidden' : undefined} tabindex="-1" bind:this={heading}>{title}</svelte:element>
-        {#if scope !== 'vehicle' && !inSection}<HelpTip text={scope === 'property' ? t('property_categories.hint') : t('settings.categories_hint')} />{/if}
+        {#if scope !== 'vehicle' && scope !== 'trip' && !inSection}<HelpTip text={scope === 'property' ? t('property_categories.hint') : t('settings.categories_hint')} />{/if}
       </span>
       {#if scope === 'general'}
         <div class="segmented" role="tablist" aria-label={t('settings.cat_kind')}>
@@ -183,7 +183,7 @@
           {@render renameForm(category.id)}
         {:else}
           <span class="name">{category.name}{#if category.fuel}<span class="fuel-mark">{t('vehicle_categories.fuel_mark')}</span>{/if}</span>
-          {#if shownKind === 'expense'}
+          {#if shownKind === 'expense' && scope !== 'trip'}
             <select class="input class-select" aria-label={category.name} value={category.expense_class ?? 'operating'} onchange={(e) => run(() => api.updateCategory(category.id, category.name, e.currentTarget.value), t('settings.saved'))}>
               <option value="operating">{t('settings.class_operating')}</option>
               <option value="capital">{t('settings.class_capital')}</option>

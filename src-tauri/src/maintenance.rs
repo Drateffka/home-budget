@@ -211,9 +211,9 @@ fn csv_amount(minor: Option<i64>) -> String {
 pub(crate) fn transactions_csv(conn: &Connection, year: Option<i32>) -> rusqlite::Result<String> {
     let polish = read_settings(conn)?.get("locale").map(String::as_str) != Some("en");
     let header = if polish {
-        ["Data", "Rodzaj", "Opis", "Konto", "Konto docelowe", "Kategoria", "Kwota", "Waluta", "Kwota docelowa", "Waluta docelowa", "Kwota w walucie głównej", "Zwrócono", "Kwota po zwrotach w walucie głównej"]
+        ["Data", "Rodzaj", "Opis", "Konto", "Konto docelowe", "Kategoria", "Podróż", "Kwota", "Waluta", "Kwota docelowa", "Waluta docelowa", "Kwota w walucie głównej", "Zwrócono", "Kwota po zwrotach w walucie głównej"]
     } else {
-        ["Date", "Kind", "Description", "Account", "Target account", "Category", "Amount", "Currency", "Target amount", "Target currency", "Amount in base currency", "Refunded", "Amount after refunds in base currency"]
+        ["Date", "Kind", "Description", "Account", "Target account", "Category", "Trip", "Amount", "Currency", "Target amount", "Target currency", "Amount in base currency", "Refunded", "Amount after refunds in base currency"]
     };
     let filter = year.map(|y| y.to_string()).unwrap_or_default();
     let mut stmt = conn.prepare(&format!(
@@ -222,15 +222,16 @@ pub(crate) fn transactions_csv(conn: &Connection, year: Option<i32>) -> rusqlite
                 CAST(ROUND(COALESCE(l.amount, t.amount) * t.rate_to_base) AS INTEGER),
                 NULLIF({LINE_REFUNDED}, 0),
                 CAST(ROUND((COALESCE(l.amount, t.amount) - {LINE_REFUNDED}) * t.rate_to_base) AS INTEGER),
-                0 AS is_refund, t.id AS row_id, l.id AS part_id
+                0 AS is_refund, t.id AS row_id, l.id AS part_id, COALESCE(p.name, '')
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id
          LEFT JOIN accounts b ON b.id = t.to_account_id
          LEFT JOIN transaction_lines l ON l.transaction_id = t.id
          LEFT JOIN categories c ON c.id = l.category_id
+         LEFT JOIN trips p ON p.id = l.trip_id
          WHERE ?1 = '' OR substr(t.date, 1, 4) = ?1
          UNION ALL
-         SELECT r.date, 'refund', t.description, a.name, NULL, '', p.received, a.currency, NULL, NULL, NULL, NULL, NULL, 1, r.id, a.id
+         SELECT r.date, 'refund', t.description, a.name, NULL, '', p.received, a.currency, NULL, NULL, NULL, NULL, NULL, 1, r.id, a.id, ''
          FROM refund_payouts p
          JOIN refunds r ON r.id = p.refund_id
          JOIN transactions t ON t.id = r.transaction_id
@@ -252,6 +253,7 @@ pub(crate) fn transactions_csv(conn: &Connection, year: Option<i32>) -> rusqlite
             r.get::<_, String>(3)?,
             r.get::<_, Option<String>>(4)?.unwrap_or_default(),
             r.get::<_, String>(5)?,
+            r.get::<_, String>(16)?,
             csv_amount(Some(sign * r.get::<_, i64>(6)?)),
             r.get::<_, String>(7)?,
             csv_amount(r.get::<_, Option<i64>>(8)?),
@@ -266,15 +268,131 @@ pub(crate) fn transactions_csv(conn: &Connection, year: Option<i32>) -> rusqlite
     Ok(out)
 }
 
+fn csv_text(header: &[&str], rows: &[Vec<String>]) -> String {
+    let mut out = String::from("\u{feff}");
+    for row in std::iter::once(header.iter().map(|h| h.to_string()).collect::<Vec<_>>()).chain(rows.iter().cloned()) {
+        out.push_str(&row.iter().map(|f| csv_field(f)).collect::<Vec<_>>().join(CSV_SEPARATOR));
+        out.push_str("\r\n");
+    }
+    out
+}
+
+fn csv_rows(conn: &Connection, sql: &str, year: &str, columns: usize, amounts: &[usize]) -> rusqlite::Result<Vec<Vec<String>>> {
+    let mut stmt = conn.prepare(sql)?;
+    let mut found = stmt.query(params![year])?;
+    let mut rows = Vec::new();
+    while let Some(r) = found.next()? {
+        let mut row = Vec::with_capacity(columns);
+        for i in 0..columns {
+            row.push(if amounts.contains(&i) {
+                csv_amount(r.get::<_, Option<i64>>(i)?)
+            } else {
+                match r.get::<_, rusqlite::types::Value>(i)? {
+                    rusqlite::types::Value::Text(t) => t,
+                    rusqlite::types::Value::Integer(n) => n.to_string(),
+                    rusqlite::types::Value::Real(x) => x.to_string(),
+                    _ => String::new(),
+                }
+            });
+        }
+        rows.push(row);
+    }
+    Ok(rows)
+}
+
+const TRIP_YEAR: &str = "(?1 = '' OR substr(DATE_COLUMN, 1, 4) = ?1)";
+
+pub(crate) fn trip_csvs(conn: &Connection, year: Option<i32>) -> rusqlite::Result<Option<[(&'static str, String); 3]>> {
+    let any: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM trips)", [], |r| r.get(0))?;
+    if !any {
+        return Ok(None);
+    }
+    let polish = read_settings(conn)?.get("locale").map(String::as_str) != Some("en");
+    let year = year.map(|y| y.to_string()).unwrap_or_default();
+    let costs_header: [&str; 9] = if polish {
+        ["Podróż", "Data", "Opis", "Kategoria", "Kwota", "Waluta", "Kurs", "Kwota w walucie głównej", "Zapłacił"]
+    } else {
+        ["Trip", "Date", "Description", "Category", "Amount", "Currency", "Rate", "Amount in base currency", "Paid by"]
+    };
+    let costs = csv_rows(
+        conn,
+        &format!(
+            "SELECT p.name, k.date, k.description, COALESCE(c.name, ''), k.amount, k.currency, k.rate_to_base,
+                    CAST(ROUND(k.amount * k.rate_to_base) AS INTEGER), COALESCE(w.name, '')
+             FROM trip_costs k JOIN trips p ON p.id = k.trip_id
+             LEFT JOIN categories c ON c.id = k.category_id
+             LEFT JOIN trip_participants w ON w.id = k.paid_by
+             WHERE {} ORDER BY p.name, k.date, k.id",
+            TRIP_YEAR.replace("DATE_COLUMN", "k.date")
+        ),
+        &year,
+        9,
+        &[4, 7],
+    )?;
+    let shares_header: [&str; 7] = if polish {
+        ["Podróż", "Data", "Opis", "Skąd", "Osoba", "Kwota", "Waluta"]
+    } else {
+        ["Trip", "Date", "Description", "Source", "Person", "Amount", "Currency"]
+    };
+    let (linked, outside) = if polish { ("z konta", "poza kontami") } else { ("account", "outside") };
+    let shares = csv_rows(
+        conn,
+        &format!(
+            "SELECT p.name, COALESCE(t.date, k.date) AS day, COALESCE(t.description, k.description),
+                    CASE WHEN s.line_id IS NULL THEN '{outside}' ELSE '{linked}' END, w.name, s.amount, COALESCE(a.currency, k.currency)
+             FROM trip_cost_shares s
+             JOIN trip_participants w ON w.id = s.participant_id
+             JOIN trips p ON p.id = w.trip_id
+             LEFT JOIN trip_costs k ON k.id = s.trip_cost_id
+             LEFT JOIN transaction_lines l ON l.id = s.line_id
+             LEFT JOIN transactions t ON t.id = l.transaction_id
+             LEFT JOIN accounts a ON a.id = t.account_id
+             WHERE {} ORDER BY p.name, day, s.id",
+            TRIP_YEAR.replace("DATE_COLUMN", "COALESCE(t.date, k.date)")
+        ),
+        &year,
+        7,
+        &[5],
+    )?;
+    let settlements_header: [&str; 7] = if polish {
+        ["Podróż", "Data", "Kto oddał", "Komu", "Kwota", "Waluta", "Kurs"]
+    } else {
+        ["Trip", "Date", "Paid back by", "To", "Amount", "Currency", "Rate"]
+    };
+    let settlements = csv_rows(
+        conn,
+        &format!(
+            "SELECT p.name, s.date, f.name, o.name, s.amount, s.currency, s.rate_to_base
+             FROM trip_settlements s JOIN trips p ON p.id = s.trip_id
+             JOIN trip_participants f ON f.id = s.from_participant
+             JOIN trip_participants o ON o.id = s.to_participant
+             WHERE {} ORDER BY p.name, s.date, s.id",
+            TRIP_YEAR.replace("DATE_COLUMN", "s.date")
+        ),
+        &year,
+        7,
+        &[4],
+    )?;
+    Ok(Some([
+        ("trip_costs", csv_text(&costs_header, &costs)),
+        ("trip_cost_shares", csv_text(&shares_header, &shares)),
+        ("trip_settlements", csv_text(&settlements_header, &settlements)),
+    ]))
+}
+
 #[tauri::command]
 pub fn export_csv(app: AppHandle, state: State<Db>, year: Option<i32>) -> Res<String> {
     let dir = active_folder(&app, &state, "export")?;
     with_db(&state, |conn| {
+        let write = |path: &Path, body: String| fs::write(path, body).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)));
         let out = transactions_csv(conn, year)?;
         let stamp = timestamp(conn)?;
-        let name = format!("transactions-{}{stamp}.csv", year.map(|y| format!("{y}-")).unwrap_or_default());
-        let path = dir.join(name);
-        fs::write(&path, out).map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        let suffix = format!("{}{stamp}.csv", year.map(|y| format!("{y}-")).unwrap_or_default());
+        let path = dir.join(format!("transactions-{suffix}"));
+        write(&path, out)?;
+        for (name, body) in trip_csvs(conn, year)?.into_iter().flatten() {
+            write(&dir.join(format!("{name}-{suffix}")), body)?;
+        }
         Ok(path.to_string_lossy().into_owned())
     })
 }
@@ -408,10 +526,10 @@ mod tests {
         let lines: Vec<&str> = body.split("\r\n").collect();
         assert_eq!(
             lines[0],
-            "Data,Rodzaj,Opis,Konto,Konto docelowe,Kategoria,Kwota,Waluta,Kwota docelowa,Waluta docelowa,Kwota w walucie głównej,Zwrócono,Kwota po zwrotach w walucie głównej"
+            "Data,Rodzaj,Opis,Konto,Konto docelowe,Kategoria,Podróż,Kwota,Waluta,Kwota docelowa,Waluta docelowa,Kwota w walucie głównej,Zwrócono,Kwota po zwrotach w walucie głównej"
         );
-        assert_eq!(lines[1], "2025-01-05,income,Zwrot,PKO,,,0.05,PLN,,,0.05,,0.05");
-        assert_eq!(lines[2], "2026-11-02,expense,\"Żabka \"\"duża\"\", róg\nul. Łąkowa\",PKO,,\"Jedzenie, napoje\",-1234.56,PLN,,,-1234.56,,-1234.56");
+        assert_eq!(lines[1], "2025-01-05,income,Zwrot,PKO,,,,0.05,PLN,,,0.05,,0.05");
+        assert_eq!(lines[2], "2026-11-02,expense,\"Żabka \"\"duża\"\", róg\nul. Łąkowa\",PKO,,\"Jedzenie, napoje\",,-1234.56,PLN,,,-1234.56,,-1234.56");
         assert_eq!(lines[3], "");
         assert!(!polish.contains(';'));
         conn.execute("UPDATE settings SET value = 'en' WHERE key = 'locale'", []).unwrap();
@@ -566,15 +684,15 @@ mod tests {
         refund(2, "2026-06-01", 3, &[(2, 33, None)]);
         let body = |year: Option<i32>| transactions_csv(&conn, year).unwrap().lines().skip(1).map(String::from).collect::<Vec<_>>();
         let expected = [
-            "2025-12-10,expense,\"Buty, zimowe\",PKO,,Food,-100.00,PLN,,,-100.00,40.00,-60.00",
-            "2025-12-10,expense,\"Buty, zimowe\",PKO,,Boots,-50.00,PLN,,,-50.00,50.00,0.00",
-            "2026-01-05,refund,\"Buty, zimowe\",PKO,,,30.00,PLN,,,,,",
-            "2026-01-05,refund,\"Buty, zimowe\",Euro,,,2.30,EUR,,,,,",
-            "2026-02-01,refund,\"Buty, zimowe\",PKO,,,50.00,PLN,,,,,",
-            "2026-04-15,expense,,Euro,,Food,-1.01,EUR,,,-4.30,0.33,-2.89",
-            "2026-06-01,income,,PKO,,Pay,9.00,PLN,,,9.00,,9.00",
-            "2026-06-01,refund,,Euro,,,0.33,EUR,,,,,",
-            "2026-06-02,transfer,,PKO,Euro,,5.00,PLN,1.10,EUR,5.00,,5.00",
+            "2025-12-10,expense,\"Buty, zimowe\",PKO,,Food,,-100.00,PLN,,,-100.00,40.00,-60.00",
+            "2025-12-10,expense,\"Buty, zimowe\",PKO,,Boots,,-50.00,PLN,,,-50.00,50.00,0.00",
+            "2026-01-05,refund,\"Buty, zimowe\",PKO,,,,30.00,PLN,,,,,",
+            "2026-01-05,refund,\"Buty, zimowe\",Euro,,,,2.30,EUR,,,,,",
+            "2026-02-01,refund,\"Buty, zimowe\",PKO,,,,50.00,PLN,,,,,",
+            "2026-04-15,expense,,Euro,,Food,,-1.01,EUR,,,-4.30,0.33,-2.89",
+            "2026-06-01,income,,PKO,,Pay,,9.00,PLN,,,9.00,,9.00",
+            "2026-06-01,refund,,Euro,,,,0.33,EUR,,,,,",
+            "2026-06-02,transfer,,PKO,Euro,,,5.00,PLN,1.10,EUR,5.00,,5.00",
         ];
         assert_eq!(body(None), expected);
         assert_eq!(body(Some(2025)), expected[..2]);
@@ -594,13 +712,47 @@ mod tests {
         .unwrap();
         insert_older_refund(&conn, 5, "2027-02-01", &[(5, 400), (6, 2000)], &[(2, 400, 90), (1, 2000, 2000)]);
         let older = [
-            "2027-01-10,expense,Split,PKO,,Food,-10.00,PLN,,,-10.00,4.00,-6.00",
-            "2027-01-10,expense,Split,PKO,,Boots,-20.00,PLN,,,-20.00,20.00,0.00",
-            "2027-02-01,refund,Split,PKO,,,20.00,PLN,,,,,",
-            "2027-02-01,refund,Split,Euro,,,0.90,EUR,,,,,",
+            "2027-01-10,expense,Split,PKO,,Food,,-10.00,PLN,,,-10.00,4.00,-6.00",
+            "2027-01-10,expense,Split,PKO,,Boots,,-20.00,PLN,,,-20.00,20.00,0.00",
+            "2027-02-01,refund,Split,PKO,,,,20.00,PLN,,,,,",
+            "2027-02-01,refund,Split,Euro,,,,0.90,EUR,,,,,",
         ];
         assert_eq!(body(Some(2027)), older);
         conn.execute("UPDATE settings SET value = 'en' WHERE key = 'locale'", []).unwrap();
         assert!(transactions_csv(&conn, None).unwrap().lines().next().unwrap().ends_with(",Amount in base currency,Refunded,Amount after refunds in base currency"));
+    }
+
+    #[test]
+    fn the_csv_export_names_the_trip_and_lists_outside_costs_shares_and_repayments_separately() {
+        let conn = db::open(Path::new(":memory:")).unwrap();
+        assert!(trip_csvs(&conn, None).unwrap().is_none());
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, type, currency, opening_date) VALUES (1, 'PKO', 'current', 'PLN', '2026-01-01');
+             INSERT INTO categories (id, kind, expense_class, name, scope) VALUES (1, 'expense', 'operating', 'Meals', 'trip');
+             INSERT INTO trips (id, name, people) VALUES (5, 'Lisbon', 2);
+             INSERT INTO trip_participants (id, trip_id, name, is_me, sort_order) VALUES (21, 5, 'Me', 1, 0), (22, 5, 'Ana', 0, 1);
+             INSERT INTO transactions (id, kind, date, description, account_id, amount, rate_to_base) VALUES (1, 'expense', '2026-05-12', 'Dinner', 1, 8000, 1.0);
+             INSERT INTO transaction_lines (id, transaction_id, amount, category_id, trip_id) VALUES (1, 1, 8000, 1, 5);
+             INSERT INTO trip_costs (id, trip_id, date, description, category_id, amount, currency, rate_to_base, paid_by) VALUES (1, 5, '2026-05-13', 'Hotel', 1, 30000, 'PLN', 1.0, 22);
+             INSERT INTO trip_cost_shares (line_id, trip_cost_id, participant_id, amount) VALUES (1, NULL, 21, NULL), (1, NULL, 22, NULL), (NULL, 1, 21, 10000), (NULL, 1, 22, 20000);
+             INSERT INTO trip_settlements (trip_id, from_participant, to_participant, date, amount, currency, rate_to_base) VALUES (5, 22, 21, '2026-05-20', 4000, 'PLN', 1.0);
+             INSERT INTO settings (key, value) VALUES ('locale', 'en') ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+        )
+        .unwrap();
+        let rows = transactions_csv(&conn, None).unwrap();
+        assert!(rows.lines().next().unwrap().contains(",Category,Trip,Amount,"));
+        assert_eq!(rows.lines().nth(1).unwrap(), "2026-05-12,expense,Dinner,PKO,,Meals,Lisbon,-80.00,PLN,,,-80.00,,-80.00");
+        let [costs, shares, settlements] = trip_csvs(&conn, Some(2026)).unwrap().unwrap();
+        assert_eq!(
+            costs.1.strip_prefix('\u{feff}').unwrap(),
+            "Trip,Date,Description,Category,Amount,Currency,Rate,Amount in base currency,Paid by\r\nLisbon,2026-05-13,Hotel,Meals,300.00,PLN,1,300.00,Ana\r\n"
+        );
+        assert_eq!(
+            shares.1.lines().skip(1).collect::<Vec<_>>(),
+            ["Lisbon,2026-05-12,Dinner,account,Me,,PLN", "Lisbon,2026-05-12,Dinner,account,Ana,,PLN", "Lisbon,2026-05-13,Hotel,outside,Me,100.00,PLN", "Lisbon,2026-05-13,Hotel,outside,Ana,200.00,PLN"]
+        );
+        assert_eq!(settlements.1.lines().nth(1).unwrap(), "Lisbon,2026-05-20,Ana,Me,40.00,PLN,1");
+        assert_eq!((costs.0, shares.0, settlements.0), ("trip_costs", "trip_cost_shares", "trip_settlements"));
+        assert_eq!(trip_csvs(&conn, Some(2025)).unwrap().unwrap()[0].1.lines().count(), 1);
     }
 }

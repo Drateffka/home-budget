@@ -1,6 +1,6 @@
 import { tick } from 'svelte';
 import { goto } from '$app/navigation';
-import { api, photoAvatar, type AccountInput, type Asset, type DailyBackup, type Kind, type Profile, type PropertyScope, type RecurringRule, type Transaction } from './api';
+import { api, photoAvatar, type AccountInput, type Asset, type DailyBackup, type Kind, type Profile, type PropertyScope, type RecurringRule, type Transaction, type TripScope } from './api';
 import { currentMonth, shiftMonth, today } from './format';
 import { photoBytes } from './photo';
 import { errorText, setLocale, t, type Locale } from './i18n/index.svelte';
@@ -31,6 +31,7 @@ export const app = $state({
   wholeYear: false,
   last12: false,
   assetFilter: null as PropertyScope,
+  tripFilter: null as TripScope,
   assetGroups: { properties: [] as number[], vehicles: [] as number[], investments: [] as number[] },
   categoryFilter: [] as number[],
   accountFilter: [] as number[],
@@ -63,6 +64,16 @@ export function propertyFilter(): PropertyScope {
   return null;
 }
 
+export function activeTripFilter(): TripScope {
+  return app.settings.module_trips === '1' ? app.tripFilter : null;
+}
+
+export function matchesTrip(scope: TripScope, tripId: number | null | undefined): boolean {
+  if (scope === null) return true;
+  if (tripId == null) return false;
+  return scope === 'any' || scope === tripId;
+}
+
 export function billsFilter(): PropertyScope {
   const scope = propertyFilter();
   const kind = scopeKind(scope);
@@ -80,6 +91,7 @@ export function matchesProperty(scope: PropertyScope, assetId: number | null): b
 
 export function resetSharedFilters() {
   app.assetFilter = null;
+  app.tripFilter = null;
   app.categoryFilter = [];
   app.accountFilter = [];
   app.accountHistory = null;
@@ -458,7 +470,7 @@ export async function openPurchaseFromRefund(purchaseId: number) {
   }
 }
 
-export type CategoryScope = 'general' | 'property' | 'vehicle';
+export type CategoryScope = 'general' | 'property' | 'vehicle' | 'trip';
 
 export async function openCategoryEditor(scope: CategoryScope) {
   if (!(await confirmLeaving())) return;

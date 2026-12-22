@@ -122,7 +122,7 @@
     }
   }
 
-  const modules = ['budget', 'properties', 'vehicles', 'investments', 'goals'];
+  const modules = ['budget', 'properties', 'vehicles', 'investments', 'trips', 'goals'];
 
   let updatesAllowed = $state<boolean | null>(null);
   let checking = $state(false);

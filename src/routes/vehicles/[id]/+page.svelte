@@ -9,6 +9,7 @@
   import { costPerKmText, kmText, litresText, periodYears, pluralKey } from '$lib/vehicles';
   import FuelCharts from '$lib/components/FuelCharts.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import VehicleCostChart from '$lib/components/VehicleCostChart.svelte';
   import VehicleEditor from '$lib/components/VehicleEditor.svelte';
   import VehicleReminders from '$lib/components/VehicleReminders.svelte';
 
@@ -198,6 +199,7 @@
       </section>
 
       {#if costRows.length > 0}
+        <VehicleCostChart months={current.months} rows={costRows} totals={current.costs} currency={app.baseCurrency} />
         <section class="card section" aria-labelledby="vehicle-matrix-title">
           <div class="section-head">
             <h2 id="vehicle-matrix-title">{t('vehicle.matrix_title')}</h2>

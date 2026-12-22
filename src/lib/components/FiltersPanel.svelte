@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick, type Snippet } from 'svelte';
-  import { api, type Account, type AmountRange, type Asset, type Category, type DateRange, type PropertyScope } from '$lib/api';
-  import { app, dropMissingAsset, propertyFilter, rememberAssetGroups, resetSharedFilters } from '$lib/app.svelte';
-  import { amountInput, currencySymbol, currentMonth, dateLabel, moneyShort, parseAmount } from '$lib/format';
+  import { api, type Account, type AmountRange, type Asset, type Category, type DateRange, type PropertyScope, type TripRow, type TripScope } from '$lib/api';
+  import { activeTripFilter, app, dropMissingAsset, propertyFilter, rememberAssetGroups, resetSharedFilters } from '$lib/app.svelte';
+  import { amountInput, currencySymbol, currentMonth, dateLabel, moneyShort, parseAmount, today } from '$lib/format';
   import { amountMask } from '$lib/mask';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { filterInvestments, filterProperties, filterVehicles, propertyLabel } from '$lib/properties';
@@ -47,6 +47,7 @@
   let properties = $state<Asset[]>([]);
   let vehicles = $state<Asset[]>([]);
   let investments = $state<Asset[]>([]);
+  let trips = $state<TripRow[]>([]);
   let loaded = $state(false);
   let loadError = $state('');
   let open = $state(false);
@@ -58,28 +59,49 @@
 
   const propertiesOn = $derived(app.settings.module_properties === '1');
   const vehiclesOn = $derived(app.settings.module_vehicles === '1');
+  const tripsOn = $derived(app.settings.module_trips === '1');
   const investmentsOn = $derived(app.settings.module_investments === '1');
-  const assetGroupCount = $derived([properties, vehicles, investments].filter((group) => group.length > 0).length);
+  const assetGroupCount = $derived([properties, vehicles, investments, trips].filter((group) => group.length > 0).length);
   const assetChoices = $derived(assetGroupCount > 0);
   const bothModules = $derived(assetGroupCount > 1);
-  const assetLegend = $derived(bothModules ? 'filter.asset' : properties.length > 0 ? 'filter.property' : vehicles.length > 0 ? 'filter.vehicle' : 'filter.investment');
+  const assetLegend = $derived(
+    trips.length > 0
+      ? bothModules
+        ? 'filter.assignment'
+        : 'filter.trip'
+      : bothModules
+        ? 'filter.asset'
+        : properties.length > 0
+          ? 'filter.property'
+          : vehicles.length > 0
+            ? 'filter.vehicle'
+            : 'filter.investment',
+  );
   const scope = $derived(propertyFilter());
+  const tripScope = $derived(activeTripFilter());
 
   $effect(() => {
     void app.version;
     const withProperties = propertiesOn;
     const withVehicles = vehiclesOn;
     const withInvestments = investmentsOn;
+    const withTrips = tripsOn;
     let current = true;
-    Promise.all([api.listCategories(), api.listAccounts(currentMonth()), withProperties || withVehicles || withInvestments ? api.listAssets(true) : []]).then(
-      ([c, a, assets]) => {
+    Promise.all([
+      api.listCategories(),
+      api.listAccounts(currentMonth()),
+      withProperties || withVehicles || withInvestments ? api.listAssets(true) : [],
+      withTrips ? api.listTrips(true, today()) : [],
+    ]).then(
+      ([c, a, assets, tripList]) => {
         if (!current) return;
-        categories = c.filter((category) => category.scope !== 'property_group' && category.scope !== 'vehicle_group' && (!category.archived || category.usage > 0));
+        categories = c.filter((category) => !['property_group', 'vehicle_group', 'trip_group'].includes(category.scope) && (!category.archived || category.usage > 0));
         accounts = a.filter((account) => !account.paired);
         rememberAssetGroups(filterProperties(assets), filterVehicles(assets), filterInvestments(assets));
         properties = withProperties ? filterProperties(assets) : [];
         vehicles = withVehicles ? filterVehicles(assets) : [];
         investments = withInvestments ? filterInvestments(assets) : [];
+        trips = tripList;
         loaded = true;
         loadError = '';
         dropMissing();
@@ -104,6 +126,7 @@
     app.categoryFilter = existing(app.categoryFilter, categories);
     app.accountFilter = existing(app.accountFilter, accounts);
     dropMissingAsset(properties, vehicles, investments);
+    if (typeof app.tripFilter === 'number' && tripsOn && !trips.some((trip) => trip.id === app.tripFilter)) app.tripFilter = null;
   }
 
   const span = $derived(period.includes(':') ? period.split(':') : period.length === 4 ? [`${period}-01`, `${period}-12`] : [period, period]);
@@ -175,9 +198,10 @@
 
   const groups = $derived(
     [
-      { key: 'month.filter_expense_categories', items: categories.filter((c) => c.kind === 'expense' && !ownGroup(c)) },
+      { key: 'month.filter_expense_categories', items: categories.filter((c) => c.kind === 'expense' && !ownGroup(c) && (c.scope !== 'trip' || c.usage > 0)) },
       { key: 'month.filter_property_categories', items: categories.filter((c) => c.kind === 'expense' && propertiesOn && c.scope === 'property') },
       { key: 'month.filter_vehicle_categories', items: categories.filter((c) => c.kind === 'expense' && vehiclesOn && c.scope === 'vehicle') },
+      { key: 'month.filter_trip_categories', items: categories.filter((c) => c.kind === 'expense' && tripsOn && c.scope === 'trip') },
       { key: 'month.filter_income_categories', items: categories.filter((c) => c.kind === 'income') },
     ]
       .map((group) => ({ key: group.key, items: offered(group.items, usedCategories, app.categoryFilter) }))
@@ -186,7 +210,7 @@
   const accountChoices = $derived(offered(accounts, usedAccounts, app.accountFilter));
 
   function ownGroup(category: Category) {
-    return (propertiesOn && category.scope === 'property') || (vehiclesOn && category.scope === 'vehicle');
+    return (propertiesOn && category.scope === 'property') || (vehiclesOn && category.scope === 'vehicle') || (tripsOn && category.scope === 'trip');
   }
 
   type Choice = { id: number; name: string; archived: boolean };
@@ -224,6 +248,26 @@
     return vehicle ? vehicleLabel(vehicle) : '…';
   }
 
+  function tripName(chosen: TripScope): string {
+    if (chosen === 'any') return t('filter.only_trips');
+    const trip = trips.find((item) => item.id === chosen);
+    return t('filter.trip_chip', { name: trip ? trip.name : '…' });
+  }
+
+  function tripLabel(trip: TripRow): string {
+    return trip.archived ? t('filter.archived', { name: trip.name }) : trip.name;
+  }
+
+  function chooseAsset(value: PropertyScope) {
+    app.assetFilter = value;
+    app.tripFilter = null;
+  }
+
+  function chooseTrip(value: TripScope) {
+    app.tripFilter = value;
+    app.assetFilter = null;
+  }
+
   function vehicleLabel(vehicle: Asset): string {
     return vehicle.archived ? t('filter.archived', { name: vehicle.name }) : vehicle.name;
   }
@@ -231,6 +275,7 @@
   const chips = $derived.by(() => {
     const list: Chip[] = [];
     if (scope !== null) list.push({ key: 'property', name: propertyName(scope), remove: () => (app.assetFilter = null) });
+    if (tripScope !== null) list.push({ key: 'trip', name: tripName(tripScope), remove: () => (app.tripFilter = null) });
     if (range && !allYears) list.push({ key: 'dates', name: `${dateLabel(range.from)} – ${dateLabel(range.to)}`, remove: () => (range = null) });
     if (amount && amounts) {
       const name = t('month.filter_amount_chip', { from: moneyShort(amount.from, app.baseCurrency), to: moneyShort(amount.to, app.baseCurrency) });
@@ -310,7 +355,11 @@
 <svelte:window onpointerdown={onWindowPointerdown} />
 
 {#snippet propertyChoice(value: PropertyScope, label: string)}
-  <label class="check"><input type="radio" name="filter-property" checked={scope === value} onchange={() => (app.assetFilter = value)} /><span>{label}</span></label>
+  <label class="check"><input type="radio" name="filter-property" checked={scope === value && (value !== null || tripScope === null)} onchange={() => chooseAsset(value)} /><span>{label}</span></label>
+{/snippet}
+
+{#snippet tripChoice(value: TripScope, label: string)}
+  <label class="check"><input type="radio" name="filter-property" checked={tripScope === value} onchange={() => chooseTrip(value)} /><span>{label}</span></label>
 {/snippet}
 
 {#snippet filtersButton()}
@@ -341,10 +390,11 @@
         {#if assetChoices}
           <fieldset>
             <legend>{t(assetLegend)}</legend>
-            {@render propertyChoice(null, t(bothModules || (properties.length === 0 && investments.length === 0) ? 'filter.any_asset' : 'filter.any'))}
+            {@render propertyChoice(null, t(trips.length > 0 && bothModules ? 'filter.any_assignment' : bothModules || (properties.length === 0 && investments.length === 0 && trips.length === 0) ? 'filter.any_asset' : 'filter.any'))}
             {#if properties.length > 0}{@render propertyChoice('any', t('filter.only_properties'))}{/if}
             {#if vehicles.length > 0}{@render propertyChoice('vehicles', t('filter.only_vehicles'))}{/if}
             {#if investments.length > 0}{@render propertyChoice('investments', t('filter.only_investments'))}{/if}
+            {#if trips.length > 0}{@render tripChoice('any', t('filter.only_trips'))}{/if}
             {#if bothModules && properties.length > 0}<span class="group-title">{t('filter.group_properties')}</span>{/if}
             {#each properties as property (property.id)}
               {@render propertyChoice(property.id, propertyLabel(property))}
@@ -356,6 +406,10 @@
             {#if bothModules && investments.length > 0}<span class="group-title">{t('filter.group_investments')}</span>{/if}
             {#each investments as investment (investment.id)}
               {@render propertyChoice(investment.id, vehicleLabel(investment))}
+            {/each}
+            {#if bothModules && trips.length > 0}<span class="group-title">{t('filter.group_trips')}</span>{/if}
+            {#each trips as trip (trip.id)}
+              {@render tripChoice(trip.id, tripLabel(trip))}
             {/each}
           </fieldset>
         {/if}

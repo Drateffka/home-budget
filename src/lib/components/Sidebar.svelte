@@ -15,6 +15,7 @@
   const vehicles = $derived(app.settings.module_vehicles === '1');
   const budget = $derived(app.settings.module_budget === '1');
   const investments = $derived(app.settings.module_investments === '1');
+  const trips = $derived(app.settings.module_trips === '1');
 
   $effect(() => {
     void app.version;
@@ -57,6 +58,7 @@
     ...(properties ? [{ href: '/properties', key: 'nav.properties', icon: 'property' }] : []),
     ...(vehicles ? [{ href: '/vehicles', key: 'nav.vehicles', icon: 'vehicle' }] : []),
     ...(investments ? [{ href: '/investments', key: 'nav.investments', icon: 'investment' }] : []),
+    ...(trips ? [{ href: '/trips', key: 'nav.trips', icon: 'suitcase' }] : []),
   ]);
 
   function active(href: string) {

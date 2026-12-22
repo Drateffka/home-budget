@@ -3,12 +3,11 @@
   import { app, matchesProperty } from '$lib/app.svelte';
   import { money, moneyShort, monthLabel, monthShort } from '$lib/format';
   import { t } from '$lib/i18n/index.svelte';
+  import { hollow, marker, niceTicks, seriesStyle } from '$lib/lineChart';
 
   let { assetId }: { assetId: PropertyScope } = $props();
 
   const periodOptions = [12, 24];
-  const dashes = ['', '7 4', '2 3', '9 3 2 3', '', '7 4'];
-  const shapes = ['circle', 'square', 'triangle', 'diamond', 'ring', 'box'];
   const height = 240;
   const pad = { top: 12, right: 16, bottom: 40, left: 72 };
 
@@ -41,33 +40,22 @@
   const lines = $derived.by(() =>
     (trend?.series ?? [])
       .filter((s) => s.category_id === categoryId && matchesProperty(assetId, s.asset_id))
-      .map((s) => {
-        const rank = styleSlots.indexOf(s.asset_id);
-        const slot = rank % 6;
-        const variant = (slot + Math.floor(rank / 6)) % 6;
-        return { ...s, color: `var(--series-${slot + 1})`, dash: dashes[variant], shape: shapes[variant] };
-      }),
+      .map((s) => ({ ...s, ...seriesStyle(styleSlots.indexOf(s.asset_id)) })),
   );
   const hasPayments = $derived(lines.some((s) => s.values.some((v) => v !== null)));
 
   const plotWidth = $derived(Math.max(width - pad.left - pad.right, 80));
   const plotHeight = height - pad.top - pad.bottom;
-  const scale = $derived.by(() => {
-    const max = Math.max(0, ...lines.flatMap((s) => s.values.map((v) => v ?? 0)));
-    const raw = Math.max(max, 100) / 4;
-    const power = 10 ** Math.floor(Math.log10(raw));
-    const fraction = raw / power;
-    const step = (fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 5 ? 5 : 10) * power;
-    return { step, top: step * 4 };
-  });
-  const ticks = $derived([0, 1, 2, 3, 4].map((i) => i * scale.step));
+  const ticks = $derived(niceTicks(lines.flatMap((s) => s.values.map((v) => v ?? 0))));
+  const bottom = $derived(ticks[0]);
+  const top = $derived(ticks[ticks.length - 1]);
 
   function x(index: number) {
     return pad.left + (months.length > 1 ? (index * plotWidth) / (months.length - 1) : plotWidth / 2);
   }
 
   function y(value: number) {
-    return pad.top + plotHeight - (value / scale.top) * plotHeight;
+    return pad.top + plotHeight - ((value - bottom) / (top - bottom)) * plotHeight;
   }
 
   function points(values: (number | null)[]) {
@@ -78,18 +66,6 @@
     return points(values)
       .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
       .join(' ');
-  }
-
-  function marker(shape: string, cx: number, cy: number) {
-    const r = 4.5;
-    if (shape === 'square' || shape === 'box') return `M ${cx - r} ${cy - r} h ${2 * r} v ${2 * r} h ${-2 * r} Z`;
-    if (shape === 'triangle') return `M ${cx} ${cy - r - 1} L ${cx + r + 1} ${cy + r} L ${cx - r - 1} ${cy + r} Z`;
-    if (shape === 'diamond') return `M ${cx} ${cy - r - 1} L ${cx + r + 1} ${cy} L ${cx} ${cy + r + 1} L ${cx - r - 1} ${cy} Z`;
-    return `M ${cx - r} ${cy} a ${r} ${r} 0 1 0 ${2 * r} 0 a ${r} ${r} 0 1 0 ${-2 * r} 0`;
-  }
-
-  function hollow(shape: string) {
-    return shape === 'ring' || shape === 'box';
   }
 
   function showLabel(index: number) {

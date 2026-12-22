@@ -5,6 +5,8 @@ export type Kind = 'income' | 'expense' | 'transfer';
 export type AccountType = 'current' | 'credit_card' | 'savings' | 'cash' | 'investment' | 'loan';
 export type PropertyScope = number | 'any' | 'vehicles' | 'investments' | null;
 
+export type TripScope = number | 'any' | null;
+
 const anyPropertyId = 0;
 const anyVehicleId = -1;
 const anyInvestmentId = -2;
@@ -18,8 +20,172 @@ function scopeParam(scope: PropertyScope): number | null {
 export type DateRange = { from: string; to: string };
 export type AmountRange = { from: number; to: number };
 
+export interface TripInput {
+  name: string;
+  destination: string;
+  description: string;
+  start_date: string | null;
+  end_date: string | null;
+  people: number;
+  participants: TripParticipantInput[];
+}
+
+export interface TripParticipantInput {
+  id: number | null;
+  name: string;
+  is_me: boolean;
+}
+
+export interface TripRow {
+  id: number;
+  name: string;
+  destination: string;
+  start_date: string | null;
+  end_date: string | null;
+  people: number;
+  total: number;
+  per_person: number;
+  archived: boolean;
+  ended: boolean;
+}
+
+export interface TripDetail {
+  id: number;
+  name: string;
+  destination: string;
+  description: string;
+  note: string;
+  start_date: string | null;
+  end_date: string | null;
+  people: number;
+  archived: boolean;
+  days: number | null;
+  total: number;
+  linked_total: number;
+  outside_total: number;
+  per_person: number;
+  per_day: number | null;
+  linked_count: number;
+  outside_count: number;
+  participants: TripParticipant[];
+  costs: TripCost[];
+  categories: TripCategoryTotal[];
+  settlement: TripSettlement | null;
+}
+
+export interface TripCategoryTotal {
+  category_id: number | null;
+  name: string | null;
+  amount: number;
+}
+
+export interface TripSettlement {
+  balances: { participant_id: number; paid: number; share: number; balance: number }[];
+  transfers: { from: number; to: number; amount: number }[];
+  repayments: TripRepayment[];
+}
+
+export interface TripRepayment {
+  id: number;
+  from_participant: number;
+  to_participant: number;
+  date: string;
+  amount: number;
+  currency: string;
+  base_amount: number;
+  account_id: number | null;
+  account_name: string | null;
+}
+
+export interface ComparedTrip {
+  id: number;
+  name: string;
+  start_date: string | null;
+  end_date: string | null;
+  days: number | null;
+  people: number;
+  total: number;
+  per_person: number;
+  per_day: number | null;
+  per_person_day: number | null;
+  outside_total: number;
+  ended: boolean;
+}
+
+export interface TripComparison {
+  trips: ComparedTrip[];
+  categories: { name: string; amounts: (number | null)[] }[];
+  lowest_per_person: number | null;
+  lowest_per_person_day: number | null;
+}
+
+export interface TripRepaymentInput {
+  trip_id: number;
+  from_participant: number;
+  to_participant: number;
+  date: string;
+  amount: number;
+  currency: string;
+  account_id: number | null;
+}
+
+export interface TripParticipant {
+  id: number;
+  name: string;
+  is_me: boolean;
+}
+
+export interface TripShare {
+  participant_id: number;
+  amount: number | null;
+}
+
+export interface TripCost {
+  kind: 'linked' | 'outside';
+  id: number;
+  transaction_id: number | null;
+  date: string;
+  description: string;
+  category_id: number | null;
+  category_name: string | null;
+  amount: number;
+  currency: string;
+  base_amount: number;
+  paid_by: number | null;
+  shares: TripShare[];
+}
+
+export interface TripCandidate {
+  line_id: number;
+  transaction_id: number;
+  date: string;
+  description: string;
+  account_name: string;
+  amount: number;
+  currency: string;
+  category_id: number | null;
+  category_name: string | null;
+}
+
+export interface TripAttachLine {
+  line_id: number;
+  category_id: number | null;
+}
+
+export interface TripCostInput {
+  trip_id: number;
+  date: string;
+  description: string;
+  category_id: number | null;
+  amount: number;
+  currency: string;
+  paid_by: number | null;
+  split: TripShare[] | null;
+}
+
 export interface LineFilter {
   scope: PropertyScope;
+  trip: TripScope;
   categoryIds: number[];
   accountIds: number[];
   range: DateRange | null;
@@ -28,6 +194,7 @@ export interface LineFilter {
 function filterParam(filter: LineFilter) {
   return {
     asset_id: scopeParam(filter.scope),
+    trip_id: filter.trip === 'any' ? 0 : filter.trip,
     category_ids: filter.categoryIds,
     account_ids: filter.accountIds,
     from: filter.range?.from ?? null,
@@ -722,7 +889,7 @@ export interface RemovedSchedule {
   ended: string | null;
 }
 
-export type CategoryScope = 'general' | 'property' | 'property_group' | 'vehicle' | 'vehicle_group';
+export type CategoryScope = 'general' | 'property' | 'property_group' | 'vehicle' | 'vehicle_group' | 'trip' | 'trip_group';
 
 export interface Category {
   id: number;
@@ -755,6 +922,9 @@ export interface Line {
   fuel_litres?: number | null;
   odometer_km?: number | null;
   full_tank?: boolean;
+  trip_id?: number | null;
+  trip_name?: string | null;
+  trip_shares?: TripShare[] | null;
 }
 
 export interface FuelFill {
@@ -919,6 +1089,7 @@ export interface RefundInput {
 
 export interface RefundLine {
   line_id: number;
+  trip_id?: number | null;
   category_id: number | null;
   category_name: string | null;
   asset_id: number | null;
@@ -1172,7 +1343,7 @@ export const api = {
   billHistory: (assetId: number, categoryId: number, today: string) =>
     invoke<BillHistoryPayment[]>('bill_history', { assetId, categoryId, today }),
   listCategories: () => invoke<Category[]>('list_categories'),
-  createCategory: (kind: string, name: string, expenseClass: string | null, scope: 'general' | 'property' | 'vehicle' = 'general') =>
+  createCategory: (kind: string, name: string, expenseClass: string | null, scope: 'general' | 'property' | 'vehicle' | 'trip' = 'general') =>
     invoke<number>('create_category', { kind, name, expenseClass, scope }),
   updateCategory: (id: number, name: string, expenseClass: string | null) =>
     invoke<void>('update_category', { id, name, expenseClass }),
@@ -1198,6 +1369,23 @@ export const api = {
     invoke<Transaction[]>('search_transactions', { query, limit, assetId: scopeParam(scope) }),
   accountHistory: (accountId: number, scope: PropertyScope = null) =>
     invoke<{ transactions: Transaction[]; refunds: Refund[] }>('account_history', { accountId, assetId: scopeParam(scope) }),
+  listTrips: (includeArchived: boolean, today: string) => invoke<TripRow[]>('list_trips', { includeArchived, today }),
+  getTrip: (id: number) => invoke<TripDetail>('get_trip', { id }),
+  createTrip: (input: TripInput) => invoke<number>('create_trip', { input }),
+  updateTrip: (id: number, input: TripInput) => invoke<void>('update_trip', { id, input }),
+  setTripArchived: (id: number, archived: boolean) => invoke<void>('set_trip_archived', { id, archived }),
+  setTripNote: (id: number, note: string) => invoke<void>('set_trip_note', { id, note }),
+  compareTrips: (ids: number[], today: string) => invoke<TripComparison>('compare_trips', { ids, today }),
+  createTripRepayment: (input: TripRepaymentInput, today: string) => invoke<number>('create_trip_repayment', { input, today }),
+  updateTripRepayment: (id: number, input: TripRepaymentInput, today: string) => invoke<void>('update_trip_repayment', { id, input, today }),
+  deleteTripRepayment: (id: number) => invoke<void>('delete_trip_repayment', { id }),
+  deleteTrip: (id: number) => invoke<void>('delete_trip', { id }),
+  createTripCost: (input: TripCostInput) => invoke<number>('create_trip_cost', { input }),
+  updateTripCost: (id: number, input: TripCostInput) => invoke<void>('update_trip_cost', { id, input }),
+  deleteTripCost: (id: number) => invoke<void>('delete_trip_cost', { id }),
+  tripCandidates: (tripId: number) => invoke<TripCandidate[]>('trip_candidates', { tripId }),
+  attachTripLines: (tripId: number, lines: TripAttachLine[]) => invoke<number>('attach_trip_lines', { tripId, lines }),
+  detachTripLine: (lineId: number, categoryId: number | null) => invoke<void>('detach_trip_line', { lineId, categoryId }),
   getTransaction: (id: number) => invoke<Transaction>('get_transaction', { id }),
   createTransaction: (input: TransactionInput) => invoke<number>('create_transaction', { input }),
   updateTransaction: (id: number, input: TransactionInput) => invoke<number>('update_transaction', { id, input }),

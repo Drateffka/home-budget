@@ -338,7 +338,19 @@ async function cards(page: Page, language: Language = 'en'): Promise<Record<stri
   return Object.fromEntries(entries.map((parts) => [normalise(parts[0] ?? ''), parts.slice(1).map(normalise)]));
 }
 
+function capexToggle(page: Page, language: Language = 'en') {
+  return page.getByRole('heading', { level: 2, name: texts[language].capex, exact: true }).getByRole('button', { name: texts[language].capex, exact: true });
+}
+
+async function openCapex(page: Page, language: Language = 'en') {
+  const toggle = capexToggle(page, language);
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 async function capexRows(page: Page, language: Language = 'en') {
+  await openCapex(page, language);
   const table = page.getByRole('table', { name: texts[language].capex, exact: true });
   return table.evaluate((element) =>
     [...element.querySelectorAll('tbody tr')].map((tr) =>
@@ -461,6 +473,9 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a property 
     [texts.en.yield]: ['10.0%', `12-month result / value PLN 520,000 as of ${dateText(today)}`],
   });
   await expect(page.getByRole('button', { name: texts.en.capexHelp, exact: true })).toBeVisible();
+  await expect(capexToggle(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('table', { name: texts.en.capex, exact: true })).toHaveCount(0);
+  await expect(capexToggle(page)).toHaveAccessibleDescription(/^2 outlays · PLN\s21,000$/);
   expect((await capexRows(page)).sort()).toEqual(
     [
       [dateText(today), `New kitchen Renovation ${texts.en.badge}`, 'PLN 20,000'],
