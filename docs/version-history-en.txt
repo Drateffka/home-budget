@@ -1,6 +1,46 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
+Version 0.5.1 (30.12.2026)
+--------------------------
+New features:
+- Bank import: UBS (accounts and cards). Account and card CSV files are recognised by themselves and read together.
+  - Collective orders count once: either the single payments or the total.
+  - Rows not booked yet are left out and counted.
+  - The first import to an empty account sets the opening balance and date from the file. The file's balance is compared with the app's.
+  - Paying off a UBS card is suggested as a transfer to the card, also when the expense was already saved.
+- Bank import: categories from the bank. Link a bank category to an app category once and it is used by itself. Change the list in Settings.
+- Bank import (all banks): a row gets the category and property, or the transfer, of the latest agreeing decisions for the same description.
+- Bank import: a calmer review. The background shows a row's state, the category comes first, a filter "All | Needs a decision", bulk tools once rows are selected, and "N left" next to "Import".
+- Properties, Vehicles and Trips: a "Categories" card with month by category tables for all objects together.
+- Summary heat maps: a "Total" column and row and an "Average" column. "Average" is also in the property and vehicle tables.
+- The "Total", "Year to date" and "Average" columns have a tinted background in every month table.
+- Properties with a year chosen: every month, a year-to-date total and costs that expand by category.
+- Bills: the tab works from the first property expense, also without expected bills.
+- Property page: an update value button, as for investments.
+- Net worth and foreign currency investments use the rate of that date (only rates already stored in the app).
+- Trips list: cost per person per day.
+- Trip cost: "Split into lines", as in the transaction dialog. Shares between people apply to the whole cost.
+- A new category with the "+" in Quick add and on every line, as in trips.
+
+Fixes and changes:
+- Dialogs: the save button shows "(Enter)", and Enter saves (not in a notes field or a list). Titles follow one style, for example "New property", "Valuations · Flat".
+- The "Edit categories" link is gone from the dialogs. Edit categories in Settings > Finance.
+- The property sale and hand-over dialogs no longer open with a long explanation.
+- Properties with a year chosen showed the income and costs of one month only.
+- The Summary expense heat map shows every category, not only 10.
+- The budget shows the spending of a category archived this month.
+- A manual rate of an NBP currency no longer disappears from the rates list.
+- Removing a person from a trip no longer silently re-splits costs that were theirs only.
+- A refund can no longer be recorded on a trip repayment.
+- The NBP rate fetch at start has a time limit and never writes rates into another profile.
+- Faster balances, budget and search with a lot of data.
+- A backup before a database upgrade is also made for a profile without transactions.
+- The sidebar "Add" button no longer shrinks with many modules, and Settings no longer lists the unbuilt "Goals" module.
+- "N" no longer opens Quick add over another dialog.
+- Small fixes in trips, currencies, search and page loading.
+- Category names on the trip page are no longer cut off.
+
 Version 0.5.0 (22.12.2026)
 --------------------------
 New features:

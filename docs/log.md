@@ -2074,3 +2074,7 @@ EN:
 - Owner 2026-12-30: BBB-178 mockup approved as shown (split in the trip cost dialog, shares on the whole cost, the "Kwoty" spread in Rust, trip_cost_lines in the unreleased 0023). Dialog survey: new BBB-179 for 0.5.1 - fast entry dialogs keep no "Anuluj" and show "(Enter)", all other dialogs add "(Enter)" to "Zapisz"; titles "Nowa/Nowy X" and "X · {name}"; delete inside dialogs stays as is.
 - Owner 2026-12-30: no new test-app RC after the current round (BBB-174 table fixes, BBB-176 link removal, BBB-178, BBB-179); the automated tests and the tester review are enough for these small changes. The release itself still needs her approval in the developer session.
 - TST-106 and TST-107 accepted by code read (2eaaf90, 1e4bdbd; property-disposal 7/7 and trips 6/6 after the spec update). Code for 0.5.1 complete at e97b1e6.
+
+## 2026-12-30 (release 0.5.1)
+
+- The owner approved the 0.5.1 release in the developer session: local main reset to origin/main (3643796; the unpushed 75d4460 is contained in fix/0.5.1), fix/0.5.1 squash-merged into main as one commit (tree identical to fix/0.5.1), then the release commit (version 0.5.1, version history dated 30.12.2026, docs/release/v0.5.1.md). The tag and the push follow after the tester checks the final build's sha and the commits.

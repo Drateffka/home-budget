@@ -1,6 +1,46 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
+Wersja 0.5.1 (30.12.2026)
+-------------------------
+Nowe funkcje:
+- Import z banku: UBS (konta i karty). Pliki CSV konta i karty są rozpoznawane same i wczytywane razem.
+  - Polecenia zbiorcze liczą się raz: albo poszczególne płatności, albo suma.
+  - Pozycje jeszcze niezaksięgowane są pomijane i liczone.
+  - Pierwszy import do pustego konta ustawia saldo początkowe i datę z pliku. Saldo z pliku jest porównywane z saldem w aplikacji.
+  - Spłata karty UBS jest podpowiadana jako przelew na kartę, także gdy wydatek był już zapisany.
+- Import z banku: kategorie z banku. Kategorię banku łączysz raz z kategorią w aplikacji, potem działa sama. Listę zmienisz w Ustawieniach.
+- Import z banku (wszystkie banki): wiersz dostaje kategorię i nieruchomość albo przelew z ostatnich zgodnych decyzji dla tego samego opisu.
+- Import z banku: spokojniejszy przegląd. Stan wiersza pokazuje tło, kategoria jest pierwsza, filtr "Wszystkie | Do uzupełnienia", narzędzia zbiorcze po zaznaczeniu wierszy i "Zostało N" przy "Importuj".
+- Nieruchomości, Pojazdy i Podróże: karta "Kategorie" z tabelami miesiąc x kategoria dla wszystkich obiektów razem.
+- Mapy w Podsumowaniu: kolumna i wiersz "Razem" oraz kolumna "Średnio". "Średnio" jest też w tabelach nieruchomości i pojazdu.
+- Kolumny "Razem", "Od pocz. roku" i "Średnio" są wyróżnione tłem w każdej tabeli miesięcznej.
+- Nieruchomości z wybranym rokiem: każdy miesiąc, suma od początku roku i rozwijane koszty według kategorii.
+- Rachunki: zakładka działa od pierwszego wydatku na nieruchomość, także bez oczekiwanych rachunków.
+- Strona nieruchomości: przycisk aktualizacji wartości, jak przy inwestycjach.
+- Majątek netto i inwestycje w obcej walucie liczą się po kursie z danego dnia (tylko kursy już zapisane w aplikacji).
+- Lista podróży: koszt na osobę dziennie.
+- Koszt podróży: "Podziel na pozycje", jak w oknie transakcji. Udziały osób liczą się od całego kosztu.
+- Nowa kategoria przyciskiem "+" w Szybkim dodawaniu i przy każdej pozycji, jak w podróżach.
+
+Poprawki i zmiany:
+- Okna: przycisk zapisu ma dopisek "(Enter)", a Enter zapisuje (nie w polu notatek ani na liście). Tytuły mają jeden styl, np. "Nowa nieruchomość", "Wyceny · Mieszkanie".
+- Link "Edytuj kategorie" zniknął z okien. Kategorie edytujesz w Ustawieniach > Finanse.
+- Okna sprzedaży i przekazania nieruchomości nie mają już długiego objaśnienia.
+- Nieruchomości z wybranym rokiem pokazywały przychody i koszty tylko jednego miesiąca.
+- Mapa wydatków w Podsumowaniu pokazuje wszystkie kategorie, nie tylko 10.
+- Budżet pokazuje wydatki kategorii zarchiwizowanej w tym miesiącu.
+- Ręczny kurs waluty z NBP nie znika z listy kursów.
+- Usunięcie osoby z podróży nie dzieli już po cichu kosztów przypisanych tylko jej.
+- Zwrotu nie da się zapisać na spłacie w podróży.
+- Pobieranie kursów NBP przy starcie ma limit czasu i nie zapisuje kursów w innym profilu.
+- Szybsze salda, budżet i wyszukiwanie przy dużej liczbie danych.
+- Kopia zapasowa przed aktualizacją bazy powstaje też dla profilu bez transakcji.
+- Przycisk "Dodaj" w menu nie zwęża się przy wielu modułach, a Ustawienia nie pokazują niegotowego modułu "Cele".
+- "N" nie otwiera Szybkiego dodawania nad innym oknem.
+- Drobne poprawki w podróżach, walutach, wyszukiwaniu i ładowaniu stron.
+- Nazwy kategorii na stronie podróży nie są ucinane.
+
 Wersja 0.5.0 (22.12.2026)
 -------------------------
 Nowe funkcje:
