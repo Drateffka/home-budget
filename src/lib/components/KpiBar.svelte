@@ -3,7 +3,8 @@
   import { app, choosePeriod, periodBounds, periodValue } from '$lib/app.svelte';
   import { tick, untrack } from 'svelte';
   import { currentMonth, monthLabel, moneyCompact, moneyShort, percent, shiftMonth, signedMoney } from '$lib/format';
-  import { getLocale, t } from '$lib/i18n/index.svelte';
+  import { errorText, getLocale, t } from '$lib/i18n/index.svelte';
+  import { toast } from '$lib/toast.svelte';
   import Icon from './Icon.svelte';
 
   let summary = $state<MonthSummary | null>(null);
@@ -20,9 +21,16 @@
     const { from, to } = bounds;
     void app.version;
     let current = true;
-    (from === to ? api.monthSummary(from) : api.rangeTotal(from, to)).then((s) => {
-      if (current) summary = s;
-    });
+    (from === to ? api.monthSummary(from) : api.rangeTotal(from, to)).then(
+      (s) => {
+        if (current) summary = s;
+      },
+      (e) => {
+        if (!current) return;
+        summary = null;
+        toast.error(errorText(e));
+      },
+    );
     return () => {
       current = false;
     };

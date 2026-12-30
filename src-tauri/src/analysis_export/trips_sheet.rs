@@ -81,7 +81,7 @@ pub(super) fn trips_sheet(conn: &Connection, base: &str, texts: &Texts, polish: 
                 text(name.clone()),
                 date(&cost.date),
                 text(cost.description.clone()),
-                cost.category_name.clone().map(text).unwrap_or(Cell::Empty),
+                cost.category_label().map(text).unwrap_or(Cell::Empty),
                 text(if linked { texts.trip_kinds[0] } else { texts.trip_kinds[1] }),
                 amount(cost.amount),
                 text(cost.currency.clone()),

@@ -1,19 +1,25 @@
 use super::Bank;
+use super::categories::{self, BankCategoryChoice, StoredLink, name_key};
+use super::ubs;
 use super::bank_data::masked_fields;
 use super::files::ImportFile;
+use super::history::{History, Past};
+use super::save::Choice;
 use super::matching::{self, OpenRow, RowStatus};
 use super::numbers::{self, last_four, masked_number, masked_text};
+use super::opening::{self, BalanceFile, FileCheck, OpeningView};
 use super::parsers::BankRow;
 use super::repeats::{Answers, ComparedRow, Overlap, OverlapAnswer, StoredRow};
 use super::row_key::row_key;
 use super::similar;
 use super::text::masked_description;
+use super::ubs::Balances;
 use crate::assets::valid_date;
 use crate::commands::{Res, err};
 use crate::import_rules::{AppliedRule, Rules};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 pub const ROW_ACCOUNTS_KEY: &str = "alior_row_accounts";
 
@@ -83,6 +89,7 @@ struct SourceFile {
     account_currency: Option<String>,
     booked: Option<Period>,
     made: Option<Period>,
+    balances: Option<Balances>,
 }
 
 struct Period {
@@ -113,6 +120,10 @@ pub struct Import {
     overlap_answers: Answers,
     shown: Shown,
     left_out: HashSet<String>,
+    opening_choices: HashMap<i64, bool>,
+    shown_openings: Vec<OpeningView>,
+    asked_categories: BTreeSet<String>,
+    history: Option<History>,
 }
 
 #[derive(Default, Clone, PartialEq)]
@@ -144,6 +155,7 @@ struct Current {
     links: Vec<Link>,
     accounts: Vec<AccountOption>,
     shown: Shown,
+    openings: Vec<OpeningView>,
 }
 
 #[derive(Clone, Debug)]
@@ -279,7 +291,9 @@ pub struct RowView {
     pub allowed: Vec<AllowedDecision>,
     pub restored: bool,
     pub suggested_fragment: Option<String>,
+    pub bank_category: String,
     pub rule: Option<AppliedRule>,
+    pub filled: Option<FilledCategory>,
     #[serde(flatten)]
     pub matching: OpenRow,
 }
@@ -331,6 +345,32 @@ pub struct Review {
     pub rows: Vec<RowView>,
     pub hidden: usize,
     pub summary: Summary,
+    pub openings: Vec<OpeningView>,
+    pub file_checks: Vec<FileCheck>,
+    pub bank_categories: Vec<BankCategoryView>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct BankCategoryView {
+    pub name: String,
+    pub name_key: String,
+    pub rows: usize,
+    pub choice: Option<BankCategoryChoice>,
+}
+
+#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum FillSource {
+    History,
+    Bank,
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct FilledCategory {
+    pub source: FillSource,
+    #[serde(flatten)]
+    pub choice: Choice,
+    pub needs_asset: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -481,6 +521,10 @@ impl Import {
             overlap_answers: Answers::new(),
             shown: Shown::default(),
             left_out: HashSet::new(),
+            opening_choices: HashMap::new(),
+            shown_openings: Vec::new(),
+            asked_categories: BTreeSet::new(),
+            history: None,
         };
         let mut ids: HashMap<String, usize> = HashMap::new();
         for loaded_file in loaded {
@@ -500,6 +544,7 @@ impl Import {
                 account_currency: loaded_file.account_currency,
                 booked: Period::of(loaded_file.rows.iter().map(|row| &row.booking_date)),
                 made: Period::of(loaded_file.rows.iter().map(|row| &row.transaction_date)),
+                balances: loaded_file.balances,
             });
             for bank_row in loaded_file.rows {
                 let possible = bank_row.own_number.as_slice().iter().chain(&bank_row.candidates);
@@ -524,6 +569,10 @@ impl Import {
 
     pub fn row_count(&self) -> usize {
         self.rows.len()
+    }
+
+    pub fn row_file(&self, id: usize) -> usize {
+        self.rows[id].file
     }
 
     pub fn bank_row(&self, id: usize) -> &BankRow {
@@ -581,6 +630,72 @@ impl Import {
     }
 
     pub fn links(&self, conn: &Connection) -> Res<Vec<Link>> {
+        let mut links = self.saved_links(conn)?;
+        for chosen in self.openings(conn, &links)? {
+            let Some(date) = chosen.chosen_date() else { continue };
+            for link in &mut links {
+                if let Link::Active(account) = link
+                    && account.id == chosen.account_id
+                {
+                    account.opening_date = date.to_string();
+                }
+            }
+        }
+        Ok(links)
+    }
+
+    fn balance_files(&self) -> Vec<BalanceFile<'_>> {
+        self.files
+            .iter()
+            .filter_map(|file| {
+                let balances = file.balances.as_ref()?;
+                let [number_id] = file.number_ids[..] else { return None };
+                Some(BalanceFile { name: &file.name, number_id, balances })
+            })
+            .collect()
+    }
+
+    fn earliest_dates(&self) -> HashMap<usize, String> {
+        let mut earliest: HashMap<usize, String> = HashMap::new();
+        for row in &self.rows {
+            let Owner::Number(number_id) = row.owner else { continue };
+            let date = &row.bank_row.transaction_date;
+            let first = earliest.entry(number_id).or_insert_with(|| date.clone());
+            if date < first {
+                *first = date.clone();
+            }
+        }
+        earliest
+    }
+
+    pub fn openings(&self, conn: &Connection, links: &[Link]) -> Res<Vec<OpeningView>> {
+        let files = self.balance_files();
+        if files.is_empty() {
+            return Ok(Vec::new());
+        }
+        opening::proposals(conn, &files, links, &self.earliest_dates(), &self.opening_choices)
+    }
+
+    pub fn checked_openings(&self, conn: &Connection) -> Res<Vec<OpeningView>> {
+        let current = self.openings(conn, &self.saved_links(conn)?)?;
+        opening::ensure_still_empty(&self.shown_openings, &current)?;
+        Ok(current)
+    }
+
+    pub fn bank_checks(&self, conn: &Connection, links: &[Link]) -> Res<Vec<opening::BankBalanceCheck>> {
+        opening::bank_checks(conn, &self.balance_files(), links)
+    }
+
+    pub fn choose_opening(&mut self, conn: &Connection, account_id: i64, chosen: bool) -> Res<()> {
+        let openings = self.openings(conn, &self.saved_links(conn)?)?;
+        if !openings.iter().any(|opening| opening.account_id == account_id && opening.balance.is_some()) {
+            return Err(invalid_choice());
+        }
+        self.opening_choices.insert(account_id, chosen);
+        Ok(())
+    }
+
+    fn saved_links(&self, conn: &Connection) -> Res<Vec<Link>> {
         let link = |(id, number): (usize, &String)| match find_link(conn, number)? {
             Link::New => self.session_link(conn, id),
             Link::Skipped if self.number_links.contains_key(&id) => self.session_link(conn, id),
@@ -779,7 +894,9 @@ impl Import {
             allowed,
             restored,
             suggested_fragment: suggested_fragment.clone(),
+            bank_category: self.bank_category(id),
             rule: None,
+            filled: None,
             matching,
         }
     }
@@ -834,12 +951,98 @@ impl Import {
         is_open && status.open().is_some()
     }
 
-    fn review(&self, Current { links, shown, .. }: &Current, rules: &Rules) -> Review {
+    fn bank_category(&self, id: usize) -> String {
+        if self.bank == Bank::Ubs { ubs::bank_category(&self.rows[id].bank_row) } else { String::new() }
+    }
+
+    fn expense_categories(&self) -> BTreeMap<String, (String, usize)> {
+        let mut found: BTreeMap<String, (String, usize)> = BTreeMap::new();
+        for id in (0..self.rows.len()).filter(|id| self.rows[*id].bank_row.amount < 0) {
+            let name = self.bank_category(id);
+            let key = name_key(&name);
+            if !key.is_empty() {
+                found.entry(key).or_insert((name, 0)).1 += 1;
+            }
+        }
+        found
+    }
+
+    fn bank_category_views(&self, stored: &HashMap<String, StoredLink>) -> Vec<BankCategoryView> {
+        let view = |(key, (name, rows)): (String, (String, usize))| {
+            let link = stored.get(&key).filter(|link| link.usable);
+            if link.is_some() && !self.asked_categories.contains(&key) {
+                return None;
+            }
+            let choice = link.map(|link| match link.category_id {
+                Some(category_id) => BankCategoryChoice::Category { category_id },
+                None => BankCategoryChoice::Each,
+            });
+            Some(BankCategoryView { name, name_key: key, rows, choice })
+        };
+        self.expense_categories().into_iter().filter_map(view).collect()
+    }
+
+    pub fn choose_bank_category(&mut self, conn: &Connection, key: &str, choice: BankCategoryChoice) -> Res<()> {
+        let (name, _) = self.expense_categories().remove(key).ok_or_else(invalid_choice)?;
+        categories::choose(conn, self.bank, &name, choice)
+    }
+
+    fn fillable_account(&self, id: usize, shown: &Shown, rules: &Rules) -> Option<i64> {
+        let open = shown.status(id)?.open()?;
+        let account_id = *shown.row_accounts.get(&id)?;
+        let can_be_filled_in = open.rules_allowed && open.overlap.is_none() && !rules.matches_any(self.matched_text(id), account_id);
+        can_be_filled_in.then_some(account_id)
+    }
+
+    fn filled_from_history(&self, id: usize, account_id: i64, accounts: &[AccountOption], rules: &Rules) -> Option<FilledCategory> {
+        let row = &self.rows[id];
+        let amount = row.bank_row.amount;
+        let past = self.history.as_ref()?.agreed(amount < 0, row.suggested_fragment.as_deref()?)?;
+        let account = |id: i64| accounts.iter().find(|account| account.id == id);
+        let choice = match past {
+            Past::Category { category_id, asset_id } if rules.can_fill(category_id, asset_id, amount) => Choice::Category { category_id, asset_id },
+            Past::Transfer { other_account_id } => {
+                let (this, other) = (account(account_id)?, account(other_account_id)?);
+                let usable = other.id != this.id && other.currency == this.currency && other.opening_date <= row.bank_row.transaction_date;
+                usable.then_some(Choice::Transfer { other_account_id, other_amount: None })?
+            }
+            Past::Category { .. } => return None,
+        };
+        Some(FilledCategory { source: FillSource::History, choice, needs_asset: false })
+    }
+
+    fn filled_by_bank(&self, id: usize, stored: &HashMap<String, StoredLink>) -> Option<FilledCategory> {
+        if self.rows[id].bank_row.amount >= 0 {
+            return None;
+        }
+        let link = stored.get(&name_key(&self.bank_category(id))).filter(|link| link.usable)?;
+        let choice = Choice::Category { category_id: link.category_id?, asset_id: None };
+        Some(FilledCategory { source: FillSource::Bank, choice, needs_asset: link.needs_asset })
+    }
+
+    fn filled(&self, id: usize, current: &Current, rules: &Rules, stored: &HashMap<String, StoredLink>) -> Option<FilledCategory> {
+        let account_id = self.fillable_account(id, &current.shown, rules)?;
+        self.filled_from_history(id, account_id, &current.accounts, rules).or_else(|| self.filled_by_bank(id, stored))
+    }
+
+    fn review(&self, current: &Current, rules: &Rules, stored: &HashMap<String, StoredLink>) -> Review {
+        let Current { links, shown, openings, .. } = current;
         let statuses = || shown.statuses.iter().enumerate();
-        let row_view = |id: usize| RowView { rule: self.rule_for(id, shown, rules), ..self.row_view(id, links, &shown.statuses) };
+        let row_view = |id: usize| {
+            let rule = self.rule_for(id, shown, rules);
+            let filled = if rule.is_none() { self.filled(id, current, rules, stored) } else { None };
+            RowView { rule, filled, ..self.row_view(id, links, &shown.statuses) }
+        };
         let rows = statuses().filter(|(id, status)| self.is_shown(*id, links, status)).map(|(id, _)| row_view(id));
         let hidden = statuses().filter(|(_, status)| matches!(status, RowStatus::Repeated(Some(_)))).count();
-        Review { rows: rows.collect(), hidden, summary: self.summary(links, &shown.statuses) }
+        Review {
+            rows: rows.collect(),
+            hidden,
+            summary: self.summary(links, &shown.statuses),
+            openings: openings.clone(),
+            file_checks: opening::file_checks(&self.balance_files(), links),
+            bank_categories: self.bank_category_views(stored),
+        }
     }
 
     fn current(&self, conn: &Connection, today: &str) -> Res<Current> {
@@ -855,7 +1058,8 @@ impl Import {
             currencies: accounts.iter().map(|account| (account.id, account.currency.clone())).collect(),
             statuses,
         };
-        Ok(Current { links, accounts, shown })
+        let openings = self.openings(conn, &links)?;
+        Ok(Current { links, accounts, shown, openings })
     }
 
     fn ensure_current(&self, conn: &Connection, today: &str) -> Res<()> {
@@ -919,9 +1123,20 @@ impl Import {
             return Err("invalid_date".into());
         }
         self.fill_remembered_groups(conn)?;
+        if self.history.is_none() {
+            self.history = Some(History::load(conn)?);
+        }
+        let categories = self.expense_categories();
+        let mut stored = categories::load(conn, self.bank)?;
+        if !categories.is_empty() {
+            categories::link_same_names(conn, self.bank, categories.values().map(|(name, _)| name.as_str()), &stored)?;
+            stored = categories::load(conn, self.bank)?;
+        }
         let current = self.current(conn, today)?;
-        let review = self.review(&current, &Rules::load(conn)?);
-        let Current { links, accounts, shown } = current;
+        let review = self.review(&current, &Rules::load(conn)?, &stored);
+        let asked = review.bank_categories.iter().map(|category| category.name_key.clone()).collect::<Vec<_>>();
+        self.asked_categories.extend(asked);
+        let Current { links, accounts, shown, openings } = current;
         let groups = (0..self.groups.len())
             .map(|id| {
                 let choices = self.group_choices(id, &links);
@@ -963,6 +1178,7 @@ impl Import {
             review: Some(review),
         };
         self.shown = shown;
+        self.shown_openings = openings;
         self.forget_lost_answers();
         Ok(view)
     }

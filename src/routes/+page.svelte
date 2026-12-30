@@ -4,10 +4,12 @@
   import BillStatus from '$lib/components/BillStatus.svelte';
   import ExcelExportDialog from '$lib/components/ExcelExportDialog.svelte';
   import FiltersPanel from '$lib/components/FiltersPanel.svelte';
+  import { heatCategories, heatMap } from '$lib/components/HeatMap.svelte';
   import ReminderPill from '$lib/components/ReminderPill.svelte';
   import ValueChart from '$lib/components/ValueChart.svelte';
   import { dueText, vehicleAlerts } from '$lib/reminders.svelte';
   import { currentMonth, dateLabel, monthInText, moneyShort, monthLabel, monthShort, percent, shiftMonth, signedMoney, today } from '$lib/format';
+  import { shownMonths } from '$lib/averages';
   import { errorText, getLocale, intlLocale, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
 
@@ -135,7 +137,6 @@
     return { income, operating, capital, expenses: operating + capital, result: income - operating - capital };
   });
   const savingsRate = $derived(totals.income > 0 ? totals.result / totals.income : null);
-  const shownIndex = $derived(Math.max(lastIndex, 0));
   const worthMonth = $derived(bounds.from <= currentMonth() && currentMonth() < bounds.to ? currentMonth() : bounds.to);
   const worthIndex = $derived(Math.max(summaries.findIndex((s) => s.month === worthMonth), 0));
   const periodStart = $derived(summaries.find((s) => s.month === bounds.from));
@@ -268,24 +269,11 @@
   );
 
 
-  type CategoryTotals = { id: number; name: string; total: number; months: Map<string, number> };
-
-  function categoryTotals(kind: CategoryMonth['kind'], onlyPeriod: boolean): CategoryTotals[] {
-    const map = new Map<number, CategoryTotals>();
-    for (const row of categoryMonths.filter((c) => c.kind === kind && (!onlyPeriod || inPeriod(c.month)))) {
-      const entry = map.get(row.category_id) ?? { id: row.category_id, name: row.name, total: 0, months: new Map() };
-      entry.total += row.total;
-      entry.months.set(row.month, row.total);
-      map.set(row.category_id, entry);
-    }
-    return [...map.values()].filter((entry) => entry.total > 0).sort((a, b) => b.total - a.total);
-  }
-
-  const expenseCategories = $derived(categoryTotals('expense', true));
-  const expenseHeat = $derived(categoryTotals('expense', false));
-  const incomeHeat = $derived(categoryTotals('income', false));
+  const expenseCategories = $derived(heatCategories(categoryMonths.filter((c) => inPeriod(c.month)), 'expense').filter((c) => c.total > 0));
+  const expenseHeat = $derived(heatCategories(categoryMonths, 'expense'));
+  const incomeHeat = $derived(heatCategories(categoryMonths, 'income'));
   const categoryMax = $derived(Math.max(1, ...expenseCategories.map((c) => c.total)));
-  const heatMonths = $derived(summaries.slice(0, shownIndex + 1).map((s) => s.month));
+  const heatMonths = $derived(shownMonths(summaries.map((s) => s.month), currentMonth(), (month) => summaries.some((s) => s.month === month && (s.income > 0 || s.operating_expenses + s.capital_expenses > 0))));
 
   const periodTitle = $derived.by(() => {
     if (rangeMonth) return monthLabel(rangeMonth);
@@ -311,40 +299,6 @@
     return dateRange ?? { from: `${bounds.from}-01`, to: monthEnd(bounds.to) };
   }
 </script>
-
-{#snippet heatMap(title: string, categories: CategoryTotals[], color: string)}
-  <section class="card">
-    <div class="section-head">
-      <h2>{title}</h2>
-    </div>
-    <div class="heat-scroll">
-      <table class="heat" aria-label={title}>
-        <thead>
-          <tr>
-            <th></th>
-            {#each heatMonths as month (month)}<th scope="col">{monthShort(month)}</th>{/each}
-          </tr>
-        </thead>
-        <tbody>
-          {#each categories as category (category.id)}
-            {@const values = heatMonths.map((m) => category.months.get(m) ?? 0)}
-            {@const max = Math.max(1, ...values)}
-            <tr>
-              <th scope="row">{category.name}</th>
-              {#each values as value, i (heatMonths[i])}
-                <td
-                  class="num"
-                  title={moneyShort(value, app.baseCurrency)}
-                  style:background="color-mix(in srgb, {color} {value > 0 ? Math.round(8 + (value / max) * 40) : 0}%, var(--surface))"
-                >{value ? Math.round(value / 100).toLocaleString(intlLocale()) : '–'}</td>
-              {/each}
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-  </section>
-{/snippet}
 
 <div class="page">
   <FiltersPanel bind:this={filtersPanel} title="dashboard.filters_dialog" period="{bounds.from}:{bounds.to}" bind:range={dateRange} note="filter.dashboard_note">
@@ -559,11 +513,11 @@
       {/if}
 
       {#if expenseHeat.length > 0}
-        {@render heatMap(t('dashboard.heatmap'), expenseHeat.slice(0, 10), 'var(--expense)')}
+        {@render heatMap(t('dashboard.heatmap'), expenseHeat, heatMonths, 'var(--expense)')}
       {/if}
 
       {#if incomeHeat.length > 0}
-        {@render heatMap(t('dashboard.heatmap_income'), incomeHeat, 'var(--income)')}
+        {@render heatMap(t('dashboard.heatmap_income'), incomeHeat, heatMonths, 'var(--income)')}
       {/if}
     {/if}
   {/if}
@@ -856,47 +810,5 @@
 
   .cat .muted {
     text-align: right;
-  }
-
-  .heat-scroll {
-    overflow-x: auto;
-  }
-
-  .heat {
-    width: 100%;
-    border-collapse: separate;
-    border-spacing: 3px;
-    font-size: 11px;
-  }
-
-  .heat th {
-    font-weight: 500;
-    color: var(--muted);
-    text-align: center;
-  }
-
-  .heat th[scope='row'] {
-    text-align: left;
-    color: var(--ink);
-    font-size: 12px;
-    overflow-wrap: anywhere;
-  }
-
-  .heat tr > :first-child {
-    position: sticky;
-    left: 0;
-    z-index: 1;
-    width: 160px;
-    min-width: 120px;
-    padding-right: 8px;
-    background: var(--surface);
-  }
-
-  .heat td {
-    height: 30px;
-    min-width: 40px;
-    border-radius: 6px;
-    color: var(--ink);
-    text-align: center;
   }
 </style>

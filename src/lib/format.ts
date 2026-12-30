@@ -127,6 +127,11 @@ export function dateLabel(date: string): string {
   return new Intl.DateTimeFormat(intlLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(year, mon - 1, day));
 }
 
+export function dayMonthLabel(date: string): string {
+  const [year, mon, day] = date.split('-').map(Number);
+  return new Intl.DateTimeFormat(intlLocale(), { day: '2-digit', month: '2-digit' }).format(new Date(year, mon - 1, day));
+}
+
 export function numberText(value: number, decimals = 0): string {
   return new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value);
 }

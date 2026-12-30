@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { page } from '$app/state';
   import { api } from '$lib/api';
   import { today } from '$lib/format';
@@ -22,16 +23,18 @@
     const month = app.month;
     if (!properties || !app.profile) return;
     let current = true;
-    api.billsBoard(month, 1, today()).then(
-      (board) => {
+    api.billsBadge(month, today()).then(
+      (counts) => {
         if (!current) return;
-        billsBadge.schedules = board.schedules;
-        billsBadge.attention = board.problems.length;
+        billsBadge.schedules = counts.schedules;
+        billsBadge.attention = counts.attention;
+        billsBadge.property_costs = counts.property_costs;
       },
       () => {
         if (!current) return;
         billsBadge.schedules = 0;
         billsBadge.attention = 0;
+        billsBadge.property_costs = false;
       },
     );
     return () => {
@@ -60,6 +63,14 @@
     ...(investments ? [{ href: '/investments', key: 'nav.investments', icon: 'investment' }] : []),
     ...(trips ? [{ href: '/trips', key: 'nav.trips', icon: 'suitcase' }] : []),
   ]);
+
+  let itemList: HTMLDivElement | undefined = $state();
+
+  $effect(() => {
+    void page.url.pathname;
+    void items.length;
+    tick().then(() => itemList?.querySelector('a.active')?.scrollIntoView({ block: 'nearest' }));
+  });
 
   function active(href: string) {
     return href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
@@ -91,7 +102,7 @@
     <kbd>N</kbd>
   </button>
 
-  <div class="items">
+  <div class="items" bind:this={itemList}>
     {#each items as item (item.href)}
       <a href={item.href} class:active={active(item.href)} aria-current={active(item.href) ? 'page' : undefined}>
         <Icon name={item.icon} />
@@ -146,6 +157,10 @@
     position: sticky;
     top: 0;
     height: 100vh;
+  }
+
+  nav > * {
+    flex: none;
   }
 
   .brand {
@@ -229,13 +244,25 @@
     font-weight: 500;
   }
 
-  .items {
+  nav > .items {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     gap: 4px;
   }
 
-  .spacer {
+  .items a {
+    flex: none;
+  }
+
+  .items a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+
+  nav > .spacer {
     flex: 1;
   }
 

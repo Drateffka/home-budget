@@ -1,10 +1,13 @@
 <script lang="ts">
+  import FigureColumns from '$lib/components/FigureColumns.svelte';
   import { page } from '$app/state';
   import { api, type Asset, type Category, type FuelFill, type FuelSegment, type VehicleDetail, type VehicleLine } from '$lib/api';
   import { app, openQuickAdd, rememberAssetGroups, showPropertyTransactions } from '$lib/app.svelte';
   import { filterInvestments, filterProperties, filterVehicles } from '$lib/properties';
-  import { dateLabel, money, moneyShort, monthInText, monthLabel, monthShort, numberText } from '$lib/format';
-  import { intlLocale, t } from '$lib/i18n/index.svelte';
+  import { currentMonth, dateLabel, money, moneyShort, monthInText, monthLabel, monthShort, numberText, today } from '$lib/format';
+  import { monthlyAverage } from '$lib/averages';
+  import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
+  import { toast } from '$lib/toast.svelte';
   import { isVehicle } from '$lib/categoryRules';
   import { costPerKmText, kmText, litresText, periodYears, pluralKey } from '$lib/vehicles';
   import FuelCharts from '$lib/components/FuelCharts.svelte';
@@ -39,13 +42,22 @@
     void app.version;
     const id = assetId;
     if (!enabled) return;
-    Promise.all([api.listAssets(true), api.listCategories()]).then(([assets, items]) => {
-      if (id !== assetId) return;
-      rememberAssetGroups(filterProperties(assets), filterVehicles(assets), filterInvestments(assets));
-      asset = assets.find((a) => a.id === id && isVehicle(a)) ?? null;
-      categories = items;
-      loaded = true;
-    });
+    let current = true;
+    Promise.all([api.listAssets(true), api.listCategories()]).then(
+      ([assets, items]) => {
+        if (!current) return;
+        rememberAssetGroups(filterProperties(assets), filterVehicles(assets), filterInvestments(assets));
+        asset = assets.find((a) => a.id === id && isVehicle(a)) ?? null;
+        categories = items;
+        loaded = true;
+      },
+      (e) => {
+        if (current) toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
 
   $effect(() => {
@@ -53,14 +65,20 @@
     const id = assetId;
     const month = endMonth;
     if (!enabled || !Number.isInteger(id)) return;
-    api.vehicleDetail(id, month).then(
+    let current = true;
+    api.vehicleDetail(id, month, today()).then(
       (result) => {
-        if (result.asset_id === assetId && result.month === endMonth) detail = result;
+        if (current) detail = result;
       },
-      () => {
-        if (id === assetId) detail = null;
+      (e) => {
+        if (!current) return;
+        detail = null;
+        toast.error(errorText(e));
       },
     );
+    return () => {
+      current = false;
+    };
   });
 
   const current = $derived(detail && detail.asset_id === assetId && detail.month === endMonth ? detail : null);
@@ -96,6 +114,10 @@
     if (minor === 0) return '–';
     const units = Math.round(Math.abs(minor) / 100).toLocaleString(intlLocale());
     return minor < 0 ? `−${units}` : units;
+  }
+
+  function averageOf(total: number, detail: VehicleDetail) {
+    return monthlyAverage(total, detail.months, currentMonth(), detail.active_from, detail.active_to) ?? 0;
   }
 
   function showYear(months: string[], index: number) {
@@ -183,7 +205,7 @@
         </div>
         <div class="card stat">
           <span class="muted">{t('vehicle.monthly_average')}</span>
-          <strong class="num">{base(current.average_costs)}</strong>
+          <strong class="num">{current.avg_months === 0 ? '–' : base(current.average_costs)}</strong>
           <span class="muted small">{t('vehicle.average_of', { count: current.avg_months })}</span>
         </div>
         <div class="card stat">
@@ -205,7 +227,8 @@
             <h2 id="vehicle-matrix-title">{t('vehicle.matrix_title')}</h2>
           </div>
           <div class="matrix-scroll">
-            <table class="matrix" aria-labelledby="vehicle-matrix-title">
+            <table class="matrix figures" aria-labelledby="vehicle-matrix-title">
+              <FigureColumns months={current.months.length} />
               <thead>
                 <tr>
                   <th scope="col" class="sticky">{t('property.category')}</th>
@@ -217,7 +240,8 @@
                       </a>
                     </th>
                   {/each}
-                  <th scope="col" class="num-col total-col">{t('property.total')}</th>
+                  <th scope="col" class="num-col total-col summary-cell">{t('property.total')}</th>
+                  <th scope="col" class="num-col total-col summary-cell">{t('common.average')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -225,13 +249,15 @@
                   <tr>
                     <th scope="row" class="sticky">{row.name}</th>
                     {#each row.values as value, i (current.months[i])}<td class="num num-col">{cell(value)}</td>{/each}
-                    <td class="num num-col total-col">{cell(row.total)}</td>
+                    <td class="num num-col total-col summary-cell">{cell(row.total)}</td>
+                    <td class="num num-col total-col summary-cell">{cell(averageOf(row.total, current))}</td>
                   </tr>
                 {/each}
                 <tr class="subtotal final">
-                  <th scope="row" class="sticky">{t('property.total')}</th>
-                  {#each current.costs as value, i (current.months[i])}<td class="num num-col">{cell(value)}</td>{/each}
-                  <td class="num num-col total-col">{cell(current.total_costs)}</td>
+                  <th scope="row" class="sticky summary-cell">{t('property.total')}</th>
+                  {#each current.costs as value, i (current.months[i])}<td class="num num-col summary-cell">{cell(value)}</td>{/each}
+                  <td class="num num-col total-col summary-cell">{cell(current.total_costs)}</td>
+                  <td class="num num-col total-col summary-cell">{cell(averageOf(current.total_costs, current))}</td>
                 </tr>
               </tbody>
             </table>
@@ -601,16 +627,6 @@
   .matrix .total-col {
     font-weight: 700;
     padding-left: 12px;
-  }
-
-  .subtotal th,
-  .subtotal td {
-    font-weight: 700;
-  }
-
-  .subtotal th.sticky,
-  .subtotal {
-    background: var(--surface-2);
   }
 
   .final {

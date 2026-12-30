@@ -1,16 +1,21 @@
 <script lang="ts">
+  import FigureColumns from '$lib/components/FigureColumns.svelte';
   import { closeOnBackdrop } from '$lib/backdrop';
+  import SaveButton from '$lib/components/SaveButton.svelte';
+  import { enterSave } from '$lib/enterSave';
   import { tick } from 'svelte';
   import { page } from '$app/state';
   import { api, type Account, type Asset, type BillCell, type BillFrequency, type BillSchedule, type Category, type Disposal, type PropertyDetail, type ValuePoint } from '$lib/api';
-  import { app, openCategoryEditor, refresh, showPropertyTransactions, toastDeleted, transactionDialogOpen } from '$lib/app.svelte';
+  import { app, periodBounds, refresh, showPropertyTransactions, toastDeleted, transactionDialogOpen } from '$lib/app.svelte';
   import { amountInput, currentMonth, dateLabel, money, moneyShort, monthLabel, monthShort, parseAmount, plainPercent, signedMoney, today } from '$lib/format';
+  import { monthlyAverage } from '$lib/averages';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
   import { pluralKey } from '$lib/vehicles';
   import BillStatus from '$lib/components/BillStatus.svelte';
   import HelpTip from '$lib/components/HelpTip.svelte';
   import Icon from '$lib/components/Icon.svelte';
+  import PropertyValuationDialog from '$lib/components/PropertyValuationDialog.svelte';
   import ValueChart from '$lib/components/ValueChart.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
@@ -41,56 +46,82 @@
   let billAverage = $state<number | null>(null);
   let billCategoryInput: HTMLSelectElement | undefined = $state();
   let billOpener: HTMLElement | null = null;
-  let billPristine = '';
   let accounts = $state<Account[]>([]);
   let disposer = $state<{ asset: Asset; disposal: Disposal; dateText: string; priceText: string; accountId: number | null; note: string } | null>(null);
   let disposerError = $state('');
   let disposerDateInput: HTMLInputElement | undefined = $state();
   let disposerOpener: HTMLElement | null = null;
+  let valuing = $state<Asset | null>(null);
+  let valuingOpener: HTMLElement | null = null;
   let heading: HTMLHeadingElement | undefined = $state();
 
   const enabled = $derived(app.settings.module_properties === '1');
   const assetId = $derived(Number(page.params.id));
   let capexOpen = $state(false);
 
+  function failed(e: unknown) {
+    toast.error(errorText(e));
+  }
+
   $effect(() => {
     void app.version;
     const id = assetId;
     if (!enabled) return;
-    api.listAssets(true).then((assets) => {
-      if (id !== assetId) return;
-      asset = assets.find((a) => a.id === id && kinds.includes(a.kind) && a.role !== 'vehicle') ?? null;
-      loaded = true;
-    });
+    let current = true;
+    api.listAssets(true).then(
+      (assets) => {
+        if (!current) return;
+        asset = assets.find((a) => a.id === id && kinds.includes(a.kind) && a.role !== 'vehicle') ?? null;
+        loaded = true;
+      },
+      (e) => {
+        if (current) failed(e);
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
 
   $effect(() => {
     void app.version;
     const id = assetId;
     if (!enabled || !Number.isInteger(id)) return;
+    let current = true;
     api.assetValueSeries(id, today()).then(
       (points) => {
-        if (id === assetId) series = { assetId: id, points };
+        if (current) series = { assetId: id, points };
       },
-      () => {
-        if (id === assetId) series = null;
+      (e) => {
+        if (!current) return;
+        series = null;
+        failed(e);
       },
     );
+    return () => {
+      current = false;
+    };
   });
 
   $effect(() => {
     void app.version;
     const id = assetId;
-    const month = app.month;
+    const month = periodBounds().to;
     if (!enabled || !Number.isInteger(id)) return;
+    let current = true;
     api.propertyDetail(id, month).then(
       (result) => {
-        if (result.asset_id === assetId && result.month === app.month) detail = result;
+        if (current) detail = result;
       },
-      () => {
-        if (id === assetId) detail = null;
+      (e) => {
+        if (!current) return;
+        detail = null;
+        failed(e);
       },
     );
+    return () => {
+      current = false;
+    };
   });
 
   $effect(() => {
@@ -98,9 +129,18 @@
     const id = assetId;
     const month = app.month;
     if (!enabled || !Number.isInteger(id)) return;
-    api.listBillSchedules(id, month, today()).then((items) => {
-      if (id === assetId) bills = { assetId: id, items };
-    });
+    let current = true;
+    api.listBillSchedules(id, month, today()).then(
+      (items) => {
+        if (current) bills = { assetId: id, items };
+      },
+      (e) => {
+        if (current) failed(e);
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
 
   $effect(() => {
@@ -109,9 +149,14 @@
     const id = assetId;
     if (!enabled || !Number.isInteger(id)) return;
     let current = true;
-    api.billsBoard(month, 1, today(), id).then((board) => {
-      if (current) billCells = { month, cells: new Map(board.rows.map((row) => [row.schedule_id, row.cells[0]])) };
-    });
+    api.billsBoard(month, 1, today(), id).then(
+      (board) => {
+        if (current) billCells = { month, cells: new Map(board.rows.map((row) => [row.schedule_id, row.cells[0]])) };
+      },
+      (e) => {
+        if (current) failed(e);
+      },
+    );
     return () => {
       current = false;
     };
@@ -120,7 +165,18 @@
   $effect(() => {
     void app.version;
     if (!enabled) return;
-    api.listCategories().then((items) => (categories = items));
+    let current = true;
+    api.listCategories().then(
+      (items) => {
+        if (current) categories = items;
+      },
+      (e) => {
+        if (current) failed(e);
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
 
   $effect(() => {
@@ -157,7 +213,7 @@
       .sort((a, b) => a.name.localeCompare(b.name, intlLocale())),
   );
 
-  const current = $derived(detail && asset && detail.asset_id === asset.id && detail.month === app.month ? detail : null);
+  const current = $derived(detail && asset && detail.asset_id === asset.id && detail.month === periodBounds().to ? detail : null);
   const rental = $derived(asset?.role === 'rental');
   const incomeRows = $derived(current ? current.rows.filter((r) => r.kind === 'income') : []);
   const costRows = $derived(current ? current.rows.filter((r) => r.kind === 'expense') : []);
@@ -184,6 +240,10 @@
     if (minor === 0) return '–';
     const units = Math.round(Math.abs(minor) / 100).toLocaleString(intlLocale());
     return minor < 0 ? `−${units}` : units;
+  }
+
+  function averageOf(total: number, months: string[]) {
+    return monthlyAverage(total, months, currentMonth()) ?? 0;
   }
 
   function signedCell(minor: number) {
@@ -245,7 +305,6 @@
           fixed: false,
           amountText: '',
         };
-    billPristine = JSON.stringify(billEditor);
     await tick();
     billCategoryInput?.focus();
   }
@@ -254,13 +313,6 @@
     billEditor = null;
     billOpener?.focus();
     billOpener = null;
-  }
-
-  async function editBillCategories() {
-    if (JSON.stringify(billEditor) !== billPristine && !(await ask({ title: t('confirm.discard_for_categories_title'), confirmLabel: t('confirm.discard') }))) return;
-    billEditor = null;
-    billOpener = null;
-    openCategoryEditor('property');
   }
 
   function wholeNumber(value: number | null) {
@@ -339,6 +391,17 @@
     disposer = { asset, disposal, dateText: today(), priceText: '', accountId: usable[0]?.id ?? null, note: '' };
     await tick();
     disposerDateInput?.focus();
+  }
+
+  function openValuations(a: Asset) {
+    valuingOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    valuing = a;
+  }
+
+  function closeValuations() {
+    valuing = null;
+    valuingOpener?.focus();
+    valuingOpener = null;
   }
 
   function closeDisposer() {
@@ -436,7 +499,10 @@
           </p>
         {/if}
       </div>
-      <a class="btn" href="/month" onclick={() => showMonth(app.month)}><Icon name="month" size={18} stroke={2} />{t('property.show_transactions')}</a>
+      <div class="head-actions">
+        {#if !asset.disposal}<button class="btn" type="button" onclick={() => asset && openValuations(asset)}>{t('investments.update_value')}</button>{/if}
+        <a class="btn" href="/month" onclick={() => showMonth(app.month)}><Icon name="month" size={18} stroke={2} />{t('property.show_transactions')}</a>
+      </div>
     </div>
 
     {#if current?.gain}
@@ -493,7 +559,7 @@
           </div>
           <div class="card stat">
             <span class="muted">{t('property.average')}</span>
-            <strong class="num">{base(current.totals.average_costs)}</strong>
+            <strong class="num">{monthlyAverage(current.totals.costs, current.months, currentMonth()) === null ? '–' : base(averageOf(current.totals.costs, current.months))}</strong>
           </div>
           <div class="card stat">
             <span class="muted">{t('property.total_costs')}</span>
@@ -518,7 +584,8 @@
           <p class="muted empty-note">{t('property.matrix_empty')}</p>
         {:else}
           <div class="matrix-scroll">
-            <table class="matrix" aria-labelledby="property-matrix-title">
+            <table class="matrix figures" aria-labelledby="property-matrix-title">
+              <FigureColumns months={current.months.length} />
               <thead>
                 <tr>
                   <th scope="col" class="sticky">{t('property.category')}</th>
@@ -530,7 +597,8 @@
                       </a>
                     </th>
                   {/each}
-                  <th scope="col" class="num-col total-col">{t('property.total')}</th>
+                  <th scope="col" class="num-col total-col summary-cell">{t('property.total')}</th>
+                  <th scope="col" class="num-col total-col summary-cell">{t('common.average')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -539,14 +607,16 @@
                     <tr>
                       <th scope="row" class="sticky">{row.name}</th>
                       {#each row.values as value, i (current.months[i])}<td class="num num-col income">{cell(value)}</td>{/each}
-                      <td class="num num-col total-col income">{cell(row.total)}</td>
+                      <td class="num num-col total-col summary-cell income">{cell(row.total)}</td>
+                      <td class="num num-col total-col summary-cell income">{cell(averageOf(row.total, current.months))}</td>
                     </tr>
                   {/each}
                   {#if incomeRows.length > 0}
                     <tr class="subtotal">
-                      <th scope="row" class="sticky">{t('property.income_total')}</th>
-                      {#each current.income as value, i (current.months[i])}<td class="num num-col">{cell(value)}</td>{/each}
-                      <td class="num num-col total-col">{cell(current.totals.income)}</td>
+                      <th scope="row" class="sticky summary-cell">{t('property.income_total')}</th>
+                      {#each current.income as value, i (current.months[i])}<td class="num num-col summary-cell">{cell(value)}</td>{/each}
+                      <td class="num num-col total-col summary-cell">{cell(current.totals.income)}</td>
+                      <td class="num num-col total-col summary-cell">{cell(averageOf(current.totals.income, current.months))}</td>
                     </tr>
                   {/if}
                 {/if}
@@ -554,21 +624,24 @@
                   <tr>
                     <th scope="row" class="sticky">{row.name}</th>
                     {#each row.values as value, i (current.months[i])}<td class="num num-col">{cell(value)}</td>{/each}
-                    <td class="num num-col total-col">{cell(row.total)}</td>
+                    <td class="num num-col total-col summary-cell">{cell(row.total)}</td>
+                    <td class="num num-col total-col summary-cell">{cell(averageOf(row.total, current.months))}</td>
                   </tr>
                 {/each}
                 <tr class="subtotal" class:final={!rental}>
-                  <th scope="row" class="sticky">{rental ? t('property.costs_total') : t('property.cost_of_living_row')}</th>
-                  {#each current.costs as value, i (current.months[i])}<td class="num num-col expense">{cell(value)}</td>{/each}
-                  <td class="num num-col total-col expense">{cell(current.totals.costs)}</td>
+                  <th scope="row" class="sticky summary-cell">{rental ? t('property.costs_total') : t('property.cost_of_living_row')}</th>
+                  {#each current.costs as value, i (current.months[i])}<td class="num num-col expense summary-cell">{cell(value)}</td>{/each}
+                  <td class="num num-col total-col summary-cell expense">{cell(current.totals.costs)}</td>
+                  <td class="num num-col total-col summary-cell expense">{cell(averageOf(current.totals.costs, current.months))}</td>
                 </tr>
                 {#if rental}
                   <tr class="subtotal final">
-                    <th scope="row" class="sticky">{t('property.result_row')}</th>
+                    <th scope="row" class="sticky summary-cell">{t('property.result_row')}</th>
                     {#each current.result as value, i (current.months[i])}
-                      <td class="num num-col" class:income={value > 0} class:expense={value < 0}>{signedCell(value)}</td>
+                      <td class="num num-col summary-cell" class:income={value > 0} class:expense={value < 0}>{signedCell(value)}</td>
                     {/each}
-                    <td class="num num-col total-col" class:income={current.totals.result > 0} class:expense={current.totals.result < 0}>{signedCell(current.totals.result)}</td>
+                    <td class="num num-col total-col summary-cell" class:income={current.totals.result > 0} class:expense={current.totals.result < 0}>{signedCell(current.totals.result)}</td>
+                    <td class="num num-col total-col summary-cell" class:income={current.totals.result > 0} class:expense={current.totals.result < 0}>{signedCell(averageOf(current.totals.result, current.months))}</td>
                   </tr>
                 {/if}
               </tbody>
@@ -732,18 +805,12 @@
 
 {#if billEditor}
   <div class="scrim" role="presentation" {...closeOnBackdrop(closeBill)}>
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bill-dialog-title" aria-describedby="bill-dialog-subtitle">
-      <form onsubmit={(e) => { e.preventDefault(); saveBill(); }}>
-        <div class="dialog-head">
-          <h2 id="bill-dialog-title">{billEditor.id === null ? t('property.bill_new') : t('property.bill_edit')}</h2>
-          <span class="muted small" id="bill-dialog-subtitle">{asset?.name}</span>
-        </div>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bill-dialog-title">
+      <form use:enterSave onsubmit={(e) => { e.preventDefault(); saveBill(); }}>
+        <h2 id="bill-dialog-title">{t(billEditor.id === null ? 'property.bill_new' : 'property.bill_edit', { name: asset?.name ?? '' })}</h2>
         <div class="category-row">
           <div class="field">
-            <div class="field-head">
-              <label for="bill-category">{t('property.bill_category')}</label>
-              <button class="link" type="button" onclick={editBillCategories}>{t('tx.edit_categories')}</button>
-            </div>
+            <label for="bill-category">{t('property.bill_category')}</label>
             <select class="input" id="bill-category" bind:this={billCategoryInput} bind:value={billEditor.categoryId} required>
               {#each billCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
             </select>
@@ -777,7 +844,7 @@
         {#if billError}<p class="error" role="alert">{billError}</p>{/if}
         <div class="dialog-actions" data-dialog-footer>
           <button class="btn" type="button" onclick={closeBill}>{t('common.cancel')}</button>
-          <button class="btn primary" type="submit">{t('common.save')}</button>
+          <SaveButton />
         </div>
       </form>
     </div>
@@ -787,13 +854,9 @@
 {#if disposer}
   {@const sold = disposer.disposal === 'sold'}
   <div class="scrim" role="presentation" {...closeOnBackdrop(closeDisposer)}>
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="disposal-dialog-title" aria-describedby="disposal-dialog-hint">
-      <form onsubmit={(e) => { e.preventDefault(); dispose(); }}>
-        <div class="dialog-head">
-          <h2 id="disposal-dialog-title">{t(sold ? 'properties.sell_title' : 'properties.hand_over_title')}</h2>
-          <span class="muted disposal-name">{disposer.asset.name}</span>
-        </div>
-        <p class="hint muted" id="disposal-dialog-hint">{t(sold ? 'properties.sell_hint' : 'properties.hand_over_hint')}</p>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="disposal-dialog-title">
+      <form use:enterSave onsubmit={(e) => { e.preventDefault(); dispose(); }}>
+        <h2 id="disposal-dialog-title">{t(`properties.disposal_title.${disposer.disposal}`, { name: disposer.asset.name })}</h2>
         {#if sold}
           <div class="two">
             <label class="field">{t('properties.disposal.sale_date')}<input class="input" type="date" bind:this={disposerDateInput} bind:value={disposer.dateText} max={today()} required /></label>
@@ -811,13 +874,17 @@
         {#if disposerError}<p class="error" role="alert">{disposerError}</p>{/if}
         <div class="dialog-actions" data-dialog-footer>
           <button class="btn" type="button" onclick={closeDisposer}>{t('common.cancel')}</button>
-          <button class="btn primary" type="submit">{t(sold ? 'properties.sell' : 'properties.hand_over')}</button>
+          <SaveButton label={t(sold ? 'properties.sell' : 'properties.hand_over')} />
         </div>
       </form>
     </div>
   </div>
 {/if}
 
+
+{#if valuing}
+  <PropertyValuationDialog asset={valuing} onclose={closeValuations} />
+{/if}
 
 <style>
   .back {
@@ -835,7 +902,14 @@
     text-decoration: underline;
   }
 
-  .page-head > .btn {
+  .head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .head-actions > .btn {
     text-decoration: none;
   }
 
@@ -1051,13 +1125,9 @@
     border-top: 1px solid var(--line);
   }
 
-  .hint,
   .empty-note {
     margin: 0;
     line-height: 1.5;
-  }
-
-  .empty-note {
     font-size: 14px;
   }
 
@@ -1129,16 +1199,6 @@
   .matrix .total-col {
     font-weight: 700;
     padding-left: 12px;
-  }
-
-  .subtotal th,
-  .subtotal td {
-    font-weight: 700;
-  }
-
-  .subtotal th.sticky,
-  .subtotal {
-    background: var(--surface-2);
   }
 
   .final {
@@ -1285,12 +1345,6 @@
     gap: 14px;
   }
 
-  .dialog-head {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
   .dialog h2 {
     font-size: 20px;
     overflow-wrap: anywhere;
@@ -1346,24 +1400,6 @@
     gap: 12px;
   }
 
-  .field-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-  }
-
-  .link {
-    border: 0;
-    background: transparent;
-    padding: 0;
-    color: var(--accent-ink);
-    font-weight: 600;
-    font-size: 12px;
-    cursor: pointer;
-    text-decoration: underline;
-  }
-
   .bills {
     grid-column: 1 / -1;
   }
@@ -1372,11 +1408,6 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
-  }
-
-  .disposal-name {
-    font-size: 13px;
-    overflow-wrap: anywhere;
   }
 
   .title h1:focus {

@@ -31,22 +31,32 @@
 
   $effect(() => {
     void app.version;
-    const current = ids;
+    const chosen = ids;
     if (!enabled) return;
-    api.compareTrips(current, today()).then(
+    let current = true;
+    api.compareTrips(chosen, today()).then(
       (result) => {
+        if (!current) return;
         comparison = result;
         loadError = '';
       },
       (e) => {
+        if (!current) return;
         comparison = null;
         loadError = errorText(e);
       },
     );
     api.listTrips(true, today()).then(
-      (list) => (allTrips = list),
-      () => (allTrips = []),
+      (list) => {
+        if (current) allTrips = list;
+      },
+      () => {
+        if (current) allTrips = [];
+      },
     );
+    return () => {
+      current = false;
+    };
   });
 
   function show(list: number[]) {

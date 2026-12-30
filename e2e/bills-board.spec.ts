@@ -40,7 +40,7 @@ const texts = {
     unskipped: (bill: string, property: string, month: string) => `Counted again: ${bill} · ${property}, ${month}.`,
     empty: 'No expected bills yet. Add them on a property page with “Expect this bill”.',
     goProperties: 'Go to properties',
-    emptyPeriod: 'No expected bills in these months.',
+    emptyPeriod: 'No bills or property costs in these months.',
     emptyFilter: 'No bill matches the filter.',
     moduleOff: 'The Properties module is off. Turn it on in Settings, under Modules.',
     filterNote: (name: string) => `Only ${name}. The badge in the sidebar counts all properties.`,
@@ -105,7 +105,7 @@ const texts = {
     unskipped: (bill: string, property: string, month: string) => `Rachunek znów się liczy: ${bill} · ${property}, ${month}.`,
     empty: 'Nie ma jeszcze oczekiwanych rachunków. Dodaj je na stronie nieruchomości przyciskiem „Oczekuj tego rachunku”.',
     goProperties: 'Przejdź do nieruchomości',
-    emptyPeriod: 'Brak oczekiwanych rachunków w tych miesiącach.',
+    emptyPeriod: 'Brak rachunków i kosztów nieruchomości w tych miesiącach.',
     emptyFilter: 'Żaden rachunek nie pasuje do filtra.',
     moduleOff: 'Moduł Nieruchomości jest wyłączony. Włącz go w Ustawieniach, w sekcji Moduły.',
     filterNote: (name: string) => `Tylko: ${name}. Plakietka w panelu bocznym liczy wszystkie nieruchomości.`,
@@ -235,7 +235,8 @@ interface BoardCell {
 interface Board {
   schedules: number;
   months: string[];
-  rows: { schedule_id: number; asset_name: string; category_name: string; cells: BoardCell[] }[];
+  rows: { schedule_id: number; asset_name: string; category_name: string; cells: BoardCell[]; amounts: number[] }[];
+  paid: { asset_name: string; category_name: string; amounts: number[] }[];
 }
 
 async function board(page: Page, month = monthKey(0), periods = 6) {
@@ -313,7 +314,7 @@ function summary(page: Page, language: Language = 'en') {
 async function boardRows(page: Page, language: Language = 'en') {
   const table = boardTable(page, language);
   if ((await table.count()) === 0) return [];
-  return table.locator('tbody tr').evaluateAll((rows) =>
+  return table.locator('tbody tr:not(.group)').evaluateAll((rows) =>
     rows.map((tr) => {
       const parts = (element: Element | null) =>
         ((element as HTMLElement | null)?.innerText ?? '')
@@ -736,7 +737,7 @@ test('BOARD-20 the bill name or a click anywhere in its row opens the payment hi
 
   const gasRow = nameButton.locator('xpath=ancestor::tr');
   const edge = { position: { x: 1, y: 1 } };
-  await gasRow.locator('td.num').click();
+  await gasRow.locator('td.num').first().click();
   await expect(history.getByRole('heading', { name: en.historyTitle('Gas', 'Flat A'), exact: true })).toBeFocused();
   await cell(page, 'Gas', 'Flat A', -1, 'paid').locator('..').click(edge);
   await expect(history).toHaveCount(0);
@@ -744,6 +745,119 @@ test('BOARD-20 the bill name or a click anywhere in its row opens the payment hi
   await gasRow.getByRole('cell').filter({ hasText: cellName('Gas', 'Flat A', -4, 'none') }).click(edge);
   await expect(details(page)).toHaveCount(0);
   await expect(history).toBeVisible();
-  await gasRow.getByRole('link', { name: 'Flat A', exact: true }).click();
+  await boardTable(page).locator('tr.group').getByRole('link', { name: 'Flat A', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Flat A', exact: true })).toBeVisible();
+});
+
+async function boardGrid(page: Page) {
+  return boardTable(page).locator('tbody tr, tfoot tr').evaluateAll((rows) =>
+    rows.map((tr) => [...tr.children].map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim())),
+  );
+}
+
+function shortPln(minor: number) {
+  return minor === 0 ? '–' : `PLN ${Math.round(minor / 100).toLocaleString('en-GB')}`;
+}
+
+function boardLine(name: string, expected: string, amounts: number[]) {
+  const total = amounts.reduce((sum, value) => sum + value, 0);
+  return [name, expected, ...amounts.map(shortPln), shortPln(total), shortPln(Math.round(total / amounts.length))];
+}
+
+test('BOARD-21 without schedules the Bills tab lists every property operating-cost category with payments: one block per property, plain rows without status, totals equal to the property operating costs and no badge (BBB-165)', async ({ page }) => {
+  const account = await startEnglish(page);
+  const flatA = await createProperty(page, 'Flat A');
+  const flatB = await createProperty(page, 'Flat B');
+  const gas = await createCategory(page, 'Gas');
+  const electricity = await createCategory(page, 'Electricity');
+  const renovation = await invoke<number>(page, 'create_category', { kind: 'expense', name: 'Renovation', expenseClass: 'capital', scope: 'property' });
+  const categories = await invoke<{ id: number; name: string; scope: string }[]>(page, 'list_categories');
+  const food = categories.find((c) => c.scope === 'general' && c.name === 'Food')!.id;
+  await spend(page, account, day(-3, 5), 'Gas March', [[10_000, gas, flatA]]);
+  await spend(page, account, day(-1, 5), 'Bills', [[12_345, gas, flatA], [5_055, electricity, flatA], [3_000, food, null]]);
+  await spend(page, account, day(-1, 6), 'Windows', [[100_000, renovation, flatA]]);
+  await spend(page, account, day(0, 5), 'Flat B gas', [[7_000, gas, flatB]]);
+  await spend(page, account, day(-8, 5), 'Old gas', [[9_999, gas, flatB]]);
+
+  expect(await invoke(page, 'bills_badge', { month: monthKey(0), today })).toMatchObject({ schedules: 0, attention: 0, property_costs: true });
+  const data = await board(page);
+  expect(data.schedules).toBe(0);
+  expect(data.rows).toEqual([]);
+  const window = Array.from({ length: 6 }, (_, i) => monthKey(i - 5));
+  expect(data.months).toEqual(window);
+  const grand = window.map((_, i) => data.paid.reduce((sum, row) => sum + row.amounts[i], 0));
+  const costs: number[] = [];
+  for (const month of window) {
+    const period = await invoke<{ rows: { costs: number; capex: number }[] }>(page, 'property_month', { fromMonth: month, toMonth: month });
+    costs.push(period.rows.reduce((sum, row) => sum + row.costs, 0));
+  }
+  expect(grand).toEqual(costs);
+  expect(costs).toEqual([0, 0, 10_000, 0, 17_400, 7_000]);
+
+  await openDashboard(page);
+  await refreshKpi(page);
+  await expectBadge(page, 0);
+  await openBoard(page);
+  await expect(filterGroup(page).getByRole('button')).toHaveText(en.filters(3, 0, 0));
+  await expect(page.getByText(en.empty, { exact: true })).toHaveCount(0);
+  const at = (offset: number, value: number) => window.map((_, i) => (i === offset + 5 ? value : 0));
+  const sum = (...rows: number[][]) => window.map((_, i) => rows.reduce((total, row) => total + row[i], 0));
+  const aGas = sum(at(-3, 10_000), at(-1, 12_345));
+  const aElectricity = at(-1, 5_055);
+  const bGas = at(0, 7_000);
+  expect(await boardGrid(page)).toEqual([
+    boardLine('Flat A', '', sum(aGas, aElectricity)),
+    boardLine('Electricity', '–', aElectricity),
+    boardLine('Gas', '–', aGas),
+    boardLine('Flat B', '', bGas),
+    boardLine('Gas', '–', bGas),
+    boardLine('Total', '', costs),
+  ]);
+  const totalRow = boardTable(page).locator('tfoot tr');
+  await expect(totalRow.locator('td.month-col')).toHaveText(costs.map(shortPln));
+  for (const name of ['Electricity', 'Gas']) {
+    const row = boardTable(page).getByRole('button', { name: en.historyTitle(name, 'Flat A'), exact: true }).locator('xpath=ancestor::tr');
+    await expect(row.getByRole('button')).toHaveCount(1);
+    await expect(row.locator('[title]')).toHaveCount(0);
+  }
+  await expect(boardTable(page).getByText('Renovation')).toHaveCount(0);
+  await expect(boardTable(page).getByText('Food')).toHaveCount(0);
+  await expectBadge(page, 0);
+
+  const water = await createCategory(page, 'Water');
+  await schedule(page, flatA, water, { due_day: 28, grace_days: 7, expected_amount: 8_000, active_from: monthKey(-2) });
+  await spend(page, account, day(-1, 3), 'Water early', [[8_000, water, flatA]]);
+  await spend(page, account, day(-1, 20), 'Water on time', [[8_000, water, flatA]]);
+  const withBill = await board(page);
+  const waterRow = withBill.rows.find((row) => row.category_name === 'Water')!;
+  const waterCell = (offset: number) => waterRow.cells.find((c) => c.month === monthKey(offset));
+  expect([-2, -1, 0].map((offset) => [waterCell(offset)?.status, waterCell(offset)?.paid ?? null])).toEqual([
+    ['paid', 8_000],
+    ['paid', 8_000],
+    ['pending', null],
+  ]);
+  expect(waterRow.amounts).toEqual(at(-2, 8_000).map((value, i) => value + at(-1, 8_000)[i]));
+  const transactionMonths = sum(costs, at(-1, 16_000));
+  const costsNow: number[] = [];
+  for (const month of window) {
+    const period = await invoke<{ rows: { costs: number }[] }>(page, 'property_month', { fromMonth: month, toMonth: month });
+    costsNow.push(period.rows.reduce((total, row) => total + row.costs, 0));
+  }
+  expect(costsNow).toEqual(transactionMonths);
+  const billTotals = sum(costs, waterRow.amounts);
+
+  await openDashboard(page);
+  await openBoard(page);
+  await expect(cell(page, 'Water', 'Flat A', -2, 'paid')).toContainText('PLN 80');
+  await expect(cell(page, 'Water', 'Flat A', -1, 'paid')).toContainText('PLN 80');
+  await expect(cell(page, 'Water', 'Flat A', 0, 'pending')).not.toContainText('PLN');
+  const grid = await boardGrid(page);
+  const waterLine = grid.find((row) => row[0].startsWith('Water'))!;
+  expect(waterLine.slice(-2)).toEqual([shortPln(16_000), shortPln(Math.round(16_000 / 6))]);
+  expect(grid[0]).toEqual(boardLine('Flat A', '', sum(aGas, aElectricity, waterRow.amounts)));
+  expect(grid[grid.length - 1]).toEqual(boardLine('Total', '', billTotals));
+  expect(billTotals[3]).toBe(8_000);
+  expect(billTotals[4]).toBe(17_400 + 8_000);
+  await expect(filterGroup(page).getByRole('button')).toHaveText(en.filters(4, 0, 0));
+  await expectBadge(page, 0);
 });

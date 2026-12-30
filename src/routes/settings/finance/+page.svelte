@@ -33,13 +33,6 @@
   const trips = $derived(app.settings.module_trips === '1');
 
   $effect(() => {
-    const wanted = app.financeSection;
-    if (wanted === null) return;
-    app.financeSection = null;
-    if (!opened.includes(wanted)) opened = [...opened, wanted];
-  });
-
-  $effect(() => {
     void app.version;
     const withProperties = properties;
     const withInvestments = investments;

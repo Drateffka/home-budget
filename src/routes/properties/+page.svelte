@@ -1,16 +1,22 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
+  import SaveButton from '$lib/components/SaveButton.svelte';
+  import { enterSave } from '$lib/enterSave';
   import { tick } from 'svelte';
-  import { api, type Account, type Asset, type AssetInput, type AssetKind, type AssetRole, type Currency, type PropertyMonth, type PropertyMonthRow, type PropertyType, type Valuation } from '$lib/api';
-  import { app, refresh, toastDeleted, transactionDialogOpen } from '$lib/app.svelte';
-  import { amountInput, dateLabel, money, moneyShort, parseAmount, signedMoney, today } from '$lib/format';
+  import { api, type Account, type Asset, type AssetInput, type AssetKind, type AssetRole, type CategoryMonth, type Currency, type PropertyMonth, type PropertyMonthRow, type PropertyMonths, type PropertyMonthsRow, type PropertyType } from '$lib/api';
+  import { app, periodBounds, refresh, toastDeleted, transactionDialogOpen } from '$lib/app.svelte';
+  import { heatWindow, moduleCategories } from '$lib/components/HeatMap.svelte';
+  import { monthlyAverage, shownMonths } from '$lib/averages';
+  import { amountInput, currentMonth, dateLabel, money, moneyShort, monthShort, parseAmount, signedMoney, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { amountMask } from '$lib/mask';
-  import HelpTip from '$lib/components/HelpTip.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import CategoryEditor from '$lib/components/CategoryEditor.svelte';
   import PropertyTabs from '$lib/components/PropertyTabs.svelte';
   import PropertyTypes from '$lib/components/PropertyTypes.svelte';
+  import PropertyValuationDialog from '$lib/components/PropertyValuationDialog.svelte';
+  import FigureColumns from '$lib/components/FigureColumns.svelte';
+  import { figureWidth } from '$lib/figureColumns';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
 
@@ -28,45 +34,98 @@
   let costCategoriesDialog: HTMLDivElement | undefined = $state();
   let loaded = $state(false);
   let figures = $state<PropertyMonth | null>(null);
+  let monthGrid = $state<PropertyMonths | null>(null);
+  let expanded = $state<Record<string, boolean>>({});
   let accounts = $state<Account[]>([]);
   let editor = $state<{ id: number | null; form: AssetInput; priceText: string; dateText: string; accountId: number | null; amountText: string } | null>(null);
   let error = $state('');
   let nameInput: HTMLInputElement | undefined = $state();
   let opener: HTMLElement | null = null;
-  let history = $state<{ asset: Asset; items: Valuation[]; editing: string | null; dateText: string; valueText: string } | null>(null);
-  let historyError = $state('');
-  let valuationDateInput: HTMLInputElement | undefined = $state();
-  let valuationValueInput: HTMLInputElement | undefined = $state();
+  let valuing = $state<Asset | null>(null);
 
   const enabled = $derived(app.settings.module_properties === '1');
+  const bounds = $derived(periodBounds());
+  const yearView = $derived(bounds.from !== bounds.to);
+
+  let categoryMonths = $state<CategoryMonth[]>([]);
 
   $effect(() => {
     void app.version;
+    const { from, to } = heatWindow();
     if (!enabled) return;
-    Promise.all([api.listAssets(true), api.listCurrencies(), api.listPropertyTypes()]).then(([a, c, p]) => {
-      assets = a;
-      currencies = c;
-      propertyTypes = p;
-      loaded = true;
-    });
+    let current = true;
+    api.categoryMonths(from, to, { scope: 'any', trip: null, categoryIds: [], accountIds: [], range: null }).then(
+      (rows) => {
+        if (current) categoryMonths = rows;
+      },
+      (e) => {
+        if (current) toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
 
   $effect(() => {
     void app.version;
-    const month = app.month;
     if (!enabled) return;
-    api.propertyMonth(month).then((result) => {
-      if (result.month === app.month) figures = result;
-    });
+    let current = true;
+    Promise.all([api.listAssets(true), api.listCurrencies(), api.listPropertyTypes()]).then(
+      ([a, c, p]) => {
+        if (!current) return;
+        assets = a;
+        currencies = c;
+        propertyTypes = p;
+        loaded = true;
+      },
+      (e) => {
+        if (current) toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
 
   $effect(() => {
     void app.version;
-    const id = history?.asset.id;
-    if (id === undefined) return;
-    api.listAssetValuations(id).then((items) => {
-      if (history?.asset.id === id) history.items = items;
-    });
+    const { from, to } = bounds;
+    if (!enabled) return;
+    let current = true;
+    api.propertyMonth(from, to).then(
+      (result) => {
+        if (current) figures = result;
+      },
+      (e) => {
+        if (!current) return;
+        figures = null;
+        toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  });
+
+  $effect(() => {
+    void app.version;
+    const { from, to } = bounds;
+    if (!enabled || !yearView) return;
+    let current = true;
+    api.propertyMonths(from, to).then(
+      (result) => {
+        if (current) monthGrid = result;
+      },
+      (e) => {
+        if (!current) return;
+        monthGrid = null;
+        toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
 
   const byName = (a: Asset, b: Asset) => a.name.localeCompare(b.name, intlLocale());
@@ -79,12 +138,79 @@
   ].filter((g) => g.items.length > 0));
 
   const monthRows = $derived(new Map((figures?.rows ?? []).map((row) => [row.asset_id, row])));
-  const shownRows = $derived(figures?.month === app.month ? figures.rows : []);
+  const shownFigures = $derived(figures && figures.from === bounds.from && figures.to === bounds.to ? figures : null);
+  const shownRows = $derived(shownFigures?.rows ?? []);
   const hasRental = $derived(shownRows.some((r) => r.role === 'rental'));
   const hasOwnUse = $derived(shownRows.some((r) => r.role === 'own_use'));
 
+  const grid = $derived(yearView && monthGrid && monthGrid.from === bounds.from && monthGrid.to === bounds.to ? monthGrid : null);
+  const assetById = $derived(new Map(properties.map((a) => [a.id, a])));
+  const gridIndexes = $derived.by(() => {
+    if (!grid) return [];
+    const { months, rows } = grid;
+    const hasAmount = (month: string) => {
+      const i = months.indexOf(month);
+      return rows.some((row) => row.income[i] !== 0 || row.costs[i] !== 0);
+    };
+    return shownMonths(months, currentMonth(), hasAmount).map((month) => months.indexOf(month));
+  });
+  const gridMonths = $derived(grid ? gridIndexes.map((i) => grid.months[i]) : []);
+  const gridGroups = $derived(
+    grid ? roles.map((role) => ({ key: role, rows: grid.rows.filter((row) => row.role === role && assetById.has(row.asset_id)) })).filter((g) => g.rows.length > 0) : [],
+  );
+  const totalLabel = $derived(!app.last12 && bounds.from.slice(0, 4) === currentMonth().slice(0, 4) ? t('properties.year_to_date') : t('common.total'));
+  const listGroups = $derived(yearView ? groups.filter((g) => g.key === 'disposed') : groups);
+
+  function picked(values: number[]) {
+    return gridIndexes.map((i) => values[i]);
+  }
+
+  function columnSums(lines: number[][]) {
+    return gridIndexes.map((_, j) => lines.reduce((sum, line) => sum + line[j], 0));
+  }
+
+  function gridNumber(minor: number | null) {
+    const whole = minor === null ? 0 : Math.round(minor / 100);
+    return whole === 0 ? '–' : whole.toLocaleString(intlLocale());
+  }
+
+  function gridSigned(minor: number | null) {
+    const whole = minor === null ? 0 : Math.round(minor / 100);
+    if (whole === 0) return '–';
+    return `${whole > 0 ? '+' : '−'}${Math.abs(whole).toLocaleString(intlLocale())}`;
+  }
+
+  function toggleRow(key: string) {
+    expanded[key] = !expanded[key];
+  }
+
+  function mainValues(row: PropertyMonthsRow) {
+    return picked(row.role === 'rental' ? row.result : row.costs);
+  }
+
+  const gridWidths = $derived.by(() => {
+    const months: string[] = [];
+    const totals: string[] = [];
+    const add = (values: number[], signed: boolean) => {
+      const format = signed ? gridSigned : gridNumber;
+      months.push(...values.map(format));
+      totals.push(format(values.reduce((sum, v) => sum + v, 0)));
+    };
+    for (const group of gridGroups) {
+      const signed = group.key === 'rental';
+      for (const row of group.rows) {
+        add(mainValues(row), signed);
+        add(picked(row.income), false);
+        add(picked(row.costs), false);
+        for (const category of row.categories) add(picked(category.values), false);
+      }
+      if (signed) add(columnSums(group.rows.map(mainValues)), true);
+    }
+    return { month: figureWidth(months, 8), summary: figureWidth(totals, 18, 1.15) };
+  });
+
   function monthRow(asset: Asset): PropertyMonthRow | null {
-    return figures?.month === app.month ? (monthRows.get(asset.id) ?? null) : null;
+    return shownFigures ? (monthRows.get(asset.id) ?? null) : null;
   }
 
   function breakableCurrency(text: string) {
@@ -117,85 +243,15 @@
     return asset.purchase_price === null ? '–' : amount(asset.purchase_price, asset.currency);
   }
 
-  function valuationAmount(valuation: Valuation, currency: string) {
-    if (valuation.source !== 'capitalised' && valuation.source !== 'refund') return amount(valuation.value, currency);
-    return signedMoney(valuation.value, currency, valuation.value % 100 === 0 ? 0 : 2);
-  }
-
-  async function openHistory(asset: Asset) {
+  function openHistory(asset: Asset) {
     opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    historyError = '';
-    const items = await api.listAssetValuations(asset.id);
-    const prefill = items.length === 0 && asset.purchase_price !== null;
-    history = {
-      asset,
-      items,
-      editing: null,
-      dateText: prefill ? (asset.purchase_date ?? today()) : today(),
-      valueText: prefill ? amountInput(asset.purchase_price) : '',
-    };
-    await tick();
-    valuationDateInput?.focus();
+    valuing = asset;
   }
 
   function closeHistory() {
-    history = null;
+    valuing = null;
     opener?.focus();
     opener = null;
-  }
-
-  async function startNewValuation() {
-    if (!history) return;
-    history.editing = null;
-    history.dateText = today();
-    history.valueText = '';
-    historyError = '';
-    await tick();
-    valuationDateInput?.focus();
-  }
-
-  async function editValuation(valuation: Valuation) {
-    if (!history) return;
-    history.editing = valuation.date;
-    history.dateText = valuation.date;
-    history.valueText = amountInput(valuation.value);
-    historyError = '';
-    await tick();
-    valuationValueInput?.focus();
-  }
-
-  async function saveValuation() {
-    if (!history) return;
-    const value = parseAmount(history.valueText.trim());
-    if (value === null || value < 0) {
-      historyError = t('error.invalid_valuation_value');
-      return;
-    }
-    if (!history.dateText) {
-      historyError = t('error.invalid_date');
-      return;
-    }
-    try {
-      await api.saveAssetValuation(history.asset.id, history.editing, history.dateText, value, today());
-      toast.success(t('properties.valuations.saved'));
-      refresh();
-      await startNewValuation();
-    } catch (e) {
-      historyError = errorText(e);
-    }
-  }
-
-  async function deleteValuation(valuation: Valuation) {
-    if (!history) return;
-    try {
-      const token = await api.deleteAssetValuation(history.asset.id, valuation.date);
-      toastDeleted(t('properties.valuations.deleted', { date: dateLabel(valuation.date) }), token);
-      refresh();
-      if (history.editing === valuation.date) await startNewValuation();
-      else valuationDateInput?.focus();
-    } catch (e) {
-      toast.error(errorText(e));
-    }
   }
 
   const payingAccounts = $derived(accounts.filter((a) => a.type !== 'loan' && !a.paired && (!a.archived || a.id === editor?.accountId)));
@@ -351,9 +407,6 @@
     } else if (editor) {
       event.preventDefault();
       closeEditor();
-    } else if (history) {
-      event.preventDefault();
-      closeHistory();
     }
   }
 </script>
@@ -389,33 +442,119 @@
       </section>
     {/if}
 
-    {#if figures && shownRows.length > 0}
+    {#if shownFigures && shownRows.length > 0}
       <section class="cards" aria-label={t('properties.summary')}>
         {#if hasRental}
           <div class="card stat">
             <span class="muted">{t('properties.summary.rental_income')}</span>
-            <strong class="num income">{base(figures.totals.rental_income)}</strong>
+            <strong class="num income">{base(shownFigures.totals.rental_income)}</strong>
           </div>
           <div class="card stat">
             <span class="muted">{t('properties.summary.rental_costs')}</span>
-            <strong class="num expense">{base(figures.totals.rental_costs)}</strong>
+            <strong class="num expense">{base(shownFigures.totals.rental_costs)}</strong>
             <span class="muted small">{t('properties.summary.costs_hint')}</span>
           </div>
           <div class="card stat">
             <span class="muted">{t('properties.summary.rental_result')}</span>
-            <strong class="num" class:income={figures.totals.rental_result > 0} class:expense={figures.totals.rental_result < 0}>{signedBase(figures.totals.rental_result)}</strong>
+            <strong class="num" class:income={shownFigures.totals.rental_result > 0} class:expense={shownFigures.totals.rental_result < 0}>{signedBase(shownFigures.totals.rental_result)}</strong>
           </div>
         {/if}
         {#if hasOwnUse}
           <div class="card stat">
             <span class="muted">{t('properties.summary.own_use_costs')}</span>
-            <strong class="num expense">{base(figures.totals.own_use_costs)}</strong>
+            <strong class="num expense">{base(shownFigures.totals.own_use_costs)}</strong>
           </div>
         {/if}
       </section>
     {/if}
 
-    {#each groups as group (group.key)}
+    {#each gridGroups as group (group.key)}
+      {@const signed = group.key === 'rental'}
+      {@const groupValues = columnSums(group.rows.map(mainValues))}
+      <section class="group" aria-labelledby="properties-grid-{group.key}">
+        <h2 class="muted" id="properties-grid-{group.key}">{t(`properties.group.${group.key}`)}</h2>
+        <div class="card table-card">
+          <table class="grid figures">
+            <FigureColumns months={gridMonths.length} month={gridWidths.month} summary={gridWidths.summary} trailing={1} />
+            <thead>
+              <tr>
+                <th scope="col">{t(signed ? 'properties.result' : 'properties.costs')}</th>
+                {#each gridMonths as month (month)}<th scope="col" class="num-col month-cell">{monthShort(month)}</th>{/each}
+                <th scope="col" class="num-col total-col summary-cell">{totalLabel}</th>
+                <th scope="col" class="num-col summary-cell">{t('common.average')}</th>
+                <th scope="col" class="grid-actions"><span class="visually-hidden">{t('properties.actions')}</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each group.rows as row (row.asset_id)}
+                {@const asset = assetById.get(row.asset_id)}
+                {@const open = expanded[`${row.asset_id}`] ?? false}
+                {@const costsOpen = expanded[`${row.asset_id}:costs`] ?? false}
+                {@const categoryRows = row.categories.map((c) => ({ id: c.category_id, name: c.name, values: picked(c.values) })).filter((c) => c.values.some((v) => v !== 0))}
+                <tr class="property-row" class:archived={asset?.archived}>
+                  <th scope="row" class="name-cell">
+                    <div class="name-line">
+                      <button class="toggle" type="button" aria-expanded={open} aria-label={t(open ? 'properties.collapse_named' : 'properties.expand_named', { name: asset?.name ?? '' })} onclick={() => toggleRow(`${row.asset_id}`)}><Icon name={open ? 'minus' : 'plus'} size={14} stroke={2.25} /></button>
+                      <div class="name-stack">
+                        <a class="name" href="/properties/{row.asset_id}">{asset?.name}</a>
+                        <span class="sub muted">{asset?.property_type_name ?? ''}</span>
+                      </div>
+                    </div>
+                  </th>
+                  {@render figureCells(mainValues(row), signed, row.last_month, true)}
+                  <td class="grid-actions">
+                    {#if asset}
+                      <button class="btn ghost icon-btn" type="button" aria-label={t('properties.edit_named', { name: asset.name })} title={t('common.edit')} onclick={() => openEditor(asset)}><Icon name="edit" size={16} /></button>
+                    {/if}
+                  </td>
+                </tr>
+                {#if open && signed}
+                  <tr class="detail-row">
+                    <th scope="row" class="name-cell indent"><span class="name-line"><span class="toggle-gap"></span>{t('properties.income')}</span></th>
+                    {@render figureCells(picked(row.income), false, row.last_month, false)}
+                    <td class="grid-actions"></td>
+                  </tr>
+                  <tr class="detail-row">
+                    <th scope="row" class="name-cell indent">
+                      <span class="name-line">
+                        {#if categoryRows.length > 0}
+                          <button class="toggle" type="button" aria-expanded={costsOpen} aria-label={t(costsOpen ? 'properties.collapse_costs' : 'properties.expand_costs', { name: asset?.name ?? '' })} onclick={() => toggleRow(`${row.asset_id}:costs`)}><Icon name={costsOpen ? 'minus' : 'plus'} size={14} stroke={2.25} /></button>
+                        {:else}
+                          <span class="toggle-gap"></span>
+                        {/if}
+                        {t('properties.costs')}
+                      </span>
+                    </th>
+                    {@render figureCells(picked(row.costs), false, row.last_month, false)}
+                    <td class="grid-actions"></td>
+                  </tr>
+                {/if}
+                {#if open && (signed ? costsOpen : true)}
+                  {#each categoryRows as category (category.id)}
+                    <tr class="category-row">
+                      <th scope="row" class="name-cell indent-2">{category.name}</th>
+                      {@render figureCells(category.values, false, row.last_month, false)}
+                      <td class="grid-actions"></td>
+                    </tr>
+                  {/each}
+                {/if}
+              {/each}
+            </tbody>
+            {#if signed && group.rows.length > 1}
+              <tfoot>
+                <tr>
+                  <th scope="row" class="name-cell summary-cell">{t('common.total')}</th>
+                  {@render figureCells(groupValues, true, null, true, true)}
+                  <td class="grid-actions summary-cell"></td>
+                </tr>
+              </tfoot>
+            {/if}
+          </table>
+        </div>
+      </section>
+    {/each}
+
+    {#each listGroups as group (group.key)}
       <section class="group" aria-labelledby="properties-group-{group.key}">
         <h2 class="muted" id="properties-group-{group.key}">{t(`properties.group.${group.key}`)}</h2>
         <div class="card table-card">
@@ -506,8 +645,19 @@
       </section>
     {/each}
 
+    {@render moduleCategories(categoryMonths, true)}
   {/if}
 </div>
+
+{#snippet figureCells(values: number[], signed: boolean, last: string | null, strong: boolean, summaryRow = false)}
+  {@const total = values.reduce((sum, v) => sum + v, 0)}
+  {@const average = monthlyAverage(total, gridMonths, currentMonth(), null, last)}
+  {#each values as value, i (gridMonths[i])}
+    <td class="num num-col month-cell" class:summary-cell={summaryRow} class:income={signed && Math.round(value / 100) > 0} class:expense={signed && Math.round(value / 100) < 0} title={moneyShort(value, app.baseCurrency)}>{signed ? gridSigned(value) : gridNumber(value)}</td>
+  {/each}
+  <td class="num num-col total-col summary-cell" class:strong class:income={signed && Math.round(total / 100) > 0} class:expense={signed && Math.round(total / 100) < 0} title={moneyShort(total, app.baseCurrency)}>{signed ? gridSigned(total) : gridNumber(total)}</td>
+  <td class="num num-col average-col summary-cell" class:income={signed && average !== null && Math.round(average / 100) > 0} class:expense={signed && average !== null && Math.round(average / 100) < 0} title={average === null ? undefined : moneyShort(average, app.baseCurrency)}>{signed ? gridSigned(average) : gridNumber(average)}</td>
+{/snippet}
 
 {#if typesOpen}
   <div class="scrim" role="presentation" {...closeOnBackdrop(closeTypes)}>
@@ -534,8 +684,8 @@
 {#if editor}
   <div class="scrim" role="presentation" {...closeOnBackdrop(closeEditor)}>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="property-dialog-title">
-      <form onsubmit={(e) => { e.preventDefault(); save(); }}>
-        <h2 id="property-dialog-title">{editor.id === null ? t('properties.new') : t('properties.edit')}</h2>
+      <form use:enterSave onsubmit={(e) => { e.preventDefault(); save(); }}>
+        <h2 id="property-dialog-title">{editor.id === null ? t('properties.new_title') : t('properties.edit')}</h2>
         <label class="field">{t('properties.name')}<input class="input" bind:this={nameInput} bind:value={editor.form.name} required maxlength="80" /></label>
         <div class="two">
           <label class="field">{t('properties.type')}
@@ -573,88 +723,15 @@
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         <div class="dialog-actions" data-dialog-footer>
           <button class="btn" type="button" onclick={closeEditor}>{t('common.cancel')}</button>
-          <button class="btn primary" type="submit">{t('common.save')}</button>
+          <SaveButton />
         </div>
       </form>
     </div>
   </div>
 {/if}
 
-{#if history}
-  <div class="scrim" role="presentation" {...closeOnBackdrop(closeHistory)}>
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="valuations-dialog-title">
-      <div class="history">
-        <div class="with-help">
-          <h2 id="valuations-dialog-title">{t('properties.valuations_named', { name: history.asset.name })}</h2>
-          <HelpTip text={t('properties.valuations.hint')} />
-        </div>
-        <form
-          class="valuation-form"
-          aria-label={history.editing ? t('properties.valuations.edit') : t('properties.valuations.new')}
-          onsubmit={(e) => { e.preventDefault(); saveValuation(); }}
-        >
-          <div class="valuation-fields">
-            <label class="field">{t('properties.valuations.date')}<input class="input" type="date" bind:this={valuationDateInput} bind:value={history.dateText} max={today()} required /></label>
-            <label class="field">{t('properties.valuations.value', { currency: history.asset.currency })}<input class="input num" bind:this={valuationValueInput} bind:value={history.valueText} use:amountMask inputmode="decimal" required /></label>
-          </div>
-          {#if historyError}<p class="error" role="alert">{historyError}</p>{/if}
-          <div class="valuation-buttons">
-            {#if history.editing}<button class="btn" type="button" onclick={startNewValuation}>{t('properties.valuations.cancel_edit')}</button>{/if}
-            <button class="btn primary" type="submit">{history.editing ? t('common.save') : t('common.add')}</button>
-          </div>
-        </form>
-        <section class="history-list" aria-labelledby="valuations-history-title">
-          <h3 id="valuations-history-title">{t('properties.valuations.history')}</h3>
-          {#if history.items.length === 0}
-            <p class="muted empty-history">{t('properties.valuations.empty')}</p>
-          {:else}
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">{t('properties.valuations.date')}</th>
-                  <th scope="col"><span class="visually-hidden">{t('properties.kind')}</span></th>
-                  <th scope="col" class="num-col">{t('properties.value')}</th>
-                  <th scope="col" class="actions-col"><span class="visually-hidden">{t('properties.actions')}</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each history.items as valuation (`${valuation.date}-${valuation.source}-${valuation.line_id ?? ''}-${valuation.refund_id ?? ''}`)}
-                  <tr class:editing={valuation.source === 'manual' && history.editing === valuation.date}>
-                    <th scope="row" class="num date-cell">{dateLabel(valuation.date)}</th>
-                    <td>
-                      {#if valuation.source === 'capitalised' || valuation.source === 'refund'}
-                        <span class="badge">{t(`properties.valuations.source.${valuation.source}`)}</span>
-                        {#if valuation.description || valuation.category}
-                          <span class="muted capitalised-from">{valuation.description || valuation.category}</span>
-                        {/if}
-                      {:else if valuation.source === 'purchase'}
-                        <span class="muted">{t('properties.valuations.source.purchase')}</span>
-                        <span class="muted capitalised-from">{t('properties.valuations.purchase_note')}</span>
-                      {:else}
-                        <span class="muted">{t('properties.valuations.source.manual')}</span>
-                      {/if}
-                    </td>
-                    <td class="num num-col strong">{valuationAmount(valuation, history.asset.currency)}</td>
-                    <td class="actions-col">
-                      {#if valuation.source === 'manual'}
-                        <div class="actions">
-                          <button class="btn ghost icon-btn" type="button" aria-label={t('properties.valuations.edit_named', { date: dateLabel(valuation.date) })} title={t('common.edit')} onclick={() => editValuation(valuation)}><Icon name="edit" size={16} /></button>
-                          <button class="btn ghost icon-btn" type="button" aria-label={t('properties.valuations.delete_named', { date: dateLabel(valuation.date) })} title={t('common.delete')} onclick={() => deleteValuation(valuation)}><Icon name="trash" size={16} /></button>
-                        </div>
-                      {/if}
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          {/if}
-        </section>
-        <div class="dialog-actions" data-dialog-footer>
-          <button class="btn" type="button" onclick={closeHistory}>{t('common.close')}</button>
-        </div>
-      </div>
-    </div>
-  </div>
+{#if valuing}
+  <PropertyValuationDialog asset={valuing} onclose={closeHistory} />
 {/if}
 
 <style>
@@ -1030,83 +1107,133 @@
     white-space: nowrap;
   }
 
-  .history {
+  .grid {
+    font-size: 13px;
+  }
+
+  .grid thead th {
+    padding: 12px 6px;
+    white-space: nowrap;
+  }
+
+  .grid thead th:first-child {
+    padding-left: 14px;
+  }
+
+  .grid tbody td,
+  .grid tbody th,
+  .grid tfoot td,
+  .grid tfoot th {
+    padding: 8px 6px;
+  }
+
+  .grid .name-cell {
+    padding-left: 14px;
+    min-width: 130px;
+  }
+
+  .grid :global(col) {
+    font-size: 12px;
+  }
+
+  .grid thead th.month-cell,
+  .grid td.month-cell {
+    padding-left: 4px;
+    padding-right: 4px;
+    font-size: 12px;
+  }
+
+  .grid :is(th, td).summary-cell:not(.name-cell, .month-cell, .grid-actions) {
+    padding-left: 10px;
+    padding-right: 8px;
+  }
+
+  .grid .name-line {
     display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .history h3 {
-    margin: 0;
-    font-size: 15px;
-  }
-
-  .valuation-form {
-    gap: 10px;
-  }
-
-  .valuation-fields {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-  }
-
-  .valuation-buttons {
-    display: flex;
-    justify-content: flex-end;
+    align-items: center;
     gap: 8px;
   }
 
-  .history-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+  .grid .name-stack {
+    min-width: 0;
   }
 
-  .empty-history {
-    margin: 0;
-    font-size: 14px;
-    line-height: 1.5;
+  .toggle {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink);
+    cursor: pointer;
   }
 
-  .history-list thead th:first-child,
-  .history-list .date-cell {
-    padding-left: 0;
+  .toggle:hover {
+    border-color: var(--accent);
+    color: var(--accent-ink);
   }
 
-  .history-list .actions-col {
-    padding-right: 0;
+  .toggle-gap {
+    flex: none;
+    width: 22px;
   }
 
-  .date-cell {
-    text-align: left;
+  .grid .detail-row th,
+  .grid .detail-row td {
+    background: color-mix(in srgb, var(--line) 25%, var(--surface));
+  }
+
+  .grid .detail-row th {
+    font-weight: 600;
+  }
+
+  .grid .category-row th,
+  .grid .category-row td {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .grid .indent {
+    padding-left: 44px;
+  }
+
+  .grid .indent-2 {
+    padding-left: 74px;
     font-weight: 400;
+    text-align: left;
+  }
+
+  .grid .grid-actions {
+    position: relative;
+    width: 1%;
+    padding: 4px 8px 4px 0;
+    text-align: right;
+  }
+
+  .grid .total-col {
+    border-left: 1px solid var(--line);
+    font-weight: 600;
+  }
+
+  .grid tfoot tr {
+    border-top: 2px solid var(--ink);
+  }
+
+  .grid tfoot th,
+  .grid tfoot td {
+    font-weight: 700;
+  }
+
+  .grid tfoot th {
+    text-align: left;
   }
 
   .strong {
     font-weight: 700;
-  }
-
-  tr.editing {
-    background: var(--accent-soft);
-  }
-
-  .capitalised-from {
-    display: block;
-    margin-top: 4px;
-    font-size: 12px;
-    overflow-wrap: anywhere;
-  }
-
-  .badge {
-    display: inline-flex;
-    padding: 3px 8px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 700;
-    background: var(--accent-soft);
-    color: var(--accent-ink);
-    white-space: nowrap;
   }
 
   .icon-btn {

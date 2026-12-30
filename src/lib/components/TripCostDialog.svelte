@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { closeOnBackdrop } from '$lib/backdrop';
-  import { api, type Account, type Currency, type TripCost, type TripDetail, type TripShare } from '$lib/api';
+  import { api, type Account, type Category, type Currency, type TripCost, type TripDetail, type TripShare } from '$lib/api';
   import { app, refresh } from '$lib/app.svelte';
   import { amountInput, money, parseAmount, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
@@ -11,7 +11,12 @@
   import { pluralKey } from '$lib/vehicles';
   import { targetName } from '$lib/transferTargets';
   import Icon from './Icon.svelte';
+  import NewCategory from './NewCategory.svelte';
+  import SaveButton from './SaveButton.svelte';
+  import { enterSavesFrom } from '$lib/enterSave';
   import TripCategoryChips from './TripCategoryChips.svelte';
+
+  type CostLine = { categoryId: number | null; amountText: string };
 
   let { trip, cost = null, onclose }: { trip: TripDetail; cost?: TripCost | null; onclose: () => void } = $props();
 
@@ -34,9 +39,22 @@
   let amountsMode = $state(editing?.shares.some((s) => s.amount !== null) ?? false);
   let ticked = $state<number[]>(editing && editing.shares.length > 0 ? editing.shares.map((s) => s.participant_id) : people.map((p) => p.id));
   let shareTexts = $state<Record<number, string>>(Object.fromEntries(people.map((p) => [p.id, amountInput(editing?.shares.find((s) => s.participant_id === p.id)?.amount ?? null)])));
+  let lines = $state<CostLine[]>((editing?.lines ?? []).map((line) => ({ categoryId: line.category_id, amountText: amountInput(line.amount) })));
+  let lineAdding = $state<Record<number, boolean>>({});
+  let tripCategories = $state<Category[]>([]);
   let error = $state('');
   let saving = $state(false);
   let descriptionInput: HTMLInputElement | undefined = $state();
+  let linesList: HTMLDivElement | undefined = $state();
+  const keptCategories = new Set(untrack(() => (editing?.lines ?? []).map((line) => line.category_id)));
+
+  $effect(() => {
+    void app.version;
+    api.listCategories().then(
+      (all) => (tripCategories = all.filter((c) => c.scope === 'trip' && c.kind === 'expense' && (!c.archived || keptCategories.has(c.id)))),
+      () => (tripCategories = []),
+    );
+  });
 
   $effect(() => {
     api.listCurrencies().then((list) => (currencies = list), () => (currencies = []));
@@ -55,6 +73,8 @@
   });
 
   const amount = $derived(parseAmount(amountText));
+  const splitting = $derived(lines.length > 0);
+  const remaining = $derived((amount ?? 0) - lines.reduce((sum, line) => sum + (parseAmount(line.amountText) ?? 0), 0));
   const account = $derived(accounts.find((a) => a.id === accountId));
   const shownCurrency = $derived(fromAccount ? (account?.currency ?? app.baseCurrency) : currency);
   const everyone = $derived(ticked.length === people.length && !amountsMode);
@@ -67,6 +87,48 @@
   });
   const title = $derived(t(editing ? 'trips.cost_edit' : 'trips.cost_new', { name: trip.name }));
 
+  function startSplit() {
+    lines = [
+      { categoryId, amountText: amount ? amountInput(amount) : '' },
+      { categoryId: null, amountText: '' },
+    ];
+  }
+
+  async function stopSplit() {
+    categoryId = lines[0]?.categoryId ?? null;
+    lines = [];
+    lineAdding = {};
+    await tick();
+    descriptionInput?.focus();
+  }
+
+  async function addLine() {
+    lines = [...lines, { categoryId: null, amountText: remaining > 0 ? amountInput(remaining) : '' }];
+    await tick();
+    linesList?.querySelectorAll<HTMLSelectElement>('.line-category')[lines.length - 1]?.focus();
+  }
+
+  async function removeLine(index: number) {
+    if (lines.length <= 2) {
+      lines = lines.filter((_, i) => i !== index);
+      await stopSplit();
+      return;
+    }
+    lines = lines.filter((_, i) => i !== index);
+    lineAdding = {};
+    await tick();
+    linesList?.querySelectorAll<HTMLSelectElement>('.line-category')[Math.min(index, lines.length - 1)]?.focus();
+  }
+
+  function createdLineCategory(index: number, category: Category) {
+    tripCategories = [...tripCategories, category];
+    lines[index].categoryId = category.id;
+  }
+
+  function costLines() {
+    return lines.map((line) => ({ category_id: line.categoryId, amount: parseAmount(line.amountText) ?? 0 }));
+  }
+
   function toggleTicked(id: number, on: boolean) {
     ticked = on ? people.map((p) => p.id).filter((other) => other === id || ticked.includes(other)) : ticked.filter((other) => other !== id);
   }
@@ -77,13 +139,13 @@
   }
 
   function message(e: unknown): string {
-    return String(e) === 'missing_rate' ? t('trips.cost_missing_rate', { currency }) : errorText(e);
+    return String(e) === 'missing_rate' ? t('trips.cost_missing_rate', { currency: shownCurrency }) : errorText(e);
   }
 
   async function save(addAnother: boolean) {
     if (saving) return;
     error = '';
-    const input = { trip_id: trip.id, date, description, category_id: categoryId, amount: amount ?? 0, currency, paid_by: payer, split: split() };
+    const input = { trip_id: trip.id, date, description, category_id: splitting ? null : categoryId, amount: amount ?? 0, currency, paid_by: payer, split: split(), lines: costLines() };
     if (fromAccount && accountId === null) {
       error = t('error.account_required');
       return;
@@ -92,7 +154,15 @@
       error = t('error.trip_cost_amount_positive');
       return;
     }
-    if (fromAccount && categoryId === null) {
+    if (splitting && lines.some((line) => line.categoryId === null)) {
+      error = t('error.trip_category_required');
+      return;
+    }
+    if (splitting && remaining !== 0) {
+      error = t('error.lines_sum_mismatch');
+      return;
+    }
+    if (fromAccount && !splitting && categoryId === null) {
       error = t('error.trip_category_required');
       return;
     }
@@ -107,6 +177,8 @@
         description = '';
         amountText = '';
         categoryId = null;
+        lines = [];
+        lineAdding = {};
         shareTexts = Object.fromEntries(people.map((p) => [p.id, '']));
         await tick();
         descriptionInput?.focus();
@@ -121,8 +193,9 @@
   }
 
   async function saveTransaction(account: number, value: number) {
-    const line = { amount: value, category_id: categoryId, asset_id: null, trip_id: trip.id, trip_shares: split() };
-    await api.createTransaction({ kind: 'expense', date, description, account_id: account, to_account_id: null, amount: value, amount_to: null, lines: [line] });
+    const parts = splitting ? costLines() : [{ category_id: categoryId, amount: value }];
+    const transactionLines = parts.map((part) => ({ amount: part.amount, category_id: part.category_id, asset_id: null, trip_id: trip.id }));
+    await api.createTripTransaction({ kind: 'expense', date, description, account_id: account, to_account_id: null, amount: value, amount_to: null, lines: transactionLines }, split());
     localStorage.setItem('last_account', String(account));
   }
 
@@ -130,7 +203,7 @@
     if (!editing) return;
     const confirmed = await ask({
       title: t('trips.cost_confirm_delete'),
-      names: { name: editing.description || (editing.category_name ?? '') },
+      names: { name: editing.description || (editing.category_name ?? (editing.lines.length > 0 ? t('tx.split', { count: editing.lines.length }) : '')) },
       confirmLabel: t('common.delete'),
       danger: true,
     });
@@ -151,8 +224,8 @@
       onclose();
     } else if (event.key === 'Enter' && !event.isComposing) {
       const addAnother = event.ctrlKey || event.metaKey;
-      const target = event.target;
-      if (!addAnother && (target instanceof HTMLSelectElement || (target instanceof HTMLButtonElement && !target.matches('.chip[aria-pressed="true"]')))) return;
+      if (event.target instanceof Element && event.target.closest('.new-category')) return;
+      if (!addAnother && !enterSavesFrom(event.target)) return;
       event.preventDefault();
       save(addAnother);
     }
@@ -173,8 +246,39 @@
         <div class="column">
           <label class="field">{t('trips.cost_description')}<input class="input" bind:this={descriptionInput} bind:value={description} maxlength="120" autocomplete="off" /></label>
           <div class="field">
-            <span>{t('trips.cost_category')}</span>
-            <TripCategoryChips bind:value={categoryId} label={t('trips.cost_category')} />
+            <div class="field-head">
+              <span>{t('trips.cost_category')}</span>
+              {#if splitting}
+                <button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>
+              {:else}
+                <button class="link" type="button" onclick={startSplit}>{t('tx.split_link')}</button>
+              {/if}
+            </div>
+            {#if splitting}
+              <div class="cost-lines" bind:this={linesList}>
+                {#each lines as line, i (i)}
+                  <div class="cost-line">
+                    <div class="line-category-cell">
+                      {#if !lineAdding[i]}
+                        <select class="input line-category" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
+                          <option value={null}>–</option>
+                          {#each tripCategories as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
+                        </select>
+                      {/if}
+                      <NewCategory kind="expense" scope="trip" chip={false} bind:adding={lineAdding[i]} oncreated={(category) => createdLineCategory(i, category)} />
+                    </div>
+                    <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask inputmode="decimal" autocomplete="off" />
+                    <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} onclick={() => removeLine(i)}><Icon name="close" size={16} /></button>
+                  </div>
+                {/each}
+              </div>
+              <div class="field-head">
+                <span class="num small" class:expense={remaining !== 0}>{t('tx.remaining', { amount: amountInput(remaining) })}</span>
+                <button class="link" type="button" onclick={addLine}>+ {t('tx.add_line')}</button>
+              </div>
+            {:else}
+              <TripCategoryChips bind:value={categoryId} label={t('trips.cost_category')} />
+            {/if}
           </div>
         </div>
         <div class="column">
@@ -248,7 +352,7 @@
       {:else}
         <button class="btn" type="button" aria-keyshortcuts="Control+Enter" onclick={() => save(true)} disabled={saving}>{t('trips.cost_save_next')} <span class="key" aria-hidden="true">(Ctrl+Enter)</span></button>
       {/if}
-      <button class="btn primary" type="button" aria-keyshortcuts="Enter" onclick={() => save(false)} disabled={saving}>{t('common.save')} <span class="key" aria-hidden="true">(Enter)</span></button>
+      <SaveButton type="button" onclick={() => save(false)} disabled={saving} />
     </div>
   </div>
 </div>
@@ -508,6 +612,63 @@
 
   .small {
     font-size: 12px;
+  }
+
+  .field-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--accent-ink);
+    font-weight: 600;
+    font-size: 12px;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  .cost-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .cost-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 110px 32px;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .line-category-cell {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .line-category-cell .line-category {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .line-category-cell :global(.new-category) {
+    flex: 1 1 auto;
+  }
+
+  .line-category-cell :global(.new-category .input) {
+    flex: 1 1 auto;
+    width: auto;
+  }
+
+  .cost-line input.num {
+    padding: 0 8px;
+    text-align: right;
   }
 
   .error {

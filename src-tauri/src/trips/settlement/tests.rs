@@ -74,6 +74,7 @@ fn outside(conn: &mut Connection, trip: i64, amount: i64, currency: &str, paid_b
         currency: currency.into(),
         paid_by,
         split,
+        lines: Vec::new(),
     };
     insert_cost(conn, &input).unwrap()
 }
@@ -167,6 +168,30 @@ fn a_person_who_paid_a_cost_or_has_repayments_cannot_be_removed() {
     assert_eq!(edit_trip(&conn, trip.id, &trip_input(Some(keep(&[0, 2])))).unwrap_err(), "participant_has_costs");
     insert_repayment(&mut conn, &repayment(&trip, KUBA, OLA, 500, None), TODAY).unwrap();
     assert_eq!(edit_trip(&conn, trip.id, &trip_input(Some(keep(&[0, 1])))).unwrap_err(), "participant_has_repayments");
+}
+
+#[test]
+fn a_person_with_a_share_in_a_cost_cannot_be_removed_and_nothing_changes() {
+    let (mut conn, trip) = setup(&["Ja", "Ola", "Kuba", "Ewa"]);
+    let people = ["Ja", "Ola", "Kuba", "Ewa"];
+    let keep = |ids: &[usize]| -> Vec<ParticipantInput> {
+        ids.iter().map(|i| ParticipantInput { id: Some(trip.people[*i]), name: people[*i].into(), is_me: *i == 0 }).collect()
+    };
+    outside(&mut conn, trip.id, 30_000, "PLN", None, Some(vec![ShareInput { participant_id: trip.people[1], amount: None }]));
+    let category = trip_category(&conn, "Transport");
+    let line = LineInput { amount: 9_000, category_id: Some(category), trip_id: Some(trip.id), trip_shares: Some(Some(vec![ShareInput { participant_id: trip.people[2], amount: None }])), ..Default::default() };
+    let input = TransactionInput { kind: "expense".into(), date: "2026-05-12".into(), description: "Bus".into(), account_id: 1, to_account_id: None, amount: 9_000, amount_to: None, lines: vec![line] };
+    save_transaction(&mut conn, None, &input).unwrap();
+    let shares = |conn: &Connection| conn.query_row("SELECT COUNT(*) FROM trip_cost_shares", [], |r| r.get::<_, i64>(0)).unwrap();
+    let split = |conn: &Connection| settled(conn, trip.id).balances.iter().map(|b| b.share).collect::<Vec<_>>();
+    assert_eq!(split(&conn), vec![0, 30_000, 9_000, 0]);
+    assert_eq!(edit_trip(&conn, trip.id, &trip_input(Some(keep(&[0, 2, 3])))).unwrap_err(), "participant_has_shares");
+    assert_eq!(edit_trip(&conn, trip.id, &trip_input(Some(keep(&[0, 1, 3])))).unwrap_err(), "participant_has_shares");
+    assert_eq!(edit_trip(&conn, trip.id, &trip_input(Some(Vec::new()))).unwrap_err(), "participant_has_shares");
+    assert_eq!((shares(&conn), split(&conn)), (2, vec![0, 30_000, 9_000, 0]));
+    assert_eq!(serde_json::to_value(query_trip(&conn, trip.id).unwrap()).unwrap()["people"], 4);
+    edit_trip(&conn, trip.id, &trip_input(Some(keep(&[0, 1, 2])))).unwrap();
+    assert_eq!((shares(&conn), split(&conn)), (2, vec![0, 30_000, 9_000]));
 }
 
 #[test]
@@ -288,6 +313,32 @@ fn a_repayment_i_pay_is_a_trip_expense_left_out_of_the_trip_total() {
 }
 
 #[test]
+fn a_repayment_booking_takes_no_refund_and_cannot_be_detached() {
+    let (mut conn, trip) = setup(&["Ja", "Ola"]);
+    outside(&mut conn, trip.id, 4_000, "PLN", Some(trip.people[1]), None);
+    let id = insert_repayment(&mut conn, &repayment(&trip, ME, OLA, 3_000, Some(1)), TODAY).unwrap();
+    let (payment, line): (i64, i64) = conn
+        .query_row(
+            "SELECT s.payment_transaction_id, l.id FROM trip_settlements s JOIN transaction_lines l ON l.transaction_id = s.payment_transaction_id WHERE s.id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let payouts = vec![RefundPayoutInput { account_id: 1, amount: 1_000, received: None }];
+    let refund = RefundInput { transaction_id: payment, line_id: line, date: TODAY.into(), payouts };
+    assert_eq!(serde_json::to_value(crate::commands::single_transaction(&conn, payment).unwrap()).unwrap()["repayment_booking"], true);
+    assert_eq!(crate::refunds::add_refund(&mut conn, &refund, TODAY).unwrap_err(), "repayment_locked");
+    let general: i64 = conn.query_row("SELECT id FROM categories WHERE scope = 'general' AND kind = 'expense' AND name = 'Inne'", [], |r| r.get(0)).unwrap();
+    assert_eq!(super::super::links::detach(&mut conn, line, Some(general)).unwrap_err(), "repayment_locked");
+    let state: (i64, Option<i64>) = conn
+        .query_row("SELECT (SELECT COUNT(*) FROM refunds), trip_id FROM transaction_lines WHERE id = ?1", params![line], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    assert_eq!(state, (0, Some(trip.id)));
+    edit_repayment(&mut conn, id, &repayment(&trip, ME, OLA, 2_000, Some(1)), TODAY).unwrap();
+    assert_eq!(conn.query_row("SELECT COUNT(*) FROM refunds", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+}
+
+#[test]
 fn a_real_refund_still_lowers_the_trip_total() {
     let (mut conn, trip) = setup(&["Ja", "Ola"]);
     let purchase = card(&mut conn, trip.id, "2026-05-12", 1, 6_000);
@@ -360,10 +411,21 @@ fn deleting_a_trip_deletes_its_repayments_and_their_bookings() {
     card(&mut conn, trip.id, "2026-05-12", 1, 2_000);
     insert_repayment(&mut conn, &repayment(&trip, OLA, ME, 2_500, Some(1)), TODAY).unwrap();
     insert_repayment(&mut conn, &repayment(&trip, ME, OLA, 300, Some(1)), TODAY).unwrap();
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM transactions"), 3);
+    assert_eq!(query_trip(&conn, trip.id).unwrap().linked_count, 1);
     remove_trip(&mut conn, trip.id).unwrap();
     assert_eq!(count(&conn, "SELECT COUNT(*) FROM transactions"), 1);
     assert_eq!(count(&conn, "SELECT COUNT(*) FROM refunds"), 0);
     assert_eq!(count(&conn, "SELECT COUNT(*) FROM trip_settlements"), 0);
+}
+
+#[test]
+fn the_rounding_remainder_goes_to_the_largest_weight() {
+    assert_eq!(split_value(433, &[(1, 0), (2, 50), (3, 50)]), vec![(1, 0), (2, 216), (3, 217)]);
+    assert_eq!(split_value(100, &[(1, 1), (2, 1), (3, 1)]), vec![(1, 34), (2, 33), (3, 33)]);
+    assert_eq!(split_value(1_000, &[(1, 10), (2, 30), (3, 0)]), vec![(1, 250), (2, 750), (3, 0)]);
+    assert_eq!(split_value(101, &[(1, 0), (2, 1), (3, 2)]), vec![(1, 0), (2, 34), (3, 67)]);
+    assert!(split_value(100, &[(1, 0), (2, 0)]).is_empty());
 }
 
 #[test]
@@ -377,4 +439,28 @@ fn the_note_and_the_category_totals_are_part_of_the_trip() {
     let categories: Vec<(String, i64)> =
         value["categories"].as_array().unwrap().iter().map(|c| (c["name"].as_str().unwrap().to_string(), c["amount"].as_i64().unwrap())).collect();
     assert_eq!(categories, vec![("Transport".to_string(), 2_000), ("Jedzenie".to_string(), 400)]);
+}
+
+#[test]
+fn a_repayment_without_a_stored_rate_takes_the_rate_of_its_time_and_never_its_own() {
+    let (mut conn, trip) = setup(&["Ja", "Ola"]);
+    conn.execute_batch(
+        "DELETE FROM exchange_rates;
+         INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES ('income', '2026-05-01', 'x', 2, 100, 4.3);",
+    )
+    .unwrap();
+    let euro = RepaymentInput { currency: "EUR".into(), ..repayment(&trip, ME, OLA, 2_000, Some(2)) };
+    let id = insert_repayment(&mut conn, &euro, TODAY).unwrap();
+    let rates = |conn: &Connection| -> (f64, f64) {
+        conn.query_row(
+            "SELECT s.rate_to_base, t.rate_to_base FROM trip_settlements s JOIN transactions t ON t.id = s.payment_transaction_id WHERE s.id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+    };
+    assert_eq!(rates(&conn), (4.3, 4.3));
+    conn.execute("UPDATE transactions SET rate_to_base = 9.9 WHERE id = (SELECT payment_transaction_id FROM trip_settlements WHERE id = ?1)", params![id]).unwrap();
+    edit_repayment(&mut conn, id, &RepaymentInput { date: "2026-05-21".into(), ..euro }, TODAY).unwrap();
+    assert_eq!(rates(&conn), (4.3, 4.3));
 }

@@ -235,6 +235,15 @@ impl Rules {
         })
     }
 
+    pub fn can_fill(&self, category_id: i64, asset_id: Option<i64>, amount: i64) -> bool {
+        let kind = if amount < 0 { "expense" } else { "income" };
+        self.targets.problems(None, category_id, asset_id).is_empty() && self.targets.kind(category_id) == Some(kind)
+    }
+
+    pub fn matches_any(&self, text: &str, account_id: i64) -> bool {
+        self.rules.iter().any(|rule| rule.matches(text, account_id))
+    }
+
     fn views(&self) -> Vec<RuleView> {
         let view = |rule: &Rule| RuleView {
             id: rule.id,

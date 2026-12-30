@@ -15,7 +15,7 @@ export type RefundView =
   | { kind: 'form'; purchaseId: number }
   | { kind: 'details'; purchaseId: number; refundId: number | null; fromPurchase: boolean };
 
-export const billsBadge = $state({ schedules: 0, attention: 0 });
+export const billsBadge = $state({ schedules: 0, attention: 0, property_costs: false });
 
 export const app = $state({
   phase: 'loading' as Phase,
@@ -38,7 +38,6 @@ export const app = $state({
   accountHistory: null as number | null,
   version: 0,
   quickAdd: { open: false, editing: null as Transaction | null, rule: null as RecurringRule | null, preset: null as QuickAddPreset | null },
-  financeSection: null as string | null,
   refund: null as RefundView | null,
   helpOpen: false,
   startupError: '',
@@ -282,9 +281,19 @@ export async function switchProfile() {
   resetTransactionDialogs();
   closeHelp();
   clearToasts();
-  await api.closeProfile();
+  try {
+    await api.closeProfile();
+  } catch (e) {
+    toast.error(errorText(e));
+    return;
+  }
   resetSharedFilters();
-  await loadProfiles();
+  try {
+    await loadProfiles();
+  } catch (e) {
+    app.profile = null;
+    app.pickerError = errorText(e);
+  }
   app.phase = 'picker';
 }
 
@@ -468,20 +477,4 @@ export async function openPurchaseFromRefund(purchaseId: number) {
     closeRefund();
     toast.error(errorText(e));
   }
-}
-
-export type CategoryScope = 'general' | 'property' | 'vehicle' | 'trip';
-
-export async function openCategoryEditor(scope: CategoryScope) {
-  if (!(await confirmLeaving())) return;
-  const id = scope === 'general' ? 'categories' : `${scope}-categories`;
-  refundWasOpen = false;
-  closeQuickAdd();
-  app.financeSection = scope;
-  await goto('/settings/finance');
-  setTimeout(() => {
-    const heading = document.getElementById(id);
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView({ block: 'center' });
-  });
 }

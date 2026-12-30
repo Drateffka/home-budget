@@ -9,7 +9,7 @@
   ];
 </script>
 
-{#if billsBadge.schedules > 0}
+{#if billsBadge.schedules > 0 || billsBadge.property_costs}
   <div class="segmented tabs" role="group" aria-label={t('properties.tabs')}>
     {#each tabs as tab (tab.href)}
       <a href={tab.href} aria-current={page.url.pathname === tab.href ? 'page' : undefined}>

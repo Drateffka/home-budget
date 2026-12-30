@@ -29,10 +29,10 @@ fn a_dialog_reading_counts_in_cost_per_km_and_the_latest_odometer() {
     home.saved(crate::commands::LineInput { amount: 50000, category_id: Some(service), asset_id: Some(CAR_A), ..Default::default() }).unwrap();
     save_reading(&home.conn, CAR_A, Some(12000), "2026-05-10").unwrap();
     assert_eq!(latest_odometer(&home.conn, CAR_A, "2026-06-01").unwrap(), Some(12000));
-    let car = query_comparison(&home.conn, "2026-01", "2026-12").unwrap().into_iter().find(|c| c.asset_id == CAR_A).unwrap();
+    let car = query_comparison(&home.conn, "2026-01", "2026-12", "2099-12-31").unwrap().into_iter().find(|c| c.asset_id == CAR_A).unwrap();
     assert_eq!(car.km, Some(2000));
     assert_eq!(car.cost_per_km, Some(25.0));
-    let detail = super::detail::query_vehicle_detail(&home.conn, CAR_A, "2026-05").unwrap();
+    let detail = super::detail::query_vehicle_detail(&home.conn, CAR_A, "2026-05", "2099-12-31").unwrap();
     let shown: Vec<(&str, i64)> = detail.readings.iter().map(|r| (r.date.as_str(), r.odometer_km)).collect();
     assert_eq!(shown, [("2026-01-10", 10000), ("2026-05-10", 12000)]);
 }
@@ -101,9 +101,9 @@ fn the_start_date_is_the_date_of_the_first_line_on_the_vehicle() {
     home.fill(CAR_A, "2026-02-03", 20000, full(40.0, 9800));
     home.fill(CAR_A, "2025-11-03", 20000, full(40.0, 9500));
     assert_eq!(start_date(&home.conn, CAR_A).unwrap().as_deref(), Some("2025-11-03"));
-    let detail = super::detail::query_vehicle_detail(&home.conn, CAR_A, "2026-12").unwrap();
+    let detail = super::detail::query_vehicle_detail(&home.conn, CAR_A, "2026-12", "2099-12-31").unwrap();
     assert_eq!(detail.start_date.as_deref(), Some("2025-11-03"));
-    let compared = query_comparison(&home.conn, "2026-01", "2026-12").unwrap();
+    let compared = query_comparison(&home.conn, "2026-01", "2026-12", "2099-12-31").unwrap();
     assert_eq!(compared.iter().find(|c| c.asset_id == CAR_A).unwrap().start_date.as_deref(), Some("2025-11-03"));
     assert_eq!(compared.iter().find(|c| c.asset_id != CAR_A).unwrap().start_date, None);
 }

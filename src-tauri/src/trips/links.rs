@@ -108,19 +108,19 @@ pub(crate) fn attach(conn: &mut Connection, trip_id: i64, lines: &[AttachInput])
 
 pub(crate) fn detach(conn: &mut Connection, line_id: i64, category_id: Option<i64>) -> Res<()> {
     let tx = conn.transaction().map_err(err)?;
-    let kind: Option<(String, bool)> = tx
+    let found: Option<(String, bool, i64)> = tx
         .query_row(
-            "SELECT t.kind, l.trip_id IS NOT NULL FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id WHERE l.id = ?1",
+            "SELECT t.kind, l.trip_id IS NOT NULL, t.id FROM transaction_lines l JOIN transactions t ON t.id = l.transaction_id WHERE l.id = ?1",
             params![line_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .optional()
         .map_err(err)?;
-    let kind = match kind {
-        Some((kind, true)) => kind,
+    let (kind, transaction_id) = match found {
+        Some((kind, true, transaction_id)) => (kind, transaction_id),
         _ => return Err("line_not_found".into()),
     };
-    if super::settlement::line_has_repayment(&tx, line_id)? {
+    if super::settlement::line_has_repayment(&tx, line_id)? || super::settlement::booked_transaction(&tx, transaction_id)? {
         return Err("repayment_locked".into());
     }
     if category_scope(&tx, category_id, &kind)?.as_deref() != Some("general") {

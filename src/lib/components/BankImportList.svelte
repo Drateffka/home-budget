@@ -3,7 +3,7 @@
   import { app, refresh } from '$lib/app.svelte';
   import { ask } from '$lib/confirm.svelte';
   import { confirmEndImport } from '$lib/importSession.svelte';
-  import { dateLabel } from '$lib/format';
+  import { currentMonth, dateLabel } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { removeToastActions, toast } from '$lib/toast.svelte';
 
@@ -46,9 +46,14 @@
     busy = true;
     undoError = '';
     try {
-      await api.undoBankImport(batch.id);
+      const { opening_kept } = await api.undoBankImport(batch.id);
       removeToastActions();
       toast.success(t('import.list.undone'));
+      if (opening_kept.length > 0) {
+        const accounts = await api.listAccounts(currentMonth());
+        const names = accounts.filter((account) => opening_kept.includes(account.id)).map((account) => account.name);
+        toast.info(t('import.list.opening_kept', { names: names.join(', ') }));
+      }
       heading?.focus({ preventScroll: true });
     } catch (e) {
       undoError = errorText(e);

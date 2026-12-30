@@ -262,3 +262,59 @@ test('ACC-22 account lifecycle: an unused account is deleted, a zero balance arc
   await expect(page.getByRole('status').filter({ hasText: 'Account PKO restored.' })).toBeVisible();
   await expect(pko).not.toHaveClass(/archived/);
 });
+
+type Invoke = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } };
+
+async function savedLines(page: Page, description: string) {
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const rows = (await page.evaluate((month) => (window as unknown as Invoke).__TAURI_INTERNALS__.invoke('list_transactions', { month }), month)) as {
+    description: string;
+    amount: number;
+    lines: { amount: number; category_name: string | null }[];
+  }[];
+  const row = rows.find((r) => r.description === description)!;
+  return { amount: row.amount, lines: row.lines.map((line) => [line.category_name, line.amount]) };
+}
+
+test('TX-33 a new category made in Quick add: "+", a name and Enter create and select it with the dialog still open, and the next Enter saves the expense with it; in a split the line "+" makes a category for that line (BBB-176)', async ({ page }) => {
+  await startWithAccount(page);
+  await page.keyboard.press('n');
+  const dialog = quickAdd(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Description').fill('Bike service');
+  await dialog.getByLabel('Amount').fill('149');
+  await dialog.getByRole('button', { name: 'New category', exact: true }).click();
+  const name = dialog.getByRole('textbox', { name: 'New category', exact: true });
+  await expect(name).toBeFocused();
+  await name.fill('Bicycle');
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(name).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Bicycle', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: 'Bicycle', exact: true })).toBeFocused();
+  await expect(dialog.getByLabel('Amount')).toHaveValue(/^149([.,]00)?$/);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  expect(await savedLines(page, 'Bike service')).toEqual({ amount: 14_900, lines: [['Bicycle', 14_900]] });
+
+  await page.keyboard.press('n');
+  await expect(dialog).toBeVisible();
+  await fillTransaction(page, { amount: '100', category: 'Food', description: 'Hardware store' });
+  await dialog.getByRole('button', { name: 'Split into lines' }).click();
+  await dialog.getByLabel('Line 1 amount').fill('60');
+  await dialog.getByRole('button', { name: 'New category', exact: true }).nth(1).click();
+  const lineName = dialog.getByRole('textbox', { name: 'New category', exact: true });
+  await expect(lineName).toBeFocused();
+  await lineName.fill('Tools');
+  await page.keyboard.press('Enter');
+  await expect(lineName).toHaveCount(0);
+  await expect(dialog.getByLabel('Line 2 category')).toBeFocused();
+  await expect(dialog.getByLabel('Line 2 category').locator('option:checked')).toHaveText('Tools');
+  await expect(dialog.getByLabel('Line 1 category').locator('option:checked')).toHaveText('Food');
+  await dialog.getByLabel('Line 2 amount').fill('40');
+  await expect(dialog.getByText(/Left to assign: 0/)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await savedLines(page, 'Hardware store')).toEqual({ amount: 10_000, lines: [['Food', 6_000], ['Tools', 4_000]] });
+});

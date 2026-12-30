@@ -25,9 +25,11 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0019_valuation_same_day_moves.sql"),
     include_str!("../migrations/0020_trips.sql"),
     include_str!("../migrations/0021_refund_excess.sql"),
+    include_str!("../migrations/0022_indexes.sql"),
+    include_str!("../migrations/0023_ubs.sql"),
 ];
 
-const REBUILD_MIGRATION_VERSIONS: [usize; 5] = [11, 12, 13, 15, 20];
+const REBUILD_MIGRATION_VERSIONS: [usize; 6] = [11, 12, 13, 15, 20, 23];
 
 const DEFAULT_SETTINGS: &[(&str, &str)] = &[
     ("locale", "pl"),
@@ -163,8 +165,8 @@ fn backup_before_migration(conn: &Connection, dir: &Path) -> Result<Option<PathB
     if version < 1 || version >= schema_version() {
         return Ok(None);
     }
-    let transactions: i64 = conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0)).map_err(|e| e.to_string())?;
-    if transactions == 0 {
+    let accounts: i64 = conn.query_row("SELECT COUNT(*) FROM accounts", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if accounts == 0 {
         return Ok(None);
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("migration_backup_failed|{e}"))?;
@@ -350,6 +352,77 @@ pub fn rate_to_base(conn: &Connection, currency: &str, date: &str) -> rusqlite::
     .optional()
 }
 
+pub fn value_rate(conn: &Connection, currency: &str, date: &str) -> rusqlite::Result<Option<f64>> {
+    rate_of_time(conn, currency, date, None)
+}
+
+pub fn rate_of_time(conn: &Connection, currency: &str, date: &str, except: Option<i64>) -> rusqlite::Result<Option<f64>> {
+    if currency == base_currency(conn)? {
+        return Ok(Some(1.0));
+    }
+    let stored: Option<f64> = conn
+        .query_row(
+            "SELECT rate FROM exchange_rates WHERE currency = ?1 AND date <= ?2 ORDER BY date DESC LIMIT 1",
+            params![currency, date],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if stored.is_some() {
+        return Ok(stored);
+    }
+    if let Some(rate) = transaction_rate(conn, currency, Some(date), except)? {
+        return Ok(Some(rate));
+    }
+    let earliest: Option<f64> = conn
+        .query_row("SELECT rate FROM exchange_rates WHERE currency = ?1 ORDER BY date ASC LIMIT 1", params![currency], |r| r.get(0))
+        .optional()?;
+    if earliest.is_some() {
+        return Ok(earliest);
+    }
+    transaction_rate(conn, currency, None, except)
+}
+
+fn transaction_rate(conn: &Connection, currency: &str, until: Option<&str>, except: Option<i64>) -> rusqlite::Result<Option<f64>> {
+    let order = if until.is_some() { "DESC" } else { "ASC" };
+    let own: Option<(String, i64, f64)> = conn
+        .query_row(
+            &format!(
+                "SELECT t.date, t.id, t.rate_to_base FROM accounts a
+                 JOIN transactions t ON t.id = (
+                     SELECT x.id FROM transactions x WHERE x.account_id = a.id AND x.date <= ?2 AND x.id <> ?3
+                     ORDER BY x.date {order}, x.id {order} LIMIT 1)
+                 WHERE a.currency = ?1
+                 ORDER BY t.date {order}, t.id {order} LIMIT 1"
+            ),
+            params![currency, until.unwrap_or("9999-12-31"), except.unwrap_or(0)],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let received: Option<(String, i64, f64)> = conn
+        .query_row(
+            &format!(
+                "SELECT t.date, t.id, t.rate_to_base * t.amount / t.amount_to FROM accounts a
+                 JOIN transactions t ON t.id = (
+                     SELECT x.id FROM transactions x JOIN accounts f ON f.id = x.account_id
+                     WHERE x.to_account_id = a.id AND x.kind = 'transfer' AND f.currency <> ?1 AND x.amount_to > 0 AND x.date <= ?2 AND x.id <> ?3
+                     ORDER BY x.date {order}, x.id {order} LIMIT 1)
+                 WHERE a.currency = ?1
+                 ORDER BY t.date {order}, t.id {order} LIMIT 1"
+            ),
+            params![currency, until.unwrap_or("9999-12-31"), except.unwrap_or(0)],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?;
+    let chosen = match (own, received) {
+        (Some(a), Some(b)) => {
+            let a_first = (a.0.as_str(), a.1) > (b.0.as_str(), b.1);
+            if a_first == until.is_some() { Some(a) } else { Some(b) }
+        }
+        (a, b) => a.or(b),
+    };
+    Ok(chosen.map(|(_, _, rate)| rate))
+}
+
 #[cfg(test)]
 pub(crate) mod upgrade_tests;
 #[cfg(test)]
@@ -362,3 +435,5 @@ mod net_worth_migration_tests;
 mod dividends_migration_tests;
 #[cfg(test)]
 mod trip_migration_tests;
+#[cfg(test)]
+mod version_21_upgrade_tests;

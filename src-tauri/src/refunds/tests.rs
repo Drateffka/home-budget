@@ -285,7 +285,7 @@ fn property_figures_are_net_and_a_fully_refunded_outlay_is_not_listed() {
 
     let detail = figure(&assets::query_property_detail(&conn, FLAT, "2026-03").unwrap());
     assert_eq!(["income", "costs", "capex", "result"].map(|key| detail[key][11].as_i64().unwrap()), [50000, 9000, 5000, 41000]);
-    assert_eq!(["costs", "capex", "result", "average_costs"].map(|key| detail["totals"][key].as_i64().unwrap()), [9000, 5000, 41000, 750]);
+    assert_eq!(["costs", "capex", "result"].map(|key| detail["totals"][key].as_i64().unwrap()), [9000, 5000, 41000]);
     let outlays: Vec<i64> = detail["capex_lines"].as_array().unwrap().iter().map(|l| l["amount"].as_i64().unwrap()).collect();
     assert_eq!(outlays, vec![5000]);
     let matrix: Vec<(&str, i64)> = detail["rows"].as_array().unwrap().iter().map(|r| (r["name"].as_str().unwrap(), r["total"].as_i64().unwrap())).collect();

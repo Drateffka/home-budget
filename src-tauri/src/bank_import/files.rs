@@ -1,5 +1,6 @@
 use super::numbers::safe_file_name;
 use super::parsers::{BankRow, ParsedFile, parse};
+use super::ubs::Balances;
 use super::{Bank, Reject, csv, revolut};
 use crate::commands::Res;
 use std::fs::File;
@@ -18,12 +19,13 @@ pub struct ImportFile {
     pub account_currency: Option<String>,
     pub rows: Vec<BankRow>,
     pub left_out: Vec<String>,
+    pub balances: Option<Balances>,
 }
 
 pub fn extensions(bank: Bank) -> &'static [&'static str] {
     match bank {
         Bank::Erste => &["csv", "zip"],
-        Bank::Alior | Bank::Pekao | Bank::Revolut => &["csv"],
+        Bank::Alior | Bank::Pekao | Bank::Revolut | Bank::Ubs => &["csv"],
     }
 }
 
@@ -36,9 +38,9 @@ pub fn load(bank: Bank, paths: &[PathBuf]) -> Res<Vec<ImportFile>> {
             if total > MAX_BYTES {
                 return Err("bank_files_too_large".into());
             }
-            let parsed = csv::decode(&bytes).and_then(|text| parse(bank, &text)).map_err(|reject| reject.in_file(&name))?;
-            let ParsedFile { numbers, account_currency, rows, left_out } = parsed;
-            files.push(ImportFile { name, numbers, account_currency, rows, left_out });
+            let parsed = csv::decode_for(bank, &bytes).and_then(|text| parse(bank, &text)).map_err(|reject| reject.in_file(&name))?;
+            let ParsedFile { numbers, account_currency, rows, left_out, balances } = parsed;
+            files.push(ImportFile { name, numbers, account_currency, rows, left_out, balances });
         }
     }
     if bank == Bank::Revolut {

@@ -29,6 +29,7 @@ const texts = {
     matrixOwnUse: 'Cost of living month by month',
     category: 'Category',
     total: 'Total',
+    monthlyAverage: 'Average',
     incomeTotal: 'Total income',
     costsTotal: 'Total costs',
     resultRow: 'Result',
@@ -74,6 +75,7 @@ const texts = {
     matrixOwnUse: 'Koszty utrzymania miesiąc po miesiącu',
     category: 'Kategoria',
     total: 'Razem',
+    monthlyAverage: 'Średnio',
     incomeTotal: 'Przychody razem',
     costsTotal: 'Koszty razem',
     resultRow: 'Wynik',
@@ -284,11 +286,11 @@ async function matrix(page: Page, name: string): Promise<Matrix | null> {
 }
 
 function monthHeaders(language: Language = 'en', end = 0) {
-  return [texts[language].category, ...Array.from({ length: 12 }, (_, i) => monthLabel(end + i - 11, language)), texts[language].total];
+  return [texts[language].category, ...Array.from({ length: 12 }, (_, i) => monthLabel(end + i - 11, language)), texts[language].total, texts[language].monthlyAverage];
 }
 
-function line(name: string, values: Record<number, string>, total: string, end = 0) {
-  return [name, ...Array.from({ length: 12 }, (_, i) => values[end + i - 11] ?? '–'), total];
+function line(name: string, values: Record<number, string>, total: string, average: string, end = 0) {
+  return [name, ...Array.from({ length: 12 }, (_, i) => values[end + i - 11] ?? '–'), total, average];
 }
 
 function rowOf(m: Matrix | null, name: string) {
@@ -380,13 +382,13 @@ test('PDET-03 rental matrix: income and operating cost categories per month with
   await expect.poll(() => matrix(page, texts.en.matrixRental)).toEqual({
     headers: monthHeaders(),
     rows: [
-      line('Parking', { [-6]: '150' }, '150'),
-      line('Rent', { [-11]: '2,000', [-6]: '2,000', 0: '2,500' }, '6,500'),
-      line(texts.en.incomeTotal, { [-11]: '2,000', [-6]: '2,150', 0: '2,500' }, '6,650'),
-      line('Electricity', { [-11]: '300', [-6]: '1,200' }, '1,500'),
-      line('Water', { [-3]: '2,500' }, '2,500'),
-      line(texts.en.costsTotal, { [-11]: '300', [-6]: '1,200', [-3]: '2,500' }, '4,000'),
-      line(texts.en.resultRow, { [-11]: '+1,700', [-6]: '+950', [-3]: '−2,500', 0: '+2,500' }, '+2,650'),
+      line('Parking', { [-6]: '150' }, '150', '13'),
+      line('Rent', { [-11]: '2,000', [-6]: '2,000', 0: '2,500' }, '6,500', '542'),
+      line(texts.en.incomeTotal, { [-11]: '2,000', [-6]: '2,150', 0: '2,500' }, '6,650', '554'),
+      line('Electricity', { [-11]: '300', [-6]: '1,200' }, '1,500', '125'),
+      line('Water', { [-3]: '2,500' }, '2,500', '208'),
+      line(texts.en.costsTotal, { [-11]: '300', [-6]: '1,200', [-3]: '2,500' }, '4,000', '333'),
+      line(texts.en.resultRow, { [-11]: '+1,700', [-6]: '+950', [-3]: '−2,500', 0: '+2,500' }, '+2,650', '+221'),
     ],
   });
   expect(await cards(page)).toEqual({ [texts.en.income]: 'PLN 6,650', [texts.en.costs]: 'PLN 4,000', [texts.en.result]: '+PLN 2,650', [texts.en.yield]: '–' });
@@ -418,9 +420,9 @@ test('PDET-04 own-use matrix: cost categories and the cost of living row, no inc
   await expect.poll(() => matrix(page, texts.en.matrixOwnUse)).toEqual({
     headers: monthHeaders(),
     rows: [
-      line('Electricity', { [-11]: '200', 0: '250' }, '450'),
-      line('Water', { [-5]: '1,000' }, '1,000'),
-      line(texts.en.costOfLivingRow, { [-11]: '200', [-5]: '1,000', 0: '250' }, '1,450'),
+      line('Electricity', { [-11]: '200', 0: '250' }, '450', '38'),
+      line('Water', { [-5]: '1,000' }, '1,000', '83'),
+      line(texts.en.costOfLivingRow, { [-11]: '200', [-5]: '1,000', 0: '250' }, '1,450', '121'),
     ],
   });
   await expect(matrixTable(page, texts.en.matrixRental)).toHaveCount(0);
@@ -537,13 +539,13 @@ test('PDET-15 Quick add, from the sidebar and with the N key, refreshes the deta
   await expect(dialog).toBeVisible();
   await saveWithProperty(page, dialog, { kind: 'Expense', amount: '120', category: 'Electricity', description: 'Water' }, 'Flat A');
   await expect.poll(() => matrix(page, texts.en.matrixRental).then((m) => rowOf(m, 'Electricity'))).toEqual(line('Electricity'
-, { 0: '120' }, '120'));
+, { 0: '120' }, '120', '10'));
   expect(await cards(page)).toMatchObject({ [texts.en.costs]: 'PLN 120', [texts.en.result]: '−PLN 120' });
 
   dialog = await openQuickAdd(page);
   await saveWithProperty(page, dialog, { kind: 'Income', amount: '800', category: 'Rent', description: 'Rent' }, 'Flat A');
   await expect.poll(() => cards(page).then((c) => c[texts.en.result])).toBe('+PLN 680');
-  expect(rowOf(await matrix(page, texts.en.matrixRental), texts.en.resultRow)).toEqual(line(texts.en.resultRow, { 0: '+680' }, '+680'));
+  expect(rowOf(await matrix(page, texts.en.matrixRental), texts.en.resultRow)).toEqual(line(texts.en.resultRow, { 0: '+680' }, '+680', '+57'));
 
   dialog = await openQuickAdd(page);
   await saveWithProperty(page, dialog, { kind: 'Expense', amount: '55', category: 'Electricity', description: 'Other flat' }, 'Flat B');
@@ -616,6 +618,7 @@ test('PDET-19 value and gain of a property with a purchase price, a valuation an
   const saleDay = isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
   await invoke(page, 'dispose_property', { id: flat, input: { disposal: 'sold', date: saleDay, price: 50_000_000, account_id: account, note: '' }, today });
   await goTo(page, texts.en.dashboard);
+  await expect(heading(page, texts.en.dashboard)).toBeVisible();
   await page.goBack();
   await expectDetail(page, 'Flat V');
   await expect.poll(() => gainCards(page)).toEqual([
@@ -625,4 +628,36 @@ test('PDET-19 value and gain of a property with a purchase price, a valuation an
   ]);
   await expect(chart).toHaveAccessibleName(chartName(`Value chart from 15/03/2024 to ${dateText(saleDay)}, latest PLN 0`));
   await expect.poll(() => chartDots(page)).toEqual(['15/03/2024: PLN 400,000', '30/06/2025: PLN 450,000', '10/09/2025: PLN 470,000', `${dateText(saleDay)}: PLN 0`]);
+});
+
+test('PDET-20 "Update value" on the property page opens the valuation dialog; a new valuation updates the value and the gain on the page, and focus returns to the button (BBB-175)', async ({ page }) => {
+  await startEnglish(page);
+  const flat = await createProperty(page, 'Flat U', { purchaseDate: '2024-03-15', purchasePrice: 40_000_000 });
+  await openDetail(page, 'Flat U');
+  await expect.poll(() => gainCards(page).then((cards) => cards[0]?.slice(0, 2))).toEqual(['Value', 'PLN 400,000']);
+
+  const update = page.getByRole('button', { name: 'Update value', exact: true });
+  const showTransactions = page.getByRole('link', { name: 'Show transactions', exact: true });
+  await expect(update).toBeVisible();
+  expect((await update.boundingBox())!.x).toBeLessThan((await showTransactions.boundingBox())!.x);
+  await update.click();
+  const dialog = page.getByRole('dialog', { name: 'Valuations · Flat U', exact: true });
+  await expect(dialog).toBeVisible();
+  const form = dialog.getByRole('form', { name: 'New valuation', exact: true });
+  await expect(form.getByLabel('Valuation date', { exact: true })).toHaveValue(today);
+  await form.getByLabel(/^Value \([A-Z]{3}\)$/).fill('455000');
+  await expect(form.getByRole('button', { name: 'Add', exact: true })).toHaveText(/^Add\s*\(Enter\)$/);
+  await form.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Valuation saved.' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(update).toBeFocused();
+
+  await expect.poll(() => gainCards(page).then((cards) => [cards[0], cards[2]?.slice(0, 2)])).toEqual([
+    ['Value', 'PLN 455,000', `as of ${dateText(today)}`],
+    ['Gain/loss', '+PLN 55,000'],
+  ]);
+  expect(await invoke(page, 'asset_value_series', { assetId: flat, today })).toEqual(
+    expect.arrayContaining([{ date: today, value: 45_500_000 }]),
+  );
 });

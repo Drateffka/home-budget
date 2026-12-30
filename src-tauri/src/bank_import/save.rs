@@ -1,8 +1,10 @@
+use super::conversions;
 use super::matching::{self, OpenRow, RowStatus};
 use super::parsers::BankRow;
 use super::session::{Account, AccountOption, Import, Link, Outcome, Shown, Summary, account_options};
 use super::transfers::OTHER_IMPORT_DAYS;
-use super::with_import;
+use super::opening::{self, BankBalanceCheck, OpeningView};
+use super::{Bank, ubs, with_import};
 use crate::assets::valid_date;
 use crate::commands::{Db, LineInput, Res, TransactionInput, err, line_ids, save_transaction_in};
 use crate::{dates, db, recurring};
@@ -37,6 +39,7 @@ pub enum Choice {
     SameTransaction { transaction_id: i64 },
     SameRefund { refund_id: i64 },
     SameOccurrence { rule_id: i64, occurrence_date: String },
+    ConvertExpense { transaction_id: i64 },
     Skip,
 }
 
@@ -51,6 +54,7 @@ pub struct SavedImport {
     pub skipped: usize,
     pub numbers_linked: usize,
     pub summary: Summary,
+    pub balance_checks: Vec<BankBalanceCheck>,
 }
 
 enum Source {
@@ -66,6 +70,7 @@ enum Action {
     SameRowAs { row_id: usize },
     LinkTransaction(i64),
     LinkRefund(i64),
+    ConvertExpense(i64),
     Refund { transaction_id: i64, line_id: i64 },
     RefundOfRow { purchase_row_id: usize },
     Skip,
@@ -84,6 +89,8 @@ struct Step<'a> {
 struct Plan<'a> {
     steps: Vec<Step<'a>>,
     summary: Summary,
+    openings: Vec<OpeningView>,
+    links: Vec<Link>,
 }
 
 #[derive(Clone, Copy)]
@@ -108,6 +115,7 @@ struct Review<'a> {
 struct MissingRate {
     row_id: usize,
     dates: BTreeSet<String>,
+    covered: bool,
 }
 
 type MissingRates = BTreeMap<String, MissingRate>;
@@ -154,20 +162,31 @@ fn save_once(db: &Db, token: u64, shown: &Shown, save: impl FnOnce(&mut Connecti
 }
 
 fn rates_to_fetch(conn: &Connection, import: &Import, decisions: &[RowDecision], today: &str) -> Res<MissingRates> {
-    let missing = missing_rates(conn, &plan(conn, import, decisions, today)?.steps)?;
+    let mut missing = missing_rates(conn, &plan(conn, import, decisions, today)?.steps)?;
     for (currency, rate) in &missing {
-        if !nbp::may_fetch(conn, currency)? {
+        if !rate.covered && !nbp::may_fetch(conn, currency)? {
             return Err(rate.error(currency));
         }
     }
-    Ok(missing)
+    let mut fetchable = MissingRates::new();
+    while let Some((currency, rate)) = missing.pop_first() {
+        if nbp::may_fetch(conn, &currency)? {
+            fetchable.insert(currency, rate);
+        }
+    }
+    Ok(fetchable)
 }
 
 fn fetch_missing(missing: &MissingRates, today: &str, fetch: impl Fn(&RateRequest) -> Option<String>) -> Res<FetchedRates> {
     let mut fetched = FetchedRates::new();
     for (currency, rate) in missing {
-        let rates = nbp::fetch_rates(currency, &rate.dates, today, &fetch).ok_or_else(|| rate.error(currency))?;
-        fetched.insert(currency.clone(), rates);
+        match nbp::fetch_rates(currency, &rate.dates, today, &fetch) {
+            Some(rates) => {
+                fetched.insert(currency.clone(), rates);
+            }
+            None if rate.covered => {}
+            None => return Err(rate.error(currency)),
+        }
     }
     Ok(fetched)
 }
@@ -180,15 +199,28 @@ fn save_in_one_transaction(
     fetched: &FetchedRates,
 ) -> Res<SavedImport> {
     let tx = conn.transaction().map_err(err)?;
-    let Plan { steps, summary } = plan(&tx, import, decisions, today)?;
+    let Plan { steps, summary, openings, links } = plan(&tx, import, decisions, today)?;
     save_missing_rates(&tx, &missing_rates(&tx, &steps)?, fetched)?;
     let numbers_linked = import.save_links(&tx)?;
-    let mut saved = SavedImport { batch_id: None, expenses: 0, income: 0, transfers: 0, refunds: 0, linked: 0, skipped: 0, numbers_linked, summary };
-    if steps.is_empty() {
+    let mut saved = SavedImport {
+        batch_id: None,
+        expenses: 0,
+        income: 0,
+        transfers: 0,
+        refunds: 0,
+        linked: 0,
+        skipped: 0,
+        numbers_linked,
+        summary,
+        balance_checks: Vec::new(),
+    };
+    let sets_opening = openings.iter().any(|opening| opening.chosen_date().is_some());
+    if steps.is_empty() && !sets_opening {
         tx.commit().map_err(err)?;
         return Ok(saved);
     }
     let batch_id = insert_batch(&tx, import)?;
+    opening::apply(&tx, batch_id, &openings)?;
     let stored = run_steps(&tx, &steps, batch_id, today)?;
     for (step, stored) in steps.iter().zip(&stored) {
         store_row(&tx, batch_id, import.bank().code(), step, stored).map_err(|error| row_error(step.row_id, error))?;
@@ -197,17 +229,19 @@ fn save_in_one_transaction(
             Action::Create { input, .. } if input.kind == "income" => saved.income += 1,
             Action::Create { .. } => saved.transfers += 1,
             Action::Refund { .. } | Action::RefundOfRow { .. } => saved.refunds += 1,
-            Action::LinkTransaction(_) | Action::LinkRefund(_) => saved.linked += 1,
+            Action::LinkTransaction(_) | Action::LinkRefund(_) | Action::ConvertExpense(_) => saved.linked += 1,
             Action::OtherSideOf { .. } | Action::SameRowAs { .. } => {}
             Action::Skip => saved.skipped += 1,
         }
     }
+    saved.balance_checks = import.bank_checks(&tx, &links)?;
     tx.commit().map_err(err)?;
     saved.batch_id = Some(batch_id);
     Ok(saved)
 }
 
 fn plan<'a>(conn: &'a Connection, import: &'a Import, decisions: &'a [RowDecision], today: &str) -> Res<Plan<'a>> {
+    let openings = import.checked_openings(conn)?;
     let links = import.links(conn)?;
     if let Some(number_id) = import.lost_choice(&links) {
         return Err(format!("import_number|{number_id}|import_account_unavailable"));
@@ -235,7 +269,8 @@ fn plan<'a>(conn: &'a Connection, import: &'a Import, decisions: &'a [RowDecisio
     ensure_purchase_rows(&steps)?;
     ensure_each_side_once(&steps)?;
     ensure_transfers_once(&steps)?;
-    Ok(Plan { steps, summary: import.summary(&review.links, &review.statuses) })
+    let summary = import.summary(&review.links, &review.statuses);
+    Ok(Plan { steps, summary, openings, links: review.links })
 }
 
 fn decisions_by_row<'a>(import: &Import, decisions: &'a [RowDecision]) -> Res<HashMap<usize, &'a RowDecision>> {
@@ -318,6 +353,13 @@ impl<'a> Review<'a> {
             Choice::Refund { transaction_id, line_id } => Ok(Action::Refund { transaction_id: *transaction_id, line_id: *line_id }),
             Choice::RefundOfRow { purchase_row_id } => Ok(Action::RefundOfRow { purchase_row_id: *purchase_row_id }),
             Choice::SameTransaction { .. } | Choice::SameRefund { .. } | Choice::SameOccurrence { .. } => same_action(self.conn, row, open, choice),
+            Choice::ConvertExpense { transaction_id } => {
+                let found = open.matches.iter().find(|found| found.choice == *choice).ok_or("import_match_unavailable")?;
+                match found.blocked {
+                    Some(reason) => Err(reason.into()),
+                    None => Ok(Action::ConvertExpense(*transaction_id)),
+                }
+            }
             Choice::Skip if self.statuses[row_id].restores().is_some() => Err(INVALID_DECISION.into()),
             Choice::Skip => Ok(Action::Skip),
         }
@@ -439,9 +481,11 @@ fn ensure_same_rows_are_stored(steps: &[Step]) -> Res<()> {
 fn ensure_each_side_once(steps: &[Step]) -> Res<()> {
     let mut transactions = BTreeSet::new();
     let mut refunds = BTreeSet::new();
+    let mut converted = BTreeSet::new();
     for step in steps {
         let is_free = match step.action {
             Action::LinkTransaction(id) => transactions.insert((id, step.account.id)),
+            Action::ConvertExpense(id) => converted.insert(id),
             Action::LinkRefund(id) => refunds.insert((id, step.account.id)),
             _ => true,
         };
@@ -498,8 +542,15 @@ fn missing_rates(conn: &Connection, steps: &[Step]) -> Res<MissingRates> {
         if let Some(rate) = missing.get_mut(currency) {
             rate.dates.insert(input.date.clone());
         } else if db::rate_to_base(conn, currency, &input.date).map_err(err)?.is_none() {
-            missing.insert(currency.clone(), MissingRate { row_id: step.row_id, dates: BTreeSet::from([input.date.clone()]) });
+            missing.insert(currency.clone(), MissingRate { row_id: step.row_id, dates: BTreeSet::from([input.date.clone()]), covered: false });
         }
+    }
+    for (currency, rate) in missing.iter_mut() {
+        let mut covered = true;
+        for date in &rate.dates {
+            covered &= db::value_rate(conn, currency, date).map_err(err)?.is_some();
+        }
+        rate.covered = covered;
     }
     Ok(missing)
 }
@@ -509,6 +560,7 @@ fn save_missing_rates(conn: &Connection, missing: &MissingRates, fetched: &Fetch
         let rates = fetched.get(currency).filter(|rates| rate.dates.iter().all(|date| rates.contains_key(date)));
         match rates {
             Some(rates) if nbp::may_fetch(conn, currency)? => nbp::save_rates(conn, currency, rates)?,
+            _ if rate.covered => {}
             _ => return Err(rate.error(currency)),
         }
     }
@@ -547,6 +599,10 @@ fn run_steps(conn: &Connection, steps: &[Step], batch_id: i64, today: &str) -> R
         let result = match step.action {
             Action::LinkTransaction(id) => Some(Stored::LinkedTransaction(id)),
             Action::LinkRefund(id) => Some(Stored::LinkedRefund(id)),
+            Action::ConvertExpense(id) => {
+                conversions::convert(conn, batch_id, id, step.account.id, step.row.amount).map_err(|error| row_error(step.row_id, error))?;
+                Some(Stored::LinkedTransaction(id))
+            }
             Action::OtherSideOf { row_id } => stored.get(&row_id).copied(),
             _ => None,
         };
@@ -604,13 +660,14 @@ fn store_row(conn: &Connection, batch_id: i64, bank: &str, step: &Step, stored: 
     }
     let raw = serde_json::to_string(&row.fields).map_err(err)?;
     let is_counted = !matches!(step.action, Action::SameRowAs { .. });
+    let bank_category = if bank == Bank::Ubs.code() { ubs::bank_category(row) } else { String::new() };
     conn.execute(
         "INSERT INTO import_rows (batch_id, bank, account_id, account_number, row_key, booking_date, transaction_date, amount, currency,
-                                  counterparty, counterparty_number, title, raw, status, counted, transaction_id, refund_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                                  counterparty, counterparty_number, title, raw, status, counted, transaction_id, refund_id, bank_category)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             batch_id, bank, step.account.id, step.account_number, step.key, row.booking_date, row.transaction_date, row.amount, row.currency,
-            row.counterparty, row.counterparty_number, row.title, raw, status, is_counted, transaction_id, refund_id
+            row.counterparty, row.counterparty_number, row.title, raw, status, is_counted, transaction_id, refund_id, bank_category
         ],
     )
     .map_err(err)?;

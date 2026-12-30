@@ -8,7 +8,7 @@ use std::time::Duration;
 
 const MAX_REQUEST_DAYS: i64 = 93;
 const DAYS_BEFORE_NEEDED_DATE: i64 = 14;
-const TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RateRequest {

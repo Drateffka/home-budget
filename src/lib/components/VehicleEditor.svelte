@@ -1,5 +1,7 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
+  import SaveButton from './SaveButton.svelte';
+  import { enterSave } from '$lib/enterSave';
   import { onMount, tick, untrack } from 'svelte';
   import { api, type Asset, type AssetInput, type Currency } from '$lib/api';
   import { app, refresh, transactionDialogOpen } from '$lib/app.svelte';
@@ -86,8 +88,8 @@
 
 <div class="scrim" role="presentation" {...closeOnBackdrop(onclose)}>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="vehicle-dialog-title">
-    <form onsubmit={(e) => { e.preventDefault(); save(); }}>
-      <h2 id="vehicle-dialog-title">{original === null ? t('vehicles.new') : t('vehicles.edit')}</h2>
+    <form use:enterSave onsubmit={(e) => { e.preventDefault(); save(); }}>
+      <h2 id="vehicle-dialog-title">{original === null ? t('vehicles.new_title') : t('vehicles.edit')}</h2>
       <label class="field">{t('properties.name')}<input class="input" bind:this={nameInput} bind:value={form.name} placeholder={t('vehicles.name_placeholder')} required maxlength="80" /></label>
       <div class="two">
         <label class="field">
@@ -120,7 +122,7 @@
           <button class="btn danger-text archive" type="button" onclick={archive}>{t('common.archive')}</button>
         {/if}
         <button class="btn" type="button" onclick={onclose}>{t('common.cancel')}</button>
-        <button class="btn primary" type="submit">{t('common.save')}</button>
+        <SaveButton />
       </div>
     </form>
   </div>

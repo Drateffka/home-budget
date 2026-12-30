@@ -1,6 +1,7 @@
 use super::Bank;
 use super::numbers;
 use super::revolut;
+use super::ubs;
 use super::parsers::BankRow;
 use super::text;
 use serde_json::json;
@@ -39,6 +40,7 @@ pub fn row_key(bank: Bank, row: &BankRow) -> String {
             ]),
         },
         Bank::Revolut => json!([code, revolut::key(&row.fields)]),
+        Bank::Ubs => ubs::key(row),
     };
     key.to_string()
 }

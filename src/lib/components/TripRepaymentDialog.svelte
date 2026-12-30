@@ -1,6 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { closeOnBackdrop } from '$lib/backdrop';
+  import SaveButton from './SaveButton.svelte';
+  import { enterSave } from '$lib/enterSave';
   import { api, type Account, type Currency, type TripDetail, type TripRepayment } from '$lib/api';
   import { app, refresh } from '$lib/app.svelte';
   import { amountInput, money, parseAmount, today } from '$lib/format';
@@ -82,7 +84,7 @@
 
 <div class="scrim" role="presentation" {...closeOnBackdrop(onclose)}>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="trip-repayment-title">
-    <form onsubmit={(e) => { e.preventDefault(); save(); }}>
+    <form use:enterSave onsubmit={(e) => { e.preventDefault(); save(); }}>
       <div class="head">
         <h2 id="trip-repayment-title">{t('trips.repayment_title', { name: trip.name })}</h2>
         <button class="btn icon ghost" type="button" aria-label={t('common.close')} title="Esc" onclick={onclose}><Icon name="close" size={18} stroke={2} /></button>
@@ -124,7 +126,7 @@
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="dialog-actions" data-dialog-footer>
         <button class="btn" type="button" onclick={onclose}>{t('common.cancel')}</button>
-        <button class="btn primary" type="submit" disabled={saving}>{t('common.save')}</button>
+        <SaveButton disabled={saving} />
       </div>
     </form>
   </div>

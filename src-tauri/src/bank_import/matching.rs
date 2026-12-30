@@ -1,9 +1,12 @@
 use super::app_sides::{self, Accounts, AppSide};
-use super::numbers::masked_text;
+use super::conversions::{self, Expense};
+use super::numbers::{is_ubs_card, masked_text};
 use super::repeats::{self, Comparison, Original, Overlap, StoredKey, StoredRow};
 use super::save::Choice;
 use super::session::{Import, Link, Outcome};
+use super::ubs;
 use super::transfers::{BankSide, LinkedNumbers, OTHER_IMPORT_DAYS, PointsTo, SAME_IMPORT_DAYS, numbers_confirm};
+use super::Bank;
 use crate::commands::{Res, err};
 use crate::dates;
 use rusqlite::Connection;
@@ -69,6 +72,8 @@ pub struct OpenRow {
     transfer_to: Option<i64>,
     #[serde(skip)]
     may_belong_to: Vec<usize>,
+    #[serde(skip)]
+    pair_not_preselected: bool,
 }
 
 impl OpenRow {
@@ -109,6 +114,9 @@ pub fn find(import: &Import, conn: &Connection, links: &[Link], today: &str) -> 
     let stored = repeats::load_stored(conn, import.numbers(), &keys)?;
     let comparison = compare(import, links, &stored);
     let mut statuses = statuses(import, &stored, &comparison);
+    if import.bank() == Bank::Ubs {
+        repeat_split_orders(conn, import, &mut statuses)?;
+    }
     let kept: HashSet<i64> = comparison
         .repeated
         .values()
@@ -124,6 +132,46 @@ pub fn find(import: &Import, conn: &Connection, links: &[Link], today: &str) -> 
         }
     }
     Ok(statuses)
+}
+
+fn repeat_split_orders(conn: &Connection, import: &Import, statuses: &mut [RowStatus]) -> Res<()> {
+    let orders: Vec<(usize, &str, String)> = (0..import.row_count())
+        .filter_map(|id| Some((id, import.bank_row(id).own_number.as_deref()?, ubs::order_number(import.row_key(id))?)))
+        .collect();
+    if orders.is_empty() {
+        return Ok(());
+    }
+    let mut in_file: HashMap<(&str, &str, usize), usize> = HashMap::new();
+    for (id, number, order) in &orders {
+        *in_file.entry((number, order.as_str(), import.row_file(*id))).or_default() += 1;
+    }
+    let mut in_import: HashMap<(&str, &str), usize> = HashMap::new();
+    for ((number, order, _), count) in &in_file {
+        let most = in_import.entry((number, order)).or_default();
+        *most = (*most).max(*count);
+    }
+    let stored = ubs::stored_orders(conn, import.numbers())?;
+    for (id, number, order) in &orders {
+        let stored_rows = stored.get(&(number.to_string(), order.clone())).copied().unwrap_or(0);
+        let is_order = stored_rows > 1 || in_import[&(*number, order.as_str())] > 1;
+        if stored_rows > 0 && is_order && matches!(statuses[*id], RowStatus::Open { restores: None, .. }) {
+            statuses[*id] = RowStatus::Repeated(None);
+        }
+    }
+    let mut by_order: BTreeMap<(&str, &str), Vec<(usize, usize)>> = BTreeMap::new();
+    for (id, number, order) in &orders {
+        by_order.entry((number, order.as_str())).or_default().push((import.row_file(*id), *id));
+    }
+    let is_open = |status: &RowStatus| matches!(status, RowStatus::Open { restores: None, .. });
+    for rows in by_order.values_mut() {
+        rows.sort_unstable();
+        let Some(&(kept_file, _)) = rows.iter().find(|(_, id)| is_open(&statuses[*id])) else { continue };
+        let from_other_files: Vec<usize> = rows.iter().filter(|(file, id)| *file != kept_file && is_open(&statuses[*id])).map(|(_, id)| *id).collect();
+        for id in from_other_files {
+            statuses[id] = RowStatus::Repeated(None);
+        }
+    }
+    Ok(())
 }
 
 fn compare(import: &Import, links: &[Link], stored: &[StoredRow]) -> Comparison {
@@ -200,9 +248,14 @@ fn find_matches(
     let mut app_sides = app_sides::load(conn, &accounts, &from, &until, today)?;
     app_sides.retain(|side| !side.bank_rows.iter().any(|row| kept.contains(&row.id)));
 
+    let cards: HashSet<i64> = linked.iter().filter(|(number, _)| is_ubs_card(number)).map(|(_, id)| *id).collect();
     let mut rows: Rows = sides.iter().map(|side| (side.id, OpenRow::default())).collect();
     add_transfers(&mut rows, &sides, &too_old, &accounts);
-    add_matches(&mut rows, import, &sides, &app_sides, &accounts, &linked);
+    add_card_payoffs(&mut rows, import, &sides, &cards);
+    add_matches(&mut rows, import, &sides, &app_sides, &accounts, &linked, &cards);
+    if sides.iter().any(|side| side.amount > 0 && cards.contains(&side.account.id)) {
+        add_conversions(&mut rows, import, &sides, &conversions::load(conn, &cards, &from, &until)?, &accounts, &cards);
+    }
     leave_unclear_transfers(&mut rows, &sides, &app_sides);
     suggest(&mut rows);
     Ok(rows)
@@ -253,6 +306,24 @@ fn add_transfers(rows: &mut Rows, sides: &[BankSide], too_old: &[BankSide], acco
     }
 }
 
+fn add_card_payoffs(rows: &mut Rows, import: &Import, sides: &[BankSide], cards: &HashSet<i64>) {
+    for card in sides.iter().filter(|side| cards.contains(&side.account.id)) {
+        let has_bank_category = !ubs::bank_category(import.bank_row(card.id)).is_empty();
+        for other in sides.iter().filter(|other| !cards.contains(&other.account.id) && card.pays_off_card(other)) {
+            let before_opening = other.date < card.account.opening_date.as_str();
+            for (id, pair) in [(card.id, other.id), (other.id, card.id)] {
+                let Some(row) = rows.get_mut(&id) else { continue };
+                if before_opening {
+                    row.notice.get_or_insert(Notice::TransferBeforeOpening);
+                } else if !row.pairs.contains(&pair) {
+                    row.pairs.push(pair);
+                    row.pair_not_preselected |= has_bank_category;
+                }
+            }
+        }
+    }
+}
+
 struct Candidate<'a> {
     row_id: usize,
     side: usize,
@@ -267,6 +338,7 @@ fn add_matches(
     app_sides: &[AppSide],
     accounts: &Accounts,
     linked: &LinkedNumbers,
+    cards: &HashSet<i64>,
 ) {
     let mut by_account: HashMap<i64, Vec<usize>> = HashMap::new();
     let mut by_amount: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
@@ -287,8 +359,11 @@ fn add_matches(
     let mut candidates = Vec::new();
     for bank in sides {
         for side in by_amount.get(&(bank.account.id, bank.amount)).into_iter().flatten().copied() {
-            let automatic = is_confirmed(bank, &app_sides[side]);
-            if automatic || (bank.day - app_sides[side].day).abs() <= SAME_IMPORT_DAYS {
+            let app = &app_sides[side];
+            let automatic = is_confirmed(bank, app);
+            let pays_off_card = app.other_account_id.is_some_and(|other| cards.contains(&other) || cards.contains(&app.account_id));
+            let days = if pays_off_card { OTHER_IMPORT_DAYS } else { SAME_IMPORT_DAYS };
+            if automatic || (bank.day - app.day).abs() <= days {
                 candidates.push(Candidate { row_id: bank.id, side, bank, automatic });
             }
         }
@@ -333,6 +408,48 @@ fn add_matches(
             blocked,
             template: app.template.clone(),
             can_be_suggested: blocked.is_none() && uses[&side] == 1 && app.bank_rows.iter().all(is_in_exported_period),
+        });
+    }
+}
+
+fn add_conversions(rows: &mut Rows, import: &Import, sides: &[BankSide], expenses: &[Expense], accounts: &Accounts, cards: &HashSet<i64>) {
+    let fits = |card: &BankSide, expense: &Expense| {
+        card.account.currency == expense.currency
+            && card.amount == expense.amount
+            && (card.day - expense.day).abs() <= OTHER_IMPORT_DAYS
+            && card.account.opening_date.as_str() <= expense.date.as_str()
+    };
+    let found: Vec<(&BankSide, &Expense)> = sides
+        .iter()
+        .filter(|side| side.amount > 0 && cards.contains(&side.account.id))
+        .flat_map(|card| expenses.iter().filter(move |expense| fits(card, expense)).map(move |expense| (card, expense)))
+        .collect();
+    let mut uses: HashMap<i64, usize> = HashMap::new();
+    for (_, expense) in &found {
+        *uses.entry(expense.id).or_default() += 1;
+    }
+    let name = |id: i64| accounts.get(&id).map(|account| account.name.clone()).unwrap_or_default();
+    for (card, expense) in found {
+        let Some(row) = rows.get_mut(&card.id) else { continue };
+        let blocked = expense.linked.then_some(conversions::LINKED);
+        let has_bank_category = !ubs::bank_category(import.bank_row(card.id)).is_empty();
+        row.matches.push(Match {
+            choice: Choice::ConvertExpense { transaction_id: expense.id },
+            kind: "expense".into(),
+            date: expense.date.clone(),
+            description: masked_text(&expense.description),
+            account_id: expense.account_id,
+            account_name: name(expense.account_id),
+            other_account_id: Some(card.account.id),
+            other_account_name: Some(name(card.account.id)),
+            amount: -expense.amount,
+            currency: card.account.currency.clone(),
+            difference: 0,
+            has_bank_data: expense.has_bank_data,
+            automatic: false,
+            blocked,
+            template: None,
+            can_be_suggested: blocked.is_none() && uses[&expense.id] == 1 && !has_bank_category,
         });
     }
 }
@@ -391,7 +508,7 @@ fn suggest_link(_: &Rows, _: usize, row: &OpenRow) -> Option<Choice> {
 }
 
 fn suggest_pair(rows: &Rows, id: usize, row: &OpenRow) -> Option<Choice> {
-    let can_be_paired = |row: &OpenRow| row.matches.is_empty() && row.notice.is_none();
+    let can_be_paired = |row: &OpenRow| row.matches.is_empty() && row.notice.is_none() && !row.pair_not_preselected;
     let [pair_row_id] = open_pairs(rows, row)[..] else { return None };
     let other = &rows[&pair_row_id];
     (can_be_paired(row) && can_be_paired(other) && open_pairs(rows, other) == [id]).then_some(Choice::Pair { pair_row_id })

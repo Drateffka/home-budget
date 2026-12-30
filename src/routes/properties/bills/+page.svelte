@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FigureColumns from '$lib/components/FigureColumns.svelte';
   import { tick } from 'svelte';
   import { api, type BillCell, type BillHistoryPayment, type BillPayment, type BillsBoard, type BillsBoardRow, type BillStatus as Status } from '$lib/api';
   import { app, billsFilter, matchesProperty, openQuickAdd, refresh, transactionDialogOpen } from '$lib/app.svelte';
@@ -7,11 +8,14 @@
   import Icon from '$lib/components/Icon.svelte';
   import PropertyFilter from '$lib/components/PropertyFilter.svelte';
   import PropertyTabs from '$lib/components/PropertyTabs.svelte';
-  import { dateLabel, moneyShort, monthLabel, monthShort, today } from '$lib/format';
-  import { errorText, t } from '$lib/i18n/index.svelte';
+  import { monthlyAverage } from '$lib/averages';
+  import { currentMonth, dateLabel, moneyShort, monthLabel, monthShort, today } from '$lib/format';
+  import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
 
   type Filter = 'all' | 'missing' | 'unusual';
+  type Item = { key: string; name: string; assetId: number; assetName: string; categoryId: number; bill: BillsBoardRow | null; amounts: number[] };
+  type Group = { assetId: number; assetName: string; items: Item[]; totals: number[] };
 
   const periods = 6;
 
@@ -20,7 +24,7 @@
   let selected = $state<{ scheduleId: number; month: string } | null>(null);
   let busy = $state(false);
   let detailsHeading = $state<HTMLHeadingElement | null>(null);
-  let history = $state<{ assetId: number; categoryId: number } | null>(null);
+  let history = $state<{ assetId: number; categoryId: number; bill: string; property: string } | null>(null);
   let historyPayments = $state<BillHistoryPayment[] | null>(null);
   let historyHeading = $state<HTMLHeadingElement | null>(null);
 
@@ -32,9 +36,16 @@
     const month = app.month;
     if (!enabled) return;
     let current = true;
-    api.billsBoard(month, periods, today()).then((result) => {
-      if (current) board = result;
-    });
+    api.billsBoard(month, periods, today()).then(
+      (result) => {
+        if (current) board = result;
+      },
+      (e) => {
+        if (!current) return;
+        board = null;
+        toast.error(errorText(e));
+      },
+    );
     return () => {
       current = false;
     };
@@ -48,9 +59,14 @@
       return;
     }
     let current = true;
-    api.billHistory(chosen.assetId, chosen.categoryId, today()).then((result) => {
-      if (current) historyPayments = result;
-    });
+    api.billHistory(chosen.assetId, chosen.categoryId, today()).then(
+      (result) => {
+        if (current) historyPayments = result;
+      },
+      (e) => {
+        if (current) toast.error(errorText(e));
+      },
+    );
     return () => {
       current = false;
     };
@@ -78,10 +94,31 @@
     }
   }
   const has = (row: BillsBoardRow, status: Status) => row.cells.some((cell) => cell.status === status);
-  const counts = $derived({ all: rows.length, missing: rows.filter((r) => has(r, 'missing')).length, unusual: rows.filter((r) => has(r, 'unusual')).length });
-  const shown = $derived.by(() => {
+  const items = $derived<Item[]>([
+    ...rows.map((row) => ({ key: `s${row.schedule_id}`, name: row.category_name, assetId: row.asset_id, assetName: row.asset_name, categoryId: row.category_id, bill: row, amounts: row.amounts })),
+    ...(board?.paid ?? [])
+      .filter((line) => matchesProperty(assetId, line.asset_id))
+      .map((line) => ({ key: `c${line.asset_id}-${line.category_id}`, name: line.category_name, assetId: line.asset_id, assetName: line.asset_name, categoryId: line.category_id, bill: null, amounts: line.amounts })),
+  ]);
+  const groups = $derived.by(() => {
+    const byAsset = new Map<number, Group>();
+    for (const item of items) {
+      const group = byAsset.get(item.assetId) ?? { assetId: item.assetId, assetName: item.assetName, items: [], totals: months.map(() => 0) };
+      group.items.push(item);
+      item.amounts.forEach((amount, i) => (group.totals[i] += amount));
+      byAsset.set(item.assetId, group);
+    }
+    const locale = intlLocale();
+    const sorted = [...byAsset.values()].sort((a, b) => a.assetName.localeCompare(b.assetName, locale) || a.assetId - b.assetId);
+    for (const group of sorted) group.items.sort((a, b) => a.name.localeCompare(b.name, locale) || a.key.localeCompare(b.key));
+    return sorted;
+  });
+  const grandTotals = $derived(months.map((_, i) => groups.reduce((sum, group) => sum + group.totals[i], 0)));
+  const counts = $derived({ all: items.length, missing: rows.filter((r) => has(r, 'missing')).length, unusual: rows.filter((r) => has(r, 'unusual')).length });
+  const shownGroups = $derived.by(() => {
     const chosen = filter;
-    return chosen === 'all' ? rows : rows.filter((row) => has(row, chosen));
+    if (chosen === 'all') return groups;
+    return groups.map((group) => ({ ...group, items: group.items.filter((item) => item.bill !== null && has(item.bill, chosen)) })).filter((group) => group.items.length > 0);
   });
   const summary = $derived.by(() => {
     const last = rows.map((row) => row.cells[row.cells.length - 1]?.status);
@@ -101,8 +138,6 @@
     return row && cell ? { row, cell } : null;
   });
 
-  const historyRow = $derived(history ? (board?.rows ?? []).find((r) => r.asset_id === history?.assetId && r.category_id === history?.categoryId) ?? null : null);
-
   function showYear(index: number) {
     return index === 0 || months[index].endsWith('-01');
   }
@@ -120,6 +155,19 @@
     return moneyShort(minor, app.baseCurrency);
   }
 
+  function amountText(minor: number) {
+    return minor === 0 ? '–' : base(minor);
+  }
+
+  function sum(values: number[]) {
+    return values.reduce((total, value) => total + value, 0);
+  }
+
+  function averageText(values: number[]) {
+    const average = monthlyAverage(sum(values), months, currentMonth());
+    return average === null ? '–' : amountText(average);
+  }
+
   function expectedText(row: BillsBoardRow, cell: BillCell) {
     if (row.expected_amount !== null) return base(cell.expected);
     return cell.expected > 0 ? `≈ ${base(cell.expected)}` : t('bills.average_none');
@@ -135,28 +183,28 @@
     if (selected) history = null;
   }
 
-  function historyOpen(row: BillsBoardRow) {
-    return history?.assetId === row.asset_id && history.categoryId === row.category_id;
+  function historyOpen(item: Item) {
+    return history?.assetId === item.assetId && history.categoryId === item.categoryId;
   }
 
-  async function chooseHistory(row: BillsBoardRow) {
-    if (historyOpen(row)) {
+  async function chooseHistory(item: Item) {
+    if (historyOpen(item)) {
       history = null;
       return;
     }
     selected = null;
     historyPayments = null;
-    history = { assetId: row.asset_id, categoryId: row.category_id };
+    history = { assetId: item.assetId, categoryId: item.categoryId, bill: item.name, property: item.assetName };
     await tick();
     historyHeading?.focus();
   }
 
-  function onRowClick(event: MouseEvent, row: BillsBoardRow) {
+  function onRowClick(event: MouseEvent, item: Item) {
     const target = event.target as Element;
     if (target.closest('a, button')) return;
     const statusCell = target.closest('td.clickable');
     if (statusCell) statusCell.querySelector('button')?.click();
-    else chooseHistory(row);
+    else chooseHistory(item);
   }
 
   async function openTransaction(payment: BillHistoryPayment) {
@@ -245,7 +293,7 @@
       <a class="btn" href="/settings">{t('properties.open_settings')}</a>
     </div>
   {:else if board}
-    {#if board.schedules === 0}
+    {#if board.schedules === 0 && board.paid.length === 0}
       <section class="card empty-state">
         <span class="empty-icon"><Icon name="bill" size={30} /></span>
         <p class="muted">{t('bills.empty')}</p>
@@ -288,13 +336,14 @@
         <div class="section-head">
           <h2 id="bills-table-title">{t('bills.table')}</h2>
         </div>
-        {#if rows.length === 0}
+        {#if items.length === 0}
           <p class="muted empty-note">{t('bills.empty_period')}</p>
-        {:else if shown.length === 0}
+        {:else if shownGroups.length === 0}
           <p class="muted empty-note">{t('bills.empty_filter')}</p>
         {:else}
           <div class="board-scroll">
-            <table aria-labelledby="bills-table-title">
+            <table class="figures" aria-labelledby="bills-table-title">
+              <FigureColumns lead={2} months={months.length} />
               <thead>
                 <tr>
                   <th scope="col" class="sticky">{t('bills.col_bill')}</th>
@@ -305,49 +354,78 @@
                       <span class="visually-hidden">{monthLabel(month)}</span>
                     </th>
                   {/each}
+                  <th scope="col" class="num-col summary-cell">{t('common.total')}</th>
+                  <th scope="col" class="num-col summary-cell">{t('common.average')}</th>
                 </tr>
               </thead>
-              <tbody>
-                {#each shown as row (row.schedule_id)}
-                  {@const last = row.cells[row.cells.length - 1]}
-                  <tr class:issue={attention(row)} class:open={historyOpen(row)} onclick={(e) => onRowClick(e, row)}>
-                    <th scope="row" class="sticky">
-                      <button
-                        class="bill-name"
-                        class:open={historyOpen(row)}
-                        type="button"
-                        aria-label={t('bills.history_title', { bill: row.category_name, property: row.asset_name })}
-                        aria-expanded={historyOpen(row)}
-                        aria-controls="bills-details"
-                        onclick={() => chooseHistory(row)}>{row.category_name}</button
-                      >
-                      <span class="muted small block"><a href="/properties/{row.asset_id}">{row.asset_name}</a> · {rule(row)}</span>
-                    </th>
-                    <td class="num num-col">{last ? expectedText(row, last) : '–'}</td>
-                    {#each row.cells as cell (cell.month)}
-                      <td class="month-col" class:clickable={cell.status !== 'none'}>
-                        {#if cell.status === 'none'}
-                          <span title={t('bills.tooltip.none')}><BillStatus status="none" compact /><span class="visually-hidden">{cellLabel(row, cell)}</span></span>
-                        {:else}
-                          {@const open = selected?.scheduleId === row.schedule_id && selected.month === cell.month}
-                          <button class="cell" class:open type="button" title={t(`bills.tooltip.${cell.status}`)} aria-label={cellLabel(row, cell)} aria-expanded={open} aria-controls="bills-details" onclick={() => choose(row, cell)}>
-                            <BillStatus status={cell.status} compact />
-                          </button>
-                        {/if}
-                      </td>
-                    {/each}
+              {#each shownGroups as group (group.assetId)}
+                <tbody>
+                  <tr class="group">
+                    <th scope="rowgroup" class="sticky"><a href="/properties/{group.assetId}">{group.assetName}</a></th>
+                    <td></td>
+                    {#each group.totals as value, i (months[i])}<td class="month-col num">{amountText(value)}</td>{/each}
+                    <td class="num num-col summary-cell">{amountText(sum(group.totals))}</td>
+                    <td class="num num-col summary-cell">{averageText(group.totals)}</td>
                   </tr>
-                {/each}
-              </tbody>
+                  {#each group.items as item (item.key)}
+                    <tr class:issue={item.bill !== null && attention(item.bill)} class:open={historyOpen(item)} onclick={(e) => onRowClick(e, item)}>
+                      <th scope="row" class="sticky">
+                        <button
+                          class="bill-name"
+                          class:open={historyOpen(item)}
+                          type="button"
+                          aria-label={t('bills.history_title', { bill: item.name, property: item.assetName })}
+                          aria-expanded={historyOpen(item)}
+                          aria-controls="bills-details"
+                          onclick={() => chooseHistory(item)}>{item.name}</button
+                        >
+                        {#if item.bill}<span class="muted small block">{rule(item.bill)}</span>{/if}
+                      </th>
+                      {#if item.bill}
+                        {@const row = item.bill}
+                        {@const last = row.cells[row.cells.length - 1]}
+                        <td class="num num-col">{last ? expectedText(row, last) : '–'}</td>
+                        {#each row.cells as cell, i (cell.month)}
+                          <td class="month-col" class:clickable={cell.status !== 'none'}>
+                            {#if cell.status === 'none'}
+                              <span class="none-cell" title={t('bills.tooltip.none')}>{#if row.amounts[i]}<span class="amount-paid num">{base(row.amounts[i])}</span>{/if}<BillStatus status="none" compact /><span class="visually-hidden">{cellLabel(row, cell)}</span></span>
+                            {:else}
+                              {@const open = selected?.scheduleId === row.schedule_id && selected.month === cell.month}
+                              <button class="cell" class:open type="button" title={t(`bills.tooltip.${cell.status}`)} aria-label={cellLabel(row, cell)} aria-expanded={open} aria-controls="bills-details" onclick={() => choose(row, cell)}>
+                                {#if row.amounts[i]}<span class="amount-paid num">{base(row.amounts[i])}</span>{/if}
+                                <BillStatus status={cell.status} compact />
+                              </button>
+                            {/if}
+                          </td>
+                        {/each}
+                      {:else}
+                        <td class="num num-col muted">–</td>
+                        {#each item.amounts as value, i (months[i])}<td class="month-col num" class:muted={value === 0}>{amountText(value)}</td>{/each}
+                      {/if}
+                      <td class="num num-col summary-cell">{amountText(sum(item.amounts))}</td>
+                      <td class="num num-col summary-cell">{averageText(item.amounts)}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              {/each}
+              <tfoot>
+                <tr>
+                  <th scope="row" class="sticky summary-cell">{t('common.total')}</th>
+                  <td class="summary-cell"></td>
+                  {#each grandTotals as value, i (months[i])}<td class="month-col num summary-cell">{amountText(value)}</td>{/each}
+                  <td class="num num-col summary-cell">{amountText(sum(grandTotals))}</td>
+                  <td class="num num-col summary-cell">{averageText(grandTotals)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         {/if}
       </section>
 
-      <section id="bills-details" class="card details" aria-live="polite" aria-label={history ? t('bills.history') : t('bills.details')} hidden={!details && !(history && historyRow)}>
-        {#if history && historyRow}
+      <section id="bills-details" class="card details" aria-live="polite" aria-label={history ? t('bills.history') : t('bills.details')} hidden={!details && !history}>
+        {#if history}
           <div class="section-head">
-            <h2 tabindex="-1" bind:this={historyHeading}>{t('bills.history_title', { bill: historyRow.category_name, property: historyRow.asset_name })}</h2>
+            <h2 tabindex="-1" bind:this={historyHeading}>{t('bills.history_title', { bill: history.bill, property: history.property })}</h2>
             <button class="btn ghost icon" type="button" aria-label={t('bills.close_history')} title={t('bills.close_history')} onclick={() => (history = null)}><Icon name="close" size={18} /></button>
           </div>
           {#if historyPayments && historyPayments.length === 0}
@@ -656,8 +734,8 @@
 
   tbody tr.open,
   tbody tr.open th.sticky,
-  tbody tr:hover:not(:has(td.clickable:hover, a:hover)),
-  tbody tr:hover:not(:has(td.clickable:hover, a:hover)) th.sticky {
+  tbody tr:not(.group):hover:not(:has(td.clickable:hover, a:hover)),
+  tbody tr:not(.group):hover:not(:has(td.clickable:hover, a:hover)) th.sticky {
     background: var(--surface-2);
   }
 
@@ -707,6 +785,8 @@
 
   .cell {
     display: flex;
+    flex-direction: column;
+    gap: 3px;
     align-items: center;
     justify-content: center;
     width: 100%;
@@ -718,6 +798,55 @@
     background: transparent;
     cursor: pointer;
     line-height: 0;
+  }
+
+  .none-cell {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+  }
+
+  .amount-paid {
+    font-size: 13px;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  .month-col.num {
+    white-space: nowrap;
+  }
+
+  tr.group,
+  tr.group th.sticky {
+    background: var(--surface-2);
+    cursor: default;
+  }
+
+  tr.group th a {
+    font-weight: 700;
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  tr.group td,
+  tfoot td,
+  tfoot th {
+    font-weight: 700;
+  }
+
+  tfoot tr {
+    border-top: 2px solid var(--ink);
+  }
+
+  tfoot th,
+  tfoot td {
+    padding: 8px;
+    font-size: 14px;
+  }
+
+  tfoot th {
+    text-align: left;
   }
 
   .cell:hover,

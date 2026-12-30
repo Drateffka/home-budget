@@ -15,7 +15,7 @@ const texts = {
     title: 'Bills',
     empty: 'No expected bills yet. Add a bill that comes regularly, e.g. electricity every month.',
     add: 'Expect this bill',
-    newTitle: 'Expect this bill',
+    newTitle: 'New bill',
     editTitle: 'Edit bill',
     columns: ['Bill', 'Expected amount', 'Status', 'Actions'],
     category: 'Category',
@@ -57,8 +57,8 @@ const texts = {
     title: 'Rachunki',
     empty: 'Nie ma jeszcze oczekiwanych rachunków. Dodaj rachunek, który przychodzi regularnie, np. prąd co miesiąc.',
     add: 'Oczekuj tego rachunku',
-    newTitle: 'Oczekuj tego rachunku',
-    editTitle: 'Zmień rachunek',
+    newTitle: 'Nowy rachunek',
+    editTitle: 'Edytuj rachunek',
     columns: ['Rachunek', 'Oczekiwana kwota', 'Stan', 'Akcje'],
     category: 'Kategoria',
     grace: 'Dni tolerancji',
@@ -244,7 +244,7 @@ function addButton(page: Page, language: Language = 'en') {
 }
 
 function billDialog(page: Page, language: Language = 'en') {
-  return page.getByRole('dialog', { name: new RegExp(`^(${texts[language].newTitle}|${texts[language].editTitle})$`) });
+  return page.getByRole('dialog', { name: new RegExp(`^(${texts[language].newTitle}|${texts[language].editTitle}) · .+$`) });
 }
 
 async function billRows(page: Page, language: Language = 'en') {
@@ -265,14 +265,14 @@ async function billRows(page: Page, language: Language = 'en') {
 async function openNew(page: Page, language: Language = 'en') {
   await addButton(page, language).click();
   const dialog = billDialog(page, language);
-  await expect(dialog).toHaveAccessibleName(texts[language].newTitle);
+  await expect(dialog).toHaveAccessibleName(new RegExp(`^${texts[language].newTitle} · .+$`));
   return dialog;
 }
 
 async function openEdit(page: Page, name: string, language: Language = 'en') {
   await billsCard(page, language).getByRole('button', { name: texts[language].edit(name), exact: true }).click();
   const dialog = billDialog(page, language);
-  await expect(dialog).toHaveAccessibleName(texts[language].editTitle);
+  await expect(dialog).toHaveAccessibleName(new RegExp(`^${texts[language].editTitle} · .+$`));
   return dialog;
 }
 
@@ -418,7 +418,7 @@ test('BILL-05 editing loads the stored values and saves frequency, due day, firs
   await expect.poll(() => billRows(page)).toEqual([['Electricity', en.rule('quarterly', 10), '≈ PLN 0', en.averageShort]]);
 
   let dialog = await openEdit(page, 'Electricity');
-  await expect(dialog).toHaveAccessibleDescription('Flat A');
+  await expect(dialog).toHaveAccessibleName('Edit bill · Flat A');
   expect(await selectedText(dialog.getByRole('combobox', { name: en.category, exact: true }))).toBe('Electricity');
   expect(await selectedText(dialog.getByRole('combobox', { name: en.frequency, exact: true }))).toBe('quarterly');
   await expect(dialog.getByRole('spinbutton', { name: en.dueDay, exact: true })).toHaveValue('10');

@@ -232,7 +232,8 @@
           </thead>
           <tbody>
             {#each trip.costs as cost (`${cost.kind}-${cost.id}`)}
-              {@const name = cost.description || cost.category_name || ''}
+              {@const categoryText = cost.lines.length > 0 ? t('tx.split', { count: cost.lines.length }) : cost.category_name}
+              {@const name = cost.description || categoryText || ''}
               <tr>
                 <td class="num">{dateLabel(cost.date)}</td>
                 <td class="name">
@@ -241,7 +242,7 @@
                   {:else}
                     <button class="cost-open" type="button" aria-label="{t('common.edit')}: {name}" onclick={() => openLinked(cost)}>{name}</button>
                   {/if}
-                  {#if cost.description && cost.category_name}<span class="muted small">{cost.category_name}</span>{/if}
+                  {#if cost.description && categoryText}<span class="muted small" title={cost.lines.map((line) => line.category_name).join(', ') || undefined}>{categoryText}</span>{/if}
                 </td>
                 <td>
                   <span class="where">
@@ -436,7 +437,7 @@
 
   .bar-row {
     display: grid;
-    grid-template-columns: 96px minmax(0, 1fr) 84px;
+    grid-template-columns: 132px minmax(0, 1fr) 84px;
     gap: 10px;
     align-items: center;
     font-size: 13px;

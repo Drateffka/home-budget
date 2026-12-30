@@ -5,7 +5,7 @@ use crate::recurring::{self, BillRule};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use tauri::State;
 
 const AVERAGE_MONTHS: i64 = 12;
@@ -438,6 +438,16 @@ pub struct BoardRow {
     expected_amount: Option<i64>,
     active_to: Option<String>,
     cells: Vec<BillCell>,
+    amounts: Vec<i64>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct PaidRow {
+    asset_id: i64,
+    asset_name: String,
+    category_id: i64,
+    category_name: String,
+    amounts: Vec<i64>,
 }
 
 #[derive(Serialize, Debug)]
@@ -445,6 +455,7 @@ pub struct BillsBoard {
     schedules: i64,
     months: Vec<String>,
     rows: Vec<BoardRow>,
+    paid: Vec<PaidRow>,
     problems: Vec<BillProblem>,
 }
 
@@ -745,16 +756,76 @@ fn board_schedules(conn: &Connection, first: &str, last: &str, asset_id: Option<
     .map_err(err)
 }
 
+fn unclaimed_costs(conn: &Connection, months: &[String], asset_id: Option<i64>, claimed: &BTreeSet<(i64, i64, i64)>) -> Res<Vec<PaidRow>> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT v.asset_id, a.name, v.category_id, c.name, v.month, SUM(v.base_amount), v.transaction_id
+             FROM line_values v JOIN assets a ON a.id = v.asset_id JOIN categories c ON c.id = v.category_id
+             WHERE v.month BETWEEN ?1 AND ?2 AND v.category_kind = 'expense' AND v.expense_class = 'operating'
+               AND a.kind IN ('real_estate', 'other') AND a.role IN ('rental', 'own_use')
+               AND (CASE WHEN ?3 IS NULL THEN a.archived_at IS NULL OR substr(a.archived_at, 1, 7) >= v.month ELSE a.id = ?3 END)
+             GROUP BY v.asset_id, v.category_id, v.transaction_id
+             HAVING SUM(v.base_amount) <> 0
+             ORDER BY a.name COLLATE NOCASE, a.id, c.name COLLATE NOCASE, c.id",
+        )
+        .map_err(err)?;
+    let lines = stmt
+        .query_map(params![months[0], months[months.len() - 1], asset_id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, i64>(5)?, r.get::<_, i64>(6)?))
+        })
+        .map_err(err)?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(err)?;
+    let mut rows: Vec<PaidRow> = Vec::new();
+    for (asset_id, asset_name, category_id, category_name, month, amount, transaction_id) in lines {
+        if claimed.contains(&(asset_id, category_id, transaction_id)) {
+            continue;
+        }
+        if rows.last().is_none_or(|row| row.asset_id != asset_id || row.category_id != category_id) {
+            rows.push(PaidRow { asset_id, asset_name, category_id, category_name, amounts: vec![0; months.len()] });
+        }
+        if let (Some(row), Some(index)) = (rows.last_mut(), months.iter().position(|m| *m == month)) {
+            row.amounts[index] += amount;
+        }
+    }
+    rows.retain(|row| row.amounts.iter().any(|&amount| amount != 0));
+    Ok(rows)
+}
+
+fn covers(row: &BoardRow, active_from: &str, month: &str) -> bool {
+    active_from[0..7] <= *month && row.active_to.as_ref().is_none_or(|end| end[0..7] >= *month)
+}
+
+fn share_costs(rows: &mut [BoardRow], starts: &[String], costs: Vec<PaidRow>, months: &[String]) -> Vec<PaidRow> {
+    let mut rest = Vec::new();
+    for line in costs {
+        let owners: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].asset_id == line.asset_id && rows[i].category_id == line.category_id).collect();
+        let Some(&latest) = owners.last() else {
+            rest.push(line);
+            continue;
+        };
+        for (index, month) in months.iter().enumerate() {
+            let owner = owners.iter().rev().copied().find(|&i| covers(&rows[i], &starts[i], month)).unwrap_or(latest);
+            rows[owner].amounts[index] += line.amounts[index];
+        }
+    }
+    rest
+}
+
 pub fn board(conn: &Connection, month: &str, periods: i64, today: &str, asset_id: Option<i64>) -> Res<BillsBoard> {
     let month = start_of_month(month)?[0..7].to_string();
     let periods = periods.clamp(1, MAX_BOARD_PERIODS);
     let months: Vec<String> = (0..periods).rev().map(|back| shift_month(&month, -(back as i32))).collect();
     let schedules: i64 = conn.query_row("SELECT COUNT(*) FROM bill_schedules", [], |r| r.get(0)).map_err(err)?;
     let rules = recurring::bill_rules(conn, today)?;
-    let rows = board_schedules(conn, &months[0], &month, asset_id)?
+    let schedules_shown = board_schedules(conn, &months[0], &month, asset_id)?;
+    let starts: Vec<String> = schedules_shown.iter().map(|s| s.active_from.clone()).collect();
+    let mut claimed = BTreeSet::new();
+    let mut rows = schedules_shown
         .into_iter()
         .map(|schedule| {
             let ledger = ledger(conn, &schedule, &months, today)?;
+            claimed.extend(ledger.payments.iter().filter(|p| p.period.is_some()).map(|p| (schedule.asset_id, schedule.category_id, p.transaction_id)));
             let acknowledged = acknowledgements(conn, schedule.id)?;
             let cells = months
                 .iter()
@@ -763,7 +834,8 @@ pub fn board(conn: &Connection, month: &str, periods: i64, today: &str, asset_id
                     cell.acknowledged = is_problem(cell.status) && acknowledged.iter().any(|(period, status)| *period == cell.month && status == cell.status);
                     cell
                 })
-                .collect();
+                .collect::<Vec<BillCell>>();
+            let amounts = cells.iter().map(|cell| cell.paid.unwrap_or(0)).collect();
             Ok(BoardRow {
                 schedule_id: schedule.id,
                 asset_id: schedule.asset_id,
@@ -776,11 +848,14 @@ pub fn board(conn: &Connection, month: &str, periods: i64, today: &str, asset_id
                 expected_amount: schedule.expected_amount,
                 active_to: schedule.active_to,
                 cells,
+                amounts,
             })
         })
         .collect::<Res<Vec<_>>>()?;
+    let costs = unclaimed_costs(conn, &months, asset_id, &claimed)?;
+    let paid = share_costs(&mut rows, &starts, costs, &months);
     let problems = open_problems(&rows);
-    Ok(BillsBoard { schedules, months, rows, problems })
+    Ok(BillsBoard { schedules, months, rows, paid, problems })
 }
 
 fn acknowledgements(conn: &Connection, schedule_id: i64) -> Res<Vec<(String, String)>> {
@@ -908,6 +983,39 @@ fn set_payment_period(conn: &Connection, schedule_id: i64, transaction_id: i64, 
 #[tauri::command]
 pub fn bills_board(state: State<Db>, month: String, periods: i64, today: String, asset_id: Option<i64>) -> Res<BillsBoard> {
     with_conn(&state, |conn| board(conn, &month, periods, &today, asset_id))
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct BillsBadge {
+    schedules: i64,
+    attention: usize,
+    property_costs: bool,
+}
+
+fn has_property_costs(conn: &Connection) -> Res<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM line_values v JOIN assets a ON a.id = v.asset_id
+           WHERE v.category_kind = 'expense' AND v.expense_class = 'operating'
+             AND a.kind IN ('real_estate', 'other') AND a.role IN ('rental', 'own_use'))",
+        [],
+        |r| r.get(0),
+    )
+    .map_err(err)
+}
+
+pub(crate) fn badge_counts(conn: &Connection, month: &str, today: &str) -> Res<BillsBadge> {
+    let schedules: i64 = conn.query_row("SELECT COUNT(*) FROM bill_schedules", [], |r| r.get(0)).map_err(err)?;
+    let property_costs = has_property_costs(conn)?;
+    if schedules == 0 {
+        return Ok(BillsBadge { schedules, attention: 0, property_costs });
+    }
+    let shown = board(conn, month, 1, today, None)?;
+    Ok(BillsBadge { schedules, attention: shown.problems.len(), property_costs })
+}
+
+#[tauri::command]
+pub fn bills_badge(state: State<Db>, month: String, today: String) -> Res<BillsBadge> {
+    with_conn(&state, |conn| badge_counts(conn, &month, &today))
 }
 
 #[tauri::command]
@@ -2339,7 +2447,10 @@ mod tests {
     }
 
     fn badge(conn: &Connection, month: &str, today: &str) -> usize {
-        board(conn, month, 1, today, None).unwrap().problems.len()
+        let counts = badge_counts(conn, month, today).unwrap();
+        let shown = board(conn, month, 1, today, None).unwrap();
+        assert_eq!((counts.schedules, counts.attention), (shown.schedules, shown.problems.len()));
+        counts.attention
     }
 
     fn acknowledge_listed(conn: &mut Connection, board: &BillsBoard) {
@@ -2348,8 +2459,111 @@ mod tests {
     }
 
     #[test]
+    fn board_rows_add_up_by_bill_period_and_match_the_property_operating_costs() {
+        let conn = setup();
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let house = asset(&conn, "House", "real_estate", "own_use");
+        let car = asset(&conn, "Car", "vehicle", "vehicle");
+        let gas = category(&conn, "expense", Some("operating"), "Gas");
+        let internet = category(&conn, "expense", Some("operating"), "Internet");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let tax = category(&conn, "expense", Some("operating"), "Tax");
+        let repair = category(&conn, "expense", Some("capital"), "Repair");
+        let rent = category(&conn, "income", None, "Rent");
+        let pln = account(&conn, "PLN");
+        let old = schedule(&conn, BillScheduleInput { active_from: "2026-01".into(), ..bill(flat, gas) });
+        conn.execute("UPDATE bill_schedules SET active_to = '2026-09-30' WHERE id = ?1", params![old]).unwrap();
+        let new = schedule(&conn, BillScheduleInput { active_from: "2026-10".into(), due_day: 28, expected_amount: Some(60000), ..bill(flat, gas) });
+        let net = schedule(&conn, BillScheduleInput { active_from: "2026-10".into(), expected_amount: Some(6000), ..bill(flat, internet) });
+        let june_paid_for_july = spend(&conn, "2026-06-28", pln, 1.0, 50000, gas, Some(flat));
+        let july_paid_for_june = spend(&conn, "2026-07-03", pln, 1.0, 54000, gas, Some(flat));
+        set_payment_period(&conn, old, june_paid_for_july, Some("2026-07")).unwrap();
+        set_payment_period(&conn, old, july_paid_for_june, Some("2026-06")).unwrap();
+        spend(&conn, "2026-08-09", pln, 1.0, 54000, gas, Some(flat));
+        spend(&conn, "2026-09-09", pln, 1.0, 54000, gas, Some(flat));
+        let october_bill = spend(&conn, "2026-11-03", pln, 1.0, 60000, gas, Some(flat));
+        spend(&conn, "2026-12-03", pln, 1.0, 60000, gas, Some(flat));
+        spend(&conn, "2026-08-05", pln, 1.0, 6000, internet, Some(flat));
+        spend(&conn, "2026-07-20", pln, 4.0, 2500, water, Some(flat));
+        spend(&conn, "2026-11-20", pln, 1.0, 9000, water, Some(house));
+        spend(&conn, "2026-03-15", pln, 1.0, 41200, tax, Some(house));
+        spend(&conn, "2026-09-15", pln, 1.0, 41200, tax, Some(house));
+        spend(&conn, "2026-10-01", pln, 1.0, 500000, repair, Some(house));
+        spend(&conn, "2026-10-02", pln, 1.0, 30000, water, Some(car));
+        spend(&conn, "2026-10-03", pln, 1.0, 7000, water, None);
+        conn.execute("INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES ('income', '2026-10-10', 'rent', ?1, 250000, 1.0)", params![pln]).unwrap();
+        let income = conn.last_insert_rowid();
+        conn.execute("INSERT INTO transaction_lines (transaction_id, amount, category_id, asset_id) VALUES (?1, 250000, ?2, ?3)", params![income, rent, flat]).unwrap();
+
+        let shown = board(&conn, "2026-12", 6, "2026-12-29", None).unwrap();
+        assert_eq!(shown.months, vec!["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]);
+        let row_of = |id: i64| shown.rows.iter().find(|r| r.schedule_id == id).unwrap();
+        assert_eq!(row_of(old).amounts, vec![50000, 54000, 54000, 0, 0, 0]);
+        assert_eq!(row_of(new).amounts, vec![0, 0, 0, 60000, 60000, 0]);
+        assert_eq!(row_of(net).amounts, vec![0, 6000, 0, 0, 0, 0]);
+        let october = &row_of(new).cells[3];
+        assert_eq!((october.status, october.paid), ("paid", Some(60000)));
+        assert_eq!(october.payments.iter().map(|p| p.transaction_id).collect::<Vec<_>>(), vec![october_bill]);
+        for row in &shown.rows {
+            for (cell, amount) in row.cells.iter().zip(&row.amounts) {
+                if cell.status != "none" {
+                    assert_eq!(cell.paid.unwrap_or(0), *amount, "{} {}", row.category_name, cell.month);
+                }
+            }
+        }
+        let paid: Vec<(i64, i64, Vec<i64>)> = shown.paid.iter().map(|p| (p.asset_id, p.category_id, p.amounts.clone())).collect();
+        assert_eq!(paid, vec![(flat, water, vec![10000, 0, 0, 0, 0, 0]), (house, tax, vec![0, 0, 41200, 0, 0, 0]), (house, water, vec![0, 0, 0, 0, 9000, 0])]);
+
+        let visible = |asset: Option<i64>| -> Vec<i64> {
+            (0..6)
+                .map(|i| {
+                    let bills: i64 = shown.rows.iter().filter(|r| asset.is_none_or(|a| r.asset_id == a)).map(|r| r.amounts[i]).sum();
+                    let plain: i64 = shown.paid.iter().filter(|p| asset.is_none_or(|a| p.asset_id == a)).map(|p| p.amounts[i]).sum();
+                    bills + plain
+                })
+                .collect()
+        };
+        assert_eq!(visible(Some(flat)), vec![60000, 60000, 54000, 60000, 60000, 0]);
+        assert_eq!(visible(Some(house)), vec![0, 0, 41200, 0, 9000, 0]);
+        let razem = visible(None);
+        assert_eq!(razem, vec![60000, 60000, 95200, 60000, 69000, 0]);
+
+        let costs: Vec<i64> = shown
+            .months
+            .iter()
+            .map(|month| {
+                let figures = serde_json::to_value(crate::assets::query_property_period(&conn, month, month).unwrap()).unwrap();
+                figures["totals"]["rental_costs"].as_i64().unwrap() + figures["totals"]["own_use_costs"].as_i64().unwrap()
+            })
+            .collect();
+        assert_eq!(costs, vec![64000, 60000, 95200, 0, 69000, 60000]);
+        let window_costs: i64 = costs.iter().sum();
+        assert_eq!(razem.iter().sum::<i64>(), window_costs - 54000 + 50000);
+
+        let only_house = board(&conn, "2026-12", 6, "2026-12-29", Some(house)).unwrap();
+        assert!(only_house.rows.is_empty());
+        assert_eq!(only_house.paid.iter().map(|p| p.category_id).collect::<Vec<_>>(), vec![tax, water]);
+    }
+
+    #[test]
+    fn the_badge_knows_about_property_costs_without_any_schedule() {
+        let conn = setup();
+        let car = asset(&conn, "Car", "vehicle", "vehicle");
+        let flat = asset(&conn, "Flat", "real_estate", "rental");
+        let water = category(&conn, "expense", Some("operating"), "Water");
+        let repair = category(&conn, "expense", Some("capital"), "Repair");
+        let pln = account(&conn, "PLN");
+        spend(&conn, "2026-10-02", pln, 1.0, 30000, water, Some(car));
+        spend(&conn, "2026-10-03", pln, 1.0, 500000, repair, Some(flat));
+        assert_eq!(badge_counts(&conn, "2026-11", "2026-11-29").unwrap(), BillsBadge { schedules: 0, attention: 0, property_costs: false });
+        spend(&conn, "2026-10-04", pln, 1.0, 9000, water, Some(flat));
+        assert_eq!(badge_counts(&conn, "2026-11", "2026-11-29").unwrap(), BillsBadge { schedules: 0, attention: 0, property_costs: true });
+    }
+
+    #[test]
     fn acknowledging_problems_clears_the_badge_and_the_banner_but_keeps_the_statuses() {
         let mut conn = setup();
+        assert_eq!(badge_counts(&conn, "2026-11", "2026-11-29").unwrap(), BillsBadge { schedules: 0, attention: 0, property_costs: false });
         let flat = asset(&conn, "Flat", "real_estate", "rental");
         let water = category(&conn, "expense", Some("operating"), "Water");
         let gas = category(&conn, "expense", Some("operating"), "Gas");

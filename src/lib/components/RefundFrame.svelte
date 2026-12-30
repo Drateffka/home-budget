@@ -1,5 +1,6 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
+  import { enterSavesFrom, isPlainEnter } from '$lib/enterSave';
   import type { Snippet } from 'svelte';
   import { t } from '$lib/i18n/index.svelte';
   import Icon from './Icon.svelte';
@@ -32,7 +33,7 @@
     if (event.key === 'Escape') {
       event.preventDefault();
       onclose();
-    } else if (event.key === 'Enter' && onenter && !event.isComposing && (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) {
+    } else if (onenter && isPlainEnter(event) && event.target instanceof HTMLInputElement && enterSavesFrom(event.target)) {
       event.preventDefault();
       if (!event.repeat) onenter();
     }

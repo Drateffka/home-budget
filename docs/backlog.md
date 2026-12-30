@@ -230,6 +230,24 @@ Owner 2026-12-21. Analysis and accepted answers: `docs/analysis/phase8-trips.md`
 | BBB-144 | Help and What's new for trips | S | Tour step and help text when the module is on; version history entries (PL and EN). Batch 3 | In test |
 | BBB-160 | Vehicle page: monthly cost chart per category | S | Owner 2026-12-21: on the vehicle page, a chart of the monthly costs per category for the selected period, between the cards and the category x month table. Owner 2026-12-21 chose variant B of docs/design/phase8/Pojazd-wykres-B (local): one line per category in the BillTrend style, months without a cost at 0, legend, crosshair tooltip with each category and the total; 7 or more categories still get distinct series (colour plus dash and marker); fits 1280x650 and 960x640; no hint lines. Batch 4 | In test |
 | BBB-161 | Property page: collapsible capital outlays | S | Owner 2026-12-21: with many capital outlays it is hard to scroll down to the bills. The "Nakłady inwestycyjne" card becomes a collapsed section (like Settings > Finanse, BBB-130), always collapsed on entry; its head shows the count and the total for the period; the rows open on click; the "?" tip stays. Confirmed by the owner 2026-12-21. Fits 1280x650 and 960x640; no hint lines. Batch 4 | In test |
+| BBB-162 | Summary heat maps: row and column totals | S | Owner 2026-12-22 (client request): both heat maps (expenses and income by month) get a "Razem" column with each category's total over the shown months and a "Razem" row with each month's total over all categories, plus the grand total in the corner. The totals match the income and expense figures of the same months. Fits 1280x650 and 960x640; no hint lines. | Done |
+| BBB-163 | Overview by category on Nieruchomości, Pojazdy and Podróże | M | Owner 2026-12-22, layout variant B chosen 2026-12-25 (a collapsed "Kategorie" card under the list whose head shows the period and the totals; with one month chosen the tables show the 12 months ending in that month, as in Podsumowanie): the categories folded in Podsumowanie (property, vehicle and trip categories) need an overview "outside" the single objects. Each module list page gets the same month-by-category tables as Podsumowanie (expenses, and income where the module has it, e.g. rent on Nieruchomości), for all objects of the module together, for the shown period, with row and column totals (BBB-162). Totals match the module figures on the same page and the folded row in Podsumowanie. Fits 1280x650 and 960x640; no hint lines. | Done |
+| BBB-164 | Monthly averages next to the totals in every month table | S | Owner 2026-12-25: every month-by-category table (Podsumowanie heat maps, the BBB-163 module tables, the property page 12-month table, the vehicle page table) gets a "Średnio" column next to "Razem": the category total divided by the number of shown months that have started (months after the current month are not counted; months without amounts count as 0). The "Razem" row gets the average monthly total. Rust or unit test for the divisor (a year in progress, a past year, the last 12 months). Fits 1280x650 and 960x640. Owner 2026-12-26: the property and vehicle average cards ("Średnio za miesiąc", "Średnio miesięcznie") follow the same rule (the vehicle counts only months between purchase and sale, in the card and the column); for a past year all 12 months are shown and the divisor is 12, even if data ends earlier. | Done |
+| BBB-165 | Rachunki tab works without expected bills | M | Owner 2026-12-25: Nieruchomości > Rachunki today shows only "Nie ma jeszcze oczekiwanych rachunków" until a bill is expected. It should be available as soon as properties have operating expenses: one row per property and expense category with the paid amounts per month. The expected-bill features (status, due date, missing and late marks, the badge) stay only on rows with an expectation. Owner 2026-12-25 after the mockup: variant A (one block per property: a header row with the property monthly total, all its categories with and without an expectation alphabetically, a "Razem" row at the bottom); the paid amount sits above the status pill; rows are all property operating-cost categories (capex out), no row for a category without payments in the shown months, payments in their transaction month, a click opens the payment history, "Tylko brakujące"/"Tylko nietypowe" only touch expected rows, the tab shows when there is an expected bill or a property operating expense, badges count only expected bills; every row gets "Razem" and "Średnio" columns (BBB-164 rule). Totals equal the property operating costs of the same months. Owner 2026-12-26: cells, "Razem" and "Średnio" all count a bill in its bill period (an October bill paid on 3 November counts in October), so the table always adds up. | Done |
+| BBB-166 | Net worth and investments use the rates of their time | M | Client via owner 2026-12-29, owner decision for 0.5.1: net worth (cards, charts, month changes) and investments convert foreign values with the rate valid at that date. No past rates are fetched from NBP or any API; only rates already in the app count. When `exchange_rates` has no rate on or before the date, use the last rate stored on a transaction in that currency (`rate_to_base`) on or before the date; only then fall back to the earliest known rate. Rust tests: a past month with only transaction rates, a month with a stored rate, a currency with no rate before the date; net worth of a past month changes with the rate of its time. Owner 2026-12-29 (follow-up): new bookings without a stored rate on or before their date (transaction dialog, Quick add, recurring, refunds, imports, property purchase and sale, loan forgiveness, trip costs and settlements) take the same rate as valuations; the bank import still asks NBP for missing PLN-profile dates first and uses the earlier transaction rate only when NBP fails or is off; an edit with a changed date never takes its own old rate. | Done |
+| BBB-167 | Properties year view: months, YTD and expandable costs | M | Client via owner 2026-12-29, owner decision for 0.5.1: on the Properties list with a whole year chosen, show every month of the period and a year-to-date total at the end for each property, and a "+" next to the costs that expands them into categories (prąd, gaz, internet...). Mockup first: the owner decides the layout (which figures sit in the month columns, what the expanded row shows) from a mockup. Fits 1280x650 and 960x640. Owner 2026-12-29 after the mockup: variant A (one row per property; month columns show the result for rented and the costs for own-use properties; "+" by the name opens Przychody and Koszty, "+" by Koszty opens the categories; Razem row for the rented group) plus a "Średnio" column at the right after the total (BBB-164 rule, also on the expanded rows). Defaults accepted: the month view only for a year or the last 12 months (a single month keeps today's view); no "Wartość" column in the year view; capex stays out of Koszty and Wynik; last column "Od pocz. roku" for the current year, "Razem" for a past year and the last 12 months; sold or handed-over properties show "–" after the sale month; no links from category rows to transactions. | Done |
+| BBB-168 | Bank import: UBS accounts and cards | L | Owner 2026-12-29, for 0.5.1. UBS in the bank list; account and card CSV recognised by structure in any language, read together; collective orders as separate payments; rows not booked yet left out and counted; repeated rows by transaction number or card data; migration 0023 (spec: UBS; ADR-0028; formats: analysis/bank-csv-formats.md). No original files are available, so tests use invented ones. Released only together with BBB-169 and BBB-170 | In test |
+| BBB-169 | Bank import: categories from the bank | M | Owner 2026-12-29, for 0.5.1. After BBB-168: the bank's category is saved with the row, linked to an app category once and then used by itself; list above the review and in Settings (spec: Bank categories; ADR-0028) | In test |
+| BBB-170 | Bank import: paying off a UBS card as a transfer | S | For 0.5.1. After BBB-168: suggested by amount and date, because the card has no IBAN; otherwise the same expenses count twice (spec: Paying off a UBS card; ADR-0028) Owner 2026-12-29 (gap found in the build): when the card credit (payoff) comes in a card file and the other side was already saved as an expense (not a transfer) on another account, same currency and amount, at most 5 days apart, the review suggests turning that saved expense into the transfer to the card account instead of importing the card credit as income; never preselected unless unique on both sides; Undo of the import restores the expense. | In test |
+| BBB-172 | Bank import: opening balance from the UBS file and a balance check | M | Owner 2026-12-29, for 0.5.1. After BBB-168: the first import to an empty account sets its opening balance and date from the file; the file's balances are checked against its transactions, and the app's balance against the bank's closing balance (spec: Opening balance from the file; ADR-0028). Same migration 0023 | In test |
+| BBB-173 | Trips list: cost per person per day | S | Owner 2026-12-29, for 0.5.1: the trips list (the overview before entering a trip) gets a column with the cost per person per day next to "Na osobę", computed as in the comparison (`per_person_day`, the same label "Na osobę dziennie"); "–" when the trip has no dates or no people. Fits 1280x650 and 960x640. | Done |
+| BBB-174 | Summary columns stand out in every month table | S | Owner 2026-12-30, for 0.5.1: in every month table (Podsumowanie heat maps, the module Kategorie tables, the Properties year view, the property page, the vehicle page, the Rachunki tab) the "Razem", "Od pocz. roku" and "Średnio" columns (and the "Razem" row) are visibly different from month columns: bold figures and a light background over the whole column, the same style everywhere, from theme tokens (light and dark). Today only some places tint some rows. | In test |
+| BBB-175 | Property valuation from the property page | S | Owner 2026-12-30, for 0.5.1: adding a valuation is today only possible from one Properties list screen (single-month view), which is confusing. The property page gets an "update value" button like the investment page (same placement and wording as investments, reusing its pattern), opening the existing valuation dialog. The list entry stays. | In test |
+| BBB-176 | One way to create a category from the expense forms | M | Owner 2026-12-30, for 0.5.1: creating a new category while adding a regular expense (transaction dialog, Quick add) is harder than in trips (TripCategoryChips), which the owner finds simpler and more intuitive. Make them one consistent way, based on the trips pattern. Developer compares both first and shows the owner a short before/after (mockup if the dialog changes visibly). | In test |
+| BBB-177 | Simpler bank import review screen | L | Owner 2026-12-30, for 0.5.1: the review is "too much" (too many choices, misaligned). Owner's points: the orange "Najpierw wybierz konto dla ..." text is misaligned; "Bez przypisania" says little and changes the field to its left (backwards); "Do uzupełnienia" labels are noisy (proposal: undecided rows have a tinted background, decided rows the default one); rules are proposed even when nothing similar exists and demand another decision; the greyed bulk controls at the top look important but are disabled until a row is selected (proposal: show them only after selecting). The tester's design review (high-model subagent) proposes mockups; the owner picks before any build. Also: "Utwórz kategorię …" goes to the top of the bank-category dropdown (BBB-169). Owner 2026-12-30 after the design review (variant A "Spokojna lista", tester's mockup import-redesign.html): for every bank, not only UBS; row background is the only state signal (tinted = needs a decision, default = decided, grey = waiting for an account), no per-row "Do uzupełnienia" label (kept as accessible name); one compact top card with a line per file account (chip, account select, opening balance on the same line), collapsing to one line when answered; blocked rows show one aligned "Wybierz konto ··NNNN" button in the decision column; one row grid at both sizes, description as text with account and mark on a sub-line; the asset field appears only when the category needs it ("Bez przypisania" gone, category first); the bulk bar replaces the filter bar only when rows are selected; filter as "Wszystkie N | Do uzupełnienia N"; the similar-rows prompt only when something similar exists, with only "Zapamiętaj jako regułę"; "Pominięte przez bank: N"; "Importuj" with "Zostało N". Change to A: bank categories stay in their own tab of the top card (a calm list, one per line, scrolling inside the tab), because UBS can bring up to ~100 categories; no inline bank-category chips. | In test |
+| BBB-178 | Trip cost dialog: split into lines | M | Owner 2026-12-30, for 0.5.1 (consistency of all dialogs): the trip cost dialog gets "Podziel na pozycje" like the transaction dialog (several categories in one cost, the same split UI with the "+" category per line, "Pozostało do przypisania"). Per-person shares and settlement keep working on the whole cost. Developer checks how trip costs from accounts and outside costs are stored and proposes; mockup if the dialog changes visibly. Also: the transaction dialog and Quick add drop the "Edytuj kategorie" link (BBB-176 follow-up; category management stays in Settings). | In test |
+| BBB-179 | Consistent dialog footers and titles | S | Owner 2026-12-30, for 0.5.1 (dialog survey): the fast entry dialogs (transaction / Quick add, trip cost) keep no "Anuluj" button and show "(Enter)"; every other dialog adds the "(Enter)" label to "Zapisz" (Enter already saves or is made to save consistently). Titles: "Nowa/Nowy X" when creating, "X · {name}" for context (e.g. "Dodaj nieruchomość" -> "Nowa nieruchomość", "Wyceny: {name}" -> "Wyceny · {name}"). Delete inside dialogs stays as is. | In test |
+| BBB-171 | Bank import: learn from earlier decisions | M | Owner 2026-12-29, for 0.5.1, all banks. A row gets the category and property, or the transfer, of up to the last 3 transactions with the same bank text if they agree (spec: Learning from earlier decisions; ADR-0028) | In test |
 
 ## Phase 13: Shared profile synced through Google Drive, v0.6.0
 
@@ -363,6 +381,24 @@ Owner 2026-12-21. Analysis and accepted answers: `docs/analysis/sync-shared-prof
 | TST-087 | Top bar shortens ordinary amounts to "tys. zł" at 960 | 0.4.2 | 0.4.2 | Done |
 | TST-088 | A refund larger than the purchase cannot be recorded (bank import and manual) | 0.4.2 | 0.5.0 | Done |
 | TST-089 | Repayment dialog says "Na konto" when the user pays someone back | 0.5.0 RC | 0.5.0 | Done |
+| TST-090 | Sidebar "Dodaj" button shrinks when many modules are on | 0.5.0 | 0.5.1 | Done |
+| TST-091 | Settings lists the unbuilt "Cele" module | 0.5.0 | 0.5.1 | Done |
+| TST-092 | "N" opens Quick add over trip and other dialogs; Enter saves in both, Esc closes both | 0.5.0 | 0.5.1 | Done |
+| TST-093 | Removing a trip participant silently re-splits costs that were split to that person only | 0.5.0 | 0.5.1 | Done |
+| TST-094 | A refund can be recorded on a trip repayment booking and is lost when the repayment is edited | 0.5.0 | 0.5.1 | Done |
+| TST-095 | Startup NBP rate fetch has no timeout and can write rates into another profile after a switch | 0.5.0 | 0.5.1 | Done |
+| TST-096 | Late responses and silent load errors on several pages | 0.5.0 | 0.5.1 | Done |
+| TST-097 | Slow balances, budget and search on large data; missing indexes | 0.5.0 | 0.5.1 | Done |
+| TST-098 | No backup before a database upgrade for a profile without transactions | 0.5.0 | 0.5.1 | Done |
+| TST-099 | Small trip, currency and search inconsistencies found in the code review | 0.5.0 | 0.5.1 | Done |
+| TST-100 | Budget table hides the spending of a category archived this month | 0.5.0 | 0.5.1 | Done |
+| TST-101 | Flaky Rust test: a_failed_backup_stops_the_restore depends on the backup timestamp | 0.5.1 dev | | To do |
+| TST-102 | Properties with "Rok" chosen show only one month's income and costs | 0.5.0 | 0.5.1 | Done |
+| TST-103 | Summary expense heat map shows only the top 10 categories | 0.5.0 | 0.5.1 | Done |
+| TST-104 | Manual rate of an NBP currency disappears from the rates list after leaving Konta | 0.5.0 | 0.5.1 | In test |
+| TST-105 | One investment account cannot be paired with an investment | 0.5.0 | | To do |
+| TST-106 | Property sale and hand-over dialogs open with a long explanatory paragraph | 0.5.0 | 0.5.1 | Done |
+| TST-107 | Trip page Categories card cuts typical category names such as "Accommodation" at 1280 | 0.5.0 | 0.5.1 | Done |
 Template for a new bug: key, title, version, steps to reproduce, expected, actual, screenshot (optional).
 
 Test run 2026-11-28 (tester): plan in `docs/testing/test-plan.md`, E2E in `e2e/` (`npm run build:e2e`, `npm run test:e2e`). Each bug below has a failing E2E test named after it.
@@ -902,6 +938,123 @@ Retest 2026-11-28 (tester, 0.0.3 at `78ee4e2`): TST-011 and TST-012 from a code 
 - **Steps:** accounts, two investments, a property with a purchase price and two loans, but no income or expense yet; open Podsumowanie (month or year).
 - **Expected:** the "Majątek netto" table and "Historia majątku netto" show (net worth 379 000 zł is known); only the income/expense charts wait for transactions.
 - **Actual:** the whole lower area is replaced by "Dodaj pierwsze transakcje, a tutaj pojawią się wykresy.", so the net worth breakdown is hidden. After one expense it appears, with correct figures.
+
+### TST-105 (P2, Inwestycje)
+
+- **Found by:** client via owner, 0.5.0, 2026-12-29: 10 investment accounts were paired with investments, one cannot be.
+- **Owner 2026-12-29:** the account has the type "Inwestycje" but is not offered in the "z konta inwestycyjnego" list at all; it may have expenses. Expenses do not affect the list. The list hides an account only when it is archived, already paired with an investment (also a sold or closed one, `assets.account_id`) or not of type "investment".
+- **Cause:** not known yet; waiting for the client's checks. Owner 2026-12-29: on hold until the owner checks it herself on the client's data; likely a later version. Read in code: the "z konta inwestycyjnego" list (`InvestmentDialog.svelte:29`) shows only unarchived, unpaired accounts of type "investment"; saving (`investments.rs` `create_investment_in`) refuses with `asset_name_taken` when the investment name equals the name of any asset (property, vehicle, other investment, also archived), and with `investment_currency_mismatch`, `account_archived` or `investment_account_taken`.
+
+### TST-104 (P2, Konta)
+
+- **Found by:** client via owner (macOS), 0.5.0, 2026-12-29; read in code, the same on Windows.
+- **Steps:** a profile with a base currency other than PLN (e.g. EUR); Konta > Kursy: add a currency that NBP publishes (e.g. PLN or USD) and no account uses; enter its rate and save; go to another page and back.
+- **Expected:** the currency and its saved rate stay in the rates list.
+- **Actual:** the row disappears (the rate is still stored and used in conversions, so the client re-adds it). `accounts/+page.svelte:127` lists a non-base currency only when an account uses it, it is in the page-local `added` list (lost on leaving the page) or it is not an NBP currency. A currency with a stored rate (`rate_date`) should stay listed.
+
+### TST-103 (P3, Podsumowanie)
+
+- **Found by:** client via owner, 0.5.0, 2026-12-22 ("chyba nie wszystkie kategorie są pokazane").
+- **Cause (read in code):** `src/routes/+page.svelte:562` renders `expenseHeat.slice(0, 10)`, so only the 10 largest expense categories are shown and the rest disappear without a note. The income heat map shows all. Property, vehicle and trip categories are folded into "Nieruchomości", "Pojazdy" and "Podróże" without a property, vehicle or trip filter (by design, BBB-138/phase 12); categories with a net total of 0 or less in the window are left out (`categoryTotals`, `total > 0`).
+- **Expected (owner 2026-12-22):** every expense category with spending in the shown months has a row (no top-10 cut). "Nieruchomości", "Pojazdy" and "Podróże" stay folded; their breakdown is on the module pages (BBB-163). Income categories are never folded (asset scopes are expense-only), so rent appears under its own income category; keep it so.
+
+### TST-102 (P2, Nieruchomości)
+
+- **Found by:** client via owner, 0.5.0, 2026-12-22.
+- **Steps:** choose "Rok 2026" in the top bar period list; open Nieruchomości.
+- **Expected (owner 2026-12-22):** the income, costs and result per property and in total are for the whole chosen period (the year; also the last 12 months), on the Properties list and on the single property page, consistent with Transactions and Podsumowanie. Update features.md "How the pages use it".
+- **Actual:** the page uses only `app.month` (`properties/+page.svelte:66`, `property_month`), i.e. the month kept in the chosen year (December when it was last chosen), while the top bar shows the whole year. This matches the current spec (features.md "How the pages use it"), which the owner now changes.
+
+### TST-101 (P3, tests)
+
+- **Found by:** developer, full `cargo test` run on fix/0.5.1, 2026-12-22.
+- **Actual:** `maintenance::restore::tests::a_failed_backup_stops_the_restore` failed once in a full run and passed alone and in the next full run. It blocks a backup file whose name contains a timestamp, so the result depends on timing.
+- **Expected:** the test is deterministic (block the backup in a way that does not depend on the clock). Test-only change, no release needed.
+
+### TST-100 (P3, Budżet)
+
+- **Found by:** tester code review of 0.5.0; owner decision 2026-12-22.
+- **Steps:** "Kino" has 200 zł spent this month; archive "Kino"; open Budżet for this month.
+- **Expected (owner):** an archived category stays visible in the Budget table in every month where it has actual spending or a plan, with those amounts, so the table totals match Wydatki in Podsumowaniu. In months with no amounts it stays hidden.
+- **Actual:** `budget_rows` (`commands.rs:2008`) filters `c.archived_at IS NULL`, so the 200 zł disappear from the table while `month_flow` still counts them (and its `planned` includes plans of archived categories).
+
+### TST-099 (P3, code review 2026-12-22)
+
+- **Found by:** tester code review of 0.5.0 (read in code).
+- **Items:**
+  - `TripCostDialog.svelte:80`: the "missing rate" message names the hidden currency selector instead of the account currency when "Z konta" is on.
+  - `trips/settlement.rs:143` `split_value`: the rounding remainder goes to the first participant even with weight 0 (EUR 1.00 split 0/50/50 at 4.33 gives "Ja" -1). Give it to the largest weight.
+  - `trips.rs:333`: `linked_count` also counts repayment bookings, so the delete confirmation shows one payment too many.
+  - `commands.rs:360` currency `in_use` ignores `trip_costs` and `trip_settlements`; deleting a currency used only there shows a raw "FOREIGN KEY constraint failed" instead of `currency_in_use`.
+  - `commands.rs:1024` `SearchText::matches` formats -150 as "-1.-50", so "1,50" does not find a -1,50 line.
+- **Expected:** each behaves as described in the fix.
+
+### TST-098 (P3, db.rs)
+
+- **Found by:** tester code review of 0.5.0 (read in code).
+- **Steps:** a profile with accounts, properties and vehicles but no transactions yet; open it with a version that upgrades the database.
+- **Expected:** a `-before-NNNN` backup is written whenever the profile has any data (the same rule as the daily backup, accounts count).
+- **Actual:** `backup_before_migration` (`db.rs:163`) skips the backup when there are no transactions.
+
+### TST-097 (P3, performance)
+
+- **Found by:** tester code review of 0.5.0, measured on a 20k-transaction copy of the schema.
+- **Items:**
+  - `account_balance` (`commands.rs:479`) filters `account_movements` with `m.account_id = a.id`, which stops SQLite pushing the filter into the view: 31 ms per call against 5 ms with `?1`. It is called several times per account in accounts, net worth, Środki and period summaries; `query_months` also recomputes the previous month for every month.
+  - `budget_rows` (`commands.rs:2008`): the `matched` CTE is evaluated three times per category, about 1.6 s per month and 19 s for a year; `AS MATERIALIZED` gives 0.31 s with identical rows.
+  - Missing indexes (new migration): `transaction_lines(to_account_id) WHERE to_account_id IS NOT NULL`, `refunds(excess_transaction_id)`, `refunds(trip_settlement_id)`, `trip_settlements(payment_transaction_id)`, `trip_settlements(excess_transaction_id)`.
+  - `find_transactions` and `read_account_history` (`commands.rs:988, 1047`) and `read_refunds` (`refunds.rs:464`) load every transaction and query lines one transaction at a time.
+  - `Sidebar.svelte:24` loads the whole bills board on every refresh only for the badge (twice on a property page); `Sidebar.svelte:48` re-syncs vehicle alerts on every navigation.
+- **Expected:** same results, without the repeated work.
+
+### TST-096 (P3, front end)
+
+- **Found by:** tester code review of 0.5.0 (read in code).
+- **Late responses:** budget (`budget/+page.svelte:22`), Konta i kursy (`accounts/+page.svelte:50`, which also rebuilds the rate inputs and wipes a rate being typed), vehicles list (`vehicles/+page.svelte:48`), comparison (`trips/compare/+page.svelte:36`) and the property bill schedules (`properties/[id]/+page.svelte:101`, month not checked) accept a response for an older month or selection. Month, KpiBar and bills already guard with `let current = true`.
+- **Silent load errors:** loads with no error handling leave a blank page or old figures: vehicle page (`vehicles/[id]/+page.svelte:42, 60`), property pages, bills page, budget, accounts, `KpiBar.svelte:23` (old figures under a new period label), `QuickAdd.svelte:406` (empty lists), `settings/+page.svelte:76`, `switchProfile` (`app.svelte.ts:285`).
+- **Expected:** a late response is ignored; a failed load shows the translated error.
+
+### TST-095 (P2, NBP rates)
+
+- **Found by:** tester code review of 0.5.0 (read in code).
+- **Steps:** profile A (base PLN) starts and fetches NBP table A; the network is slow; the user switches to profile B (base EUR) before the answer arrives.
+- **Expected:** the rates are written only to the profile that asked for them, and only if its base is PLN; the call has a timeout like `nbp.rs` (15 s).
+- **Actual:** `fetch_nbp_rates` (`maintenance.rs:415`) checks the base, calls the network with no timeout and no lock, then writes through a second `with_conn` into whichever profile is active, checking only `is_base = 0`. Profile B gets PLN-based rates stored as rates to EUR.
+
+### TST-094 (P2, trip repayments)
+
+- **Found by:** tester code review of 0.5.0 (read in code).
+- **Steps:** record a trip repayment "Ja → Ola" 300 zł "Z konta"; on that expense in Transakcje record a refund of 100 zł; then edit the repayment.
+- **Expected:** a repayment booking is locked like the other repayment entries: no refund can be recorded on it (and its line cannot be detached from the trip).
+- **Actual:** `add_refund_in` (`refunds.rs:184`) does not check `booked_transaction`; editing the repayment deletes the booking with its refunds (`settlement.rs:412`), so the 100 zł refund and its excess income disappear without undo. `trips/links.rs:109` detach has the same gap.
+
+### TST-093 (P2, trip settlement)
+
+- **Found by:** tester code review of 0.5.0 (read in code).
+- **Steps:** a trip with Ja, Ola, Kuba, Ewa; a 300 zł museum cost split to Ola only (paid by Ja); edit the trip and remove Ola.
+- **Expected:** the removal is refused while Ola has a share in any cost (like `participant_has_costs` for payers), or the app asks what to do with those costs.
+- **Actual:** `save_participants` (`settlement.rs:108`) clears the amounts and deletes Ola with her share rows; the cost has no shares left and is split equally among the other three (100 each), so the settlement changes silently.
+
+### TST-092 (P2, keyboard)
+
+- **Found by:** tester code review of 0.5.0 (read in code, `+layout.svelte:65`).
+- **Steps:** open a trip, "Dodaj koszt", click a category chip, press N; type an amount in Quick add and press Enter (or press Esc).
+- **Expected:** "N" does nothing while any dialog is open.
+- **Actual:** the shortcut only checks Quick add, refunds, help and confirm (`transactionDialogOpen()`), so Quick add opens over the trip dialog; both dialogs listen on the window, so Enter saves in both and Esc closes both. The same applies to the other trip dialogs and the property and vehicle page dialogs.
+
+### TST-091 (P3, Settings > Moduły)
+
+- **Found by:** owner, 0.5.0, 2026-12-22.
+- **Steps:** Ustawienia > Aplikacja > Moduły.
+- **Expected:** only modules that exist are listed. "Cele" (Goals, phase 8, v0.7.0) is hidden until it is built; the setting key `module_goals` and any stored value stay untouched.
+- **Actual:** "Cele" is listed as a module in preparation.
+
+### TST-090 (P3, sidebar)
+
+- **Found by:** owner, 0.5.0, 2026-12-22.
+- **Steps:** turn on every module (Budżet, Nieruchomości, Pojazdy, Inwestycje, Podróże) and look at the sidebar at 1280x650 and 960x640.
+- **Expected:** the "Dodaj" button and the menu items keep their normal size; when the items do not fit, the menu scrolls.
+- **Actual:** the "Dodaj" button gets smaller to make room for the menu items.
 
 ### TST-089 (P3, BBB-140)
 

@@ -49,7 +49,7 @@
     const { repeated, not_completed } = review.view.review.summary;
     const sentences = [
       { key: 'import.review.left_out', count: repeated },
-      { key: 'import.review.not_completed', count: not_completed },
+      { key: 'import.review.bank_skipped', count: not_completed },
     ].filter(({ count }) => count > 0);
     return sentences.map(({ key, count }) => t(`${key}_${pluralForm(count)}`, { count })).join(' ');
   });
@@ -58,6 +58,7 @@
     const form = new Intl.PluralRules(intlLocale()).select(count);
     return form === 'one' || form === 'few' ? form : 'many';
   }
+  const similarInList = $derived(!!review.similar && review.shown.some(({ id }) => id === review.similar?.source.id));
   const allSelected = $derived(review.selectable.length > 0 && review.selectable.every((row) => review.selected.has(row.id)));
 
   $effect(() => {
@@ -183,9 +184,10 @@
   <div class="page-head">
     <h1 tabindex="-1" bind:this={heading}>{t('import.title')}</h1>
     <div class="actions">
+      {#if left > 0}<span class="remaining">{t('import.review.remaining', { count: left })}</span>{/if}
       <button class="btn" type="button" onclick={oncancel}>{t('common.cancel')}</button>
       <button class="btn primary" type="button" disabled={!review.canSave} onclick={() => review.save()}>
-        {#if review.saving}{t('import.review.saving')}{:else if review.pendingCalls > 0}{t('import.bank.loading')}{:else if left > 0}{t('import.review.save_left', { count: left })}{:else if review.nothingToSave}{t('import.review.finish')}{:else if review.noRows}{t(review.newLinks === 1 ? 'import.review.save_link' : 'import.review.save_links')}{:else}{t('import.review.save')}{/if}
+        {#if review.saving}{t('import.review.saving')}{:else if review.pendingCalls > 0}{t('import.bank.loading')}{:else if left > 0}{t('import.review.save')}{:else if review.nothingToSave}{t('import.review.finish')}{:else if review.noRows}{t(review.newLinks === 1 ? 'import.review.save_link' : 'import.review.save_links')}{:else}{t('import.review.save')}{/if}
       </button>
     </div>
   </div>
@@ -215,43 +217,42 @@
 
   <section class="card rows" aria-label={t('nav.month')} inert={review.saving}>
     <div class="tools">
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={allSelected}
-          indeterminate={!allSelected && review.selected.size > 0}
-          disabled={review.selectable.length === 0}
-          onchange={(e) => review.select(review.selectable.map((row) => row.id), e.currentTarget.checked)}
-        />
-        {t('import.review.select_all', { count: review.selectable.length })}
-      </label>
-      <button class="switch" type="button" role="switch" aria-checked={review.filter === 'missing'} onclick={() => review.setFilter(review.filter === 'missing' ? null : 'missing')}>
-        <span class="track" aria-hidden="true"></span>
-        {t('import.review.only_missing')}
-      </button>
-      {#if review.duplicates.size > 0 || review.filter === 'duplicates'}
-        <button class="switch" type="button" role="switch" aria-checked={review.filter === 'duplicates'} onclick={() => review.setFilter(review.filter === 'duplicates' ? null : 'duplicates')}>
-          <span class="track" aria-hidden="true"></span>
-          {t('import.review.only_duplicates')}
-        </button>
+      <input
+        class="all"
+        type="checkbox"
+        aria-label={t('import.review.select_all', { count: review.selectable.length })}
+        title={t('import.review.select_all', { count: review.selectable.length })}
+        checked={allSelected}
+        indeterminate={!allSelected && review.selected.size > 0}
+        disabled={review.selectable.length === 0}
+        onchange={(e) => review.select(review.selectable.map((row) => row.id), e.currentTarget.checked)}
+      />
+      {#if review.selected.size > 0}
+        <BankImportBulk {review} />
+      {:else}
+        <div class="filter" role="group">
+          <button type="button" aria-pressed={review.filter === null} onclick={() => review.setFilter(null)}>{t('month.all')} <span class="num">{review.rows.length}</span></button>
+          <button type="button" aria-pressed={review.filter === 'missing'} onclick={() => review.setFilter('missing')}>{t('import.review.needs_decision')} <span class="num">{left}</span></button>
+          {#if review.duplicates.size > 0 || review.filter === 'duplicates'}
+            <button type="button" aria-pressed={review.filter === 'duplicates'} onclick={() => review.setFilter('duplicates')}>{t('import.review.only_duplicates')} <span class="num">{review.duplicates.size}</span></button>
+          {/if}
+        </div>
+        {#if review.hiddenCount > 0 || review.showHidden}
+          <label class="check">
+            <input type="checkbox" checked={review.showHidden} onchange={(e) => review.setShowHidden(e.currentTarget.checked)} />
+            {t('import.review.show_hidden', { count: review.hiddenCount })}
+          </label>
+        {/if}
+        <span class="end">
+          {#if review.filterOutdated}<button class="link" type="button" onclick={() => review.setFilter('missing')}>{t('import.review.refresh')}</button>{/if}
+          {#if leftOut}<span class="left-out muted" title={leftOut}>{leftOut}</span>{/if}
+        </span>
       {/if}
-      {#if review.hiddenCount > 0 || review.showHidden}
-        <label class="check">
-          <input type="checkbox" checked={review.showHidden} onchange={(e) => review.setShowHidden(e.currentTarget.checked)} />
-          {t('import.review.show_hidden', { count: review.hiddenCount })}
-        </label>
-      {/if}
-      <span class="end">
-        {#if review.filterOutdated}<button class="link" type="button" onclick={() => review.setFilter('missing')}>{t('import.review.refresh')}</button>{/if}
-        {#if leftOut}<span class="left-out muted" title={leftOut}>{leftOut}</span>{/if}
-      </span>
     </div>
-    {#if review.similar}
-      <BankImportSimilar {review} prompt={review.similar} ondone={focusDecision} onsaved={afterRuleSaved} />
-    {:else if review.noRows}
+    {#if review.noRows}
       <p class="nothing">{nothingText}</p>
-    {:else}
-      <BankImportBulk {review} />
+    {:else if review.similar && !similarInList}
+      <ul class="loose"><BankImportSimilar {review} prompt={review.similar} ondone={focusDecision} onsaved={afterRuleSaved} /></ul>
     {/if}
 
     {#if review.listed.length === 0}
@@ -267,6 +268,9 @@
               onrefund={() => (dialog = { kind: 'refund', rowId: row.id })}
               onchoice={() => (dialog = { kind: 'choice', rowId: row.id })}
             />
+            {#if review.similar && review.similar.source.id === row.id}
+              <BankImportSimilar {review} prompt={review.similar} ondone={focusDecision} onsaved={afterRuleSaved} />
+            {/if}
           {/each}
         </ul>
         {#if review.shown.length < review.listed.length}
@@ -329,7 +333,16 @@
   .actions {
     flex: none;
     display: flex;
+    align-items: center;
     gap: 8px;
+  }
+
+  .remaining {
+    margin-right: 8px;
+    color: var(--warn-fg);
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
   }
 
   .sr {
@@ -371,9 +384,57 @@
     display: flex;
     align-items: center;
     gap: 16px;
-    height: 36px;
-    padding: 4px 12px 0;
+    height: 44px;
+    padding: 0 12px 0 18px;
+    border-bottom: 1px solid var(--line);
     font-size: 13px;
+  }
+
+  .all {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  .filter {
+    flex: none;
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--surface-2);
+  }
+
+  .filter button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .filter button[aria-pressed='true'] {
+    background: var(--surface);
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .filter button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .filter .num {
+    font-weight: 600;
   }
 
   .check {
@@ -388,57 +449,6 @@
     height: 18px;
     margin: 0;
     accent-color: var(--accent);
-  }
-
-  .switch {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .track {
-    position: relative;
-    flex: none;
-    width: 30px;
-    height: 18px;
-    border: 1px solid var(--muted);
-    border-radius: 999px;
-    background: var(--surface);
-  }
-
-  .track::after {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: var(--muted);
-    transition: transform 0.15s;
-  }
-
-  .switch[aria-checked='true'] .track {
-    border-color: var(--accent);
-    background: var(--accent);
-  }
-
-  .switch[aria-checked='true'] .track::after {
-    background: var(--on-accent);
-    transform: translateX(12px);
-  }
-
-  .switch:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-    border-radius: 4px;
   }
 
   .end {

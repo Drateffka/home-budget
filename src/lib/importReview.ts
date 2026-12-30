@@ -1,5 +1,5 @@
 import type { Asset, BankImport, BankImportDecision, BankImportMatch, BankImportRow, BankImportRule, BankRefundOption, Category } from './api';
-import { categoriesForLine, fitsLine } from './categoryRules';
+import { fitsLine } from './categoryRules';
 import { dayBefore } from './format';
 import { firstRowId, hasQuestion, isAsked, joinedRows, repeatedTransfers, sameFields, usableMatch } from './importLinks';
 
@@ -21,11 +21,13 @@ export interface RefundPurchase {
   description: string;
 }
 
-export type CategoryDraft = { kind: 'category'; categoryId: number | null; assetId: number | null; asNew?: true; rule?: BankImportRule };
+export type FillSource = 'history' | 'bank';
+
+export type CategoryDraft = { kind: 'category'; categoryId: number | null; assetId: number | null; asNew?: true; rule?: BankImportRule; filled?: FillSource };
 
 export type Draft =
   | CategoryDraft
-  | { kind: 'transfer'; accountId: number; hasAmount: boolean; suggested?: true }
+  | { kind: 'transfer'; accountId: number; hasAmount: boolean; suggested?: true; filled?: FillSource }
   | { kind: 'refund'; purchase: RefundPurchase | null; purchaseChanged: boolean }
   | { kind: 'same'; match: BankImportMatch; suggested?: true }
   | { kind: 'pair'; otherId: number; suggested?: true }
@@ -84,16 +86,31 @@ export function isOnVehicle(draft: Draft, lists: ReviewLists): boolean {
   return draft.kind === 'category' && draft.assetId !== null && lists.vehicles.has(draft.assetId);
 }
 
-export function categoryChoices(row: BankImportRow, draft: CategoryDraft, lists: ReviewLists): Category[] {
-  const choices = categoriesForLine([...lists.categories.values()], row.category_kind, draft.assetId, vehicleIds(lists));
+export type AssetScope = 'property' | 'vehicle';
+
+export function categoryGroups(row: BankImportRow, draft: CategoryDraft, lists: ReviewLists): { scope: Category['scope']; items: Category[] }[] {
+  const all = [...lists.categories.values()].filter((category) => category.kind === row.category_kind && !category.archived);
+  const scopes: Category['scope'][] = ['general', ...(lists.properties.size > 0 ? ['property' as const] : []), ...(lists.vehicles.size > 0 ? ['vehicle' as const] : [])];
+  const groups = scopes.map((scope) => ({ scope, items: all.filter((category) => category.scope === scope) })).filter(({ items }) => items.length > 0);
   const chosen = usableCategory(row, draft.categoryId, lists);
-  return chosen && !choices.includes(chosen) ? [chosen, ...choices] : choices;
+  return chosen && !groups.some(({ items }) => items.includes(chosen)) ? [{ scope: chosen.scope, items: [chosen] }, ...groups] : groups;
 }
 
-export function missingAsset(row: BankImportRow, draft: Draft, lists: ReviewLists): 'property' | 'vehicle' | null {
-  if (draft.kind !== 'category' || draft.assetId !== null) return null;
+export function assetScopeOf(row: BankImportRow, draft: Draft, lists: ReviewLists): AssetScope | null {
+  if (draft.kind !== 'category') return null;
   const scope = usableCategory(row, draft.categoryId, lists)?.scope;
   return scope === 'property' || scope === 'vehicle' ? scope : null;
+}
+
+export function missingAsset(row: BankImportRow, draft: Draft, lists: ReviewLists): AssetScope | null {
+  return draft.kind === 'category' && draft.assetId === null ? assetScopeOf(row, draft, lists) : null;
+}
+
+export function withCategory(row: BankImportRow, draft: CategoryDraft, categoryId: number | null, lists: ReviewLists): CategoryDraft {
+  const next = { ...draft, categoryId };
+  const scope = assetScopeOf(row, next, lists);
+  const assets = scope === 'property' ? lists.properties : scope === 'vehicle' ? lists.vehicles : null;
+  return { ...next, assetId: draft.assetId !== null && assets?.has(draft.assetId) ? draft.assetId : null };
 }
 
 export function withProperty(row: BankImportRow, draft: CategoryDraft, assetId: number | null, lists: ReviewLists): CategoryDraft {
@@ -208,21 +225,50 @@ export function sameRule(a: BankImportRule | null, b: BankImportRule | null): bo
   return a === b || (!!a && !!b && a.id === b.id && a.pattern === b.pattern && a.category_id === b.category_id && a.asset_id === b.asset_id);
 }
 
+export function filledOf(draft: Draft | undefined): FillSource | null {
+  return (draft && (draft.kind === 'category' || draft.kind === 'transfer') && draft.filled) || null;
+}
+
+export function isFilled(draft: Draft | undefined): boolean {
+  return ruleOf(draft) !== null || filledOf(draft) !== null;
+}
+
+function canBeFilled(row: BankImportRow): boolean {
+  return row.rules_allowed && row.overlap === null && !hasQuestion(row);
+}
+
 function ruleDraft(row: BankImportRow, lists: ReviewLists): CategoryDraft | null {
   const { rule } = row;
-  if (!rule || !row.rules_allowed || row.overlap !== null || hasQuestion(row)) return null;
+  if (!rule || !canBeFilled(row)) return null;
   const draft: CategoryDraft = { kind: 'category', categoryId: rule.category_id, assetId: rule.asset_id, rule };
   return isComplete(row, draft, lists) ? draft : null;
+}
+
+function filledDraft(row: BankImportRow, lists: ReviewLists): Draft | null {
+  const { filled } = row;
+  if (!filled || !canBeFilled(row)) return null;
+  if (filled.decision === 'transfer') {
+    const draft: Draft = { kind: 'transfer', accountId: filled.other_account_id, hasAmount: false, filled: filled.source };
+    return isComplete(row, draft, lists) ? draft : null;
+  }
+  const draft: CategoryDraft = { kind: 'category', categoryId: filled.category_id, assetId: filled.asset_id, filled: filled.source };
+  return isComplete(row, draft, lists) || missingAsset(row, draft, lists) !== null ? draft : null;
+}
+
+function sameFill(a: Draft | undefined, b: Draft): boolean {
+  if (!a || a.kind !== b.kind || filledOf(a) !== filledOf(b) || !sameRule(ruleOf(a), ruleOf(b))) return false;
+  if (a.kind === 'transfer' && b.kind === 'transfer') return a.accountId === b.accountId;
+  return a.kind === 'category' && b.kind === 'category' && a.categoryId === b.categoryId && a.assetId === b.assetId;
 }
 
 export function fillFromRules(after: Map<number, Draft>, rows: BankImportRow[], lists: ReviewLists) {
   const joined = joinedRows(after);
   for (const row of rows) {
     const draft = after.get(row.id);
-    if ((draft && !ruleOf(draft)) || joined.has(row.id)) continue;
-    const filled = ruleDraft(row, lists);
+    if ((draft && !isFilled(draft)) || joined.has(row.id)) continue;
+    const filled = ruleDraft(row, lists) ?? filledDraft(row, lists);
     if (!filled) after.delete(row.id);
-    else if (!sameRule(ruleOf(draft), filled.rule ?? null)) after.set(row.id, filled);
+    else if (!sameFill(draft, filled)) after.set(row.id, filled);
   }
 }
 
@@ -233,8 +279,13 @@ export function workOutRules(rows: BankImportRow[], drafts: Drafts, lists: Revie
 }
 
 function chosenByUser(draft: Draft): Draft {
-  if (draft.kind !== 'category' || !draft.rule) return draft;
-  const { rule, ...chosen } = draft;
+  if (!isFilled(draft)) return draft;
+  if (draft.kind === 'category') {
+    const { rule, filled, ...chosen } = draft;
+    return chosen;
+  }
+  if (draft.kind !== 'transfer') return draft;
+  const { filled, ...chosen } = draft;
   return chosen;
 }
 
@@ -286,7 +337,7 @@ export function keepAllowedDrafts(rows: BankImportRow[], drafts: Drafts, lists: 
   const changes = new Map<number, Draft>();
   for (const row of rows) {
     const draft = drafts.get(row.id);
-    const kept = draft && !ruleOf(draft) && keepAllowed(row, draft, lists);
+    const kept = draft && !isFilled(draft) && keepAllowed(row, draft, lists);
     if (kept && kept !== draft) changes.set(row.id, kept);
   }
   const after = withChanges(rows, drafts, changes);

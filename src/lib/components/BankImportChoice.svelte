@@ -173,6 +173,7 @@
                     <small class="muted">{t(`import.choice.kind_${match.kind}`)}</small>
                     <small class="muted">{matchAccounts(match)}</small>
                     {#if match.decision === 'same_occurrence'}<small>{t('import.choice.occurrence')}</small>{/if}
+                    {#if match.decision === 'convert_expense'}<small>{t('import.choice.becomes_transfer')}</small>{/if}
                     {#if match.has_bank_data}<small>{t('import.choice.has_bank_data')}</small>{/if}
                     {#if match.difference !== 0}<small>{t('import.choice.difference', { amount: signedMoney(match.difference, match.currency, 2) })}</small>{/if}
                   </span>

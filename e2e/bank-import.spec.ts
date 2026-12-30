@@ -216,12 +216,20 @@ async function expectStartFits(page: Page) {
   await expectNoSidewaysScroll(page);
 }
 
+function filterButton(page: Page, name: 'All' | 'Needs a decision' | 'Only duplicates') {
+  return page.getByRole('region', { name: 'Transactions', exact: true }).getByRole('button', { name: new RegExp(`^${name} \\d+$`) });
+}
+
+function allFilter(page: Page) {
+  return filterButton(page, 'All');
+}
+
 function missingSwitch(page: Page) {
-  return page.getByRole('switch', { name: 'Only rows that need a decision', exact: true });
+  return filterButton(page, 'Needs a decision');
 }
 
 function duplicatesSwitch(page: Page) {
-  return page.getByRole('switch', { name: 'Only duplicates', exact: true });
+  return filterButton(page, 'Only duplicates');
 }
 
 function panelToggle(page: Page) {
@@ -259,8 +267,13 @@ async function chooseAccount(page: Page, number: string, account: string) {
   await expect(list.locator('option:checked')).toHaveText(account);
 }
 
+function chooseAccountButton(page: Page, text: string, number: string) {
+  return reviewRow(page, text).getByRole('button', { name: `Choose an account ${/^[A-Z]{3}$/.test(number) ? number : `••${number.slice(-4)}`}`, exact: true });
+}
+
 async function expectAccountFirst(page: Page, text: string, number: string) {
-  await expect(reviewRow(page, text).getByText(`First choose an account for ••${number.slice(-4)}`, { exact: true })).toBeVisible();
+  await expect(chooseAccountButton(page, text, number)).toBeVisible();
+  await expect(reviewRow(page, text)).toHaveClass(/\bwaiting\b/);
   await expect(decision(page, text)).toHaveCount(0);
 }
 
@@ -316,8 +329,22 @@ async function decide(page: Page, text: string, choice: string) {
   await expect(list.locator('option:checked')).toHaveText(choice);
 }
 
-function importButton(page: Page, left = 0) {
-  return page.getByRole('button', { name: left === 0 ? 'Import' : `Import (${left} left to decide)`, exact: true });
+function importButton(page: Page) {
+  return page.getByRole('button', { name: 'Import', exact: true });
+}
+
+function remaining(page: Page) {
+  return page.locator('.page-head .remaining');
+}
+
+async function expectImportBlocked(page: Page, left: number) {
+  await expect(importButton(page)).toBeDisabled();
+  await expect(remaining(page)).toHaveText(`${left} left`);
+}
+
+async function expectImportReady(page: Page) {
+  await expect(importButton(page)).toBeEnabled();
+  await expect(remaining(page)).toHaveCount(0);
 }
 
 async function closeSummary(page: Page, title: string, expected: Record<string, string>) {
@@ -427,22 +454,36 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from I
   await chooseFiles(page, 'Erste');
   await expectNumbersPanel(page);
   await expect(reviewRows(page)).toHaveCount(5);
-  await expect(importButton(page, 5)).toBeDisabled();
+  await expectImportBlocked(page, 5);
   await expectAccountFirst(page, 'SKLEP TEST 123', ersteMain);
   await expectAccountFirst(page, 'SKLEP TEST 456', ersteCard);
+  await chooseAccountButton(page, 'SKLEP TEST 123', ersteMain).click();
+  await expect(numberAccount(page, ersteMain)).toBeFocused();
   await chooseAccount(page, ersteMain, 'Main');
   await expect(decision(page, 'SKLEP TEST 123')).toBeVisible();
   await expect(decision(page, 'Wynagrodzenie')).toBeVisible();
   await expectAccountFirst(page, 'SKLEP TEST 456', ersteCard);
-  await expect(importButton(page, 5)).toBeDisabled();
+  await expectImportBlocked(page, 5);
   await chooseAccount(page, ersteCard, 'Card');
   await expect(decision(page, 'SKLEP TEST 456')).toBeVisible();
   await expect(reviewRows(page)).toHaveCount(5);
   for (const row of await reviewRows(page).all()) {
-    await expect(row.locator('.status')).toHaveText('Needs a decision');
-    await expect(row.locator('.status svg')).toBeVisible();
+    await expect(row).toHaveAccessibleName(/, Needs a decision$/);
+    await expect(row).toHaveClass(/\bneeded\b/);
+    await expect(row.getByText('Needs a decision', { exact: true })).toHaveCount(0);
   }
-  await expect(importButton(page, 5)).toBeDisabled();
+  await expect(allFilter(page)).toHaveText(/^All\s*5$/);
+  await expect(missingSwitch(page)).toHaveText(/^Needs a decision\s*5$/);
+  const selectFee = reviewRow(page, 'OPLATA TESTOWA').getByRole('checkbox');
+  await selectFee.check();
+  const bulk = page.getByRole('group', { name: 'Selected: 1', exact: true });
+  await expect(bulk.getByRole('combobox', { name: 'Category for the selected transactions', exact: true })).toBeVisible();
+  await expect(bulk.getByRole('button', { name: 'Skip', exact: true })).toBeVisible();
+  await expect(missingSwitch(page)).toHaveCount(0);
+  await selectFee.uncheck();
+  await expect(bulk).toHaveCount(0);
+  await expect(missingSwitch(page)).toBeVisible();
+  await expectImportBlocked(page, 5);
   await reviewRow(page, 'Wynagrodzenie').getByRole('button', { name: /^Bank data:/ }).click();
   await expect(reviewRow(page, 'Wynagrodzenie').locator('dl')).toContainText('FIRMA TESTOWA');
   await expectNoFullNumbers(page);
@@ -456,19 +497,19 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from I
   await expect(page.getByRole('status').filter({ hasText: /Rule “sklep test” saved\./i })).toBeVisible();
   await expect(prompt).toHaveCount(0);
   await expect(decision(page, 'SKLEP TEST 456').locator('option:checked')).toHaveText('Food');
-  await expect(importButton(page, 3)).toBeDisabled();
+  await expectImportBlocked(page, 3);
   await decide(page, 'Wynagrodzenie', 'Salary');
   await decide(page, 'WYPLATA Z BANKOMATU', 'To: Wallet');
   const withdrawalDescription = reviewRow(page, 'WYPLATA Z BANKOMATU').getByRole('textbox', { name: /^Description:/ });
   await withdrawalDescription.fill('Cash withdrawal');
-  await expect(importButton(page, 1)).toBeDisabled();
+  await expectImportBlocked(page, 1);
 
   await goTo(page, 'Accounts & rates');
   await expect(page.getByRole('heading', { level: 1, name: 'Accounts & rates' })).toBeVisible();
   await expect(importLink(page, true).locator('.session')).toBeVisible();
   await reopenReview(page);
   await expect(reviewRows(page)).toHaveCount(5);
-  await expect(importButton(page, 1)).toBeDisabled();
+  await expectImportBlocked(page, 1);
   for (const [text, choice] of [
     ['SKLEP TEST 123', 'Food'],
     ['SKLEP TEST 456', 'Food'],
@@ -482,7 +523,7 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from I
   await expect(numberAccount(page, ersteCard).locator('option:checked')).toHaveText('Card');
 
   await decide(page, 'OPLATA TESTOWA', 'Skip');
-  await expect(importButton(page)).toBeEnabled();
+  await expectImportReady(page);
   await saveImport(page, { Expenses: '2', Income: '1', Transfers: '1', 'Linked account numbers': '2', Skipped: '1' });
   await expect(importLink(page, false)).toBeVisible();
   await expect(importLink(page, false).locator('.session')).toHaveCount(0);
@@ -540,12 +581,14 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from I
   }
   for (const shop of ['SKLEP TEST 987', 'SKLEP TEST 321']) {
     await expect(decision(page, shop).locator('option:checked')).toHaveText('Food');
-    await expect(reviewRow(page, shop).getByRole('img', { name: /^Rule: sklep test$/i })).toHaveText('Rule');
+    await expect(reviewRow(page, shop).locator('.mark')).toHaveText('Rule');
+    await expect(reviewRow(page, shop).locator('.mark')).toHaveAttribute('title', /^Rule: sklep test$/i);
+    await expect(reviewRow(page, shop)).not.toHaveClass(/\bneeded\b/);
   }
-  await expect(importButton(page)).toBeEnabled();
+  await expectImportReady(page);
   await decide(page, 'SKLEP TEST 987', 'Health');
-  await expect(reviewRow(page, 'SKLEP TEST 987').getByRole('img', { name: /^Rule:/ })).toHaveCount(0);
-  await expect(reviewRow(page, 'SKLEP TEST 321').getByRole('img', { name: /^Rule:/ })).toHaveCount(1);
+  await expect(reviewRow(page, 'SKLEP TEST 987').locator('.mark[title^="Rule:"]')).toHaveCount(0);
+  await expect(reviewRow(page, 'SKLEP TEST 321').locator('.mark[title^="Rule:"]')).toHaveCount(1);
   await saveImport(page, { Expenses: '2' });
   await expectBalances(page, { Main: 'PLN 3,113.23', Card: '-PLN 140.70', Wallet: 'PLN 250.00' });
 
@@ -575,7 +618,7 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from I
   await expect(panelToggle(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(reviewRows(page)).toHaveCount(3);
   await expectAccountFirst(page, 'OPLATA TESTOWA 2', ersteThird);
-  await expect(reviewRow(page, 'SKLEP TEST 555').locator('.status')).toHaveText('Possible duplicate');
+  await expect(reviewRow(page, 'SKLEP TEST 555').locator('.mark')).toHaveText('Possible duplicate');
   await expectNoFullNumbers(page);
   for (const theme of ['Dark', 'Light'] as const) {
     if (theme === 'Light') {
@@ -585,7 +628,8 @@ test('IMP-01 two Erste accounts (ZIP and CSV, one a credit card), started from I
     }
     for (const size of fitSizes) {
       await page.setViewportSize(size);
-      await expectReviewFits(page, importButton(page, 1));
+      await expectReviewFits(page, importButton(page));
+      await expect(remaining(page)).toBeInViewport({ ratio: 1 });
       await expectToolsFit(page);
     }
   }
@@ -635,12 +679,13 @@ test('IMP-02 importing an Alior file again adds nothing, also after an edit; one
     await expectBalances(page, { Alior: 'PLN 959.35' });
   }
 
-  async function importOneMoreIdenticalRow() {
+  async function importOneMoreIdenticalRow(fromHistory: string) {
     writeFileSync(file, aliorCsv([...rows, cardRow]));
     await chooseFiles(page, 'Alior');
     await expect(reviewRows(page)).toHaveCount(1);
-    await expect(reviewRow(page, coffee.description).locator('.status')).toHaveText('Needs a decision');
-    await expect(importButton(page, 1)).toBeDisabled();
+    await expect(reviewRow(page, coffee.description).locator('.mark')).toHaveText('From history');
+    await expect(decision(page, coffee.description).locator('option:checked')).toHaveText(fromHistory);
+    await expectImportReady(page);
     await decide(page, coffee.description, coffee.details);
     await saveImport(page, { Expenses: '1', Repeated: '3' });
     await expectBalances(page, { Alior: 'PLN 944.05' });
@@ -651,7 +696,7 @@ test('IMP-02 importing an Alior file again adds nothing, also after an edit; one
   await expect(reviewRows(page)).toHaveCount(3);
   await expectAccountFirst(page, blik.description, aliorMain);
   await expectAccountFirst(page, salary.description, aliorMain);
-  await expect(importButton(page, 3)).toBeDisabled();
+  await expectImportBlocked(page, 3);
   await chooseAccount(page, aliorMain, 'Alior');
   await expect(numbersPanel(page).getByRole('listitem')).toHaveCount(1);
   await expect(decision(page, coffee.description)).toBeVisible();
@@ -688,7 +733,7 @@ test('IMP-02 importing an Alior file again adds nothing, also after an edit; one
   await expectBalances(page, { Alior: 'PLN 959.35' });
   expect(await savedTransactions(page)).toEqual(beforeSecondImport);
 
-  await importOneMoreIdenticalRow();
+  await importOneMoreIdenticalRow(editedCoffee.details);
   await expectTransactions(page, [blik, salary, coffee, editedCoffee]);
   await showCurrentMonth(page);
 
@@ -714,7 +759,7 @@ test('IMP-02 importing an Alior file again adds nothing, also after an edit; one
   await expandNumbers(page);
   await expect(numberAccount(page, aliorMain)).toBeDisabled();
   await decideAndSaveFirstFile({ Expenses: '2', Income: '1' });
-  await importOneMoreIdenticalRow();
+  await importOneMoreIdenticalRow(coffee.details);
 
   await expectStartBank(page, 'Alior');
   await switchToNewProfile(page, 'Second');
@@ -801,16 +846,17 @@ test('IMP-03 a file with only rows before the opening date says why there is not
   await expect(reviewRows(page)).toHaveCount(2);
   await expectAccountFirst(page, 'Przelew testowy', pekaoMain);
   await chooseAccount(page, pekaoMain, 'Pekao');
-  await expect(reviewRow(page, 'Przelew testowy').locator('.status')).toHaveText('Suggested');
+  await expect(reviewRow(page, 'Przelew testowy').locator('.mark')).toHaveText('Suggested');
   await expect(decision(page, 'Przelew testowy').locator('option:checked')).toHaveText('To: Savings');
   const purchase = reviewRow(page, 'Zakupy testowe');
-  await expect(purchase.locator('.status')).toHaveText('Possible duplicate');
+  await expect(purchase.locator('.mark')).toHaveText('Possible duplicate');
   const confirmed = purchase.getByRole('button', { name: /^Confirm duplicate, .*Zakupy recznie\. Change the choice: .*Zakupy testowe/ });
   await expect(confirmed).toBeVisible();
-  await expect(importButton(page)).toBeEnabled();
+  await expectImportReady(page);
   await duplicatesSwitch(page).click();
-  await expect(duplicatesSwitch(page)).toHaveAttribute('aria-checked', 'true');
-  await expect(missingSwitch(page)).toHaveAttribute('aria-checked', 'false');
+  await expect(duplicatesSwitch(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(missingSwitch(page)).toHaveAttribute('aria-pressed', 'false');
+  await expect(allFilter(page)).toHaveAttribute('aria-pressed', 'false');
   await expect(reviewRows(page)).toHaveCount(1);
   await expect(reviewRow(page, 'Przelew testowy')).toHaveCount(0);
   await confirmed.click();
@@ -819,20 +865,21 @@ test('IMP-03 a file with only rows before the opening date says why there is not
   await expect(inApp.getByText("Choose the matching transaction if it is the same one. It is not added a second time, and you don't need to skip it.", { exact: true })).toBeVisible();
   await choice.getByRole('button', { name: 'Add as new', exact: true }).click();
   await expect(choice).toHaveCount(0);
-  await expect(importButton(page, 1)).toBeDisabled();
-  await expect(purchase.locator('.status')).not.toHaveText('Possible duplicate');
+  await expectImportBlocked(page, 1);
+  await expect(purchase.locator('.mark')).not.toHaveText('Possible duplicate');
   await expect(reviewRows(page)).toHaveCount(1);
   await purchase.getByRole('button', { name: /^Change the choice: .*Zakupy testowe/ }).click();
   await inApp.getByRole('button', { name: /Zakupy recznie/ }).click();
   await expect(choice).toHaveCount(0);
   await expect(confirmed).toBeVisible();
-  await expect(importButton(page)).toBeEnabled();
+  await expectImportReady(page);
   await expect(reviewRows(page)).toHaveCount(1);
   await expect(reviewRow(page, 'Zakupy testowe')).toHaveCount(1);
   await missingSwitch(page).click();
-  await expect(missingSwitch(page)).toHaveAttribute('aria-checked', 'true');
-  await expect(duplicatesSwitch(page)).toHaveAttribute('aria-checked', 'false');
-  await missingSwitch(page).click();
+  await expect(missingSwitch(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect(duplicatesSwitch(page)).toHaveAttribute('aria-pressed', 'false');
+  await allFilter(page).click();
+  await expect(allFilter(page)).toHaveAttribute('aria-pressed', 'true');
   await expect(reviewRows(page)).toHaveCount(2);
   await saveImport(page, { Transfers: '1', 'Confirmed duplicates': '1', 'Linked account numbers': '1' });
   await expectBalances(page, { Pekao: 'PLN 637.40', Savings: 'PLN 450.25' });
@@ -851,9 +898,9 @@ test('IMP-03 a file with only rows before the opening date says why there is not
   await chooseFiles(page, 'Erste');
   await expect(reviewRows(page)).toHaveCount(2);
   const incoming = reviewRow(page, 'Przelew testowy');
-  await expect(incoming.locator('.status')).toHaveText('Linked');
+  await expect(incoming.locator('.mark')).toHaveText('Linked');
   await expect(incoming.getByRole('button', { name: /^Transfer from an earlier import, .*Przelew testowy/ })).toBeVisible();
-  await expect(importButton(page, 1)).toBeDisabled();
+  await expectImportBlocked(page, 1);
   await expect(missingSwitch(page)).toBeVisible();
   await expect(duplicatesSwitch(page)).toHaveCount(0);
   await decide(page, 'Kawiarnia testowa', 'Food');
@@ -909,24 +956,25 @@ test('IMP-04 one Revolut file with PLN and EUR: each currency is linked to an ac
   await expect(plnAccount.getByRole('option', { name: 'Revolut EUR (other currency)', exact: true })).toBeDisabled();
   await expect(eurAccount.getByRole('option', { name: 'Revolut PLN (other currency)', exact: true })).toBeDisabled();
   const transactions = page.getByRole('region', { name: 'Transactions', exact: true });
-  await expect(transactions.getByText('1 row was not completed (reverted or pending).', { exact: true })).toBeVisible();
+  await expect(transactions.getByText('Skipped by the bank: 1', { exact: true })).toBeVisible();
+  await expect(transactions.getByText(/pending or reverted/)).toHaveCount(0);
   await expect(reviewRows(page)).toHaveCount(4);
   await expect(reviewRow(page, 'Kawiarnia')).toHaveCount(0);
-  await expect(reviewRow(page, 'Sklep Testowy').getByText('First choose an account for PLN', { exact: true })).toBeVisible();
-  await expect(reviewRow(page, 'Exchanged from PLN').getByText('First choose an account for EUR', { exact: true })).toBeVisible();
+  await expectAccountFirst(page, 'Sklep Testowy', 'PLN');
+  await expectAccountFirst(page, 'Exchanged from PLN', 'EUR');
 
   await plnAccount.selectOption({ label: 'Revolut PLN' });
   await expect(plnAccount.locator('option:checked')).toHaveText('Revolut PLN');
   await eurAccount.selectOption({ label: 'Revolut EUR' });
   await expect(eurAccount.locator('option:checked')).toHaveText('Revolut EUR');
   await expect(reviewRows(page)).toHaveCount(3);
-  await expect(reviewRow(page, 'Exchanged to EUR').locator('.status')).toHaveText('One transfer');
+  await expect(reviewRow(page, 'Exchanged to EUR').locator('.mark')).toHaveText('One transfer');
   await expect(reviewRow(page, 'Exchanged from PLN')).toHaveCount(0);
   await expect(reviewRow(page, 'Sklep Testowy')).toContainText('10.50');
-  await expect(importButton(page, 2)).toBeDisabled();
+  await expectImportBlocked(page, 2);
   await decide(page, 'Sklep Testowy', 'Food');
   await decide(page, 'Zasilenie testowe', 'Salary');
-  await expect(importButton(page)).toBeEnabled();
+  await expectImportReady(page);
   await importButton(page).click();
   await expect(
     page.getByRole('region', { name: 'Import finished', exact: true }).getByText('Transfers joined from two transactions in the files: 1. Each is counted once.', { exact: true }),
@@ -962,7 +1010,7 @@ test('IMP-04 one Revolut file with PLN and EUR: each currency is linked to an ac
   await expect(numbersPanel(page).getByRole('button', { name: /^Show rows of EUR/ })).toHaveCount(0);
   await expect(transactions.getByText('Nothing to import. Repeated: 3; Not completed: 1', { exact: true })).toBeVisible();
   await expect(
-    transactions.getByText('3 rows were left out because they are already in the app. 1 row was not completed (reverted or pending).', { exact: true }),
+    transactions.getByText('3 rows were left out because they are already in the app. Skipped by the bank: 1', { exact: true }),
   ).toBeVisible();
   await expect(reviewRows(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Finish', exact: true }).click();

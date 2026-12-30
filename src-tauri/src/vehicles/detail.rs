@@ -42,6 +42,8 @@ pub struct VehicleDetail {
     pub total_costs: i64,
     pub average_costs: i64,
     pub avg_months: i64,
+    pub active_from: Option<String>,
+    pub active_to: Option<String>,
     pub capital_lines: Vec<VehicleLine>,
     pub total_capital: i64,
     pub income_lines: Vec<VehicleLine>,
@@ -55,8 +57,8 @@ pub struct VehicleDetail {
 }
 
 #[tauri::command]
-pub fn vehicle_detail(state: State<Db>, asset_id: i64, month: String) -> Res<VehicleDetail> {
-    with_conn(&state, |conn| query_vehicle_detail(conn, asset_id, &month))
+pub fn vehicle_detail(state: State<Db>, asset_id: i64, month: String, today: String) -> Res<VehicleDetail> {
+    with_conn(&state, |conn| query_vehicle_detail(conn, asset_id, &month, &today))
 }
 
 pub(crate) fn distance(conn: &Connection, asset_id: i64, from_month: &str, to_month: &str) -> rusqlite::Result<Distance> {
@@ -99,15 +101,25 @@ pub(crate) fn start_date(conn: &Connection, asset_id: i64) -> rusqlite::Result<O
     )
 }
 
-pub(crate) fn average_months(conn: &Connection, asset_id: i64, from_month: &str, to_month: &str) -> rusqlite::Result<i64> {
-    let first = match start_month(conn, asset_id)? {
-        Some(start) if start.as_str() > from_month => start,
-        _ => from_month.to_string(),
-    };
-    Ok((month_index(to_month) - month_index(&first) + 1).max(1))
+pub(crate) fn end_month(conn: &Connection, asset_id: i64) -> rusqlite::Result<Option<String>> {
+    conn.query_row("SELECT substr(archived_at, 1, 7) FROM assets WHERE id = ?1", params![asset_id], |r| r.get(0)).optional().map(Option::flatten)
+}
+
+pub(crate) fn counted_months(start: Option<&str>, end: Option<&str>, from_month: &str, to_month: &str, current_month: &str) -> i64 {
+    let first = start.map_or(from_month, |start| start.max(from_month));
+    let last = end.map_or(to_month, |end| end.min(to_month)).min(current_month);
+    (month_index(last) - month_index(first) + 1).max(0)
+}
+
+pub(crate) fn average_months(conn: &Connection, asset_id: i64, from_month: &str, to_month: &str, today: &str) -> rusqlite::Result<i64> {
+    let (start, end) = (start_month(conn, asset_id)?, end_month(conn, asset_id)?);
+    Ok(counted_months(start.as_deref(), end.as_deref(), from_month, to_month, &today[..7]))
 }
 
 pub(crate) fn monthly_average(total: i64, months: i64) -> i64 {
+    if months == 0 {
+        return 0;
+    }
     (total as f64 / months as f64).round() as i64
 }
 
@@ -131,7 +143,7 @@ fn lines(conn: &Connection, asset_id: i64, from_month: &str, to_month: &str, con
     .collect()
 }
 
-pub(crate) fn query_vehicle_detail(conn: &Connection, asset_id: i64, month: &str) -> Res<VehicleDetail> {
+pub(crate) fn query_vehicle_detail(conn: &Connection, asset_id: i64, month: &str, today: &str) -> Res<VehicleDetail> {
     ensure_vehicle(conn, asset_id)?;
     let months: Vec<String> = (0..DETAIL_MONTHS).map(|i| shift_month(month, i - DETAIL_MONTHS + 1)).collect();
     let (from, to) = (months[0].clone(), months[months.len() - 1].clone());
@@ -173,7 +185,7 @@ pub(crate) fn query_vehicle_detail(conn: &Connection, asset_id: i64, month: &str
     }
 
     let total_costs: i64 = costs.iter().sum();
-    let avg_months = average_months(conn, asset_id, &from, &to).map_err(err)?;
+    let avg_months = average_months(conn, asset_id, &from, &to, today).map_err(err)?;
     let distance = distance(conn, asset_id, &from, &to).map_err(err)?;
     let (first_day, last_day) = (format!("{from}-01"), month_end(&to));
     let period_readings = readings(conn, asset_id)
@@ -190,6 +202,8 @@ pub(crate) fn query_vehicle_detail(conn: &Connection, asset_id: i64, month: &str
         total_costs,
         average_costs: monthly_average(total_costs, avg_months),
         avg_months,
+        active_from: start_month(conn, asset_id).map_err(err)?,
+        active_to: end_month(conn, asset_id).map_err(err)?,
         costs,
         total_capital: capital_lines.iter().map(|l| l.amount).sum(),
         capital_lines,

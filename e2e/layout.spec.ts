@@ -346,7 +346,7 @@ async function quickAddNeverScrolls(page: Page, size: { width: number; height: n
   await openPolishQuickAdd(page);
   await dialog.getByRole('combobox', { name: /^Nieruchomość/ }).selectOption({ label: propertyName });
   await dialog.getByRole('button', { name: 'Remonty', exact: true }).click();
-  await expect(dialog.locator('.chips .chip')).toHaveCount(8);
+  await expect(dialog.locator('.chips .chip:not(.plus)')).toHaveCount(8);
   await expect(dialog.getByLabel('Pozostałe kategorie')).toBeVisible();
   await valueCheckbox.check();
   await expectQuickAddFits(page, { fields: [valueCheckbox] });

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { BankImportNumber, SavedBankImport } from '$lib/api';
-  import { shortNumber } from '$lib/format';
+  import { dateLabel, money, shortNumber } from '$lib/format';
   import { t } from '$lib/i18n/index.svelte';
 
   let {
@@ -45,6 +45,24 @@
       {/each}
     </dl>
   {/if}
+  {#if saved.balance_checks.length > 0}
+    <ul class="checks">
+      {#each saved.balance_checks as check (check.account_id)}
+        {@const currency = check.currency}
+        <li class:warn={check.difference !== 0}>
+          <strong>{check.account_name}:</strong>
+          {check.difference === 0
+            ? t('import.summary.balance_ok')
+            : t('import.summary.balance_differs', {
+                date: dateLabel(check.date),
+                bank: money(check.bank_balance, currency),
+                app: money(check.app_balance, currency),
+                difference: money(check.difference, currency),
+              })}
+        </li>
+      {/each}
+    </ul>
+  {/if}
   {#if twoRowTransfers > 0}<p class="muted">{t('import.summary.two_rows', { count: twoRowTransfers })}</p>{/if}
   <div class="actions">
     <button class="btn primary" type="button" onclick={onclose}>{t('import.summary.close')}</button>
@@ -67,6 +85,19 @@
 
   p {
     margin: 0;
+  }
+
+  .checks {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .checks .warn {
+    color: var(--warn-fg);
   }
 
   dt {

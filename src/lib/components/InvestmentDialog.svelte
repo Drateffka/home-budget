@@ -1,5 +1,7 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
+  import SaveButton from './SaveButton.svelte';
+  import { enterSave } from '$lib/enterSave';
   import { untrack } from 'svelte';
   import { api, type Account, type Currency, type Investment, type InvestmentType } from '$lib/api';
   import { app, refresh } from '$lib/app.svelte';
@@ -99,7 +101,7 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="scrim" role="presentation" {...closeOnBackdrop(onclose)}>
-  <form class="dialog" aria-labelledby="investment-dialog-title" onsubmit={(e) => { e.preventDefault(); save(); }}>
+  <form class="dialog" aria-labelledby="investment-dialog-title" use:enterSave onsubmit={(e) => { e.preventDefault(); save(); }}>
     <h2 id="investment-dialog-title">{editing ? t('investments.edit') : t('investments.new')}</h2>
     <label class="field">{t('investments.name')}<input class="input" bind:this={nameInput} bind:value={name} required maxlength="80" /></label>
     <div class="two">
@@ -149,7 +151,7 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="dialog-actions" data-dialog-footer>
       <button class="btn" type="button" onclick={onclose}>{t('common.cancel')}</button>
-      <button class="btn primary" type="submit" disabled={saving}>{t('common.save')}</button>
+      <SaveButton disabled={saving} />
     </div>
   </form>
 </div>

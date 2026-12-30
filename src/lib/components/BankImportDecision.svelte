@@ -5,7 +5,7 @@
   import { dateLabel, shortNumber, signedMoney } from '$lib/format';
   import { t } from '$lib/i18n/index.svelte';
   import { hasQuestion, rowMode } from '$lib/importLinks';
-  import { addedAsNew, categoryChoices, draftOf, missingAsset, needsOtherAmount, ruleOf, transferBlock, undecided, withProperty, type Draft } from '$lib/importReview';
+  import { addedAsNew, assetScopeOf, categoryGroups, draftOf, missingAsset, needsOtherAmount, ruleOf, transferBlock, undecided, withCategory, withProperty, type Draft } from '$lib/importReview';
   import { amountMask } from '$lib/mask';
   import { targetName, transferGroups } from '$lib/transferTargets';
   import Icon from './Icon.svelte';
@@ -25,21 +25,27 @@
   const draft = $derived(draftOf(review.drafts, row.id));
   const mode = $derived(rowMode(row, draft));
   const isBusy = $derived(review.busyRows.has(row.id));
-  const assetMissing = $derived(missingAsset(row, draft, review.lists));
-  const propertyMissing = $derived(assetMissing !== null);
-  const emptyAsset = $derived(assetMissing === 'vehicle' ? 'import.row.choose_vehicle' : assetMissing === 'property' ? 'import.row.choose_property' : review.assetKeys.none);
-  const assetTitle = $derived(assetMissing === 'vehicle' ? t('error.vehicle_required') : assetMissing === 'property' ? t('error.property_required') : undefined);
+  const assetScope = $derived(assetScopeOf(row, draft, review.lists));
+  const assetMissing = $derived(missingAsset(row, draft, review.lists) !== null);
+  const assets = $derived(assetScope === 'vehicle' ? review.vehicles : review.properties);
+  const assetTitle = $derived(assetMissing ? t(assetScope === 'vehicle' ? 'error.vehicle_required' : 'error.property_required') : undefined);
   const chosenAsset = $derived(draft.kind === 'category' && draft.assetId !== null ? (review.lists.properties.get(draft.assetId) ?? review.lists.vehicles.get(draft.assetId)) : undefined);
+  const groups = $derived(categoryGroups(row, draft.kind === 'category' ? draft : undecided, review.lists));
   const decision = $derived(decisionValue(draft));
   const rule = $derived(ruleOf(draft));
   const otherCurrency = $derived(draft.kind === 'transfer' && needsOtherAmount(row, draft, review.lists) ? review.lists.accounts.get(draft.accountId)?.currency : undefined);
   const refundLabel = $derived(draft.kind === 'refund' ? refundText(draft) : '');
   const note = $derived(noteText());
+  const waitingNumber = $derived(row.problem === 'number_required' ? (review.view.numbers.find(({ id }) => id === row.number_id) ?? null) : undefined);
+  const waitsForAccount = $derived(row.problem === 'account_required' && row.account_choices.length > 0);
   const emptyChoice = $derived(t(row.overlap || row.matches.length > 0 ? 'import.row.choose_as_new' : 'import.accounts.choose'));
   const summary = $derived(mode === 'normal' ? null : linkSummary());
-  const filled = $derived(
-    row.problem === 'other_currency' || (draft.kind === 'category' && review.assetsOn) || (!!otherCurrency && draft.kind === 'transfer') || draft.kind === 'refund',
-  );
+  const hasExtra = $derived(row.problem === 'other_currency' || assetScope !== null || (!!otherCurrency && draft.kind === 'transfer') || draft.kind === 'refund');
+  const groupLabels = $derived<Record<string, string>>({
+    general: row.category_kind === 'income' ? 'month.filter_income_categories' : 'month.filter_expense_categories',
+    property: 'month.filter_property_categories',
+    vehicle: 'month.filter_vehicle_categories',
+  });
 
   function accountName(id: number | null): string {
     const account = review.lists.accounts.get(id ?? 0);
@@ -47,12 +53,8 @@
   }
 
   function noteText(): string {
-    if (row.problem === 'number_required') {
-      const number = review.view.numbers.find(({ id }) => id === row.number_id);
-      return number ? t('import.row.number_first', { number: shortNumber(number.last_four) }) : t('import.row.numbers_first');
-    }
     if (row.problem === 'before_opening') return t('import.row.before_opening');
-    if (row.problem === 'account_required') return t(row.account_choices.length > 0 ? 'import.row.account_first' : 'import.row.no_account');
+    if (row.problem === 'account_required') return t('import.row.no_account');
     return row.problem === 'other_currency' && row.restored ? t('import.row.other_currency_restored') : '';
   }
 
@@ -61,8 +63,7 @@
   }
 
   function linkSummary(): { title: string; detail: string; side: string } {
-    const needed = t('import.review.needs_decision');
-    if (mode === 'overlap') return { title: needed, detail: t('import.row.overlap'), side: '' };
+    if (mode === 'overlap') return { title: '', detail: t('import.row.overlap'), side: '' };
     if (mode === 'second') return { title: t('import.row.second_title'), detail: t('import.row.second_detail'), side: '' };
     if (draft.kind === 'same') {
       const { match } = draft;
@@ -74,10 +75,10 @@
       const detail = other ? `${dateLabel(other.transaction_date)} ${other.description}` : '';
       return { title: transferText(other?.account_id ?? 0), detail, side: other ? signedMoney(other.amount, other.currency, 2) : '' };
     }
-    if (row.matches.length === 1) return { title: needed, detail: matchText(row.matches[0]), side: '' };
-    if (row.matches.length > 1) return { title: needed, detail: t('import.row.matches', { count: row.matches.length }), side: '' };
+    if (row.matches.length === 1) return { title: '', detail: matchText(row.matches[0]), side: '' };
+    if (row.matches.length > 1) return { title: '', detail: t('import.row.matches', { count: row.matches.length }), side: '' };
     const detail = row.pairs.length > 0 ? t('import.row.matches', { count: row.pairs.length }) : t(`import.row.${row.notice}`);
-    return { title: needed, detail, side: '' };
+    return { title: '', detail, side: '' };
   }
 
   function decisionValue(current: Draft): string {
@@ -103,8 +104,8 @@
   function chooseDecision(value: string) {
     const [kind, id] = value.split('.');
     const category = draft.kind === 'category' ? draft : hasQuestion(row) ? addedAsNew : undecided;
-    if (kind === '') review.choose(row, { ...category, categoryId: null });
-    else if (kind === 'category') review.choose(row, { ...category, categoryId: Number(id) });
+    if (kind === '') review.choose(row, withCategory(row, category, null, review.lists));
+    else if (kind === 'category') review.choose(row, withCategory(row, category, Number(id), review.lists));
     else if (kind === 'transfer') review.choose(row, { kind, accountId: Number(id), hasAmount: false });
     else if (kind === 'refund') review.choose(row, { kind, purchase: null, purchaseChanged: false });
     else review.choose(row, { kind: 'skip' });
@@ -118,6 +119,14 @@
     if (!categoryCleared) return;
     await tick();
     decisionSelect?.focus();
+  }
+
+  function focusAccount(event: MouseEvent) {
+    (event.currentTarget as HTMLElement).closest('[data-row]')?.querySelector<HTMLElement>('[data-account]')?.focus();
+  }
+
+  function waitingText(): string {
+    return waitingNumber ? `${t('import.numbers.choose')} ${shortNumber(waitingNumber.last_four)}` : t('import.numbers.choose');
   }
 
   function closeList(closed: typeof openList) {
@@ -143,8 +152,8 @@
   {/if}
 {/snippet}
 
-{#if hidden}
-  <div class="wide">
+<div class="cell">
+  {#if hidden}
     {#if hidden.can_restore}
       <button class="btn restore" type="button" data-decision aria-busy={isBusy} aria-label={t('import.row.restore', { name })} onclick={() => review.restore(row.id, true)}>
         {t(isBusy ? 'import.bank.loading' : 'common.restore')}
@@ -152,160 +161,157 @@
     {:else}
       <span class="note">{t(`import.hidden.${row.problem ?? 'account_required'}`)}</span>
     {/if}
-  </div>
-{:else if summary}
-  <div class="wide">
+  {:else if summary}
     <button
       class="btn link"
-      class:needed={mode === 'overlap' || mode === 'question'}
       type="button"
       data-decision
       aria-haspopup="dialog"
       aria-busy={isBusy}
       aria-label={t('import.row.choice', { choice: [summary.title, summary.detail, summary.side].filter(Boolean).join(', '), name })}
-      title={[summary.title, summary.detail].join('\n')}
+      title={[summary.title, summary.detail].filter(Boolean).join('\n')}
       onclick={() => isBusy || onchoice()}
     >
       <span class="lines">
-        <span class="line">{#if mode === 'overlap' || mode === 'question'}<Icon name="alert" size={12} stroke={2.2} />{/if}<span>{summary.title}</span></span>
-        <small><span>{isBusy ? t('import.bank.loading') : summary.detail}</span></small>
+        {#if summary.title}<span class="line">{summary.title}</span>{/if}
+        <small class:only={!summary.title}><span>{isBusy ? t('import.bank.loading') : summary.detail}</span></small>
       </span>
       {#if summary.side}<span class="num side">{summary.side}</span>{/if}
     </button>
     {@render tools()}
-  </div>
-{:else if note}
-  <div class="wide">
+  {:else if waitingNumber !== undefined}
+    <button class="btn waiting" type="button" data-decision onclick={() => review.requestNumber(row.number_id ?? 0)}>
+      <Icon name="up" size={14} stroke={2} /><span>{waitingText()}</span>
+    </button>
+  {:else if waitsForAccount}
+    <button class="btn waiting" type="button" data-decision onclick={focusAccount}>
+      <Icon name="up" size={14} stroke={2} /><span>{t('import.numbers.choose')}</span>
+    </button>
+  {:else if note}
     <span class="note">{note}</span>
     {@render tools()}
-  </div>
-{:else}
-  <select
-    class="input decision"
-    data-decision
-    bind:this={decisionSelect}
-    aria-label={t('import.row.decision', { name })}
-    aria-invalid={decision === ''}
-    title={rule ? `${decisionText(draft)}\n${t('import.row.rule_used', { pattern: rule.pattern })}` : decisionText(draft)}
-    value={decision}
-    onpointerdown={() => (openList = 'decision')}
-    onfocus={() => (openList = 'decision')}
-    onblur={() => closeList('decision')}
-    onchange={(e) => chooseDecision(e.currentTarget.value)}
-  >
-    {#if openList === 'decision'}
-      <option value="">{emptyChoice}</option>
-      {#if row.allowed.includes('skip')}<option value="skip">{t('month.skip')}</option>{/if}
-      {#if row.allowed.includes('refund')}<option value="refund">{t('refund.title')}</option>{/if}
-      {#if row.allowed.includes('category')}
-        <optgroup label={t('tx.category')}>
-          {#each categoryChoices(row, draft.kind === 'category' ? draft : undecided, review.lists) as category (category.id)}
-            <option value="category.{category.id}">{category.name}</option>
+  {:else}
+    <select
+      class="input decision"
+      data-decision
+      bind:this={decisionSelect}
+      aria-label={t('import.row.decision', { name })}
+      aria-invalid={decision === ''}
+      title={rule ? `${decisionText(draft)}\n${t('import.row.rule_used', { pattern: rule.pattern })}` : decisionText(draft)}
+      value={decision}
+      onpointerdown={() => (openList = 'decision')}
+      onfocus={() => (openList = 'decision')}
+      onblur={() => closeList('decision')}
+      onchange={(e) => chooseDecision(e.currentTarget.value)}
+    >
+      {#if openList === 'decision'}
+        <option value="">{emptyChoice}</option>
+        {#if row.allowed.includes('skip')}<option value="skip">{t('month.skip')}</option>{/if}
+        {#if row.allowed.includes('refund')}<option value="refund">{t('refund.title')}</option>{/if}
+        {#if row.allowed.includes('category')}
+          {#each groups as group (group.scope)}
+            <optgroup label={t(groups.length === 1 ? 'tx.category' : (groupLabels[group.scope] ?? 'tx.category'))}>
+              {#each group.items as category (category.id)}
+                <option value="category.{category.id}">{category.name}</option>
+              {/each}
+            </optgroup>
           {/each}
-        </optgroup>
-      {/if}
-      {#if row.allowed.includes('transfer')}
-        {@const targets = transferGroups(review.view.accounts)}
-        <optgroup label={t('kind.transfer')}>
-          {#each targets.accounts as account (account.id)}
-            {@const block = transferBlock(row, account)}
-            {#if block !== 'unavailable'}
-              <option value="transfer.{account.id}" disabled={block !== null}>{transferOption(block, account)}</option>
-            {/if}
-          {/each}
-        </optgroup>
-        {#if targets.investments.length > 0}
-          <optgroup label={t('tx.group_investments')}>
-            {#each targets.investments as account (account.id)}
+        {/if}
+        {#if row.allowed.includes('transfer')}
+          {@const targets = transferGroups(review.view.accounts)}
+          <optgroup label={t('kind.transfer')}>
+            {#each targets.accounts as account (account.id)}
               {@const block = transferBlock(row, account)}
               {#if block !== 'unavailable'}
                 <option value="transfer.{account.id}" disabled={block !== null}>{transferOption(block, account)}</option>
               {/if}
             {/each}
           </optgroup>
-        {/if}
-      {/if}
-    {:else}
-      <option value={decision}>{decisionText(draft)}</option>
-    {/if}
-  </select>
-  <div class="extra" class:filled>
-    {#if row.problem === 'other_currency'}
-      <span class="note">{t('import.row.other_currency')}</span>
-    {:else if draft.kind === 'category' && review.assetsOn}
-      <select
-        class="input"
-        aria-label={t(review.assetKeys.row, { name })}
-        aria-invalid={propertyMissing}
-        title={assetTitle}
-        value={String(draft.assetId ?? '')}
-        onpointerdown={() => (openList = 'property')}
-        onfocus={() => (openList = 'property')}
-        onblur={() => closeList('property')}
-        onchange={(e) => chooseProperty(e.currentTarget.value)}
-      >
-        {#if openList === 'property'}
-          <option value="">{t(emptyAsset)}</option>
-          {#if review.properties.length > 0 && review.vehicles.length > 0}
-            <optgroup label={t('tx.group_properties')}>
-              {#each review.properties as property (property.id)}<option value={String(property.id)}>{property.name}</option>{/each}
+          {#if targets.investments.length > 0}
+            <optgroup label={t('tx.group_investments')}>
+              {#each targets.investments as account (account.id)}
+                {@const block = transferBlock(row, account)}
+                {#if block !== 'unavailable'}
+                  <option value="transfer.{account.id}" disabled={block !== null}>{transferOption(block, account)}</option>
+                {/if}
+              {/each}
             </optgroup>
-            <optgroup label={t('tx.group_vehicles')}>
-              {#each review.vehicles as vehicle (vehicle.id)}<option value={String(vehicle.id)}>{vehicle.name}</option>{/each}
-            </optgroup>
-          {:else}
-            {#each [...review.properties, ...review.vehicles] as asset (asset.id)}<option value={String(asset.id)}>{asset.name}</option>{/each}
           {/if}
-        {:else if draft.assetId === null}
-          <option value="">{t(emptyAsset)}</option>
-        {:else}
-          <option value={String(draft.assetId)}>{chosenAsset?.name}</option>
         {/if}
-      </select>
-    {:else if otherCurrency && draft.kind === 'transfer'}
-      <span class="other-amount">
-        <input
-          class="input num"
-          aria-label={t('import.row.other_amount', { account: accountName(draft.accountId), currency: otherCurrency, name })}
-          aria-invalid={!draft.hasAmount}
-          title={t('import.row.other_amount_hint', { account: accountName(draft.accountId) })}
-          placeholder={t('tx.amount')}
-          value={review.otherAmounts[row.id] ?? ''}
-          use:amountMask
-          inputmode="decimal"
-          autocomplete="off"
-          oninput={(e) => review.setOtherAmount(row, e.currentTarget.value)}
-        />
-        <span class="muted" aria-hidden="true">{otherCurrency}</span>
-      </span>
-    {:else if draft.kind === 'refund'}
-      <button class="btn purchase" type="button" aria-haspopup="dialog" aria-label={t('import.row.purchase', { purchase: refundLabel, name })} title={refundLabel} onclick={onrefund}><span>{refundLabel}</span></button>
+      {:else}
+        <option value={decision}>{decisionText(draft)}</option>
+      {/if}
+    </select>
+    {#if hasExtra}
+      <div class="extra">
+        {#if row.problem === 'other_currency'}
+          <span class="note">{t('import.row.other_currency')}</span>
+        {:else if assetScope !== null && draft.kind === 'category'}
+          <select
+            class="input"
+            aria-label={t(assetScope === 'vehicle' ? 'import.row.vehicle' : 'import.row.property', { name })}
+            aria-invalid={assetMissing}
+            title={assetTitle}
+            value={String(draft.assetId ?? '')}
+            onpointerdown={() => (openList = 'property')}
+            onfocus={() => (openList = 'property')}
+            onblur={() => closeList('property')}
+            onchange={(e) => chooseProperty(e.currentTarget.value)}
+          >
+            {#if openList === 'property'}
+              <option value="" disabled>{t(assetScope === 'vehicle' ? 'tx.vehicle' : 'tx.asset')}</option>
+              {#each assets as asset (asset.id)}<option value={String(asset.id)}>{asset.name}</option>{/each}
+            {:else if draft.assetId === null}
+              <option value="">{t(assetScope === 'vehicle' ? 'tx.vehicle' : 'tx.asset')}</option>
+            {:else}
+              <option value={String(draft.assetId)}>{chosenAsset?.name}</option>
+            {/if}
+          </select>
+        {:else if otherCurrency && draft.kind === 'transfer'}
+          <span class="other-amount">
+            <input
+              class="input num"
+              aria-label={t('import.row.other_amount', { account: accountName(draft.accountId), currency: otherCurrency, name })}
+              aria-invalid={!draft.hasAmount}
+              title={t('import.row.other_amount_hint', { account: accountName(draft.accountId) })}
+              placeholder={t('tx.amount')}
+              value={review.otherAmounts[row.id] ?? ''}
+              use:amountMask
+              inputmode="decimal"
+              autocomplete="off"
+              oninput={(e) => review.setOtherAmount(row, e.currentTarget.value)}
+            />
+            <span class="muted" aria-hidden="true">{otherCurrency}</span>
+          </span>
+        {:else if draft.kind === 'refund'}
+          <button class="btn purchase" type="button" aria-haspopup="dialog" aria-label={t('import.row.purchase', { purchase: refundLabel, name })} title={refundLabel} onclick={onrefund}><span>{refundLabel}</span></button>
+        {/if}
+      </div>
     {/if}
     {@render tools()}
-  </div>
-{/if}
+  {/if}
+</div>
 
 <style>
-  .decision {
+  .cell {
     grid-area: decision;
-  }
-
-  .extra {
-    grid-area: extra;
-  }
-
-  .wide {
-    grid-column: decision-start / extra-end;
-    grid-row: decision-start / decision-end;
-  }
-
-  .extra,
-  .wide {
     min-width: 0;
     height: 32px;
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
+  }
+
+  .decision,
+  .extra {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .extra {
+    height: 32px;
+    display: flex;
+    align-items: center;
   }
 
   .note {
@@ -313,18 +319,8 @@
     min-width: 0;
     color: var(--muted);
     font-size: 12px;
-    line-height: 16px;
+    line-height: 14px;
     overflow-wrap: anywhere;
-  }
-
-  :global(.missing) .note {
-    color: var(--warn-fg);
-  }
-
-  @container (min-width: 900px) {
-    .extra.filled {
-      width: clamp(140px, 16cqi, 220px);
-    }
   }
 
   .input {
@@ -341,11 +337,6 @@
   select.input {
     padding: 0 2px 0 6px;
     text-overflow: ellipsis;
-  }
-
-  .input[aria-invalid='true'],
-  .needed {
-    border-color: var(--expense);
   }
 
   .other-amount {
@@ -370,7 +361,8 @@
   }
 
   .purchase,
-  .link {
+  .link,
+  .waiting {
     flex: 1;
     min-width: 0;
     height: 32px;
@@ -382,9 +374,21 @@
     text-align: left;
   }
 
+  .waiting {
+    justify-content: flex-start;
+    gap: 6px;
+    border: 1px dashed var(--muted);
+    background: transparent;
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .waiting span,
   .purchase span {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .lines {
@@ -396,14 +400,10 @@
   }
 
   .line {
-    display: flex;
-    align-items: center;
-    gap: 3px;
+    overflow: hidden;
     font-size: 12px;
-  }
-
-  .needed .line {
-    color: var(--warn-fg);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .lines small {
@@ -413,11 +413,16 @@
     font-weight: 500;
   }
 
-  .lines span span,
+  .lines small.only {
+    color: inherit;
+    font-size: 12px;
+  }
+
   .lines small span {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .side {

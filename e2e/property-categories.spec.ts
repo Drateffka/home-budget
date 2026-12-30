@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test, expect, type App } from './fixtures';
-import { acceptConfirm, addTransaction, cancelConfirm, confirmation, enableBudget, fillTransaction, goTo, isoDate, kpi, lastProfile, openFinanceSection, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
+import { addTransaction, enableBudget, fillTransaction, goTo, isoDate, kpi, lastProfile, openFinanceSection, openFinanceSettings, openProfileAfterRestart, profileFolder, quickAdd, startWithAccount } from './helpers';
 import type { Locator, Page } from '@playwright/test';
 
 const latestVersion = readdirSync('src-tauri/migrations').filter((file) => /^\d{4}_.+\.sql$/.test(file)).length;
@@ -60,7 +60,7 @@ async function spend(page: Page, account: number, description: string, amount: n
 }
 
 async function offered(dialog: Locator) {
-  const chips = await dialog.locator('.chips .chip').allTextContents();
+  const chips = await dialog.locator('.chips .chip:not(.plus)').allTextContents();
   const more = dialog.getByLabel('Other categories', { exact: true });
   const others = (await more.count()) ? (await more.locator('option').allTextContents()).slice(1) : [];
   return [...chips, ...others].map(normalise).sort();
@@ -156,12 +156,91 @@ DROP TABLE trips;
 DELETE FROM categories WHERE scope IN ('trip', 'trip_group');
 DELETE FROM settings WHERE key = 'module_trips';`;
 
+const undoVersion21 = `ALTER TABLE refunds DROP COLUMN excess_transaction_id;`;
+
+const undoVersion22 = `DROP INDEX IF EXISTS idx_lines_to_account;
+DROP INDEX IF EXISTS idx_refunds_excess;
+DROP INDEX IF EXISTS idx_refunds_trip_settlement;
+DROP INDEX IF EXISTS idx_trip_settlements_payment;
+DROP INDEX IF EXISTS idx_trip_settlements_excess;`;
+
+const undoVersion23BankCategories = `DROP TABLE bank_categories;`;
+
+const importRowColumns = 'id, batch_id, bank, account_id, account_number, row_key, booking_date, transaction_date, amount, currency, counterparty, counterparty_number, title, raw, status, counted, transaction_id, refund_id';
+
+const undoVersion23ImportTables = `CREATE TABLE import_batches_v22 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bank TEXT NOT NULL CHECK (bank IN ('erste', 'alior', 'pekao', 'revolut')),
+    files TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+INSERT INTO import_batches_v22 (id, bank, files, created_at) SELECT id, bank, files, created_at FROM import_batches ORDER BY id;
+DELETE FROM sqlite_sequence WHERE name = 'import_batches_v22';
+INSERT INTO sqlite_sequence (name, seq) SELECT 'import_batches_v22', seq FROM sqlite_sequence WHERE name = 'import_batches';
+CREATE TABLE import_rows_v22 (
+    id INTEGER PRIMARY KEY,
+    batch_id INTEGER NOT NULL REFERENCES import_batches(id),
+    bank TEXT NOT NULL CHECK (bank IN ('erste', 'alior', 'pekao', 'revolut')),
+    account_id INTEGER NOT NULL REFERENCES accounts(id),
+    account_number TEXT NOT NULL,
+    row_key TEXT NOT NULL,
+    booking_date TEXT NOT NULL,
+    transaction_date TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    counterparty TEXT NOT NULL DEFAULT '',
+    counterparty_number TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    raw TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('created', 'linked', 'refund', 'skipped')),
+    counted INTEGER NOT NULL DEFAULT 1 CHECK (counted IN (0, 1)),
+    transaction_id INTEGER REFERENCES transactions(id) ON DELETE SET NULL,
+    refund_id INTEGER REFERENCES refunds(id) ON DELETE SET NULL
+);
+INSERT INTO import_rows_v22 (${importRowColumns}) SELECT ${importRowColumns} FROM import_rows ORDER BY id;
+DROP TABLE import_rows;
+DROP TABLE import_batches;
+ALTER TABLE import_batches_v22 RENAME TO import_batches;
+ALTER TABLE import_rows_v22 RENAME TO import_rows;
+CREATE INDEX idx_import_rows_account ON import_rows(account_id);
+CREATE INDEX idx_import_rows_key ON import_rows(account_number, row_key);
+CREATE INDEX idx_import_rows_batch ON import_rows(batch_id);
+CREATE INDEX idx_import_rows_transaction ON import_rows(transaction_id);
+CREATE INDEX idx_import_rows_refund ON import_rows(refund_id);`;
+
+const undoVersion23TripCostLines = `DROP INDEX trip_cost_lines_category;
+DROP INDEX trip_cost_lines_cost;
+DROP TABLE trip_cost_lines;`;
+
+const tripCostColumns = 'id, trip_id, date, description, category_id, amount, currency, rate_to_base, paid_by';
+
+const undoVersion23TripCosts = `CREATE TABLE trip_costs_v22 (
+    id INTEGER PRIMARY KEY,
+    trip_id INTEGER NOT NULL REFERENCES trips(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    category_id INTEGER NOT NULL REFERENCES categories(id),
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    currency TEXT NOT NULL REFERENCES currencies(code),
+    rate_to_base REAL NOT NULL,
+    paid_by INTEGER REFERENCES trip_participants(id) ON DELETE SET NULL
+);
+INSERT INTO trip_costs_v22 (${tripCostColumns}) SELECT ${tripCostColumns} FROM trip_costs ORDER BY id;
+DROP TABLE trip_costs;
+ALTER TABLE trip_costs_v22 RENAME TO trip_costs;
+CREATE INDEX trip_costs_trip ON trip_costs(trip_id);`;
+
+const undoVersion23 = [undoVersion23BankCategories, undoVersion23ImportTables, undoVersion23TripCostLines, undoVersion23TripCosts].join('\n');
+
 function downgradeToVersion7(path: string, asset: number, descriptions: string[]) {
   const db = new DatabaseSync(path);
   try {
     const placeholders = descriptions.map(() => '?').join(', ');
     db.prepare(`UPDATE transaction_lines SET asset_id = ? WHERE transaction_id IN (SELECT id FROM transactions WHERE description IN (${placeholders}))`).run(asset, ...descriptions);
     db.exec(`PRAGMA foreign_keys = OFF;
+      ${undoVersion23}
+      ${undoVersion22}
+      ${undoVersion21}
       ${undoVersion11}
       ${undoVersion20}
       PRAGMA foreign_keys = ON;
@@ -234,6 +313,7 @@ test('PCAT-01 Quick add with a property offers only property categories; the amo
   await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
   const dialog = quickAdd(page);
   await expect(dialog.getByRole('button', { name: 'Food', exact: true })).toBeVisible();
+  await expect(dialog.getByText(/^Edit categories$/)).toHaveCount(0);
   expect(await offered(dialog)).toEqual([...generalExpenses].sort());
   await dialog.getByRole('combobox', { name: /^Property/ }).selectOption({ label: 'Flat' });
   await expect(dialog.getByRole('button', { name: 'Food', exact: true })).toHaveCount(0);
@@ -286,39 +366,6 @@ test('PCAT-03 a fresh profile has the Properties group row and the ten property 
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.cat.group .name')).toHaveText('Properties');
   await expect(dialog.locator('.cats .cat .name')).toHaveText(propertyDefaults);
-});
-
-test('PCAT-06 "Edit categories" in Quick add opens the matching editor; with typed data it asks to discard first and Cancel keeps the form (BBB-092)', async ({ page }) => {
-  await startWithAccount(page);
-  await setModule(page, true);
-  await createProperty(page, 'Flat');
-  await goTo(page, 'Transactions');
-  const dialog = quickAdd(page);
-  const discardConfirm = { title: 'Are you sure you want to discard what you entered and open the category editor?', button: 'Discard' };
-
-  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
-  await dialog.getByRole('button', { name: 'Edit categories', exact: true }).click();
-  await expect(confirmation(page)).toHaveCount(0);
-  await expect(dialog).toBeHidden();
-  const generalHeading = page.locator('#categories');
-  await expect(generalHeading).toHaveText('Categories');
-  await expect(generalHeading).toBeFocused();
-
-  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
-  await dialog.getByRole('combobox', { name: /^Property/ }).selectOption({ label: 'Flat' });
-  await dialog.getByLabel('Description').fill('Boiler');
-  await dialog.getByRole('button', { name: 'Edit categories', exact: true }).click();
-  await cancelConfirm(page, discardConfirm);
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel('Description')).toHaveValue('Boiler');
-  await expect(dialog.getByRole('combobox', { name: /^Property/ }).locator('option:checked')).toHaveText('Flat');
-
-  await dialog.getByRole('button', { name: 'Edit categories', exact: true }).click();
-  await acceptConfirm(page, discardConfirm);
-  await expect(dialog).toBeHidden();
-  await expect(page.getByRole('heading', { level: 2, name: 'Expense categories for properties', exact: true })).toBeFocused();
-  await page.getByRole('navigation').getByRole('button', { name: /Add/ }).click();
-  await expect(dialog.getByLabel('Description')).toHaveValue('');
 });
 
 test('PCAT-04 an existing version 7 profile opens after the update: a before-0008 backup is written and a property line on a general category moves to the property category of the same name, money unchanged (BBB-086)', async ({ app }) => {

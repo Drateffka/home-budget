@@ -1,6 +1,7 @@
 use super::csv::{self, Record, Records};
 use super::numbers::normalize;
 use super::revolut;
+use super::ubs::{self, Balances};
 use super::values::{DateFormat, parse_amount, parse_currency, parse_date};
 use super::{Bank, Reject};
 use crate::property_categories::folded;
@@ -68,6 +69,7 @@ pub struct ParsedFile {
     pub account_currency: Option<String>,
     pub rows: Vec<BankRow>,
     pub left_out: Vec<String>,
+    pub balances: Option<Balances>,
 }
 
 pub fn parse(bank: Bank, text: &str) -> Result<ParsedFile, Reject> {
@@ -85,11 +87,13 @@ pub fn parse(bank: Bank, text: &str) -> Result<ParsedFile, Reject> {
         Bank::Alior => parse_alior(text),
         Bank::Pekao => parse_pekao(text),
         Bank::Revolut => revolut::parse(text),
+        Bank::Ubs => ubs::parse(text),
     }
 }
 
-pub fn number_columns(bank: Bank) -> &'static [usize] {
+pub fn number_columns(bank: Bank, fields: &[String]) -> &'static [usize] {
     match bank {
+        Bank::Ubs => ubs::number_columns(fields),
         Bank::Erste => &[4],
         Bank::Alior => &[9, 10],
         Bank::Pekao => &[4, 5],
@@ -97,8 +101,9 @@ pub fn number_columns(bank: Bank) -> &'static [usize] {
     }
 }
 
-pub fn column_names(bank: Bank) -> &'static [&'static str] {
+pub fn column_names(bank: Bank, fields: &[String]) -> &'static [&'static str] {
     match bank {
+        Bank::Ubs => ubs::column_names(fields),
         Bank::Erste => &[],
         Bank::Alior => &ALIOR_COLUMNS,
         Bank::Pekao => &PEKAO_COLUMNS,
@@ -116,6 +121,7 @@ fn looks_like(bank: Bank, text: &str) -> bool {
         }
         Bank::Pekao => has_columns(first, &PEKAO_COLUMNS),
         Bank::Revolut => revolut::is_header(first),
+        Bank::Ubs => ubs::looks_like(text),
     }
 }
 
@@ -174,7 +180,7 @@ fn with_own_numbers(mut numbers: Vec<String>, rows: Vec<BankRow>) -> ParsedFile 
     for number in rows.iter().filter_map(|row| row.own_number.as_deref()) {
         add_once(&mut numbers, number);
     }
-    ParsedFile { numbers, account_currency: None, rows, left_out: Vec::new() }
+    ParsedFile { numbers, account_currency: None, rows, left_out: Vec::new(), balances: None }
 }
 
 fn parse_erste(text: &str) -> Result<ParsedFile, Reject> {
@@ -183,7 +189,7 @@ fn parse_erste(text: &str) -> Result<ParsedFile, Reject> {
     let own = number_from(&header.fields[2], header.line)?;
     let currency = currency_in(&header, 4)?;
     let rows = records.map(|record| erste_row(record, &own, &currency)).collect::<Result<_, _>>()?;
-    Ok(ParsedFile { numbers: vec![own], account_currency: Some(currency), rows, left_out: Vec::new() })
+    Ok(ParsedFile { numbers: vec![own], account_currency: Some(currency), rows, left_out: Vec::new(), balances: None })
 }
 
 fn erste_row(record: Record, own: &str, currency: &str) -> Result<BankRow, Reject> {

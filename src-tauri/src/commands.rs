@@ -344,6 +344,7 @@ pub struct Currency {
     rate_date: Option<String>,
     nbp: bool,
     in_use: bool,
+    manual_rate: bool,
 }
 
 #[tauri::command]
@@ -360,6 +361,9 @@ fn currencies(conn: &Connection) -> rusqlite::Result<Vec<Currency>> {
                 EXISTS (SELECT 1 FROM accounts a WHERE a.currency = c.code)
                     OR EXISTS (SELECT 1 FROM assets a WHERE a.currency = c.code)
                     OR EXISTS (SELECT 1 FROM leasing_contracts l WHERE l.currency = c.code)
+                    OR EXISTS (SELECT 1 FROM trip_costs tc WHERE tc.currency = c.code)
+                    OR EXISTS (SELECT 1 FROM trip_settlements ts WHERE ts.currency = c.code),
+                EXISTS (SELECT 1 FROM exchange_rates r WHERE r.currency = c.code AND r.source <> 'nbp')
          FROM currencies c ORDER BY c.is_base DESC, c.code",
     )?;
     let rows = stmt.query_map([], |r| {
@@ -373,6 +377,7 @@ fn currencies(conn: &Connection) -> rusqlite::Result<Vec<Currency>> {
             rate: r.get(3)?,
             rate_date: r.get(4)?,
             in_use: r.get(6)?,
+            manual_rate: r.get(7)?,
         })
     })?;
     rows.collect()
@@ -476,7 +481,7 @@ pub struct AccountInput {
 
 pub(crate) fn account_balance(conn: &Connection, id: i64, until: &str) -> rusqlite::Result<i64> {
     conn.query_row(
-        "SELECT a.opening_balance + COALESCE((SELECT SUM(delta) FROM account_movements m WHERE m.account_id = a.id AND m.date <= ?2), 0)
+        "SELECT a.opening_balance + COALESCE((SELECT SUM(delta) FROM account_movements m WHERE m.account_id = ?1 AND m.date <= ?2), 0)
          FROM accounts a WHERE a.id = ?1",
         params![id, until],
         |r| r.get(0),
@@ -532,7 +537,7 @@ pub(crate) fn query_accounts(conn: &Connection, month: &str, from_month: Option<
         account.balance = account_balance(conn, account.id, &end)?;
         account.month_change = account.balance - account_balance(conn, account.id, &prev_end)?;
         account.current_balance = account_balance(conn, account.id, "9999-12-31")?;
-        account.base_balance = db::rate_to_base(conn, &account.currency, &end)?
+        account.base_balance = db::value_rate(conn, &account.currency, &end)?
             .map(|rate| (account.balance as f64 * rate).round() as i64);
     }
     Ok(accounts)
@@ -715,7 +720,8 @@ pub fn list_categories(state: State<Db>) -> Res<Vec<Category>> {
 pub(crate) fn query_categories(conn: &Connection) -> rusqlite::Result<Vec<Category>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT c.id, c.kind, c.expense_class, c.name, c.parent_id, c.sort_order, c.scope, c.archived_at IS NOT NULL, c.fuel = 1,
-                (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id) + (SELECT COUNT(*) FROM trip_costs tc WHERE tc.category_id = c.id),
+                (SELECT COUNT(*) FROM transaction_lines l WHERE l.category_id = c.id) + (SELECT COUNT(*) FROM trip_costs tc WHERE tc.category_id = c.id)
+                    + (SELECT COUNT(*) FROM trip_cost_lines tl WHERE tl.category_id = c.id),
                 (SELECT COUNT(*) FROM budgets b WHERE b.category_id = c.id), {RULES_USING_CATEGORY},
                 (SELECT COUNT(*) FROM bill_schedules s WHERE s.category_id = c.id),
                 (SELECT COUNT(*) FROM import_rules i WHERE i.category_id = c.id)
@@ -819,6 +825,7 @@ pub(crate) fn remove_category(conn: &mut Connection, id: i64) -> Res<Deleted> {
             &format!(
                 "SELECT (SELECT COUNT(*) FROM transaction_lines WHERE category_id = c.id) + (SELECT COUNT(*) FROM budgets WHERE category_id = c.id) + {RULES_USING_CATEGORY}
                     + (SELECT COUNT(*) FROM bill_schedules WHERE category_id = c.id) + (SELECT COUNT(*) FROM trip_costs WHERE category_id = c.id)
+                    + (SELECT COUNT(*) FROM trip_cost_lines WHERE category_id = c.id)
                  FROM categories c WHERE c.id = ?1"
             ),
             params![id],
@@ -867,7 +874,9 @@ fn move_category(conn: &mut Connection, from_id: i64, into_id: i64) -> rusqlite:
     tx.execute("DELETE FROM budgets WHERE category_id = ?1", params![from_id])?;
     tx.execute("UPDATE bill_schedules SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
     tx.execute("UPDATE import_rules SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
+    tx.execute("UPDATE bank_categories SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
     tx.execute("UPDATE trip_costs SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
+    tx.execute("UPDATE trip_cost_lines SET category_id = ?2 WHERE category_id = ?1", params![from_id, into_id])?;
     let rules: Vec<(i64, String)> =
         tx.prepare("SELECT id, template FROM recurring_rules")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (rule_id, json) in rules {
@@ -907,6 +916,7 @@ pub struct TransactionRow {
     sale_asset_id: Option<i64>,
     booking: Option<String>,
     booking_asset_id: Option<i64>,
+    repayment_booking: bool,
     imported: bool,
     lines: Vec<LineRow>,
 }
@@ -985,8 +995,7 @@ pub fn account_history(state: State<Db>, account_id: i64, asset_id: Option<i64>)
 }
 
 pub(crate) fn read_account_history(conn: &Connection, account_id: i64, asset_id: Option<i64>) -> rusqlite::Result<AccountHistory> {
-    let mut transactions = read_transactions(conn, None, asset_id)?;
-    transactions.retain(|row| row.account_id == account_id || row.to_account_id == Some(account_id));
+    let transactions = select_transactions(conn, None, asset_id, None, Some(account_id))?;
     let refunds = crate::refunds::account_refunds(conn, account_id, asset_id)?;
     Ok(AccountHistory { transactions, refunds })
 }
@@ -997,7 +1006,7 @@ pub fn get_transaction(state: State<Db>, id: i64) -> Res<TransactionRow> {
 }
 
 pub(crate) fn single_transaction(conn: &Connection, id: i64) -> Res<TransactionRow> {
-    select_transactions(conn, None, None, Some(id)).map_err(err)?.pop().ok_or_else(|| "not_found".into())
+    select_transactions(conn, None, None, Some(id), None).map_err(err)?.pop().ok_or_else(|| "not_found".into())
 }
 
 pub(crate) struct SearchText {
@@ -1023,7 +1032,8 @@ impl SearchText {
         }
         let mut haystack: Vec<String> = texts.iter().map(|text| text.to_string()).collect();
         for amount in amounts {
-            let text = format!("{}.{:02}", amount / 100, amount % 100);
+            let sign = if *amount < 0 { "-" } else { "" };
+            let text = format!("{sign}{}.{:02}", amount.unsigned_abs() / 100, amount.unsigned_abs() % 100);
             haystack.push(text.replace('.', ","));
             haystack.push(text);
         }
@@ -1082,17 +1092,17 @@ fn transaction_matches(row: &TransactionRow, search: &SearchText, named: &HashSe
 pub(crate) const LINE_REFUNDED: &str = "COALESCE((SELECT SUM(r.amount) FROM refund_lines r WHERE r.line_id = l.id), 0)";
 
 pub(crate) fn read_transactions(conn: &Connection, period: Option<&str>, asset_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
-    select_transactions(conn, period, asset_id, None)
+    select_transactions(conn, period, asset_id, None, None)
 }
 
-fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
+fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, id: Option<i64>, account_id: Option<i64>) -> rusqlite::Result<Vec<TransactionRow>> {
     let asset = asset_matches("l.asset_id", "?2");
     let mut stmt = conn.prepare(&format!(
         "SELECT t.id, t.kind, t.date, t.description, t.account_id, a.name, a.currency, t.to_account_id, b.name, b.currency,
                 t.amount, t.amount_to, CAST(ROUND(t.amount * t.rate_to_base) AS INTEGER), t.recurring_id,
                 (SELECT s.id FROM assets s WHERE s.sale_transaction_id = t.id), t.refunded,
                 CAST(ROUND((t.amount - t.refunded) * t.rate_to_base) AS INTEGER), t.import_batch_id IS NOT NULL,
-                {BOOKING}, {BOOKING_ASSET}
+                {BOOKING}, {BOOKING_ASSET}, EXISTS (SELECT 1 FROM trip_settlements ts WHERE ts.payment_transaction_id = t.id)
          FROM (SELECT x.*, COALESCE((SELECT SUM(l.amount) FROM refunds r JOIN refund_lines l ON l.refund_id = r.id WHERE r.transaction_id = x.id), 0) AS refunded
                FROM transactions x) t
          JOIN accounts a ON a.id = t.account_id
@@ -1102,9 +1112,10 @@ fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option
                 SELECT 1 FROM transaction_lines l WHERE l.transaction_id = t.id AND l.to_account_id IS NULL
                   AND {asset})))
            AND (?3 IS NULL OR t.id = ?3)
+           AND (?4 IS NULL OR t.account_id = ?4 OR t.to_account_id = ?4)
          ORDER BY t.date DESC, t.id DESC"
     ))?;
-    let rows = stmt.query_map(params![period, asset_id, id], |r| {
+    let rows = stmt.query_map(params![period, asset_id, id, account_id], |r| {
         Ok(TransactionRow {
             id: r.get(0)?,
             kind: r.get(1)?,
@@ -1126,6 +1137,7 @@ fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option
             imported: r.get(17)?,
             booking: r.get(18)?,
             booking_asset_id: r.get(19)?,
+            repayment_booking: r.get(20)?,
             lines: Vec::new(),
         })
     })?;
@@ -1133,35 +1145,46 @@ fn select_transactions(conn: &Connection, period: Option<&str>, asset_id: Option
     let mut line_stmt = conn.prepare(&format!(
         "SELECT l.id, l.amount, l.category_id, c.name, l.asset_id, s.name, l.increases_asset_value, CAST(ROUND(l.amount * t.rate_to_base) AS INTEGER),
                 {LINE_REFUNDED}, CAST(ROUND((l.amount - {LINE_REFUNDED}) * t.rate_to_base) AS INTEGER),
-                l.fuel_litres, l.odometer_km, COALESCE(l.full_tank, 0) = 1, l.trip_id, p.name
+                l.fuel_litres, l.odometer_km, COALESCE(l.full_tank, 0) = 1, l.trip_id, p.name, l.transaction_id
          FROM transaction_lines l
          JOIN transactions t ON t.id = l.transaction_id
          LEFT JOIN categories c ON c.id = l.category_id
          LEFT JOIN trips p ON p.id = l.trip_id
-         LEFT JOIN assets s ON s.id = l.asset_id WHERE l.transaction_id = ?1 ORDER BY l.id"
+         LEFT JOIN assets s ON s.id = l.asset_id
+         WHERE (?1 IS NULL OR substr(t.date, 1, length(?1)) = ?1)
+           AND (?2 IS NULL OR t.id = ?2)
+           AND (?3 IS NULL OR t.account_id = ?3 OR t.to_account_id = ?3)
+         ORDER BY l.id"
     ))?;
+    let mut lines: HashMap<i64, Vec<LineRow>> = HashMap::new();
+    let found = line_stmt.query_map(params![period, id, account_id], |r| {
+        Ok((
+            r.get::<_, i64>(15)?,
+            LineRow {
+                id: r.get(0)?,
+                amount: r.get(1)?,
+                category_id: r.get(2)?,
+                category_name: r.get(3)?,
+                asset_id: r.get(4)?,
+                asset_name: r.get(5)?,
+                increases_asset_value: r.get(6)?,
+                base_amount: r.get(7)?,
+                refunded: r.get(8)?,
+                net_base_amount: r.get(9)?,
+                fuel_litres: r.get(10)?,
+                odometer_km: r.get(11)?,
+                full_tank: r.get(12)?,
+                trip_id: r.get(13)?,
+                trip_name: r.get(14)?,
+            },
+        ))
+    })?;
+    for line in found {
+        let (transaction_id, line) = line?;
+        lines.entry(transaction_id).or_default().push(line);
+    }
     for row in list.iter_mut() {
-        row.lines = line_stmt
-            .query_map(params![row.id], |r| {
-                Ok(LineRow {
-                    id: r.get(0)?,
-                    amount: r.get(1)?,
-                    category_id: r.get(2)?,
-                    category_name: r.get(3)?,
-                    asset_id: r.get(4)?,
-                    asset_name: r.get(5)?,
-                    increases_asset_value: r.get(6)?,
-                    base_amount: r.get(7)?,
-                    refunded: r.get(8)?,
-                    net_base_amount: r.get(9)?,
-                    fuel_litres: r.get(10)?,
-                    odometer_km: r.get(11)?,
-                    full_tank: r.get(12)?,
-                    trip_id: r.get(13)?,
-                    trip_name: r.get(14)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
+        row.lines = lines.remove(&row.id).unwrap_or_default();
     }
     Ok(list)
 }
@@ -1288,7 +1311,7 @@ fn store_transaction(tx: &Connection, id: Option<i64>, input: &TransactionInput)
     };
     let rate = match kept_rate {
         Some(rate) => rate,
-        None => db::rate_to_base(tx, &currency, &input.date).map_err(err)?.ok_or("missing_rate")?,
+        None => db::rate_of_time(tx, &currency, &input.date, id).map_err(err)?.ok_or("missing_rate")?,
     };
     let to_account = if input.kind == "transfer" { input.to_account_id } else { None };
     let id = match id {
@@ -1422,7 +1445,7 @@ pub(crate) fn ensure_value_increases_allowed(conn: &Connection, input: &Transact
             .query_row("SELECT currency FROM accounts WHERE id = ?1", params![input.account_id], |r| r.get(0))
             .optional()
             .map_err(err)?;
-        if account_currency.as_deref() != Some(asset_currency.as_str()) && db::rate_to_base(conn, &asset_currency, &input.date).map_err(err)?.is_none() {
+        if account_currency.as_deref() != Some(asset_currency.as_str()) && db::value_rate(conn, &asset_currency, &input.date).map_err(err)?.is_none() {
             return Err("missing_asset_rate".into());
         }
     }
@@ -1648,7 +1671,7 @@ pub(crate) fn net_worth(conn: &Connection, date: &str) -> rusqlite::Result<(i64,
         stmt.query_map(params![date], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (id, currency) in accounts {
         let balance = account_balance(conn, id, date)?;
-        match db::rate_to_base(conn, &currency, date)? {
+        match db::value_rate(conn, &currency, date)? {
             Some(rate) => total += (balance as f64 * rate).round() as i64,
             None if balance != 0 => missing_rate = true,
             None => {}
@@ -1659,7 +1682,7 @@ pub(crate) fn net_worth(conn: &Connection, date: &str) -> rusqlite::Result<(i64,
         stmt.query_map(params![date], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     for (id, currency) in assets {
         if let Some((value, _)) = crate::assets::asset_value(conn, id, date)? {
-            match db::rate_to_base(conn, &currency, date)? {
+            match db::value_rate(conn, &currency, date)? {
                 Some(rate) => total += (value as f64 * rate).round() as i64,
                 None => missing_rate = true,
             }
@@ -1686,7 +1709,7 @@ pub(crate) fn leasing_remaining(conn: &Connection, date: &str) -> rusqlite::Resu
         let day: i32 = date.get(8..10).and_then(|s| s.parse().ok()).unwrap_or(1);
         let due = ((dy * 12 + dm) - (sy * 12 + sm) + if day >= start_day { 1 } else { 0 }).clamp(0, total_count as i32) as i64;
         let remaining = (total_count - due) * instalment + buyout;
-        if let Some(rate) = db::rate_to_base(conn, &currency, date)? {
+        if let Some(rate) = db::value_rate(conn, &currency, date)? {
             total += (remaining as f64 * rate).round() as i64;
         } else {
             missing_rate = true;
@@ -1903,13 +1926,19 @@ pub(crate) fn query_year_months(conn: &Connection, year: i32, filter: &LineFilte
 }
 
 fn query_months(conn: &Connection, months: Vec<String>, filter: &LineFilter) -> rusqlite::Result<Vec<YearMonth>> {
+    let mut previous_worth: Option<(String, i64)> = None;
     months
         .into_iter()
         .map(|month| {
             let flow = month_flow(conn, &month, filter)?;
             let worth = if filter.is_empty() {
+                let previous_month = shift_month(&month, -1);
+                let previous = match previous_worth.take() {
+                    Some((known, value)) if known == previous_month => value,
+                    _ => net_worth(conn, &month_end(&previous_month))?.0,
+                };
                 let (now, _) = net_worth(conn, &month_end(&month))?;
-                let (previous, _) = net_worth(conn, &month_end(&shift_month(&month, -1)))?;
+                previous_worth = Some((month.clone(), now));
                 Some((now, now - previous))
             } else {
                 None
@@ -1994,6 +2023,7 @@ pub struct BudgetRow {
     actual: i64,
     previous_actual: i64,
     average: i64,
+    archived: bool,
 }
 
 #[tauri::command]
@@ -2006,20 +2036,22 @@ pub(crate) fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Ve
     let six_ago = shift_month(month, -6);
     let with_properties = properties_on(conn)?;
     let mut stmt = conn.prepare(
-        "WITH matched AS (
+        "WITH matched AS MATERIALIZED (
              SELECT c.id AS category_id, v.month, v.base_amount
              FROM categories c JOIN line_values v
                ON (c.scope = 'property_group' AND v.category_scope = 'property') OR (c.scope = 'vehicle_group' AND v.category_scope = 'vehicle')
                OR (c.scope = 'trip_group' AND v.category_scope = 'trip')
                OR (c.scope = 'general' AND v.category_id = c.id)
+             WHERE v.month BETWEEN ?3 AND ?1
          )
          SELECT c.id, c.name, c.kind, c.scope,
                 (SELECT planned FROM budgets b WHERE b.month = ?1 AND b.category_id = c.id),
                 COALESCE((SELECT SUM(base_amount) FROM matched m WHERE m.category_id = c.id AND m.month = ?1), 0),
                 COALESCE((SELECT SUM(base_amount) FROM matched m WHERE m.category_id = c.id AND m.month = ?2), 0),
                 COALESCE((SELECT SUM(base_amount) / NULLIF(COUNT(DISTINCT month), 0) FROM matched m
-                          WHERE m.category_id = c.id AND m.month BETWEEN ?3 AND ?2), 0)
-         FROM categories c WHERE c.archived_at IS NULL AND c.scope NOT IN ('property', 'vehicle', 'trip') ORDER BY c.kind DESC, c.sort_order, c.name",
+                          WHERE m.category_id = c.id AND m.month BETWEEN ?3 AND ?2), 0),
+                c.archived_at IS NOT NULL
+         FROM categories c WHERE c.scope NOT IN ('property', 'vehicle', 'trip') ORDER BY c.kind DESC, c.sort_order, c.name",
     )?;
     let rows = stmt.query_map(params![month, previous, six_ago], |r| {
         Ok(BudgetRow {
@@ -2031,12 +2063,16 @@ pub(crate) fn budget_rows(conn: &Connection, month: &str) -> rusqlite::Result<Ve
             actual: r.get(5)?,
             previous_actual: r.get(6)?,
             average: r.get(7)?,
+            archived: r.get(8)?,
         })
     })?;
     let mut list: Vec<BudgetRow> = rows.collect::<rusqlite::Result<_>>()?;
     let with_vehicles = vehicles_on(conn)?;
     let with_trips = crate::trips::module_on(conn)?;
     list.retain(|row| {
+        if row.archived {
+            return row.planned.is_some() || row.actual != 0;
+        }
         let shown = match row.scope.as_str() {
             "property_group" => with_properties,
             "vehicle_group" => with_vehicles,
@@ -2113,7 +2149,7 @@ pub fn copy_budget(state: State<Db>, from_month: String, to_month: String) -> Re
 fn copy_budget_plan(conn: &mut Connection, from_month: &str, to_month: &str) -> Res<()> {
     let source: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM budgets WHERE month = ?1 AND category_id IS NOT NULL",
+            "SELECT COUNT(*) FROM budgets b JOIN categories c ON c.id = b.category_id WHERE b.month = ?1 AND c.archived_at IS NULL",
             params![from_month],
             |r| r.get(0),
         )
@@ -2124,8 +2160,8 @@ fn copy_budget_plan(conn: &mut Connection, from_month: &str, to_month: &str) -> 
     let tx = conn.transaction().map_err(err)?;
     tx.execute("DELETE FROM budgets WHERE month = ?1 AND category_id IS NOT NULL", params![to_month]).map_err(err)?;
     tx.execute(
-        "INSERT INTO budgets (month, category_id, planned) SELECT ?2, category_id, planned FROM budgets
-         WHERE month = ?1 AND category_id IS NOT NULL",
+        "INSERT INTO budgets (month, category_id, planned) SELECT ?2, b.category_id, b.planned FROM budgets b
+         JOIN categories c ON c.id = b.category_id WHERE b.month = ?1 AND c.archived_at IS NULL",
         params![from_month, to_month],
     )
     .map_err(err)?;
@@ -2168,6 +2204,98 @@ mod tests {
             lines,
         };
         write_transaction(conn, None, &input)
+    }
+
+    fn raw(conn: &Connection, kind: &str, date: &str, account: i64, to: Option<i64>, amount: i64, amount_to: Option<i64>, rate: f64) {
+        conn.execute(
+            "INSERT INTO transactions (kind, date, account_id, to_account_id, amount, amount_to, rate_to_base) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![kind, date, account, to, amount, amount_to, rate],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn value_rate_uses_the_rates_of_their_time() {
+        let mut conn = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::seed_categories(&conn, "pl").unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, type, currency, opening_balance, opening_date) VALUES
+                (1, 'PKO', 'current', 'PLN', 100000, '2026-01-01'),
+                (2, 'Revolut', 'current', 'EUR', 0, '2026-01-01'),
+                (3, 'Monzo', 'current', 'GBP', 0, '2026-01-01');
+             INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-12-01', 4.6);",
+        )
+        .unwrap();
+        raw(&conn, "income", "2026-03-10", 2, None, 10000, None, 4.3);
+        assert_eq!(db::value_rate(&conn, "EUR", "2026-03-31").unwrap(), Some(4.3));
+        assert_eq!(db::rate_to_base(&conn, "EUR", "2026-03-31").unwrap(), Some(4.6));
+        assert_eq!(db::value_rate(&conn, "EUR", "2026-12-31").unwrap(), Some(4.6));
+        assert_eq!(db::value_rate(&conn, "PLN", "2026-03-31").unwrap(), Some(1.0));
+        assert_eq!(net_worth(&conn, "2026-03-31").unwrap(), (143000, false));
+        assert_eq!(net_worth(&conn, "2026-12-31").unwrap(), (146000, false));
+        assert_eq!(crate::net_worth::query_parts(&conn, "2026-03-31").unwrap().total, 143000);
+
+        raw(&conn, "transfer", "2026-05-05", 1, Some(3), 52000, Some(10000), 1.0);
+        assert_eq!(db::value_rate(&conn, "GBP", "2026-05-31").unwrap(), Some(5.2));
+        assert_eq!(db::value_rate(&conn, "GBP", "2026-04-30").unwrap(), Some(5.2));
+        assert_eq!(db::rate_to_base(&conn, "GBP", "2026-05-31").unwrap(), None);
+        assert_eq!(db::value_rate(&conn, "CHF", "2026-05-31").unwrap(), None);
+        assert_eq!(net_worth(&conn, "2026-05-31").unwrap(), (100000 - 52000 + 43000 + 52000, false));
+
+        let food = category(&conn, "Jedzenie");
+        let id = add(&mut conn, "expense", "2026-03-20", 2, None, 1000, None, Some(food)).unwrap();
+        let stored: f64 = conn.query_row("SELECT rate_to_base FROM transactions WHERE id = ?1", params![id], |r| r.get(0)).unwrap();
+        assert_eq!(stored, 4.3);
+
+        conn.execute("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-03-01', 4.5)", []).unwrap();
+        assert_eq!(db::value_rate(&conn, "EUR", "2026-03-15").unwrap(), Some(4.5));
+        assert_eq!(db::value_rate(&conn, "EUR", "2026-02-01").unwrap(), Some(4.5));
+    }
+
+    #[test]
+    fn value_rate_picks_across_every_account_of_the_currency() {
+        let conn = db::open(std::path::Path::new(":memory:")).unwrap();
+        conn.execute_batch(
+            "INSERT INTO accounts (id, name, type, currency, opening_balance, opening_date) VALUES
+                (1, 'Main', 'current', 'PLN', 100000, '2026-01-01'),
+                (2, 'Euro A', 'current', 'EUR', 0, '2026-01-01'),
+                (3, 'Euro B', 'current', 'EUR', 0, '2026-01-01'),
+                (4, 'Euro C', 'current', 'EUR', 5000, '2026-01-01'),
+                (5, 'Dollars', 'current', 'USD', 7000, '2026-01-01');",
+        )
+        .unwrap();
+        assert_eq!(db::value_rate(&conn, "USD", "2026-06-30").unwrap(), None);
+        raw(&conn, "income", "2026-02-10", 2, None, 1000, None, 4.1);
+        raw(&conn, "income", "2026-04-10", 3, None, 1000, None, 4.4);
+        raw(&conn, "income", "2026-04-10", 2, None, 1000, None, 4.3);
+        raw(&conn, "transfer", "2026-03-01", 1, Some(3), 4200, Some(1000), 1.0);
+        raw(&conn, "transfer", "2026-01-15", 2, Some(3), 1000, Some(1000), 4.9);
+        assert_eq!(db::value_rate(&conn, "EUR", "2026-01-31").unwrap(), Some(4.9));
+        assert_eq!(db::value_rate(&conn, "EUR", "2026-02-28").unwrap(), Some(4.1));
+        assert_eq!(db::value_rate(&conn, "EUR", "2026-03-31").unwrap(), Some(4.2));
+        assert_eq!(db::value_rate(&conn, "EUR", "2026-04-30").unwrap(), Some(4.3));
+        assert_eq!(db::value_rate(&conn, "EUR", "2025-12-31").unwrap(), Some(4.9));
+        assert_eq!(db::value_rate(&conn, "USD", "2026-06-30").unwrap(), None);
+    }
+
+    #[test]
+    fn value_rate_matches_rate_to_base_when_every_month_has_a_stored_rate() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        let salary = category(&conn, "Wynagrodzenie");
+        add(&mut conn, "income", "2026-01-15", 2, None, 50000, None, Some(salary)).unwrap();
+        add(&mut conn, "expense", "2026-04-15", 2, None, 12000, None, Some(food)).unwrap();
+        raw(&conn, "income", "2026-02-10", 2, None, 3000, None, 9.9);
+        raw(&conn, "transfer", "2026-06-10", 1, Some(2), 9000, Some(2000), 1.0);
+        for month in 1..=12 {
+            let end = month_end(&format!("2026-{month:02}"));
+            assert_eq!(db::value_rate(&conn, "EUR", &end).unwrap(), db::rate_to_base(&conn, "EUR", &end).unwrap(), "{end}");
+            let expected: i64 = [(1, "PLN"), (2, "EUR"), (3, "PLN")]
+                .iter()
+                .map(|(id, currency)| (account_balance(&conn, *id, &end).unwrap() as f64 * db::rate_to_base(&conn, currency, &end).unwrap().unwrap()).round() as i64)
+                .sum();
+            assert_eq!(net_worth(&conn, &end).unwrap(), (expected, false), "{end}");
+        }
     }
 
     #[test]
@@ -2463,6 +2591,51 @@ mod tests {
     }
 
     #[test]
+    fn a_booking_without_a_stored_rate_before_its_date_takes_the_rate_of_its_time() {
+        let mut conn = setup();
+        conn.execute("DELETE FROM exchange_rates", []).unwrap();
+        let mut input = eur_expense(&conn);
+        assert_eq!(write_transaction(&mut conn, None, &input).unwrap_err(), "missing_rate");
+        raw(&conn, "income", "2026-01-20", 2, None, 5000, None, 4.2);
+        raw(&conn, "income", "2026-02-15", 2, None, 5000, None, 4.4);
+        let first = write_transaction(&mut conn, None, &input).unwrap();
+        assert_eq!(stored_rate(&conn, first), 4.2);
+        input.date = "2026-01-05".into();
+        let early = write_transaction(&mut conn, None, &input).unwrap();
+        assert_eq!(stored_rate(&conn, early), 4.2);
+        conn.execute("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2026-04-01', 4.6)", []).unwrap();
+        input.date = "2026-02-20".into();
+        let later = write_transaction(&mut conn, None, &input).unwrap();
+        assert_eq!(stored_rate(&conn, later), 4.4);
+        input.date = "2026-04-02".into();
+        let rated = write_transaction(&mut conn, None, &input).unwrap();
+        assert_eq!(stored_rate(&conn, rated), 4.6);
+        input.date = "2025-12-01".into();
+        let before_all = write_transaction(&mut conn, None, &input).unwrap();
+        assert_eq!(stored_rate(&conn, before_all), 4.6);
+    }
+
+    #[test]
+    fn an_edit_with_a_new_date_never_takes_its_own_rate() {
+        let mut conn = setup();
+        conn.execute("DELETE FROM exchange_rates", []).unwrap();
+        raw(&conn, "income", "2026-01-20", 2, None, 5000, None, 4.2);
+        let mut input = eur_expense(&conn);
+        let id = write_transaction(&mut conn, None, &input).unwrap();
+        conn.execute("UPDATE transactions SET rate_to_base = 4.9 WHERE id = ?1", params![id]).unwrap();
+        input.description = "Dinner".into();
+        write_transaction(&mut conn, Some(id), &input).unwrap();
+        assert_eq!(stored_rate(&conn, id), 4.9);
+        input.date = "2026-02-11".into();
+        write_transaction(&mut conn, Some(id), &input).unwrap();
+        assert_eq!(stored_rate(&conn, id), 4.2);
+        conn.execute("DELETE FROM transactions WHERE id <> ?1", params![id]).unwrap();
+        input.date = "2026-02-12".into();
+        assert_eq!(write_transaction(&mut conn, Some(id), &input).unwrap_err(), "missing_rate");
+        assert_eq!(stored_rate(&conn, id), 4.2);
+    }
+
+    #[test]
     fn edit_recapture_without_rate_fails() {
         let mut conn = setup();
         let mut input = eur_expense(&conn);
@@ -2491,6 +2664,48 @@ mod tests {
         conn.execute("INSERT INTO budgets (month, category_id, planned) VALUES ('2026-02', ?1, 30000)", params![food]).unwrap();
         copy_budget_plan(&mut conn, "2026-02", "2026-03").unwrap();
         assert_eq!(planned(&conn, "2026-03"), Some(30000));
+    }
+
+    #[test]
+    fn an_archived_category_stays_in_the_budget_only_in_months_with_amounts() {
+        let mut conn = setup();
+        let food = category(&conn, "Jedzenie");
+        let health = category(&conn, "Zdrowie");
+        let gifts = category(&conn, "Prezenty");
+        add_described(&mut conn, "2026-03-05", 1, 4999, health, "Apteka");
+        add_described(&mut conn, "2026-03-10", 1, 12000, food, "Sklep");
+        add_described(&mut conn, "2026-04-10", 1, 3000, food, "Sklep");
+        write_budget(&mut conn, "2026-03", food, Some(50000)).unwrap();
+        write_budget(&mut conn, "2026-04", gifts, Some(20000)).unwrap();
+        archive_category(&conn, health, true).unwrap();
+        archive_category(&conn, gifts, true).unwrap();
+
+        let march = budget_rows(&conn, "2026-03").unwrap();
+        let shown = march.iter().find(|r| r.category_id == health).unwrap();
+        assert!(shown.archived);
+        assert_eq!(shown.actual, 4999);
+        assert!(!march.iter().any(|r| r.category_id == gifts));
+        let flow = month_flow(&conn, "2026-03", &LineFilter::default()).unwrap();
+        let expenses = |rows: &[BudgetRow]| -> (i64, i64) {
+            let list: Vec<&BudgetRow> = rows.iter().filter(|r| r.kind == "expense").collect();
+            (list.iter().map(|r| r.actual).sum(), list.iter().filter_map(|r| r.planned).sum())
+        };
+        assert_eq!(expenses(&march), (flow.operating + flow.capital, flow.planned));
+
+        let april = budget_rows(&conn, "2026-04").unwrap();
+        assert!(!april.iter().any(|r| r.category_id == health));
+        assert!(april.iter().find(|r| r.category_id == gifts).unwrap().archived);
+        let flow = month_flow(&conn, "2026-04", &LineFilter::default()).unwrap();
+        assert_eq!(expenses(&april), (flow.operating + flow.capital, flow.planned));
+
+        let may = budget_rows(&conn, "2026-05").unwrap();
+        assert!(!may.iter().any(|r| r.category_id == health || r.category_id == gifts));
+        assert!(may.iter().any(|r| r.category_id == food));
+
+        copy_budget_plan(&mut conn, "2026-04", "2026-05").unwrap_err();
+        copy_budget_plan(&mut conn, "2026-03", "2026-05").unwrap();
+        let copied: Vec<i64> = conn.prepare("SELECT category_id FROM budgets WHERE month = '2026-05'").unwrap().query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+        assert_eq!(copied, vec![food]);
     }
 
     fn account_input(name: &str) -> AccountInput {
@@ -2678,6 +2893,19 @@ mod tests {
         assert!(found_ids(&conn, "brak", 200).is_empty());
         let row = &find_transactions(&conn, "apteka", 200, None).unwrap()[0];
         assert_eq!((row.date.as_str(), row.account_name.as_str(), row.lines[0].category_name.as_deref()), ("2026-03-05", "PKO", Some("Zdrowie")));
+    }
+
+    #[test]
+    fn search_finds_negative_amounts_by_their_digits() {
+        let found = |query: &str, amount: i64| SearchText::new(query).unwrap().matches(&[amount], &[]);
+        assert!(found("1,50", -150));
+        assert!(found("-1,50", -150));
+        assert!(found("1.5", -150));
+        assert!(found("0,05", -5));
+        assert!(found("-0,05", -5));
+        assert!(found("1234,56", -123456));
+        assert!(!found("-1,50", 150));
+        assert!(!found("1,05", -150));
     }
 
     #[test]
@@ -3216,6 +3444,21 @@ mod tests {
         assert!(db::rate_to_base(&conn, "AED", "2026-11-15").unwrap().is_none());
     }
 
+    #[test]
+    fn only_a_manually_saved_rate_flags_a_currency() {
+        let conn = setup();
+        for (code, rate) in [("USD", 4.0), ("CHF", 4.5), ("JPY", 0.027)] {
+            conn.execute("INSERT INTO exchange_rates (currency, date, rate, source) VALUES (?1, '2026-12-20', ?2, 'nbp')", params![code, rate]).unwrap();
+        }
+        let flagged = |code: &str| currency(&conn, code).unwrap().manual_rate;
+        assert!(!flagged("USD") && !flagged("CHF") && !flagged("JPY"));
+        assert!(currency(&conn, "USD").unwrap().rate_date.is_some());
+        set_rate_for(&conn, "CHF", "2026-12-01", 4.4);
+        set_rate_for(&conn, "HUF", "2026-12-21", 0.011);
+        assert!(flagged("CHF") && flagged("HUF"));
+        assert!(!flagged("USD") && !flagged("JPY"));
+    }
+
     fn set_rate_for(conn: &Connection, code: &str, date: &str, rate: f64) {
         conn.execute("INSERT INTO exchange_rates (currency, date, rate, source) VALUES (?1, ?2, ?3, 'manual')", params![code, date, rate]).unwrap();
     }
@@ -3253,6 +3496,26 @@ mod tests {
         assert!(currency(&conn, "VND").is_none());
         let rates: i64 = conn.query_row("SELECT COUNT(*) FROM exchange_rates WHERE currency = 'VND'", [], |r| r.get(0)).unwrap();
         assert_eq!(rates, 0);
+
+        insert_currency(&conn, "VND", "dong").unwrap();
+        conn.execute_batch(
+            "INSERT INTO trips (id, name) VALUES (5, 'Hanoi');
+             INSERT INTO trip_participants (id, trip_id, name, is_me, sort_order) VALUES (1, 5, 'Ja', 1, 0), (2, 5, 'Ola', 0, 1);
+             INSERT INTO trip_costs (trip_id, date, description, category_id, amount, currency, rate_to_base)
+                 VALUES (5, '2026-11-02', 'Pho', (SELECT MIN(id) FROM categories), 100000, 'VND', 0.00016);",
+        )
+        .unwrap();
+        assert!(currency(&conn, "VND").unwrap().in_use);
+        assert_eq!(remove_currency(&mut conn, "VND").unwrap_err(), "currency_in_use");
+        conn.execute_batch(
+            "DELETE FROM trip_costs;
+             INSERT INTO trip_settlements (trip_id, from_participant, to_participant, date, amount, currency, rate_to_base)
+                 VALUES (5, 2, 1, '2026-11-03', 50000, 'VND', 0.00016);",
+        )
+        .unwrap();
+        assert_eq!(remove_currency(&mut conn, "VND").unwrap_err(), "currency_in_use");
+        conn.execute("DELETE FROM trip_settlements", []).unwrap();
+        remove_currency(&mut conn, "VND").unwrap();
         assert_eq!(remove_currency(&mut conn, "NOK").unwrap_err(), "currency_not_custom");
         assert_eq!(remove_currency(&mut conn, "PLN").unwrap_err(), "currency_not_custom");
         assert_eq!(remove_currency(&mut conn, "VND").unwrap_err(), "not_found");
@@ -3291,6 +3554,191 @@ mod tests {
                 .map(|(amount, category, asset_id, increases)| LineInput { id: None, amount, category_id: Some(category), asset_id, increases_asset_value: increases, ..Default::default() })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn property_figures_for_a_year_equal_the_transaction_totals_of_that_year() {
+        let mut conn = property_setup();
+        let rent = category(&conn, "Inne przychody");
+        let fee = category(&conn, "Czynsz");
+        let power = category(&conn, "Prąd");
+        let repairs = category(&conn, "Remonty");
+        let food = category(&conn, "Jedzenie");
+        for month in 1..=12 {
+            let date = format!("2026-{month:02}-10");
+            save_transaction(&mut conn, None, &lines_expense("income", &date, vec![(250000, rent, Some(1), false)])).unwrap();
+            save_transaction(&mut conn, None, &lines_expense("expense", &date, vec![(60000, fee, Some(1), false), (15000, power, Some(2), false), (3000, food, None, false)])).unwrap();
+        }
+        save_transaction(&mut conn, None, &lines_expense("income", "2025-12-10", vec![(250000, rent, Some(1), false)])).unwrap();
+        save_transaction(&mut conn, None, &lines_expense("expense", "2027-01-10", vec![(60000, fee, Some(1), false)])).unwrap();
+        let outlay = save_transaction(&mut conn, None, &lines_expense("expense", "2026-05-20", vec![(900000, repairs, Some(2), true)])).unwrap();
+        let bill = save_transaction(&mut conn, None, &lines_expense("expense", "2026-07-15", vec![(40000, power, Some(1), false)])).unwrap();
+        let line: i64 = conn.query_row("SELECT id FROM transaction_lines WHERE transaction_id = ?1", params![bill], |r| r.get(0)).unwrap();
+        let refund = crate::refunds::RefundInput {
+            transaction_id: bill,
+            line_id: line,
+            date: "2026-08-01".into(),
+            payouts: vec![crate::refunds::RefundPayoutInput { account_id: 1, amount: 10000, received: None }],
+        };
+        crate::refunds::add_refund_in(&conn, &refund, "2026-12-31").unwrap();
+        let transfer = TransactionInput { kind: "transfer".into(), to_account_id: Some(3), amount: 50000, ..lines_expense("transfer", "2026-03-03", vec![]) };
+        save_transaction(&mut conn, None, &transfer).unwrap();
+        assert!(outlay > 0);
+
+        let year = serde_json::to_value(crate::assets::query_property_period(&conn, "2026-01", "2026-12").unwrap()).unwrap();
+        let flow = |asset: i64| {
+            let filter = LineFilter { asset_id: Some(asset), ..Default::default() };
+            year_months(2026).iter().fold((0, 0, 0), |sum, month| {
+                let f = month_flow(&conn, month, &filter).unwrap();
+                (sum.0 + f.income, sum.1 + f.operating, sum.2 + f.capital)
+            })
+        };
+        for (index, asset) in [(0, 1), (1, 2)] {
+            let row = &year["rows"][index];
+            assert_eq!(row["asset_id"], asset);
+            let figures = (row["income"].as_i64().unwrap(), row["costs"].as_i64().unwrap(), row["capex"].as_i64().unwrap());
+            assert_eq!(figures, flow(asset));
+        }
+        assert_eq!(flow(1), (3000000, 720000 + 30000, 0));
+        assert_eq!(flow(2), (0, 180000, 900000));
+        let all = flow(ALL_PROPERTIES);
+        let totals = &year["totals"];
+        assert_eq!(totals["rental_income"].as_i64().unwrap(), all.0);
+        assert_eq!(totals["rental_costs"].as_i64().unwrap() + totals["own_use_costs"].as_i64().unwrap(), all.1);
+        assert_eq!(totals["rental_capex"].as_i64().unwrap() + totals["own_use_capex"].as_i64().unwrap(), all.2);
+        assert_eq!(totals["rental_result"].as_i64().unwrap(), 3000000 - 750000);
+    }
+
+    #[test]
+    fn category_months_add_up_to_the_month_income_and_expenses() {
+        let mut conn = property_setup();
+        conn.execute("INSERT INTO trips (id, name) VALUES (1, 'Lisbon')", []).unwrap();
+        let scoped = |conn: &Connection, scope: &str| -> i64 {
+            conn.query_row("SELECT id FROM categories WHERE scope = ?1 AND kind = 'expense' ORDER BY id LIMIT 1", params![scope], |r| r.get(0)).unwrap()
+        };
+        let (fuel, hotel) = (scoped(&conn, "vehicle"), scoped(&conn, "trip"));
+        let rent = category(&conn, "Inne przychody");
+        let salary = category(&conn, "Wynagrodzenie");
+        let fee = category(&conn, "Czynsz");
+        let repairs = category(&conn, "Remonty");
+        let food = category(&conn, "Jedzenie");
+        let health = category(&conn, "Zdrowie");
+        for month in 1..=4 {
+            let date = format!("2026-{month:02}-10");
+            save_transaction(&mut conn, None, &lines_expense("income", &date, vec![(500000, salary, None, false), (250000, rent, Some(1), false)])).unwrap();
+            save_transaction(&mut conn, None, &lines_expense("expense", &date, vec![(60000, fee, Some(1), false), (12345, food, None, false), (8000, fuel, Some(3), false)])).unwrap();
+        }
+        save_transaction(&mut conn, None, &lines_expense("expense", "2026-02-20", vec![(700000, repairs, Some(2), true)])).unwrap();
+        save_transaction(&mut conn, None, &lines_expense("expense", "2026-03-05", vec![(-2500, health, None, false)])).unwrap();
+        let mut trip = lines_expense("expense", "2026-03-12", vec![(45000, hotel, None, false)]);
+        trip.lines[0].trip_id = Some(1);
+        save_transaction(&mut conn, None, &trip).unwrap();
+        let bill = save_transaction(&mut conn, None, &lines_expense("expense", "2026-04-02", vec![(30000, food, None, false)])).unwrap();
+        let line: i64 = conn.query_row("SELECT id FROM transaction_lines WHERE transaction_id = ?1", params![bill], |r| r.get(0)).unwrap();
+        let refund = crate::refunds::RefundInput {
+            transaction_id: bill,
+            line_id: line,
+            date: "2026-04-03".into(),
+            payouts: vec![crate::refunds::RefundPayoutInput { account_id: 1, amount: 30000, received: None }],
+        };
+        crate::refunds::add_refund_in(&conn, &refund, "2026-12-31").unwrap();
+
+        let filters = [
+            LineFilter::default(),
+            LineFilter { asset_id: Some(ALL_PROPERTIES), ..Default::default() },
+            LineFilter { trip_id: Some(1), ..Default::default() },
+            LineFilter { category_ids: vec![food, fee], ..Default::default() },
+        ];
+        for filter in &filters {
+            let cells = query_category_months(&conn, "2026-01", "2026-04", filter).unwrap();
+            for month in months_between("2026-01", "2026-04") {
+                let sum = |kind: &str| cells.iter().filter(|c| c.kind == kind && c.month == month).map(|c| c.total).sum::<i64>();
+                let flow = month_flow(&conn, &month, filter).unwrap();
+                assert_eq!((sum("income"), sum("expense")), (flow.income, flow.operating + flow.capital), "{month}");
+            }
+        }
+        let all = query_category_months(&conn, "2026-01", "2026-04", &LineFilter::default()).unwrap();
+        assert!(all.iter().any(|c| c.month == "2026-03" && c.total == -2500));
+        assert!(!all.iter().any(|c| [fee, repairs, fuel, hotel].contains(&c.category_id)));
+    }
+
+    #[test]
+    fn module_category_months_match_the_folded_row_and_the_module_figures() {
+        let mut conn = property_setup();
+        conn.execute_batch(
+            "INSERT INTO trips (id, name) VALUES (1, 'Lisbon'), (2, 'Rome');
+             INSERT INTO categories (name, kind, expense_class, scope) VALUES ('Zakup auta', 'expense', 'capital', 'vehicle');",
+        )
+        .unwrap();
+        let scoped = |conn: &Connection, scope: &str, offset: i64| -> i64 {
+            conn.query_row("SELECT id FROM categories WHERE scope = ?1 AND kind = 'expense' ORDER BY id LIMIT 1 OFFSET ?2", params![scope, offset], |r| r.get(0)).unwrap()
+        };
+        let (fuel, service, hotel, tickets) = (scoped(&conn, "vehicle", 0), scoped(&conn, "vehicle", 2), scoped(&conn, "trip", 0), scoped(&conn, "trip", 1));
+        let car: i64 = conn.query_row("SELECT id FROM categories WHERE name = 'Zakup auta'", [], |r| r.get(0)).unwrap();
+        let rent = category(&conn, "Inne przychody");
+        let fee = category(&conn, "Czynsz");
+        let power = category(&conn, "Prąd");
+        let repairs = category(&conn, "Remonty");
+        let food = category(&conn, "Jedzenie");
+        let trip_line = |amount: i64, category: i64, trip: i64| LineInput { amount, category_id: Some(category), trip_id: Some(trip), ..Default::default() };
+        for month in 1..=4 {
+            let date = format!("2026-{month:02}-10");
+            save_transaction(&mut conn, None, &lines_expense("income", &date, vec![(250000, rent, Some(1), false)])).unwrap();
+            save_transaction(&mut conn, None, &lines_expense("expense", &date, vec![(60000, fee, Some(1), false), (11000 * month, power, Some(2), false), (5000, food, None, false)])).unwrap();
+            save_transaction(&mut conn, None, &lines_expense("expense", &date, vec![(20000 + month, fuel, Some(3), false)])).unwrap();
+        }
+        save_transaction(&mut conn, None, &lines_expense("expense", "2026-02-14", vec![(800000, repairs, Some(2), true), (45000, service, Some(3), false)])).unwrap();
+        save_transaction(&mut conn, None, &lines_expense("expense", "2026-03-01", vec![(3500000, car, Some(3), false)])).unwrap();
+        let mut trip = lines_expense("expense", "2026-03-12", vec![]);
+        trip.lines = vec![trip_line(45000, hotel, 1), trip_line(12000, tickets, 2)];
+        trip.amount = 57000;
+        save_transaction(&mut conn, None, &trip).unwrap();
+        let mut later = lines_expense("expense", "2026-04-02", vec![]);
+        later.lines = vec![trip_line(9000, tickets, 1)];
+        later.amount = 9000;
+        save_transaction(&mut conn, None, &later).unwrap();
+
+        let months = months_between("2026-01", "2026-04");
+        let all = query_category_months(&conn, "2026-01", "2026-04", &LineFilter::default()).unwrap();
+        let group = |scope: &str| -> i64 { conn.query_row("SELECT id FROM categories WHERE scope = ?1", params![scope], |r| r.get(0)).unwrap() };
+        let folded = |id: i64, month: &str| all.iter().filter(|c| c.category_id == id && c.month == month).map(|c| c.total).sum::<i64>();
+        let modules = [
+            (LineFilter { asset_id: Some(ALL_PROPERTIES), ..Default::default() }, group("property_group")),
+            (LineFilter { asset_id: Some(ALL_VEHICLES), ..Default::default() }, group("vehicle_group")),
+            (LineFilter { trip_id: Some(ANY_TRIP), ..Default::default() }, group("trip_group")),
+        ];
+        let mut sums = Vec::new();
+        for (filter, group_id) in &modules {
+            let cells = query_category_months(&conn, "2026-01", "2026-04", filter).unwrap();
+            assert!(!cells.iter().any(|c| c.category_id == *group_id));
+            let per_month: Vec<(i64, i64)> = months
+                .iter()
+                .map(|month| {
+                    let sum = |kind: &str| cells.iter().filter(|c| c.kind == kind && &c.month == month).map(|c| c.total).sum::<i64>();
+                    (sum("expense"), sum("income"))
+                })
+                .collect();
+            for (month, (expenses, _)) in months.iter().zip(&per_month) {
+                assert_eq!(*expenses, folded(*group_id, month), "{month}");
+            }
+            sums.push(per_month);
+        }
+        for (i, month) in months.iter().enumerate() {
+            let figures = serde_json::to_value(crate::assets::query_property_period(&conn, month, month).unwrap()).unwrap();
+            let totals = &figures["totals"];
+            let get = |key: &str| totals[key].as_i64().unwrap();
+            let income: i64 = figures["rows"].as_array().unwrap().iter().map(|row| row["income"].as_i64().unwrap()).sum();
+            assert_eq!(sums[0][i], (get("rental_costs") + get("own_use_costs") + get("rental_capex") + get("own_use_capex"), income), "{month}");
+
+            let operating: i64 = crate::vehicles::comparison::query_comparison(&conn, month, month, "2099-12-31").unwrap().iter().map(|row| row.total_costs).sum();
+            let capital = month_flow(&conn, month, &LineFilter { asset_id: Some(ALL_VEHICLES), ..Default::default() }).unwrap().capital;
+            assert_eq!(sums[1][i].0, operating + capital, "{month}");
+        }
+        let trips_total: i64 = sums[2].iter().map(|m| m.0).sum();
+        let linked = crate::trips::costs::linked_total(&conn, 1).unwrap() + crate::trips::costs::linked_total(&conn, 2).unwrap();
+        assert_eq!(trips_total, linked);
+        assert_eq!(sums[1][2].0, 20003 + 3500000);
+        assert_eq!(sums[0][1].0, 60000 + 22000 + 800000);
     }
 
     #[test]

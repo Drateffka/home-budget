@@ -1,7 +1,9 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
-  import { api, type TripRow } from '$lib/api';
+  import { api, type CategoryMonth, type TripRow } from '$lib/api';
   import { app } from '$lib/app.svelte';
+  import { heatWindow, moduleCategories } from '$lib/components/HeatMap.svelte';
+  import { toast } from '$lib/toast.svelte';
   import { money, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { daysUntil, tripDates } from '$lib/trips';
@@ -11,6 +13,26 @@
   import TripDialog from '$lib/components/TripDialog.svelte';
 
   const enabled = $derived(app.settings.module_trips === '1');
+
+  let categoryMonths = $state<CategoryMonth[]>([]);
+
+  $effect(() => {
+    void app.version;
+    const { from, to } = heatWindow();
+    if (!enabled) return;
+    let current = true;
+    api.categoryMonths(from, to, { scope: null, trip: 'any', categoryIds: [], accountIds: [], range: null }).then(
+      (rows) => {
+        if (current) categoryMonths = rows;
+      },
+      (e) => {
+        if (current) toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  });
 
   let trips = $state<TripRow[] | null>(null);
   let loadError = $state('');
@@ -84,6 +106,7 @@
       <td class="r num">{trip.people}</td>
       <td class="r num">{money(trip.total, app.baseCurrency, 0)}</td>
       <td class="r num">{money(trip.per_person, app.baseCurrency, 0)}</td>
+      <td class="r num">{trip.per_person_day === null ? '–' : money(trip.per_person_day, app.baseCurrency, 0)}</td>
     </tr>
   {/each}
 {/snippet}
@@ -95,6 +118,7 @@
       <th scope="col" class="r">{t('trips.people')}</th>
       <th scope="col" class="r">{t('trips.total')}</th>
       <th scope="col" class="r">{t('trips.per_person')}</th>
+      <th scope="col" class="r">{t('trips.per_person_day')}</th>
     </tr>
   </thead>
 {/snippet}
@@ -136,6 +160,7 @@
         </div>
       </details>
     {/if}
+    {@render moduleCategories(categoryMonths, false)}
   {/if}
 </div>
 

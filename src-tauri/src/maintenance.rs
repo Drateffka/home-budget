@@ -1,4 +1,4 @@
-use crate::commands::{Db, LINE_REFUNDED, Res, err, read_settings, with_conn, with_db};
+use crate::commands::{Active, Db, LINE_REFUNDED, Res, err, read_settings, with_conn, with_db};
 use crate::db;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -317,7 +317,9 @@ pub(crate) fn trip_csvs(conn: &Connection, year: Option<i32>) -> rusqlite::Resul
     let costs = csv_rows(
         conn,
         &format!(
-            "SELECT p.name, k.date, k.description, COALESCE(c.name, ''), k.amount, k.currency, k.rate_to_base,
+            "SELECT p.name, k.date, k.description,
+                    COALESCE(c.name, (SELECT group_concat(name, ', ') FROM (SELECT lc.name FROM trip_cost_lines n JOIN categories lc ON lc.id = n.category_id
+                                      WHERE n.trip_cost_id = k.id ORDER BY n.sort_order, n.id)), ''), k.amount, k.currency, k.rate_to_base,
                     CAST(ROUND(k.amount * k.rate_to_base) AS INTEGER), COALESCE(w.name, '')
              FROM trip_costs k JOIN trips p ON p.id = k.trip_id
              LEFT JOIN categories c ON c.id = k.category_id
@@ -413,16 +415,39 @@ struct NbpRate {
 
 #[tauri::command]
 pub async fn fetch_nbp_rates(state: State<'_, Db>) -> Res<String> {
-    with_conn(&state, |conn| if db::base_currency(conn).map_err(err)? != "PLN" { Err("nbp_requires_pln".into()) } else { Ok(()) })?;
+    let asked_by = {
+        let active = state.active.lock().map_err(err)?;
+        let active = active.as_ref().ok_or("no_profile")?;
+        require_pln(&active.conn)?;
+        active.id.clone()
+    };
     let tables: Vec<NbpTable> = ureq::get("https://api.nbp.pl/api/exchangerates/tables/A/?format=json")
         .header("Accept", "application/json")
+        .config()
+        .timeout_global(Some(crate::nbp::TIMEOUT))
+        .build()
         .call()
         .map_err(|_| "nbp_unavailable".to_string())?
         .body_mut()
         .read_json()
         .map_err(|_| "nbp_unavailable".to_string())?;
     let table = tables.into_iter().next().ok_or("nbp_unavailable")?;
-    with_conn(&state, |conn| {
+    let mut active = state.active.lock().map_err(err)?;
+    save_nbp_table(active.as_mut().ok_or("nbp_profile_changed")?, &asked_by, &table)
+}
+
+fn require_pln(conn: &Connection) -> Res<()> {
+    if db::base_currency(conn).map_err(err)? != "PLN" { Err("nbp_requires_pln".into()) } else { Ok(()) }
+}
+
+fn save_nbp_table(active: &mut Active, asked_by: &str, table: &NbpTable) -> Res<String> {
+    if active.id != asked_by {
+        return Err("nbp_profile_changed".into());
+    }
+    require_pln(&active.conn)?;
+    let tx = active.conn.transaction().map_err(err)?;
+    {
+        let conn = &tx;
         for rate in &table.rates {
             conn.execute(
                 "INSERT OR IGNORE INTO currencies (code, name, is_base) VALUES (?1, ?2, 0)",
@@ -443,8 +468,9 @@ pub async fn fetch_nbp_rates(state: State<'_, Db>) -> Res<String> {
             [],
         )
         .map_err(err)?;
-        Ok(table.effective_date)
-    })
+    }
+    tx.commit().map_err(err)?;
+    Ok(table.effective_date.clone())
 }
 
 #[cfg(test)]
@@ -482,6 +508,41 @@ mod tests {
 
     fn stored_custom_folder(conn: &Connection) -> Option<String> {
         read_settings(conn).unwrap().get(BACKUP_DIR_KEY).cloned()
+    }
+
+    #[test]
+    fn nbp_rates_are_saved_only_into_the_profile_that_asked_with_a_pln_base() {
+        let root = temp_root("nbp");
+        let mut active = Active { id: "home-1".into(), path: root.join("budget.db"), conn: profile_conn(&root) };
+        let table = NbpTable {
+            effective_date: "2026-03-02".into(),
+            rates: vec![
+                NbpRate { currency: "euro".into(), code: "EUR".into(), mid: 4.2512 },
+                NbpRate { currency: "dolar amerykański".into(), code: "USD".into(), mid: 3.9821 },
+            ],
+        };
+        let stored = |conn: &Connection| -> (i64, Option<String>) {
+            let rates = conn.query_row("SELECT COUNT(*) FROM exchange_rates WHERE source = 'nbp'", [], |r| r.get(0)).unwrap();
+            (rates, read_settings(conn).unwrap().get("nbp_last_fetch").cloned())
+        };
+
+        assert_eq!(save_nbp_table(&mut active, "other-2", &table).unwrap_err(), "nbp_profile_changed");
+        assert_eq!(stored(&active.conn), (0, None));
+
+        active.conn.execute("INSERT OR IGNORE INTO currencies (code, name, is_base) VALUES ('EUR', 'euro', 0)", []).unwrap();
+        active.conn.execute("UPDATE currencies SET is_base = (code = 'EUR')", []).unwrap();
+        assert_eq!(save_nbp_table(&mut active, "home-1", &table).unwrap_err(), "nbp_requires_pln");
+        assert_eq!(stored(&active.conn), (0, None));
+
+        active.conn.execute("UPDATE currencies SET is_base = (code = 'PLN')", []).unwrap();
+        assert_eq!(save_nbp_table(&mut active, "home-1", &table).unwrap(), "2026-03-02");
+        let (count, last) = stored(&active.conn);
+        assert_eq!(count, 2);
+        assert!(last.is_some());
+        let eur: f64 = active.conn.query_row("SELECT rate FROM exchange_rates WHERE currency = 'EUR' AND date = '2026-03-02'", [], |r| r.get(0)).unwrap();
+        assert_eq!(eur, 4.2512);
+        drop(active);
+        fs::remove_dir_all(&root).ok();
     }
 
     #[test]

@@ -1,11 +1,15 @@
 mod app_sides;
 mod bank_data;
-mod batches;
+pub(crate) mod batches;
+mod categories;
+mod conversions;
 mod csv;
 mod files;
+mod history;
 pub(crate) mod links;
 mod matching;
 pub(crate) mod numbers;
+mod opening;
 mod parsers;
 mod refund_options;
 mod repeats;
@@ -16,12 +20,15 @@ pub(crate) mod session;
 pub(crate) mod similar;
 mod text;
 mod transfers;
+mod ubs;
 mod values;
 
 use crate::commands::{Db, Res, err, with_conn};
 use crate::import_rules::{self, RuleInput};
 use crate::{maintenance, nbp, profiles};
 use bank_data::{BankData, Source};
+use categories::{BankCategoryChoice, BankCategoryLink};
+use opening::UndoneImport;
 use batches::BatchView;
 use refund_options::RefundOption;
 use repeats::OverlapAnswer;
@@ -39,10 +46,11 @@ pub enum Bank {
     Alior,
     Pekao,
     Revolut,
+    Ubs,
 }
 
 impl Bank {
-    const ALL: [Bank; 4] = [Bank::Erste, Bank::Alior, Bank::Pekao, Bank::Revolut];
+    const ALL: [Bank; 5] = [Bank::Erste, Bank::Alior, Bank::Pekao, Bank::Revolut, Bank::Ubs];
 
     fn code(self) -> &'static str {
         match self {
@@ -50,6 +58,7 @@ impl Bank {
             Bank::Alior => "alior",
             Bank::Pekao => "pekao",
             Bank::Revolut => "revolut",
+            Bank::Ubs => "ubs",
         }
     }
 
@@ -134,6 +143,14 @@ fn answer_overlap(db: &Db, token: u64, row_id: usize, answer: Option<OverlapAnsw
     change_import(db, token, today, |conn, import| import.answer_overlap(conn, row_id, answer, today))
 }
 
+fn choose_opening(db: &Db, token: u64, account_id: i64, chosen: bool, today: &str) -> Res<ImportView> {
+    change_import(db, token, today, |conn, import| import.choose_opening(conn, account_id, chosen))
+}
+
+fn choose_bank_category(db: &Db, token: u64, name_key: &str, choice: BankCategoryChoice, today: &str) -> Res<ImportView> {
+    change_import(db, token, today, |conn, import| import.choose_bank_category(conn, name_key, choice))
+}
+
 fn save_rule(db: &Db, token: u64, id: Option<i64>, rule: RuleInput) -> Res<Vec<RowRule>> {
     with_import(db, token, |conn, import| import_rules::save_and(conn, id, &[rule], |conn| import.row_rules(conn)))
 }
@@ -189,6 +206,37 @@ pub async fn restore_import_row(state: State<'_, Db>, token: u64, row_id: usize,
 }
 
 #[tauri::command]
+pub async fn choose_import_opening(state: State<'_, Db>, token: u64, account_id: i64, chosen: bool, today: String) -> Res<ImportView> {
+    choose_opening(&state, token, account_id, chosen, &today)
+}
+
+#[tauri::command]
+pub async fn choose_import_bank_category(
+    state: State<'_, Db>,
+    token: u64,
+    name_key: String,
+    choice: BankCategoryChoice,
+    today: String,
+) -> Res<ImportView> {
+    choose_bank_category(&state, token, &name_key, choice, &today)
+}
+
+#[tauri::command]
+pub fn list_bank_categories(state: State<Db>) -> Res<Vec<BankCategoryLink>> {
+    with_conn(&state, |conn| categories::list(conn))
+}
+
+#[tauri::command]
+pub fn update_bank_category(state: State<Db>, bank: Bank, name_key: String, category_id: Option<i64>) -> Res<()> {
+    with_conn(&state, |conn| categories::update(conn, bank, &name_key, category_id))
+}
+
+#[tauri::command]
+pub fn delete_bank_category(state: State<Db>, bank: Bank, name_key: String) -> Res<()> {
+    with_conn(&state, |conn| categories::delete(conn, bank, &name_key))
+}
+
+#[tauri::command]
 pub async fn answer_import_overlap(
     state: State<'_, Db>,
     token: u64,
@@ -232,7 +280,7 @@ pub fn list_bank_imports(state: State<Db>) -> Res<Vec<BatchView>> {
 }
 
 #[tauri::command]
-pub async fn undo_bank_import(state: State<'_, Db>, id: i64) -> Res<()> {
+pub async fn undo_bank_import(state: State<'_, Db>, id: i64) -> Res<UndoneImport> {
     batches::undo_import(&state, id)
 }
 

@@ -9,3 +9,7 @@ export function closeOnBackdrop(close: () => void) {
     },
   };
 }
+
+export function anyDialogOpen(): boolean {
+  return document.querySelector('.scrim, [role="dialog"], [role="alertdialog"], [aria-modal="true"]') !== null;
+}

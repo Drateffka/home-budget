@@ -1,7 +1,11 @@
+mod card_payoff;
+mod categories;
 mod duplicates;
 mod files;
+mod history;
 pub(crate) mod household;
 mod numbers;
+mod opening;
 mod parsers;
 mod rates;
 mod repeats;
@@ -13,6 +17,7 @@ mod save;
 pub(crate) mod session;
 mod similar;
 mod transfers;
+mod ubs;
 mod undo;
 
 use super::parsers::{ParsedFile, parse};

@@ -193,7 +193,7 @@ test('VEH-01 with the Vehicles module on, a vehicle added on the Vehicles page g
   await goTo(page, 'Vehicles');
   await expect(page.getByRole('heading', { level: 2, name: 'Add your first vehicle', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Add vehicle', exact: true }).first().click();
-  const editor = page.getByRole('dialog', { name: 'Add vehicle', exact: true });
+  const editor = page.getByRole('dialog', { name: 'New vehicle', exact: true });
   await editor.getByLabel('Name', { exact: true }).fill('Car A');
   await editor.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(editor).toHaveCount(0);
@@ -301,10 +301,14 @@ test('VEH-02 the vehicle page with two full-tank fills shows the invented costs,
   const matrix = await page
     .getByRole('table', { name: 'Costs by category', exact: true })
     .locator('tbody tr')
-    .evaluateAll((trs) => trs.map((tr) => [tr.querySelector('th')!.textContent!.trim(), tr.querySelector('td:last-child')!.textContent!.trim()]));
-  expect(matrix).toHaveLength(4);
-  expect(matrix).toEqual(expect.arrayContaining([['Fuel', '480'], ['Insurance', '600'], ['Parking', '40'], ['Total', '1,120']]));
-  expect(matrix[3]).toEqual(['Total', '1,120']);
+    .evaluateAll((trs) => trs.map((tr) => [tr.querySelector('th')!.textContent!.trim(), ...[...tr.querySelectorAll('td')].slice(-2).map((td) => td.textContent!.trim())]));
+  expect(await page.getByRole('table', { name: 'Costs by category', exact: true }).locator('thead th').evaluateAll((ths) => ths.slice(-2).map((th) => th.textContent!.trim()))).toEqual(['Total', 'Average']);
+  expect(matrix).toEqual([
+    ['Insurance', '600', '200'],
+    ['Fuel', '480', '160'],
+    ['Parking', '40', '13'],
+    ['Total', '1,120', '373'],
+  ]);
   const chart = page.getByRole('region', { name: 'Costs by month', exact: true });
   await expect(chart).toBeVisible();
   expect((await chart.getByRole('list', { name: 'Chart legend', exact: true }).getByRole('listitem').allTextContents()).map((text) => text.trim()).sort()).toEqual(['Fuel', 'Insurance', 'Parking']);
@@ -369,7 +373,7 @@ test('VEH-03 reminders: a new upcoming reminder shows the sidebar badge until th
   await expect(page.getByRole('heading', { level: 1, name: 'Car A', exact: true })).toBeVisible();
   const reminders = page.getByRole('region', { name: 'Reminders', exact: true });
   await reminders.getByRole('button', { name: 'Add reminder', exact: true }).click();
-  const editor = page.getByRole('dialog', { name: 'Add reminder', exact: true });
+  const editor = page.getByRole('dialog', { name: 'New reminder', exact: true });
   await editor.getByRole('combobox', { name: /^Type/ }).selectOption({ label: 'Technical inspection' });
   await expect(editor.getByLabel('Name', { exact: true })).toHaveValue('Technical inspection');
   await editor.getByLabel('Date', { exact: true }).fill(inDays(5));
@@ -535,7 +539,7 @@ async function choose(select: Locator, label: string) {
   await expect(select.locator('option:checked')).toHaveText(label);
 }
 
-test('VEH-06 bank import review: a vehicle chosen on a row clears a general category and keeps the row red until a vehicle category is chosen; Apply to similar rows copies the vehicle and its category, with no Save as a rule; the saved lines keep the vehicle (BBB-120)', async ({ app }) => {
+test('VEH-06 bank import review: the vehicle field shows only after a vehicle category and keeps the row red until a vehicle is chosen, a general category clears the vehicle; Apply to similar rows copies the vehicle and its category, with no Save as a rule; the saved lines keep the vehicle (BBB-120, BBB-177)', async ({ app }) => {
   mkdirSync(app.file('bank-files'));
   const file = app.file('bank-files', 'erste.csv');
   writeFileSync(
@@ -568,13 +572,24 @@ test('VEH-06 bank import review: a vehicle chosen on a row clears a general cate
   const foodPrompt = page.getByRole('group', { name: /^Set the category Food for similar transactions/ });
   if (await foodPrompt.isVisible()) await foodPrompt.getByRole('button', { name: 'Not now', exact: true }).click();
   await expect(foodPrompt).toHaveCount(0);
-  await expect(first).not.toHaveClass(/\bmissing\b/);
+  await expect(first).not.toHaveClass(/\bneeded\b/);
+  await expect(vehicleOf(first)).toHaveCount(0);
 
-  await choose(vehicleOf(first), 'Car A');
-  await expect(first).toHaveClass(/\bmissing\b/);
-  await expect(decisionOf(first)).toHaveAttribute('aria-invalid', 'true');
+  await decisionOf(first).focus();
+  await expect(decisionOf(first).locator('optgroup[label="Expense categories for vehicles"] option', { hasText: /^Fuel$/ })).toHaveCount(1);
   await choose(decisionOf(first), 'Fuel');
-  await expect(first).not.toHaveClass(/\bmissing\b/);
+  await expect(first).toHaveClass(/\bneeded\b/);
+  await expect(first).toHaveAccessibleName(/, Needs a decision$/);
+  await expect(vehicleOf(first)).toHaveAttribute('aria-invalid', 'true');
+  await expect(vehicleOf(first).locator('option:checked')).toHaveText('Vehicle');
+  await choose(decisionOf(first), 'Food');
+  await expect(vehicleOf(first)).toHaveCount(0);
+  await choose(decisionOf(first), 'Fuel');
+  await expect(vehicleOf(first).locator('option:checked')).toHaveText('Vehicle');
+  await expect(first).toHaveClass(/\bneeded\b/);
+  await choose(vehicleOf(first), 'Car A');
+  await expect(first).not.toHaveClass(/\bneeded\b/);
+  await expect(decisionOf(first).locator('option:checked')).toHaveText('Fuel');
   const prompt = page.getByRole('group', { name: /^Set the category Fuel for similar transactions/ });
   await expect(prompt).toBeVisible();
   await expect(prompt.getByText('Similar: 1', { exact: true })).toBeVisible();
@@ -584,7 +599,7 @@ test('VEH-06 bank import review: a vehicle chosen on a row clears a general cate
   await expect(prompt).toHaveCount(0);
   await expect(decisionOf(second).locator('option:checked')).toHaveText('Fuel');
   await expect(vehicleOf(second).locator('option:checked')).toHaveText('Car A');
-  await expect(second).not.toHaveClass(/\bmissing\b/);
+  await expect(second).not.toHaveClass(/\bneeded\b/);
 
   await choose(decisionOf(reviewRow(page, 'SKLEP TEST')), 'Food');
   await page.getByRole('button', { name: 'Import', exact: true }).click();

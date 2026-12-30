@@ -72,8 +72,26 @@
 
   $effect(() => {
     void app.version;
-    api.listBackups().then((b) => (backups = b)).catch(() => (backups = []));
-    api.backupFolder().then((f) => (backupFolder = f));
+    let current = true;
+    api.listBackups().then(
+      (b) => {
+        if (current) backups = b;
+      },
+      () => {
+        if (current) backups = [];
+      },
+    );
+    api.backupFolder().then(
+      (f) => {
+        if (current) backupFolder = f;
+      },
+      (e) => {
+        if (current) toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
 
   function fileName(path: string) {
@@ -122,7 +140,7 @@
     }
   }
 
-  const modules = ['budget', 'properties', 'vehicles', 'investments', 'trips', 'goals'];
+  const modules = ['budget', 'properties', 'vehicles', 'investments', 'trips'];
 
   let updatesAllowed = $state<boolean | null>(null);
   let checking = $state(false);
@@ -191,7 +209,7 @@
       <label class="toggle">
         <span>
           <strong>{t(`module.${module}`)}</strong>
-          <small class="muted">{t(`module.${module}.hint`)}{module === 'goals' ? ` · ${t('settings.module_soon')}` : ''}</small>
+          <small class="muted">{t(`module.${module}.hint`)}</small>
         </span>
         <input type="checkbox" checked={app.settings[`module_${module}`] === '1'} onchange={(e) => saveSetting(`module_${module}`, e.currentTarget.checked ? '1' : '0')} />
       </label>

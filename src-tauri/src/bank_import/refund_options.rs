@@ -133,6 +133,7 @@ fn saved_purchases(conn: &Connection, wanted: &WantedPurchase) -> Res<Vec<Refund
              LEFT JOIN categories c ON c.id = l.category_id
              LEFT JOIN assets s ON s.id = l.asset_id
              WHERE t.kind = 'expense' AND t.amount > 0 AND a.currency = ?1 AND t.date <= ?2 AND l.to_account_id IS NULL AND l.amount - {LINE_REFUNDED} > 0
+               AND NOT EXISTS (SELECT 1 FROM trip_settlements s WHERE s.payment_transaction_id = t.id)
              ORDER BY t.date DESC, t.id DESC, l.id"
         ))
         .map_err(err)?;

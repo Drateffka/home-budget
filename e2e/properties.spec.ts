@@ -11,6 +11,7 @@ const texts = {
     settings: 'Ustawienia',
     toggle: /^Nieruchomości/,
     add: 'Dodaj nieruchomość',
+    newTitle: 'Nowa nieruchomość',
     editTitle: 'Edytuj nieruchomość',
     emptyTitle: 'Dodaj pierwszą nieruchomość',
     emptyText: 'Mieszkanie, dom, działka albo lokal.',
@@ -47,6 +48,7 @@ const texts = {
     settings: 'Settings',
     toggle: /^Properties/,
     add: 'Add property',
+    newTitle: 'New property',
     editTitle: 'Edit property',
     emptyTitle: 'Add your first property',
     emptyText: 'A flat, a house, a plot or commercial premises.',
@@ -129,7 +131,7 @@ function headerAddButton(page: Page, language: Language = 'pl') {
 }
 
 function propertyDialog(page: Page, language: Language = 'pl') {
-  return page.getByRole('dialog', { name: new RegExp(`^(${texts[language].add}|${texts[language].editTitle})$`) });
+  return page.getByRole('dialog', { name: new RegExp(`^(${texts[language].newTitle}|${texts[language].editTitle})$`) });
 }
 
 function combo(dialog: Locator, label: string) {
@@ -194,7 +196,7 @@ async function listAssets(page: Page) {
 
 const valuationTexts = {
   pl: {
-    dialog: (name: string) => `Wyceny: ${name}`,
+    dialog: (name: string) => `Wyceny · ${name}`,
     newForm: 'Nowa wycena',
     editForm: 'Edytuj wycenę',
     date: 'Data wyceny',
@@ -222,7 +224,7 @@ const valuationTexts = {
     columnValue: 'Wartość',
   },
   en: {
-    dialog: (name: string) => `Valuations: ${name}`,
+    dialog: (name: string) => `Valuations · ${name}`,
     newForm: 'New valuation',
     editForm: 'Edit valuation',
     date: 'Valuation date',
@@ -397,7 +399,7 @@ test('PROP-01 the Properties module shows its page without a restart; the empty 
   await expect(page.getByRole('button', { name: /zarchiwizowane/i })).toHaveCount(0);
 
   await headerAddButton(page).click();
-  const dialog = page.getByRole('dialog', { name: texts.pl.add, exact: true });
+  const dialog = page.getByRole('dialog', { name: texts.pl.newTitle, exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
   await expect(dialog.getByLabel('Nazwa', { exact: true })).toBeFocused();
@@ -456,7 +458,7 @@ test('PROP-01 the Properties module shows its page without a restart; the empty 
   await expect(cells(row(ownUse, 'Działka')).purchase).toHaveText(/^Zakup: 80\s000\szł$/);
 });
 
-test('PROP-04 editing a property shows its values and moves it when the use changes', async ({ page }) => {
+test('PROP-04 editing a property shows its values and moves it when the use changes; Enter in the notes adds a line, Enter in the name saves (BBB-179)', async ({ page }) => {
   await startWithModule(page);
   await addProperty(page, flat);
   await addProperty(page, garage);
@@ -470,8 +472,16 @@ test('PROP-04 editing a property shows its values and moves it when the use chan
   await expect(dialog.getByLabel('Data zakupu', { exact: true })).toHaveValue('2019-03-15');
   await expect(dialog.getByLabel('Cena zakupu', { exact: true })).toHaveValue(/^450\s?000([,.]00)?$/);
   await expect(combo(dialog, 'Waluta')).toHaveValue('PLN');
-  await expect(dialog.getByLabel('Notatki', { exact: true })).toHaveValue('52 m2, 3 pokoje');
-  await dialog.getByRole('button', { name: 'Zapisz', exact: true }).click();
+  const notes = dialog.getByLabel('Notatki', { exact: true });
+  await expect(notes).toHaveValue('52 m2, 3 pokoje');
+  await notes.focus();
+  await notes.press('End');
+  await notes.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(notes).toHaveValue('52 m2, 3 pokoje\n');
+  await notes.fill('52 m2, 3 pokoje');
+  await expect(dialog.getByRole('button', { name: 'Zapisz', exact: true })).toHaveText(/^Zapisz\s*\(Enter\)$/);
+  await dialog.getByLabel('Nazwa', { exact: true }).press('Enter');
   await expect(dialog).toBeHidden();
   await expect(toast(page, texts.pl.saved)).toBeVisible();
 

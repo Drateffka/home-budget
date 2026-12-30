@@ -22,8 +22,8 @@ pub struct VehicleComparison {
 }
 
 #[tauri::command]
-pub fn vehicle_comparison(state: State<Db>, from_month: String, to_month: String) -> Res<Vec<VehicleComparison>> {
-    with_conn(&state, |conn| query_comparison(conn, &from_month, &to_month))
+pub fn vehicle_comparison(state: State<Db>, from_month: String, to_month: String, today: String) -> Res<Vec<VehicleComparison>> {
+    with_conn(&state, |conn| query_comparison(conn, &from_month, &to_month, &today))
 }
 
 fn ensure_period(from_month: &str, to_month: &str) -> Res<()> {
@@ -51,7 +51,7 @@ fn fuel_costs(conn: &Connection, asset_id: i64, from_month: &str, to_month: &str
     )
 }
 
-pub(crate) fn query_comparison(conn: &Connection, from_month: &str, to_month: &str) -> Res<Vec<VehicleComparison>> {
+pub(crate) fn query_comparison(conn: &Connection, from_month: &str, to_month: &str, today: &str) -> Res<Vec<VehicleComparison>> {
     ensure_period(from_month, to_month)?;
     let vehicles: Vec<(i64, String)> = conn
         .prepare("SELECT id, name FROM assets WHERE role = 'vehicle' AND archived_at IS NULL")
@@ -62,7 +62,7 @@ pub(crate) fn query_comparison(conn: &Connection, from_month: &str, to_month: &s
         let total_costs = operating_costs(conn, asset_id, from_month, to_month).map_err(err)?;
         let distance = distance(conn, asset_id, from_month, to_month).map_err(err)?;
         let fuel = query_fuel_log(conn, asset_id, from_month, to_month)?;
-        let avg_months = average_months(conn, asset_id, from_month, to_month).map_err(err)?;
+        let avg_months = average_months(conn, asset_id, from_month, to_month, today).map_err(err)?;
         rows.push(VehicleComparison {
             asset_id,
             name,

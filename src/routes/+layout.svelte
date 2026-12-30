@@ -3,6 +3,7 @@
   import '$lib/theme.css';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
+  import { anyDialogOpen } from '$lib/backdrop';
   import type { Avatar } from '$lib/api';
   import { app, createAndOpenProfile, openQuickAdd, startApp, transactionDialogOpen } from '$lib/app.svelte';
   import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
@@ -62,7 +63,8 @@
   function onKeydown(event: KeyboardEvent) {
     const target = event.target instanceof Element ? event.target : null;
     const typing = target?.closest('input, textarea, select, [contenteditable]');
-    if (!typing && !transactionDialogOpen() && !app.helpOpen && !confirmDialog.request && app.phase === 'main' && (event.key === 'n' || event.key === 'N') && !event.ctrlKey && !event.metaKey) {
+    if (event.key !== 'n' && event.key !== 'N') return;
+    if (!typing && !transactionDialogOpen() && !app.helpOpen && !confirmDialog.request && !anyDialogOpen() && app.phase === 'main' && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       openQuickAdd();
     }

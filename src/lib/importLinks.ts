@@ -4,7 +4,7 @@ import type { Draft, Drafts } from './importReview';
 export type RowMode = 'overlap' | 'second' | 'same' | 'pair' | 'question' | 'normal';
 
 export function sameFields(choice: BankImportSame): BankImportSame {
-  if (choice.decision === 'same_transaction') return { decision: choice.decision, transaction_id: choice.transaction_id };
+  if (choice.decision === 'same_transaction' || choice.decision === 'convert_expense') return { decision: choice.decision, transaction_id: choice.transaction_id };
   if (choice.decision === 'same_refund') return { decision: choice.decision, refund_id: choice.refund_id };
   return { decision: choice.decision, rule_id: choice.rule_id, occurrence_date: choice.occurrence_date };
 }

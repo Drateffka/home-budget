@@ -31,7 +31,7 @@ fn two_cars() -> Home {
 #[test]
 fn each_active_vehicle_gets_its_own_figures() {
     let home = two_cars();
-    let rows = query_comparison(&home.conn, "2026-01", "2026-06").unwrap();
+    let rows = query_comparison(&home.conn, "2026-01", "2026-06", "2099-12-31").unwrap();
     assert_eq!(rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Car A", "Car B"]);
     let (a, b) = (&rows[0], &rows[1]);
     assert_eq!((a.total_costs, a.average_monthly_cost, a.avg_months, a.km, a.litres), (120000, 20000, 6, Some(1800), 90.0));
@@ -45,12 +45,12 @@ fn each_active_vehicle_gets_its_own_figures() {
 fn the_period_limits_match_the_vehicle_page() {
     let home = two_cars();
     for car in [CAR_A, CAR_B] {
-        let detail = query_vehicle_detail(&home.conn, car, "2026-06").unwrap();
-        let row = query_comparison(&home.conn, "2025-07", "2026-06").unwrap().into_iter().find(|r| r.asset_id == car).unwrap();
+        let detail = query_vehicle_detail(&home.conn, car, "2026-06", "2099-12-31").unwrap();
+        let row = query_comparison(&home.conn, "2025-07", "2026-06", "2099-12-31").unwrap().into_iter().find(|r| r.asset_id == car).unwrap();
         assert_eq!((row.total_costs, row.average_monthly_cost, row.avg_months, row.km, row.cost_per_km), (detail.total_costs, detail.average_costs, detail.avg_months, detail.distance.km, detail.cost_per_km));
         assert_eq!((row.litres, row.consumption), (detail.fuel.litres, detail.fuel.consumption));
     }
-    let short = query_comparison(&home.conn, "2026-03", "2026-04").unwrap();
+    let short = query_comparison(&home.conn, "2026-03", "2026-04", "2099-12-31").unwrap();
     let a = &short[0];
     assert_eq!((a.total_costs, a.average_monthly_cost, a.km, a.litres), (90000, 45000, Some(800), 40.0));
     assert!(close(a.consumption.unwrap(), 5.0));
@@ -60,9 +60,9 @@ fn the_period_limits_match_the_vehicle_page() {
 fn the_period_must_be_valid_months_in_order() {
     let home = two_cars();
     for (from, to) in [("2026-06", "2026-01"), ("2026-13", "2026-12"), ("2026", "2026-02"), ("", "")] {
-        assert_eq!(query_comparison(&home.conn, from, to).unwrap_err(), "invalid_period", "{from} {to}");
+        assert_eq!(query_comparison(&home.conn, from, to, "2099-12-31").unwrap_err(), "invalid_period", "{from} {to}");
     }
-    assert_eq!(query_comparison(&home.conn, "2026-02", "2026-02").unwrap()[0].total_costs, 30000);
+    assert_eq!(query_comparison(&home.conn, "2026-02", "2026-02", "2099-12-31").unwrap()[0].total_costs, 30000);
 }
 
 #[test]
@@ -73,13 +73,13 @@ fn a_car_bought_within_the_period_is_averaged_over_its_own_months() {
     cost(&mut home, "2026-04-25", service, CAR_A, 30000, None);
     cost(&mut home, "2026-06-10", service, CAR_A, 60000, None);
     cost(&mut home, "2026-03-01", service, CAR_B, 12000, None);
-    let rows = query_comparison(&home.conn, "2026-01", "2026-06").unwrap();
+    let rows = query_comparison(&home.conn, "2026-01", "2026-06", "2099-12-31").unwrap();
     let figures: Vec<(i64, i64, i64)> = rows.iter().map(|r| (r.total_costs, r.avg_months, r.average_monthly_cost)).collect();
     assert_eq!(figures, [(90000, 3, 30000), (12000, 4, 3000)]);
-    let detail = query_vehicle_detail(&home.conn, CAR_A, "2026-06").unwrap();
+    let detail = query_vehicle_detail(&home.conn, CAR_A, "2026-06", "2099-12-31").unwrap();
     assert_eq!((detail.avg_months, detail.average_costs), (3, 30000));
-    let before_purchase = query_comparison(&home.conn, "2026-01", "2026-02").unwrap();
-    assert_eq!((before_purchase[0].avg_months, before_purchase[0].average_monthly_cost), (1, 0));
-    let later = query_comparison(&home.conn, "2026-05", "2026-06").unwrap();
+    let before_purchase = query_comparison(&home.conn, "2026-01", "2026-02", "2099-12-31").unwrap();
+    assert_eq!((before_purchase[0].avg_months, before_purchase[0].average_monthly_cost), (0, 0));
+    let later = query_comparison(&home.conn, "2026-05", "2026-06", "2099-12-31").unwrap();
     assert_eq!((later[0].avg_months, later[0].average_monthly_cost, later[1].avg_months), (2, 30000, 2));
 }

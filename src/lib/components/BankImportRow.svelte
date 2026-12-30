@@ -1,10 +1,10 @@
 <script lang="ts">
   import type { BankImportRow } from '$lib/api';
   import type { BankImportReview } from '$lib/bankImport.svelte';
-  import { dateLabel, signedMoney } from '$lib/format';
+  import { dateLabel, dayMonthLabel, shortNumber, signedMoney } from '$lib/format';
   import { t } from '$lib/i18n/index.svelte';
   import { rowMode } from '$lib/importLinks';
-  import { canSelect, draftOf, ruleOf } from '$lib/importReview';
+  import { canSelect, draftOf, filledOf, ruleOf } from '$lib/importReview';
   import BankImportDecision from './BankImportDecision.svelte';
   import { targetName } from '$lib/transferTargets';
   import Icon from './Icon.svelte';
@@ -23,12 +23,18 @@
   const amount = $derived(signedMoney(row.amount, row.currency, 2));
   const name = $derived(`${dateLabel(row.transaction_date)}, ${row.description}, ${amount}`);
   const rule = $derived(ruleOf(draft));
+  const filled = $derived(filledOf(draft));
   const status = $derived(rowStatus());
   const statusHint = $derived(rule && status?.text === 'import.row.rule' ? t('import.row.rule_used', { pattern: rule.pattern }) : undefined);
   const isReadonly = $derived(
     hidden !== undefined || mode === 'second' || mode === 'same' || (!row.allowed.includes('category') && row.problem !== 'account_required'),
   );
   const color = $derived(hidden ? null : review.colorOf(row.number_id));
+  const isWaiting = $derived(row.problem === 'number_required' || row.problem === 'account_required');
+  const isNeeded = $derived(isMissing && !isWaiting && hidden === undefined);
+  const number = $derived(review.view.numbers.find(({ id }) => id === row.number_id));
+  const source = $derived(accountId === null && number ? shortNumber(number.last_four) : accountName(accountId));
+  const label = $derived(isNeeded ? `${name}, ${t('import.review.needs_decision')}` : status ? `${name}, ${t(status.text)}` : name);
   const bankRows = $derived(expanded ? [row, ...review.rows.filter(({ id }) => draft.kind === 'pair' && id === draft.otherId)] : []);
 
   function accountName(id: number | null): string {
@@ -44,8 +50,8 @@
     if (mode === 'pair') return { icon: 'transfer', text: 'import.row.paired', tone: 'ready' };
     if (mode === 'question' && row.matches.length > 0) return { icon: 'duplicate', text: 'import.row.duplicate', tone: 'duplicate' };
     if (mode === 'question') return { icon: 'transfer', text: 'import.row.possible_pair', tone: 'needed' };
-    if (isMissing) return { icon: 'alert', text: 'import.review.needs_decision', tone: 'needed' };
     if (rule) return { icon: 'settings', text: 'import.row.rule', tone: 'ready' };
+    if (filled) return { icon: filled === 'history' ? 'pending' : 'accounts', text: `import.row.${filled}`, tone: 'ready' };
     if (draft.kind === 'transfer' && draft.suggested) return { icon: 'check', text: 'import.row.suggested', tone: 'ready' };
     if ((row.overlap || row.matches.length > 0) && draft.kind !== 'skip') return { icon: 'duplicate', text: 'import.row.as_new', tone: 'muted' };
     return row.restored ? { icon: 'refresh', text: 'import.row.restored', tone: 'muted' } : null;
@@ -53,17 +59,15 @@
 </script>
 
 <li
-  class:missing={isMissing}
-  class:duplicate={status?.tone === 'duplicate'}
+  class:needed={isNeeded}
+  class:waiting={isWaiting && hidden === undefined}
   class:failed={error}
   class:hidden={hidden !== undefined}
   class:skipped={draft.kind === 'skip' && hidden === undefined}
-  class:numbered={color !== null}
   style:--row-bar={color === null ? null : `var(--number-${color})`}
-  style:--row-tint={color === null ? null : `var(--number-${color}-tint)`}
   data-row={row.id}
   tabindex="-1"
-  aria-label={name}
+  aria-label={label}
   aria-busy={requestedAccount !== undefined}
 >
   <div class="cells">
@@ -72,35 +76,38 @@
     {:else}
       <input class="select" type="checkbox" aria-label={t('import.row.select', { name })} checked={review.selected.has(row.id)} onchange={(e) => review.select([row.id], e.currentTarget.checked)} />
     {/if}
-    <div class="when">
-      <span class="num">{dateLabel(row.transaction_date)}</span>
-      {#if status}<span class="status {status.tone}" role={statusHint && 'img'} aria-label={statusHint} title={statusHint}><Icon name={status.icon} size={12} stroke={2.2} />{t(status.text)}</span>{/if}
+    <span class="num when"><span class="full">{dateLabel(row.transaction_date)}</span><span class="short">{dayMonthLabel(row.transaction_date)}</span></span>
+    <div class="text">
+      <input
+        class="description"
+        aria-label={t('import.row.description', { name })}
+        title={review.description(row)}
+        value={review.description(row)}
+        readonly={isReadonly}
+        autocomplete="off"
+        oninput={(e) => (review.descriptions[row.id] = e.currentTarget.value)}
+      />
+      <span class="sub">
+        {#if row.account_choices.length > 0 && !hidden}
+          <select
+            class="account"
+            data-account
+            aria-label={t('import.row.account', { name })}
+            aria-invalid={accountId === null}
+            title={accountName(accountId)}
+            value={String(accountId ?? '')}
+            onchange={(e) => review.changeAccount(row, Number(e.currentTarget.value))}
+          >
+            {#if accountId === null}<option value="" disabled>{t('import.accounts.choose')}</option>{/if}
+            {#each row.account_choices as choice (choice)}<option value={String(choice)}>{accountName(choice)}</option>{/each}
+          </select>
+        {:else}
+          <span class="source" title={source}>{source}</span>
+        {/if}
+        {#if status}<span class="mark {status.tone}" title={statusHint}><Icon name={status.icon} size={11} stroke={2.2} />{t(status.text)}</span>{/if}
+      </span>
     </div>
-    <input
-      class="input description"
-      aria-label={t('import.row.description', { name })}
-      title={review.description(row)}
-      value={review.description(row)}
-      readonly={isReadonly}
-      autocomplete="off"
-      oninput={(e) => (review.descriptions[row.id] = e.currentTarget.value)}
-    />
     <strong class="num amount">{amount}</strong>
-    {#if row.account_choices.length > 0 && !hidden}
-      <select
-        class="input account"
-        aria-label={t('import.row.account', { name })}
-        aria-invalid={accountId === null}
-        title={accountName(accountId)}
-        value={String(accountId ?? '')}
-        onchange={(e) => review.changeAccount(row, Number(e.currentTarget.value))}
-      >
-        {#if accountId === null}<option value="" disabled>{t('import.accounts.choose')}</option>{/if}
-        {#each row.account_choices as choice (choice)}<option value={String(choice)}>{accountName(choice)}</option>{/each}
-      </select>
-    {:else}
-      <span class="account muted" title={accountName(accountId)}>{accountName(accountId)}</span>
-    {/if}
     <BankImportDecision {review} {row} {name} {onrefund} {onchoice} />
     <button class="btn icon ghost expand" class:expanded type="button" aria-expanded={expanded} aria-label={t('import.row.details', { name })} title={t('bank_data.title')} onclick={() => (expanded = !expanded)}>
       <Icon name="chevron-down" size={16} stroke={2} />
@@ -119,6 +126,10 @@
       <dd>{bankRow.counterparty || '–'}</dd>
       <dt>{t('bank_data.booking_date')}</dt>
       <dd class="num">{dateLabel(bankRow.booking_date)}</dd>
+      {#if bankRow.bank_category}
+        <dt>{t('bank_data.bank_category')}</dt>
+        <dd>{bankRow.bank_category}</dd>
+      {/if}
     </dl>
   {/each}
 </li>
@@ -126,30 +137,25 @@
 <style>
   li {
     position: relative;
-    padding: 6px 12px 6px 14px;
-    border-left: 4px solid transparent;
+    padding: 5px 8px 5px 10px;
+    border-left: 4px solid var(--row-bar, transparent);
     border-bottom: 1px solid var(--line);
     font-size: 13px;
   }
 
-  li.numbered {
-    border-left-color: var(--row-bar);
-    background: var(--row-tint);
+  li.needed {
+    background: var(--row-needed);
   }
 
-  li.missing::before,
-  li.duplicate::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: 4px;
-    background: var(--state-duplicate);
+  li.waiting,
+  li.hidden {
+    background: var(--row-waiting);
   }
 
-  li.missing::before {
-    background: var(--state-missing);
+  li.waiting .description,
+  li.waiting .amount,
+  li.waiting .when {
+    color: var(--muted);
   }
 
   li:focus {
@@ -160,16 +166,11 @@
     box-shadow: inset 0 0 0 2px var(--accent);
   }
 
-  li.skipped .when .num,
+  li.skipped .when,
   li.skipped .description,
-  li.skipped .amount,
-  li.skipped .account {
+  li.skipped .amount {
     color: var(--muted);
     text-decoration: line-through;
-  }
-
-  li.hidden {
-    background: var(--surface-2);
   }
 
   li.failed {
@@ -178,18 +179,28 @@
 
   .cells {
     display: grid;
-    grid-template-columns: 18px 120px minmax(0, 1.2fr) minmax(0, 1fr) 76px 28px;
-    grid-template-areas:
-      'select when description description amount amount'
-      'account account decision extra extra expand';
+    grid-template-columns: 18px 42px minmax(0, 1fr) 104px 236px 28px;
+    grid-template-areas: 'select when text amount decision expand';
     align-items: center;
-    gap: 6px 8px;
+    gap: 8px;
+  }
+
+  .when .full {
+    display: none;
   }
 
   @container (min-width: 900px) {
     .cells {
-      grid-template-columns: 18px 120px minmax(0, 2.2fr) minmax(0, 0.8fr) 112px minmax(0, 1.2fr) auto 28px;
-      grid-template-areas: 'select when description account amount decision extra expand';
+      grid-template-columns: 18px 84px minmax(0, 1fr) 128px 300px 28px;
+      gap: 10px;
+    }
+
+    .when .full {
+      display: inline;
+    }
+
+    .when .short {
+      display: none;
     }
   }
 
@@ -203,48 +214,97 @@
 
   .when {
     grid-area: when;
-    min-width: 0;
-    height: 32px;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 1px;
-    line-height: 15px;
-  }
-
-  .status {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    font-size: 11px;
-    font-weight: 600;
     white-space: nowrap;
   }
 
-  .status.duplicate {
-    color: var(--duplicate-fg);
-  }
-
-  .status.needed {
-    color: var(--warn-fg);
-  }
-
-  .status.ready {
-    color: var(--accent-ink);
-  }
-
-  .status.muted {
-    color: var(--muted);
+  .text {
+    grid-area: text;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
   }
 
   .description {
-    grid-area: description;
+    width: 100%;
+    min-width: 0;
+    height: 20px;
+    margin: 0 0 0 -4px;
+    padding: 0 4px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-weight: 600;
     text-overflow: ellipsis;
   }
 
-  .description:read-only {
-    border-color: transparent;
-    background: transparent;
+  .description:not(:read-only):hover,
+  .description:not(:read-only):focus {
+    border-color: var(--line);
+    background: var(--surface);
+  }
+
+  .description:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 0;
+  }
+
+  .sub {
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .source {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .account {
+    min-width: 0;
+    max-width: 60%;
+    height: 18px;
+    padding: 0 2px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    text-overflow: ellipsis;
+  }
+
+  .mark {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-weight: 600;
+  }
+
+  .mark::before {
+    content: '·';
+    margin-right: 3px;
+    color: var(--muted);
+  }
+
+  .mark.duplicate {
+    color: var(--duplicate-fg);
+  }
+
+  .mark.needed {
+    color: var(--warn-fg);
+  }
+
+  .mark.ready {
+    color: var(--accent-ink);
   }
 
   .amount {
@@ -252,29 +312,6 @@
     text-align: right;
     line-height: 1.2;
     overflow-wrap: anywhere;
-  }
-
-  .account {
-    grid-area: account;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .input {
-    height: 32px;
-    padding: 0 8px;
-    font-size: 13px;
-  }
-
-  select.input {
-    padding: 0 2px 0 6px;
-    text-overflow: ellipsis;
-  }
-
-  .input[aria-invalid='true'] {
-    border-color: var(--expense);
   }
 
   .expand {

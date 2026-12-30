@@ -4,7 +4,7 @@ import {
   byId,
   fillFromRules,
   keepAllowed,
-  ruleOf,
+  isFilled,
   settleDrafts,
   splitDraft,
   transferBlock,
@@ -111,7 +111,7 @@ export function draftsForView(
     if (inPairs.has(row.id) || firstRowId(row) !== null) continue;
     const shownRow = shownRows.get(row.id);
     const draft = drafts.get(row.id);
-    if (!draft || isSuggested(draft) || ruleOf(draft)) {
+    if (!draft || isSuggested(draft) || isFilled(draft)) {
       const isMoved = isReload && shownRow && (shownRow.account_id !== null || row.account_id !== null) && !sameRow(shownRow, row);
       if (isMoved) after.set(row.id, undecided);
       else untouched.push(row);

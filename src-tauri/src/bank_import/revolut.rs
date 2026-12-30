@@ -31,7 +31,7 @@ pub fn is_header(line: &str) -> bool {
 
 pub fn parse(text: &str) -> Result<ParsedFile, Reject> {
     let records = csv::read_quoted(text, ',', COLUMNS)?.into_iter().skip(1);
-    let mut parsed = ParsedFile { numbers: Vec::new(), account_currency: None, rows: Vec::new(), left_out: Vec::new() };
+    let mut parsed = ParsedFile { numbers: Vec::new(), account_currency: None, rows: Vec::new(), left_out: Vec::new(), balances: None };
     for record in records {
         if !COMPLETED_STATES.contains(&folded(&record.fields[STATE]).as_str()) {
             parsed.left_out.push(key(&record.fields).to_string());

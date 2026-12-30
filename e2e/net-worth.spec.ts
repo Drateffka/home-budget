@@ -327,3 +327,36 @@ test('NW-02 Investments in the Filters panel: "Investments only" keeps the incom
   await expect.poll(() => dashboardCards(page).then((cards) => cards.length)).toBe(5);
   await expectWorthCards(page, true);
 });
+
+test('NW-03 a past month converts a foreign account with the transaction rate of its time, not the later stored rate; a new transaction takes the stored rate on or before its date, otherwise the transaction rate of its time (BBB-166)', async ({ page }) => {
+  await startApp(page);
+  const monthDay = (offset: number, dayOfMonth: number) => isoDate(new Date(now.getFullYear(), now.getMonth() + offset, dayOfMonth));
+  const opening = monthDay(-5, 1);
+  const pln = await invoke<number>(page, 'create_account', {
+    input: { name: 'Main PLN', type: 'current', loan_direction: null, counterparty: null, due_date: null, currency: 'PLN', opening_balance: 1_000_000, opening_date: opening, notes: '' },
+  });
+  const eur = await invoke<number>(page, 'create_account', {
+    input: { name: 'Euro wallet', type: 'current', loan_direction: null, counterparty: null, due_date: null, currency: 'EUR', opening_balance: 0, opening_date: opening, notes: '' },
+  });
+  await invoke(page, 'create_transaction', {
+    input: { kind: 'transfer', date: monthDay(-3, 10), description: 'Buy euro', account_id: pln, to_account_id: eur, amount: 430_000, amount_to: 100_000, lines: [] },
+  });
+  await invoke(page, 'set_rate', { currency: 'EUR', date: day(-5), rate: 4.6 });
+  const worth = async (offset: number) => (await invoke<{ net_worth: number }>(page, 'month_summary', { month: monthDay(offset, 1).slice(0, 7) })).net_worth;
+
+  expect(await worth(-3)).toBe(570_000 + 430_000);
+  expect(await worth(-1)).toBe(570_000 + 430_000);
+  expect(await worth(0)).toBe(570_000 + 460_000);
+
+  const food = await categoryId(page, 'Food', 'expense');
+  const earlier = await record(page, 'expense', eur, monthDay(-2, 15), 'Dinner abroad', 10_000, food);
+  const recent = await record(page, 'expense', eur, today, 'Lunch abroad', 5_000, food);
+  const base = async (month: string, id: number) =>
+    (await invoke<{ id: number; base_amount: number }[]>(page, 'list_transactions', { month, assetId: null })).find((row) => row.id === id)!.base_amount;
+  expect(await base(monthDay(-2, 1).slice(0, 7), earlier)).toBe(43_000);
+  expect(await base(thisMonth, recent)).toBe(23_000);
+
+  expect(await worth(-3)).toBe(570_000 + 430_000);
+  expect(await worth(-1)).toBe(570_000 + 387_000);
+  expect(await worth(0)).toBe(570_000 + 391_000);
+});

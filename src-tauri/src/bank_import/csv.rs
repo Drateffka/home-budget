@@ -1,4 +1,4 @@
-use super::Reject;
+use super::{Bank, Reject};
 
 const WINDOWS_1250: &str = concat!(
     "€\u{fffd}‚\u{fffd}„…†‡\u{fffd}‰Š‹ŚŤŽŹ\u{fffd}‘’“”•–—\u{fffd}™š›śťžź",
@@ -6,16 +6,27 @@ const WINDOWS_1250: &str = concat!(
     "ŔÁÂĂÄĹĆÇČÉĘËĚÍÎĎĐŃŇÓÔŐÖ×ŘŮÚŰÜÝŢß",
     "ŕáâăäĺćçčéęëěíîďđńňóôőö÷řůúűüýţ˙"
 );
+const WINDOWS_1252_CONTROLS: &str = "€\u{fffd}‚ƒ„…†‡ˆ‰Š‹Œ\u{fffd}Ž\u{fffd}\u{fffd}‘’“”•–—˜™š›œ\u{fffd}žŸ";
 const UNDEFINED: char = '\u{fffd}';
 
 pub fn decode(bytes: &[u8]) -> Result<String, Reject> {
+    decode_with(bytes, WINDOWS_1250.chars().collect())
+}
+
+pub fn decode_for(bank: Bank, bytes: &[u8]) -> Result<String, Reject> {
+    match bank {
+        Bank::Ubs => decode_with(bytes, WINDOWS_1252_CONTROLS.chars().chain((0xa0..=0xff).map(char::from)).collect()),
+        _ => decode(bytes),
+    }
+}
+
+fn decode_with(bytes: &[u8], upper_half: Vec<char>) -> Result<String, Reject> {
     if let Some(rest) = bytes.strip_prefix(b"\xef\xbb\xbf") {
         return std::str::from_utf8(rest).map(String::from).map_err(|_| Reject::file("bank_file_encoding"));
     }
     if let Ok(text) = std::str::from_utf8(bytes) {
         return Ok(text.to_string());
     }
-    let upper_half: Vec<char> = WINDOWS_1250.chars().collect();
     let text: String = bytes.iter().map(|&b| if b.is_ascii() { b as char } else { upper_half[usize::from(b) - 128] }).collect();
     if text.contains(UNDEFINED) { Err(Reject::file("bank_file_encoding")) } else { Ok(text) }
 }

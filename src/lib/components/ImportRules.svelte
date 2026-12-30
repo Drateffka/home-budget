@@ -8,6 +8,7 @@
   import { errorText, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
   import Icon from './Icon.svelte';
+  import ImportBankCategories from './ImportBankCategories.svelte';
   import ImportRuleForm from './ImportRuleForm.svelte';
   import ImportRuleProposals from './ImportRuleProposals.svelte';
 
@@ -165,6 +166,7 @@
       {/each}
     </ul>
   {/if}
+  <ImportBankCategories {categories} />
 {/if}
 
 <style>

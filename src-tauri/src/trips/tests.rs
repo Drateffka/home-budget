@@ -156,6 +156,8 @@ fn the_list_shows_current_and_upcoming_trips_first_then_past_ones_newest_first()
     let rows = query_trips(&conn, true, TODAY).unwrap();
     let row = rows.iter().find(|t| t.id == later).unwrap();
     assert_eq!((row.total, row.per_person, row.ended, row.archived), (10_001, 2_500, false, false));
+    assert_eq!(row.per_person_day, Some(313));
+    assert_eq!(rows.iter().find(|t| t.id == undated).unwrap().per_person_day, None);
     assert!(rows.iter().find(|t| t.id == archived).unwrap().archived);
 
     archive_trip(&conn, archived, false).unwrap();

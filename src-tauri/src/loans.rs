@@ -77,7 +77,7 @@ pub(crate) fn query_loans(conn: &Connection, today: &str) -> rusqlite::Result<Ve
         let remaining = balance.abs();
         let settled = remaining == 0 && (opening != 0 || !found.is_empty());
         let last = found.last().filter(|_| settled);
-        let base_remaining = db::rate_to_base(conn, &currency, today)?.map(|rate| (remaining as f64 * rate).round() as i64);
+        let base_remaining = db::value_rate(conn, &currency, today)?.map(|rate| (remaining as f64 * rate).round() as i64);
         loans.push(Loan {
             id,
             name,
@@ -230,7 +230,7 @@ pub(crate) fn forgive(conn: &mut Connection, account_id: i64, amount: i64, date:
     if amount <= 0 || amount > balance.abs() {
         return Err("forgiveness_amount_invalid".into());
     }
-    let rate = db::rate_to_base(conn, &currency, date).map_err(err)?.ok_or("missing_rate")?;
+    let rate = db::value_rate(conn, &currency, date).map_err(err)?.ok_or("missing_rate")?;
     let kind = if balance > 0 { "expense" } else { "income" };
     let description = crate::assets::booking_description(conn, "Umorzenie", "Forgiveness", &name).map_err(err)?;
     conn.execute(

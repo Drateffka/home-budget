@@ -2,16 +2,19 @@
   import { closeOnBackdrop } from '$lib/backdrop';
   import { tick } from 'svelte';
   import { api, type Account, type Asset, type BillSchedule, type Category, type Frequency, type Kind, type Line, type Suggestion, type TripRow } from '$lib/api';
-  import { app, closeQuickAdd, forgetOpener, openCategoryEditor, openRefundDetails, openRefundForm, refresh, toastDeleted, type CategoryScope } from '$lib/app.svelte';
+  import { app, closeQuickAdd, forgetOpener, openRefundDetails, openRefundForm, refresh, toastDeleted } from '$lib/app.svelte';
   import { amountInput, billNames, currentMonth, money, parseAmount, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
   import { amountMask } from '$lib/mask';
-  import { categoriesForLine, fitsLine, isActiveProperty, isActiveVehicle, isVehicle, vehicleIdsOf } from '$lib/categoryRules';
+  import { categoriesForLine, fitsLine, lineScope, isActiveProperty, isActiveVehicle, isVehicle, vehicleIdsOf } from '$lib/categoryRules';
   import { targetName, transferGroups } from '$lib/transferTargets';
   import BankDataButton from './BankDataButton.svelte';
   import Icon from './Icon.svelte';
+  import NewCategory from './NewCategory.svelte';
+  import SaveButton from './SaveButton.svelte';
+  import { enterSavesFrom } from '$lib/enterSave';
 
   const editing = app.quickAdd.editing;
   const rule = app.quickAdd.rule;
@@ -35,6 +38,8 @@
 
   let accounts = $state<Account[]>([]);
   let categories = $state<Category[]>([]);
+  let createdIds = $state<number[]>([]);
+  let lineAdding = $state<Record<number, boolean>>({});
   let assets = $state<Asset[]>([]);
   let schedules = $state<BillSchedule[]>([]);
   const preset = source ? null : app.quickAdd.preset;
@@ -112,11 +117,6 @@
     if (app.quickAdd.editing?.id === savedExpense.id && !saving) open(savedExpense.id);
   }
 
-  async function editCategories() {
-    if (isTouched() && !(await ask({ title: t('confirm.discard_for_categories_title'), confirmLabel: t('confirm.discard') }))) return;
-    openCategoryEditor(editorScope);
-  }
-
   function startSplit() {
     const amount = parseAmount(amountText);
     splitLines = [
@@ -134,6 +134,7 @@
     increasesValue = splitLines[0]?.increasesValue ?? false;
     fuel = splitLines[0] ? { ...splitLines[0].fuel } : emptyFuel();
     splitLines = [];
+    lineAdding = {};
     await tick();
     amountField?.focus();
   }
@@ -147,6 +148,7 @@
   async function removeLine(index: number) {
     if (isRefunded(splitLines[index].id)) return;
     splitLines.splice(index, 1);
+    lineAdding = {};
     if (splitLines.length === 1) return stopSplit();
     await tick();
     const categorySelects = dialog?.querySelectorAll<HTMLSelectElement>('.split-row .line-category');
@@ -160,17 +162,6 @@
   const vehiclesOn = $derived(app.settings.module_vehicles === '1');
   const investmentsOn = $derived(app.settings.module_investments === '1');
   const vehicleIds = $derived(vehicleIdsOf(assets));
-  const lineAssetIds = $derived(kind !== 'expense' ? [] : splitting ? splitLines.map((l) => l.assetId) : [assetId]);
-  const lineTripIds = $derived(kind !== 'expense' ? [] : splitting ? splitLines.map((l) => l.tripId) : [tripId]);
-  const editorScope = $derived<CategoryScope>(
-    lineTripIds.some((id) => id !== null)
-      ? 'trip'
-      : vehiclesOn && lineAssetIds.some((id) => id !== null && vehicleIds.has(id))
-      ? 'vehicle'
-      : propertiesOn && lineAssetIds.some((id) => id !== null && !vehicleIds.has(id))
-        ? 'property'
-        : 'general',
-  );
   const keptAssetIds = new Set((source?.lines ?? []).map((l) => l.asset_id).filter((id) => id !== null));
   const byArchivedAndName = (a: Asset, b: Asset) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, intlLocale());
   const propertyOptions = $derived(
@@ -390,7 +381,8 @@
   });
 
   const kindCategories = $derived(categoriesFor(assetId, tripId));
-  const frequent = $derived([...kindCategories].sort((a, b) => b.usage - a.usage || a.sort_order - b.sort_order).slice(0, 8));
+  const topCategories = $derived([...kindCategories].sort((a, b) => b.usage - a.usage || a.sort_order - b.sort_order).slice(0, 8));
+  const frequent = $derived([...topCategories, ...kindCategories.filter((c) => createdIds.includes(c.id) && !topCategories.includes(c))]);
   const others = $derived(kindCategories.filter((c) => !frequent.some((f) => f.id === c.id)));
   const fromAccount = $derived(accounts.find((a) => a.id === accountId));
   const toAccount = $derived(accounts.find((a) => a.id === toAccountId));
@@ -403,7 +395,9 @@
 
   $effect(() => {
     const tripList = app.settings.module_trips === '1' || keptTripIds.size > 0 ? api.listTrips(true, today()) : Promise.resolve([]);
+    let current = true;
     Promise.all([api.listAccounts(app.month), api.listCategories(), api.listAssets(true), tripList]).then(([a, c, s, tr]) => {
+      if (!current) return;
       accounts = a;
       categories = c;
       assets = s;
@@ -425,8 +419,15 @@
         const fallback = a.find((x) => !x.archived && x.type !== 'loan' && !x.paired) ?? a.find((x) => !x.archived && !x.paired);
         accountId = a.some((x) => x.id === remembered && !x.archived && !x.paired) ? remembered : (fallback?.id ?? null);
       }
-    }).finally(() => (loadFinished = true));
+    }, (e) => {
+      if (current) error = errorText(e);
+    }).finally(() => {
+      if (current) loadFinished = true;
+    });
     descriptionField?.focus();
+    return () => {
+      current = false;
+    };
   });
 
   $effect(() => {
@@ -678,10 +679,19 @@
     }
   }
 
-  function enterSavesFrom(target: EventTarget | null) {
-    if (target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) return false;
-    if (target instanceof HTMLButtonElement) return target.matches('.chip[aria-pressed="true"]');
-    return true;
+  async function createdCategory(category: Category) {
+    categories = [...categories, category];
+    createdIds = [...createdIds, category.id];
+    categoryId = category.id;
+    await tick();
+    dialog?.querySelector<HTMLButtonElement>('.chips .chip[aria-pressed="true"]')?.focus();
+  }
+
+  async function createdLineCategory(index: number, category: Category) {
+    categories = [...categories, category];
+    splitLines[index].categoryId = category.id;
+    await tick();
+    dialog?.querySelectorAll<HTMLSelectElement>('.split-row .line-category')[index]?.focus();
   }
 </script>
 
@@ -744,15 +754,17 @@
 
       <div class="columns" class:splitting>
         <div class="column">
-          {#if savedExpense && (savedExpense.amount > 0 || hasRefunds)}
+          {#if savedExpense && (savedExpense.amount > 0 || hasRefunds) && (!savedExpense.repayment_booking || hasRefunds)}
             <div class="refund-banner">
-              <button class="refund-button" type="button" disabled={refundBlocked !== ''} aria-describedby={refundBlocked ? 'refund-blocked' : undefined} onclick={() => openRefunds(openRefundForm)}>
-                <Icon name="refund" size={18} stroke={2.2} />
-                <span class="refund-label">
-                  {t('refund.action')}
-                  {#if refundBlocked}<small id="refund-blocked" aria-hidden="true">{t(refundBlocked)}</small>{/if}
-                </span>
-              </button>
+              {#if !savedExpense.repayment_booking}
+                <button class="refund-button" type="button" disabled={refundBlocked !== ''} aria-describedby={refundBlocked ? 'refund-blocked' : undefined} onclick={() => openRefunds(openRefundForm)}>
+                  <Icon name="refund" size={18} stroke={2.2} />
+                  <span class="refund-label">
+                    {t('refund.action')}
+                    {#if refundBlocked}<small id="refund-blocked" aria-hidden="true">{t(refundBlocked)}</small>{/if}
+                  </span>
+                </button>
+              {/if}
               {#if hasRefunds}
                 <button class="refunded-button num" type="button" onclick={() => openRefunds((id) => openRefundDetails(id, null, true))}>{t('refund.done_of', { refunded: money(savedExpense.refunded, savedExpense.currency), amount: money(savedExpense.amount, savedExpense.currency) })}</button>
               {/if}
@@ -774,10 +786,7 @@
             <div class="field split">
               <div class="field-head">
                 {t('tx.category')}
-                <span class="head-links">
-                  <button class="link" type="button" onclick={editCategories}>{t('tx.edit_categories')}</button>
-                  {#if !unsplitBlocked}<button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>{/if}
-                </span>
+                {#if !unsplitBlocked}<button class="link" type="button" onclick={stopSplit}>{t('tx.unsplit')}</button>{/if}
               </div>
               <div class="split-lines" bind:this={splitList}>
                 {#each splitLines as line, i (i)}
@@ -787,10 +796,15 @@
                         {@render assetChoices()}
                       </select>
                     {/if}
-                    <select class="input line-category" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
-                      <option value={null}>–</option>
-                      {#each categoriesFor(line.assetId, line.tripId) as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
-                    </select>
+                    <div class="line-category-cell">
+                      {#if !lineAdding[i]}
+                        <select class="input line-category" aria-label={t('tx.line_category', { n: i + 1 })} bind:value={line.categoryId}>
+                          <option value={null}>–</option>
+                          {#each categoriesFor(line.assetId, line.tripId) as category (category.id)}<option value={category.id}>{category.name}</option>{/each}
+                        </select>
+                      {/if}
+                      <NewCategory kind={kind === 'income' ? 'income' : 'expense'} scope={lineScope(kind, line.assetId, vehicleIds, line.tripId)} chip={false} bind:adding={lineAdding[i]} oncreated={(category) => createdLineCategory(i, category)} />
+                    </div>
                     <input class="input num" aria-label={t('tx.line_amount', { n: i + 1 })} bind:value={line.amountText} use:amountMask={{ signed: !rule }} inputmode="decimal" autocomplete="off" />
                     <button class="btn icon ghost" type="button" aria-label={t('tx.remove_line', { n: i + 1 })} disabled={isRefunded(line.id)} title={isRefunded(line.id) ? t('refund.line_locked') : undefined} onclick={() => removeLine(i)}><Icon name="close" size={16} /></button>
                     {#if showAssets && canIncreaseValue(line.categoryId, line.assetId)}
@@ -823,15 +837,13 @@
             <div class="field">
               <div class="field-head">
                 {t('tx.recent_categories')}
-                <span class="head-links">
-                  <button class="link" type="button" onclick={editCategories}>{t('tx.edit_categories')}</button>
-                  <button class="link" type="button" onclick={startSplit}>{t('tx.split_link')}</button>
-                </span>
+                <button class="link" type="button" onclick={startSplit}>{t('tx.split_link')}</button>
               </div>
               <div class="chips">
                 {#each frequent as category (category.id)}
                   <button class="chip" type="button" aria-pressed={categoryId === category.id} onclick={() => (categoryId = category.id)}>{category.name}</button>
                 {/each}
+                <NewCategory kind={kind === 'income' ? 'income' : 'expense'} scope={lineScope(kind, assetId, vehicleIds, tripId)} oncreated={createdCategory} />
                 {#if others.length > 0}
                   <select
                     class="input more"
@@ -956,7 +968,7 @@
         {:else}
           <button class="btn" type="button" aria-keyshortcuts="Control+Enter" onclick={() => save(true)}>{t('tx.save_next')} <span class="key" aria-hidden="true">(Ctrl+Enter)</span></button>
         {/if}
-        <button class="btn primary" type="button" aria-keyshortcuts="Enter" onclick={() => save(false)} disabled={saving}>{t('common.save')} <span class="key" aria-hidden="true">(Enter)</span></button>
+        <SaveButton type="button" onclick={() => save(false)} disabled={saving} />
       </div>
     </div>
   </div>
@@ -1275,11 +1287,6 @@
     gap: 8px;
   }
 
-  .head-links {
-    display: flex;
-    gap: 14px;
-  }
-
   .link {
     border: 0;
     background: transparent;
@@ -1300,6 +1307,27 @@
 
   .split-row.with-asset {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 108px 32px;
+  }
+
+  .line-category-cell {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .line-category-cell .line-category {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .line-category-cell :global(.new-category) {
+    flex: 1 1 auto;
+  }
+
+  .line-category-cell :global(.new-category .input) {
+    flex: 1 1 auto;
+    width: auto;
   }
 
   .split-row input.num {

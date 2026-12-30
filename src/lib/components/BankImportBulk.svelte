@@ -4,7 +4,6 @@
 
   let { review }: { review: BankImportReview } = $props();
 
-  const nothingSelected = $derived(review.selected.size === 0);
   const groups = $derived(
     [
       { label: 'month.filter_expense_categories', items: review.categories.filter((c) => c.kind === 'expense' && c.scope === 'general') },
@@ -25,13 +24,13 @@
   function applyProperty(select: HTMLSelectElement) {
     const value = select.value;
     select.value = '';
-    if (value !== '') review.applyToSelected({ kind: 'category', categoryId: null, assetId: value === 'none' ? null : Number(value) });
+    if (value !== '') review.applyToSelected({ kind: 'category', categoryId: null, assetId: Number(value) });
   }
 </script>
 
 <div class="bulk" role="group" aria-label={t('import.review.selected', { count: review.selected.size })}>
   <span class="num">{t('import.review.selected', { count: review.selected.size })}</span>
-  <select class="input" aria-label={t('import.review.bulk_category')} disabled={nothingSelected} value="" onchange={(e) => applyCategory(e.currentTarget)}>
+  <select class="input" aria-label={t('import.review.bulk_category')} value="" onchange={(e) => applyCategory(e.currentTarget)}>
     <option value="">{t('tx.category')}</option>
     {#each groups as group (group.label)}
       <optgroup label={t(group.label)}>
@@ -40,9 +39,8 @@
     {/each}
   </select>
   {#if review.assetsOn}
-    <select class="input" aria-label={t(review.assetKeys.bulk)} disabled={nothingSelected} value="" onchange={(e) => applyProperty(e.currentTarget)}>
+    <select class="input" aria-label={t(review.assetKeys.bulk)} value="" onchange={(e) => applyProperty(e.currentTarget)}>
       <option value="">{t(review.assetKeys.field)}</option>
-      <option value="none">{t(review.assetKeys.none)}</option>
       {#if review.properties.length > 0 && review.vehicles.length > 0}
         <optgroup label={t('tx.group_properties')}>
           {#each review.properties as asset (asset.id)}<option value={String(asset.id)}>{asset.name}</option>{/each}
@@ -55,24 +53,21 @@
       {/if}
     </select>
   {/if}
-  <button class="btn" type="button" disabled={nothingSelected} onclick={() => review.applyToSelected({ kind: 'skip' })}>{t('month.skip')}</button>
+  <button class="btn" type="button" onclick={() => review.applyToSelected({ kind: 'skip' })}>{t('month.skip')}</button>
 </div>
 
 <style>
   .bulk {
-    flex: none;
+    flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
     gap: 8px;
-    height: 48px;
-    padding: 0 12px;
-    border-bottom: 1px solid var(--line);
-    font-size: 13px;
   }
 
   .num {
-    margin-right: auto;
+    margin-right: 8px;
+    font-weight: 600;
     white-space: nowrap;
   }
 

@@ -79,7 +79,7 @@ export function errorText(error: unknown): string {
   if (name === 'export_write_failed') return t('error.export_write_failed', { detail: values.join('|') });
   if (name === 'date_after_refund') return t('error.date_after_refund', { date: dateLabel(values[0]) });
   if (name === 'refund_currency_locked') return t('error.refund_currency_locked', { currency: values[0] });
-  if (['account_number_taken', 'account_has_number', 'import_account_currency'].includes(name)) return t(`error.${name}`, { name: values.join('|') });
+  if (['account_number_taken', 'account_has_number', 'import_account_currency', 'import_opening_not_empty'].includes(name)) return t(`error.${name}`, { name: values.join('|') });
   const rule = existingImportRule(error);
   if (rule) return t('error.import_rule_exists', { pattern: rule.pattern, category: rule.category });
   if (['account_used_by_rules', 'category_used_by_rules'].includes(name)) {

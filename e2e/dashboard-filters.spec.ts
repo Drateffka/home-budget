@@ -152,11 +152,26 @@ async function expectNetWorth(page: Page, shown: boolean) {
   await expect(page.getByRole('heading', { name: 'Net worth history', exact: true })).toHaveCount(shown ? 1 : 0);
 }
 
-async function tableRows(page: Page, name: string) {
+async function tableRows(page: Page, name: string, part: 'tbody' | 'tfoot' = 'tbody') {
   return page
     .getByRole('table', { name, exact: true })
-    .locator('tbody tr')
+    .locator(`${part} tr`)
     .evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => (cell.textContent ?? '').trim())));
+}
+
+function heatNumber(minor: number) {
+  return minor ? Math.round(minor / 100).toLocaleString('en-GB') : '–';
+}
+
+function heatTotals(name: string, months: number[]) {
+  const total = months.reduce((sum, value) => sum + value, 0);
+  return [name, ...months.map(heatNumber), heatNumber(total), heatNumber(Math.round(total / months.length))];
+}
+
+async function yearFigures(page: Page, count: number) {
+  const months = Array.from({ length: count }, (_, i) => `${year}-${String(i + 1).padStart(2, '0')}`);
+  const summaries = await Promise.all(months.map((month) => invoke<{ income: number; operating_expenses: number; capital_expenses: number }>(page, 'month_summary', { month })));
+  return { income: summaries.map((s) => s.income), expenses: summaries.map((s) => s.operating_expenses + s.capital_expenses) };
 }
 
 test('DSH-04 the dashboard and the whole-year Transactions view give the same totals under the shared filters; dates stay on their page and clearing works on both (BBB-099)', async ({ page }) => {
@@ -222,20 +237,27 @@ test('DSH-05 heat maps follow the filters and hide without rows; "Show transacti
   await expect(spendingCards).toHaveCount(2);
   await expect(incomeCard).toBeVisible();
   expect(await tableRows(page, income)).toEqual([
-    ['Salary', '–', '5,000', '–', '–', '–', '–'],
-    ['Rent', '–', '–', '–', '–', '2,150', '1,500'],
+    ['Salary', '–', '5,000', '–', '–', '–', '–', '–', '–', '–', '–', '–', '–', '5,000', '417'],
+    ['Rent', '–', '–', '–', '–', '2,150', '1,500', '–', '–', '–', '–', '–', '–', '3,650', '304'],
   ]);
+  const figures = await yearFigures(page, 12);
+  expect(figures.income).toEqual([0, 500_000, 0, 0, 215_004, 150_000, 0, 0, 0, 0, 0, 0]);
+  expect(await tableRows(page, income, 'tfoot')).toEqual([heatTotals('Total', figures.income)]);
+  expect(await tableRows(page, income, 'tfoot')).toEqual([['Total', '–', '5,000', '–', '–', '2,150', '1,500', '–', '–', '–', '–', '–', '–', '8,650', '721']]);
+  expect(await tableRows(page, spending, 'tfoot')).toEqual([heatTotals('Total', figures.expenses)]);
 
   await toggleFilters(page, 'Summary filters', ['Salary']);
   await expect(spendingCards).toHaveCount(0);
   await expect(incomeCard).toBeVisible();
-  expect(await tableRows(page, income)).toEqual([['Salary', '–', '5,000']]);
+  expect(await tableRows(page, income)).toEqual([['Salary', '–', '5,000', '–', '–', '–', '–', '–', '–', '–', '–', '–', '–', '5,000', '417']]);
+  expect(await tableRows(page, income, 'tfoot')).toEqual([['Total', '–', '5,000', '–', '–', '–', '–', '–', '–', '–', '–', '–', '–', '5,000', '417']]);
 
   await toggleFilters(page, 'Summary filters', ['Salary', 'Food']);
   await expectChips(page, ['Food']);
   await expect(incomeCard).toHaveCount(0);
   await expect(spendingCards).toHaveCount(2);
-  expect(await tableRows(page, spending)).toEqual([['Food', '–', '–', '86', '–', '–', '120']]);
+  expect(await tableRows(page, spending)).toEqual([['Food', '–', '–', '86', '–', '–', '120', '–', '–', '–', '–', '–', '–', '206', '17']]);
+  expect(await tableRows(page, spending, 'tfoot')).toEqual([['Total', '–', '–', '86', '–', '–', '120', '–', '–', '–', '–', '–', '–', '206', '17']]);
 
   await toggleFilters(page, 'Summary filters', ['PKO']);
   await expectChips(page, ['Food', 'PKO']);

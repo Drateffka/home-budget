@@ -45,6 +45,7 @@ export interface TripRow {
   people: number;
   total: number;
   per_person: number;
+  per_person_day: number | null;
   archived: boolean;
   ended: boolean;
 }
@@ -153,6 +154,14 @@ export interface TripCost {
   base_amount: number;
   paid_by: number | null;
   shares: TripShare[];
+  lines: TripCostLine[];
+}
+
+export interface TripCostLine {
+  category_id: number;
+  category_name: string;
+  amount: number;
+  base_amount: number;
 }
 
 export interface TripCandidate {
@@ -181,6 +190,7 @@ export interface TripCostInput {
   currency: string;
   paid_by: number | null;
   split: TripShare[] | null;
+  lines: { category_id: number | null; amount: number }[];
 }
 
 export interface LineFilter {
@@ -246,6 +256,7 @@ export interface Currency {
   rate_date: string | null;
   nbp: boolean;
   in_use: boolean;
+  manual_rate: boolean;
 }
 
 export interface Account {
@@ -375,7 +386,7 @@ export interface TradeInput {
   all: boolean;
 }
 
-export const banks = ['erste', 'alior', 'pekao', 'revolut'] as const;
+export const banks = ['erste', 'alior', 'pekao', 'revolut', 'ubs'] as const;
 
 export type Bank = (typeof banks)[number];
 
@@ -408,6 +419,7 @@ export type BankImportAllowed = 'category' | 'transfer' | 'refund' | 'same' | 'p
 export type BankImportSame =
   | { decision: 'same_transaction'; transaction_id: number }
   | { decision: 'same_refund'; refund_id: number }
+  | { decision: 'convert_expense'; transaction_id: number }
   | { decision: 'same_occurrence'; rule_id: number; occurrence_date: string };
 
 export type BankImportSuggestion =
@@ -437,6 +449,29 @@ export interface BankImportPossibleRow {
   row_id: number;
   can_be_same: boolean;
 }
+
+export type BankCategoryChoice = { choice: 'category'; category_id: number } | { choice: 'create' } | { choice: 'each' };
+
+export interface BankImportCategory {
+  name: string;
+  name_key: string;
+  rows: number;
+  choice: BankCategoryChoice | null;
+}
+
+export interface BankCategoryLink {
+  bank: Bank;
+  name: string;
+  name_key: string;
+  category_id: number | null;
+  category_name: string | null;
+  usable: boolean;
+}
+
+export type BankImportFilled = { source: 'history' | 'bank'; needs_asset: boolean } & (
+  | { decision: 'category'; category_id: number; asset_id: number | null }
+  | { decision: 'transfer'; other_account_id: number; other_amount: null }
+);
 
 export interface BankImportRule {
   id: number;
@@ -470,7 +505,9 @@ export interface BankImportRow {
   allowed: BankImportAllowed[];
   restored: boolean;
   suggested_fragment: string | null;
+  bank_category: string;
   rule: BankImportRule | null;
+  filled: BankImportFilled | null;
   state: 'new' | 'possible_duplicate' | 'possible_pair' | 'paired' | 'linked';
   matches: BankImportMatch[];
   pairs: number[];
@@ -495,6 +532,36 @@ export interface BankImportSummary {
   before_opening: { account_id: number; account_name: string; rows: number }[];
 }
 
+export interface BankImportOpening {
+  account_id: number;
+  account_name: string;
+  currency: string;
+  balance: number | null;
+  date: string | null;
+  current_balance: number;
+  current_date: string;
+  chosen: boolean;
+  problem: 'import_opening_conflict' | null;
+  conflict_balances: number[];
+}
+
+export interface BankImportFileCheck {
+  file: string;
+  number_id: number;
+  account_id: number | null;
+  difference: number;
+}
+
+export interface BankBalanceCheck {
+  account_id: number;
+  account_name: string;
+  currency: string;
+  date: string;
+  bank_balance: number;
+  app_balance: number;
+  difference: number;
+}
+
 export interface BankImport {
   token: number;
   bank: Bank;
@@ -502,7 +569,7 @@ export interface BankImport {
   accounts: { id: number; name: string; currency: string; opening_date: string; last_four: string | null; investment_name: string | null }[];
   numbers: BankImportNumber[];
   groups: BankImportGroup[];
-  review: { rows: BankImportRow[]; hidden: number; summary: BankImportSummary };
+  review: { rows: BankImportRow[]; hidden: number; summary: BankImportSummary; openings: BankImportOpening[]; file_checks: BankImportFileCheck[]; bank_categories: BankImportCategory[] };
 }
 
 export interface BankImportChoices {
@@ -543,6 +610,7 @@ export interface SavedBankImport {
   skipped: number;
   numbers_linked: number;
   summary: BankImportSummary;
+  balance_checks: BankBalanceCheck[];
 }
 
 export interface BankImportBatch {
@@ -689,7 +757,8 @@ export interface PropertyMonthRow {
 }
 
 export interface PropertyMonth {
-  month: string;
+  from: string;
+  to: string;
   rows: PropertyMonthRow[];
   totals: {
     rental_income: number;
@@ -699,6 +768,23 @@ export interface PropertyMonth {
     own_use_costs: number;
     own_use_capex: number;
   };
+}
+
+export interface PropertyMonthsRow {
+  asset_id: number;
+  role: AssetRole;
+  last_month: string | null;
+  income: number[];
+  costs: number[];
+  result: number[];
+  categories: { category_id: number; name: string; values: number[] }[];
+}
+
+export interface PropertyMonths {
+  from: string;
+  to: string;
+  months: string[];
+  rows: PropertyMonthsRow[];
 }
 
 export interface PropertyDetailRow {
@@ -767,7 +853,7 @@ export interface PropertyDetail {
   costs: number[];
   capex: number[];
   result: number[];
-  totals: { income: number; costs: number; capex: number; result: number; average_costs: number };
+  totals: { income: number; costs: number; capex: number; result: number };
   capex_lines: CapexLine[];
   value: number | null;
   value_date: string | null;
@@ -853,12 +939,28 @@ export interface BillsBoardRow {
   expected_amount: number | null;
   active_to: string | null;
   cells: BillCell[];
+  amounts: number[];
+}
+
+export interface BillsPaidRow {
+  asset_id: number;
+  asset_name: string;
+  category_id: number;
+  category_name: string;
+  amounts: number[];
+}
+
+export interface BillsBadge {
+  schedules: number;
+  attention: number;
+  property_costs: boolean;
 }
 
 export interface BillsBoard {
   schedules: number;
   months: string[];
   rows: BillsBoardRow[];
+  paid: BillsPaidRow[];
   problems: BillProblem[];
 }
 
@@ -987,6 +1089,8 @@ export interface VehicleDetail {
   total_costs: number;
   average_costs: number;
   avg_months: number;
+  active_from: string | null;
+  active_to: string | null;
   capital_lines: VehicleLine[];
   total_capital: number;
   income_lines: VehicleLine[];
@@ -1065,6 +1169,7 @@ export interface Transaction {
   sale_asset_id: number | null;
   booking: Booking | null;
   booking_asset_id: number | null;
+  repayment_booking: boolean;
   imported: boolean;
   lines: Line[];
 }
@@ -1172,6 +1277,7 @@ export interface BudgetRow {
   actual: number;
   previous_actual: number;
   average: number;
+  archived: boolean;
 }
 
 export interface YearBudget {
@@ -1287,6 +1393,14 @@ export const api = {
   hiddenImportRows: (token: number) => invoke<BankImportHiddenRow[]>('hidden_import_rows', { token }),
   restoreImportRow: (token: number, rowId: number, restored: boolean) =>
     invoke<BankImport>('restore_import_row', { token, rowId, restored, today: today() }),
+  chooseImportBankCategory: (token: number, nameKey: string, choice: BankCategoryChoice) =>
+    invoke<BankImport>('choose_import_bank_category', { token, nameKey, choice, today: today() }),
+  listBankCategories: () => invoke<BankCategoryLink[]>('list_bank_categories'),
+  updateBankCategory: (bank: Bank, nameKey: string, categoryId: number | null) =>
+    invoke<void>('update_bank_category', { bank, nameKey, categoryId }),
+  deleteBankCategory: (bank: Bank, nameKey: string) => invoke<void>('delete_bank_category', { bank, nameKey }),
+  chooseImportOpening: (token: number, accountId: number, chosen: boolean) =>
+    invoke<BankImport>('choose_import_opening', { token, accountId, chosen, today: today() }),
   answerImportOverlap: (token: number, rowId: number, answer: BankImportOverlapAnswer | null) =>
     invoke<BankImport>('answer_import_overlap', { token, rowId, answer, today: today() }),
   importRefundOptions: (token: number, rowId: number, query: string, today: string, limit: number) =>
@@ -1299,7 +1413,7 @@ export const api = {
     invoke<SavedBankImport>('save_bank_import', { token, decisions, today }),
   cancelBankImport: (token: number) => invoke<void>('cancel_bank_import', { token }),
   listBankImports: () => invoke<BankImportBatch[]>('list_bank_imports'),
-  undoBankImport: (id: number) => invoke<void>('undo_bank_import', { id }),
+  undoBankImport: (id: number) => invoke<{ opening_kept: number[] }>('undo_bank_import', { id }),
   transactionBankData: (transactionId: number) => invoke<BankData[]>('transaction_bank_data', { transactionId }),
   refundBankData: (refundId: number) => invoke<BankData[]>('refund_bank_data', { refundId }),
   listImportRules: () => invoke<ImportRule[]>('list_import_rules'),
@@ -1322,7 +1436,8 @@ export const api = {
   saveAssetValuation: (assetId: number, originalDate: string | null, date: string, value: number, today: string) =>
     invoke<void>('save_asset_valuation', { assetId, originalDate, date, value, today }),
   deleteAssetValuation: (assetId: number, date: string) => invoke<number>('delete_asset_valuation', { assetId, date }),
-  propertyMonth: (month: string) => invoke<PropertyMonth>('property_month', { month }),
+  propertyMonth: (fromMonth: string, toMonth: string) => invoke<PropertyMonth>('property_month', { fromMonth, toMonth }),
+  propertyMonths: (fromMonth: string, toMonth: string) => invoke<PropertyMonths>('property_months', { fromMonth, toMonth }),
   propertyDetail: (assetId: number, month: string) => invoke<PropertyDetail>('property_detail', { assetId, month }),
   assetValueSeries: (assetId: number, today: string) => invoke<ValuePoint[]>('asset_value_series', { assetId, today }),
   listBillSchedules: (assetId: number | null, month: string, today: string) =>
@@ -1334,6 +1449,7 @@ export const api = {
   removeBillSchedule: (id: number, today: string) => invoke<RemovedSchedule>('remove_bill_schedule', { id, today }),
   billsBoard: (month: string, periods: number, today: string, assetId: number | null = null) =>
     invoke<BillsBoard>('bills_board', { month, periods, today, assetId }),
+  billsBadge: (month: string, today: string) => invoke<BillsBadge>('bills_badge', { month, today }),
   acknowledgeBillProblems: (problems: { schedule_id: number; month: string; status: string }[]) =>
     invoke<void>('acknowledge_bill_problems', { problems }),
   setBillSkip: (scheduleId: number, month: string, skipped: boolean) => invoke<void>('set_bill_skip', { scheduleId, month, skipped }),
@@ -1352,7 +1468,7 @@ export const api = {
   mergeCategory: (fromId: number, intoId: number) => invoke<void>('merge_category', { fromId, intoId }),
   setFuelCategory: (categoryId: number) => invoke<void>('set_fuel_category', { categoryId }),
   setVehicleArchived: (id: number, archived: boolean) => invoke<void>('set_vehicle_archived', { id, archived }),
-  vehicleDetail: (assetId: number, month: string) => invoke<VehicleDetail>('vehicle_detail', { assetId, month }),
+  vehicleDetail: (assetId: number, month: string, today: string) => invoke<VehicleDetail>('vehicle_detail', { assetId, month, today }),
   listVehicleReminders: (assetId: number, today: string) =>
     invoke<{ latest_odometer_km: number | null; reminders: VehicleReminder[] }>('list_vehicle_reminders', { assetId, today }),
   saveVehicleReminder: (id: number | null, input: ReminderInput) => invoke<number>('save_vehicle_reminder', { id, input }),
@@ -1362,7 +1478,7 @@ export const api = {
   undoVehicleReminderDone: (id: number) => invoke<void>('undo_vehicle_reminder_done', { id }),
   reminderAlerts: (today: string) => invoke<ReminderAlerts>('reminder_alerts', { today }),
   markVehicleRemindersSeen: (today: string) => invoke<void>('mark_vehicle_reminders_seen', { today }),
-  vehicleComparison: (fromMonth: string, toMonth: string) => invoke<VehicleComparison[]>('vehicle_comparison', { fromMonth, toMonth }),
+  vehicleComparison: (fromMonth: string, toMonth: string, today: string) => invoke<VehicleComparison[]>('vehicle_comparison', { fromMonth, toMonth, today }),
   fuelLog: (assetId: number, fromMonth: string, toMonth: string) => invoke<FuelLog>('fuel_log', { assetId, fromMonth, toMonth }),
   listTransactions: (period: string, scope: PropertyScope = null) => invoke<Transaction[]>('list_transactions', { month: period, assetId: scopeParam(scope) }),
   searchTransactions: (query: string, limit: number, scope: PropertyScope = null) =>
@@ -1383,6 +1499,7 @@ export const api = {
   createTripCost: (input: TripCostInput) => invoke<number>('create_trip_cost', { input }),
   updateTripCost: (id: number, input: TripCostInput) => invoke<void>('update_trip_cost', { id, input }),
   deleteTripCost: (id: number) => invoke<void>('delete_trip_cost', { id }),
+  createTripTransaction: (input: TransactionInput, split: TripShare[] | null) => invoke<number>('create_trip_transaction', { input, split }),
   tripCandidates: (tripId: number) => invoke<TripCandidate[]>('trip_candidates', { tripId }),
   attachTripLines: (tripId: number, lines: TripAttachLine[]) => invoke<number>('attach_trip_lines', { tripId, lines }),
   detachTripLine: (lineId: number, categoryId: number | null) => invoke<void>('detach_trip_line', { lineId, categoryId }),

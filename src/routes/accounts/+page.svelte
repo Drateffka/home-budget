@@ -1,5 +1,7 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
+  import SaveButton from '$lib/components/SaveButton.svelte';
+  import { enterSave } from '$lib/enterSave';
   import { api, type Account, type AccountInput, type AccountType, type Currency, type Loan } from '$lib/api';
   import { app, refresh, showAccountTransactions, toastDeleted } from '$lib/app.svelte';
   import { tick } from 'svelte';
@@ -38,6 +40,7 @@
   let editorRequest = 0;
   let error = $state('');
   let rateInputs = $state<Record<string, { rate: string; date: string }>>({});
+  let shownRates: Record<string, { rate: string; date: string }> = {};
   let linkedEdit: { id: number; openingDate: string | null } | null = linkFromUrl();
 
   const types: AccountType[] = ['current', 'credit_card', 'savings', 'cash', 'investment', 'loan'];
@@ -47,16 +50,35 @@
   $effect(() => {
     const month = app.month;
     void app.version;
-    Promise.all([api.listAccounts(month), api.listCurrencies(), api.listLoans(today())]).then(([a, c, l]) => {
-      accounts = a;
-      currencies = c;
-      loans = l;
-      rateInputs = Object.fromEntries(
-        c.filter((x) => !x.is_base).map((x) => [x.code, savedRate(x)]),
-      );
-      openLinkedEdit();
-    });
+    let current = true;
+    Promise.all([api.listAccounts(month), api.listCurrencies(), api.listLoans(today())]).then(
+      ([a, c, l]) => {
+        if (!current) return;
+        accounts = a;
+        currencies = c;
+        loans = l;
+        rebuildRateInputs(c);
+        openLinkedEdit();
+      },
+      (e) => {
+        if (current) toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
+
+  function rebuildRateInputs(list: Currency[]) {
+    const foreign = list.filter((x) => !x.is_base);
+    const typing = (code: string) => {
+      const typed = rateInputs[code];
+      const shown = shownRates[code];
+      return typed && shown && (typed.rate !== shown.rate || typed.date !== shown.date);
+    };
+    rateInputs = Object.fromEntries(foreign.map((x) => [x.code, typing(x.code) ? rateInputs[x.code] : savedRate(x)]));
+    shownRates = Object.fromEntries(foreign.map((x) => [x.code, savedRate(x)]));
+  }
 
   function linkFromUrl() {
     const id = Number(page.url.searchParams.get('edit'));
@@ -104,7 +126,7 @@
   const usedCurrencies = $derived(new Set(accounts.filter((a) => !a.archived).map((a) => a.currency)));
   let added = $state<string[]>([]);
   let currencySelect = $state<HTMLSelectElement>();
-  const rateCurrencies = $derived(currencies.filter((c) => !c.is_base && (usedCurrencies.has(c.code) || added.includes(c.code) || !c.nbp)));
+  const rateCurrencies = $derived(currencies.filter((c) => !c.is_base && (usedCurrencies.has(c.code) || added.includes(c.code) || !c.nbp || c.manual_rate)));
   const otherCurrencies = $derived(currencies.filter((c) => !c.is_base && !rateCurrencies.includes(c)));
 
   async function openEditor(account: Account | null) {
@@ -239,6 +261,7 @@
     const rate = Number(input.rate.replace(',', '.'));
     try {
       await api.setRate(code, input.date, rate);
+      delete shownRates[code];
       refresh();
     } catch (e) {
       toast.error(errorText(e));
@@ -267,6 +290,7 @@
   async function hideCurrency(currency: Currency) {
     added = added.filter((code) => code !== currency.code);
     rateInputs[currency.code] = savedRate(currency);
+    shownRates[currency.code] = savedRate(currency);
     await tick();
     currencySelect?.focus();
   }
@@ -414,7 +438,7 @@
             <button class="btn small-btn" type="button" onclick={() => saveRate(currency.code)}>{t('common.save')}</button>
             {#if !currency.nbp && !currency.in_use}
               <button class="btn icon ghost remove-currency" type="button" aria-label={t('accounts.delete_currency', { code: currency.code })} title={t('accounts.delete_currency', { code: currency.code })} onclick={() => deleteCurrency(currency.code)}><Icon name="trash" size={16} /></button>
-            {:else if currency.nbp && !usedCurrencies.has(currency.code)}
+            {:else if currency.nbp && !usedCurrencies.has(currency.code) && !currency.manual_rate}
               <button class="btn icon ghost remove-currency" type="button" aria-label={t('accounts.hide_currency', { code: currency.code })} title={t('accounts.hide_currency', { code: currency.code })} onclick={() => hideCurrency(currency)}><Icon name="trash" size={16} /></button>
             {/if}
           </div>
@@ -450,7 +474,7 @@
 
 {#if editor}
   <div class="scrim" role="presentation" {...closeOnBackdrop(closeEditor)}>
-    <form class="dialog" aria-label={editor.id === null ? t('accounts.new') : t('accounts.edit')} onsubmit={(e) => { e.preventDefault(); saveAccount(); }}>
+    <form class="dialog" aria-label={editor.id === null ? t('accounts.new') : t('accounts.edit')} use:enterSave onsubmit={(e) => { e.preventDefault(); saveAccount(); }}>
       <h2>{editor.id === null ? t('accounts.new') : t('accounts.edit')}</h2>
       <label class="field">{t('accounts.name')}<input class="input" bind:value={editor.form.name} required /></label>
       <div class="two">
@@ -501,7 +525,7 @@
           </div>
         {/if}
         <button class="btn" type="button" onclick={closeEditor}>{t('common.cancel')}</button>
-        <button class="btn primary" type="submit">{t('common.save')}</button>
+        <SaveButton />
       </div>
     </form>
   </div>

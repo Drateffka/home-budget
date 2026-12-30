@@ -31,6 +31,10 @@ impl PointsTo {
         if known.all(|points_to| points_to == first) { first } else { PointsTo::Elsewhere }
     }
 
+    pub fn is_other_account(self, account_id: i64) -> bool {
+        matches!(self, PointsTo::Account(id) if id != account_id)
+    }
+
     fn allows(self, account_id: i64) -> bool {
         self == PointsTo::Nothing || self == PointsTo::Account(account_id)
     }
@@ -62,7 +66,7 @@ impl<'a> BankSide<'a> {
             title: match bank {
                 Bank::Erste => text::comparable(&row.title),
                 Bank::Revolut => revolut::started(row),
-                Bank::Alior | Bank::Pekao => row_key::without_quotes(&row.title),
+                Bank::Alior | Bank::Pekao | Bank::Ubs => row_key::without_quotes(&row.title),
             },
         }
     }
@@ -84,6 +88,16 @@ impl<'a> BankSide<'a> {
 
     pub fn fits(&self, other: &BankSide, days: i64) -> bool {
         self.is_opposite(other, days) && self.amounts_fit(other)
+    }
+
+    pub fn pays_off_card(&self, other: &BankSide) -> bool {
+        self.amount > 0
+            && self.account.id != other.account.id
+            && self.account.currency == other.account.currency
+            && self.amount == -other.amount
+            && (self.day - other.day).abs() <= OTHER_IMPORT_DAYS
+            && !self.points_to.is_other_account(other.account.id)
+            && !other.points_to.is_other_account(self.account.id)
     }
 
     pub fn may_belong_together(&self, other: &BankSide) -> bool {

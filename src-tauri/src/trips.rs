@@ -75,6 +75,7 @@ pub struct TripRow {
     people: i64,
     total: i64,
     per_person: i64,
+    per_person_day: Option<i64>,
     archived: bool,
     ended: bool,
 }
@@ -134,6 +135,10 @@ pub(crate) fn trip_days(start: Option<&str>, end: Option<&str>) -> Option<i64> {
 
 fn divided(total: i64, by: i64) -> i64 {
     (total as f64 / by as f64).round() as i64
+}
+
+fn per_person_day(total: i64, people: i64, days: Option<i64>) -> Option<i64> {
+    days.filter(|_| people > 0).map(|days| divided(total, people * days))
 }
 
 fn ended(start: Option<&str>, end: Option<&str>, today: &str) -> bool {
@@ -301,7 +306,9 @@ pub(crate) fn query_trips(conn: &Connection, include_archived: bool, today: &str
         let (id, name, destination, start_date, end_date, people, archived) = row?;
         let total = trip_totals(conn, id)?.total();
         let ended = ended(start_date.as_deref(), end_date.as_deref(), today);
-        trips.push(TripRow { id, name, destination, start_date, end_date, people, total, per_person: divided(total, people), archived, ended });
+        let days = trip_days(start_date.as_deref(), end_date.as_deref());
+        let per_person_day = per_person_day(total, people, days);
+        trips.push(TripRow { id, name, destination, start_date, end_date, people, total, per_person: divided(total, people), per_person_day, archived, ended });
     }
     trips.sort_by(|a, b| {
         a.ended.cmp(&b.ended).then_with(|| {
@@ -331,7 +338,12 @@ pub(crate) fn query_trip(conn: &Connection, id: i64) -> Res<TripDetail> {
     let total = totals.total();
     let days = trip_days(start_date.as_deref(), end_date.as_deref());
     let linked_count: i64 = conn
-        .query_row("SELECT COUNT(DISTINCT transaction_id) FROM transaction_lines WHERE trip_id = ?1", params![id], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(DISTINCT transaction_id) FROM transaction_lines
+             WHERE trip_id = ?1 AND transaction_id NOT IN (SELECT payment_transaction_id FROM trip_settlements WHERE payment_transaction_id IS NOT NULL)",
+            params![id],
+            |r| r.get(0),
+        )
         .map_err(err)?;
     let outside_count: i64 = conn.query_row("SELECT COUNT(*) FROM trip_costs WHERE trip_id = ?1", params![id], |r| r.get(0)).map_err(err)?;
     let participants = costs::participants(conn, id).map_err(err)?;
@@ -364,15 +376,15 @@ pub(crate) fn query_trip(conn: &Connection, id: i64) -> Res<TripDetail> {
 
 fn category_totals(conn: &Connection, costs: &[costs::TripCost]) -> rusqlite::Result<Vec<CategoryTotal>> {
     let mut totals: Vec<(i64, CategoryTotal)> = Vec::new();
-    for cost in costs {
-        match totals.iter_mut().find(|(_, total)| total.category_id == cost.category_id) {
-            Some((_, total)) => total.amount += cost.base_amount,
+    for (category_id, name, amount) in costs.iter().flat_map(|cost| cost.category_parts()) {
+        match totals.iter_mut().find(|(_, total)| total.category_id == category_id) {
+            Some((_, total)) => total.amount += amount,
             None => {
-                let order = match cost.category_id {
+                let order = match category_id {
                     Some(id) => conn.query_row("SELECT sort_order FROM categories WHERE id = ?1", params![id], |r| r.get(0)).optional()?.unwrap_or(i64::MAX),
                     None => i64::MAX,
                 };
-                totals.push((order, CategoryTotal { category_id: cost.category_id, name: cost.category_name.clone(), amount: cost.base_amount }));
+                totals.push((order, CategoryTotal { category_id, name, amount }));
             }
         }
     }

@@ -7,6 +7,7 @@ import {
   type Asset,
   type BankImport,
   type Bank,
+  type BankCategoryChoice,
   type BankImportChoices,
   type BankImportHiddenRow,
   type BankImportMatch,
@@ -29,7 +30,6 @@ import {
   canSelect,
   changeDrafts,
   draftOf,
-  isOnVehicle,
   keepAllowedDrafts,
   missingRows,
   needsDecision,
@@ -129,6 +129,7 @@ export class BankImportReview {
   rowError = $state.raw<{ rowId: number; text: string } | null>(null);
   numberError = $state.raw<{ numberId: number; text: string } | null>(null);
   revealed = $state.raw<{ rowId: number } | null>(null);
+  numberRequest = $state.raw<{ numberId: number } | null>(null);
 
   properties = $derived(
     app.settings.module_properties === '1' ? this.assets.filter(isActiveProperty).sort((a, b) => a.name.localeCompare(b.name, intlLocale())) : [],
@@ -139,10 +140,10 @@ export class BankImportReview {
   assetsOn = $derived(this.properties.length > 0 || this.vehicles.length > 0);
   assetKeys = $derived(
     this.vehicles.length === 0
-      ? { none: 'tx.asset_none', field: 'tx.asset', row: 'import.row.property', bulk: 'import.review.bulk_property' }
+      ? { field: 'tx.asset', bulk: 'import.review.bulk_property' }
       : this.properties.length === 0
-        ? { none: 'tx.vehicle_none', field: 'tx.vehicle', row: 'import.row.vehicle', bulk: 'import.review.bulk_vehicle' }
-        : { none: 'tx.asset_or_vehicle_none', field: 'tx.asset_or_vehicle', row: 'import.row.asset', bulk: 'import.review.bulk_asset' },
+        ? { field: 'tx.vehicle', bulk: 'import.review.bulk_vehicle' }
+        : { field: 'tx.asset_or_vehicle', bulk: 'import.review.bulk_asset' },
   );
   lists = $derived({
     accounts: byId(this.view.accounts),
@@ -393,13 +394,11 @@ export class BankImportReview {
     const chosen = draftOf(this.drafts, source.id);
     if (this.selected.size > 0 || chosen.kind !== 'category' || needsDecision(source, chosen, this.lists)) return;
     const text = source.suggested_fragment ?? '';
-    const hasRule = !!source.rule && source.rule.category_id === chosen.categoryId && source.rule.asset_id === chosen.assetId;
-    if ((text === '' || hasRule) && undecidedLike(source, chosen, this.rows, this.drafts).length === 0) return;
+    if (text === '' || undecidedLike(source, chosen, this.rows, this.drafts).length === 0) return;
     const prompt = { source, chosen, text };
-    const onVehicle = isOnVehicle(chosen, this.lists);
     this.#searchSimilar(prompt, choiceDelay, () => {
       this.similar = prompt;
-      if ((hasRule || onVehicle) && this.similarMatches.status === 'found' && this.similarIds.length === 0) this.similar = null;
+      if (this.similarIds.length === 0) this.similar = null;
     });
   }
 
@@ -438,10 +437,14 @@ export class BankImportReview {
     toast.success(t('import.review.similar_done', { count: changes.size }));
   }
 
-  async saveRule(onlyForAccount: boolean): Promise<boolean> {
+  requestNumber(numberId: number) {
+    this.numberRequest = { numberId };
+  }
+
+  async saveRule(): Promise<boolean> {
     const prompt = this.similar;
     if (!prompt || this.saving || this.savingRule || this.similarMatches.status !== 'found') return false;
-    let failure = await this.#sendRule(prompt, onlyForAccount, null);
+    let failure = await this.#sendRule(prompt, null);
     const existing = this.similar === prompt ? existingImportRule(failure) : null;
     if (existing) {
       const confirmed = await ask({
@@ -452,7 +455,7 @@ export class BankImportReview {
         danger: true,
       });
       if (!confirmed || this.similar !== prompt || this.saving || this.savingRule) return false;
-      failure = await this.#sendRule(prompt, onlyForAccount, existing.id);
+      failure = await this.#sendRule(prompt, existing.id);
     }
     if (failure === null) return true;
     const message = isImportExpired(failure) ? t('error.import_rule_not_saved') : errorText(failure);
@@ -467,11 +470,10 @@ export class BankImportReview {
     return property ? `${category} (${property})` : category;
   }
 
-  #sendRule(prompt: SimilarPrompt, onlyForAccount: boolean, id: number | null): Promise<unknown> {
-    const { source, chosen, text } = prompt;
+  #sendRule(prompt: SimilarPrompt, id: number | null): Promise<unknown> {
+    const { chosen, text } = prompt;
     const ids = this.similarIds;
-    const account_id = onlyForAccount ? source.account_id : null;
-    const rule = { pattern: text, account_id, category_id: chosen.categoryId ?? 0, asset_id: chosen.assetId };
+    const rule = { pattern: text, account_id: null, category_id: chosen.categoryId ?? 0, asset_id: chosen.assetId };
     let failure: unknown = 'import_rule_not_saved';
     this.savingRule = true;
     this.ruleError = '';
@@ -641,6 +643,28 @@ export class BankImportReview {
       const others = new Map(this.requestedGroups);
       others.delete(groupId);
       this.requestedGroups = others;
+    });
+  }
+
+  chooseOpening(accountId: number, chosen: boolean) {
+    this.#changeImport(() => api.chooseImportOpening(this.token, accountId, chosen));
+  }
+
+  chooseBankCategory(nameKey: string, choice: BankCategoryChoice) {
+    this.#changeImport(() => api.chooseImportBankCategory(this.token, nameKey, choice), choice.choice === 'create');
+  }
+
+  #changeImport(call: () => Promise<BankImport>, listsChanged = false) {
+    if (this.saving) return;
+    this.closeSimilar();
+    this.#enqueue(async () => {
+      try {
+        await this.#receive(await call(), false);
+        if (listsChanged) await this.loadLists();
+      } catch (e) {
+        if (isImportExpired(e)) throw e;
+        if (await this.#reload(errorText(e))) this.error = errorText(e);
+      }
     });
   }
 

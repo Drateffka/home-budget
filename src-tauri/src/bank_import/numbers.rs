@@ -11,6 +11,7 @@ const TEXT_DIGITS: usize = 12;
 const FILE_NAME_DIGITS: usize = 8;
 const FILE_NAME_LENGTH: usize = 100;
 const REVOLUT_PREFIX: &str = "REVOLUT:";
+const UBS_CARD_PREFIX: &str = "UBSCARD:";
 
 pub fn revolut_key(currency: &str) -> String {
     format!("{REVOLUT_PREFIX}{currency}")
@@ -20,8 +21,17 @@ fn revolut_currency(number: &str) -> Option<&str> {
     number.trim().strip_prefix(REVOLUT_PREFIX)
 }
 
+pub fn ubs_card_key(account_number: &str) -> String {
+    let digits: String = account_number.chars().filter(char::is_ascii_digit).collect();
+    format!("{UBS_CARD_PREFIX}{digits}")
+}
+
+pub fn is_ubs_card(number: &str) -> bool {
+    number.trim().starts_with(UBS_CARD_PREFIX)
+}
+
 pub fn link_key(text: &str) -> Res<String> {
-    if revolut_currency(text).is_some() { Ok(text.trim().to_string()) } else { normalize(text) }
+    if revolut_currency(text).is_some() || is_ubs_card(text) { Ok(text.trim().to_string()) } else { normalize(text) }
 }
 
 fn compact(text: &str) -> String {
@@ -184,7 +194,7 @@ fn iban_end(chars: &[char], start: usize) -> Option<usize> {
 pub fn saved_number(conn: &Connection, account_id: i64) -> Res<Option<String>> {
     let number: Option<String> =
         conn.query_row("SELECT number FROM bank_accounts WHERE account_id = ?1", params![account_id], |r| r.get(0)).optional().map_err(err)?;
-    Ok(number.filter(|number| revolut_currency(number).is_none()))
+    Ok(number.filter(|number| revolut_currency(number).is_none() && !is_ubs_card(number)))
 }
 
 pub fn is_saved(conn: &Connection, number: &str) -> Res<bool> {

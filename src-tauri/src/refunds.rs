@@ -6,7 +6,7 @@ use crate::commands::{
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use tauri::State;
 
 const MAX_ACCOUNTS: usize = 4;
@@ -185,6 +185,9 @@ pub(crate) fn add_refund_in(tx: &Connection, input: &RefundInput, today: &str) -
     let purchase = purchase(tx, input.transaction_id)?.ok_or("not_found")?;
     if purchase.kind != "expense" {
         return Err("refund_only_expenses".into());
+    }
+    if crate::trips::settlement::booked_transaction(tx, input.transaction_id)? {
+        return Err("repayment_locked".into());
     }
     if purchase.amount <= 0 {
         return Err("refund_negative_purchase".into());
@@ -449,37 +452,49 @@ fn read_refunds(conn: &Connection, period: Option<&str>, asset_id: Option<i64>, 
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let mut lines = conn.prepare(
-        "SELECT l.id, l.category_id, c.name, l.asset_id, s.name, x.amount, l.trip_id
+    let chosen = "SELECT r.id FROM refunds r WHERE (?1 IS NULL OR substr(r.date, 1, length(?1)) = ?1) AND (?2 IS NULL OR r.transaction_id = ?2)";
+    let mut lines: HashMap<i64, Vec<RefundLine>> = HashMap::new();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT x.refund_id, l.id, l.category_id, c.name, l.asset_id, s.name, x.amount, l.trip_id
          FROM refund_lines x
          JOIN transaction_lines l ON l.id = x.line_id
          LEFT JOIN categories c ON c.id = l.category_id
          LEFT JOIN assets s ON s.id = l.asset_id
-         WHERE x.refund_id = ?1 ORDER BY l.id",
-    )?;
-    let mut payouts = conn.prepare(
-        "SELECT a.id, a.name, a.currency, p.amount, p.received FROM refund_payouts p JOIN accounts a ON a.id = p.account_id
-         WHERE p.refund_id = ?1 ORDER BY a.id",
-    )?;
+         WHERE x.refund_id IN ({chosen}) ORDER BY l.id"
+    ))?;
+    let found = stmt.query_map(params![period, transaction_id], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            RefundLine {
+                line_id: r.get(1)?,
+                category_id: r.get(2)?,
+                category_name: r.get(3)?,
+                asset_id: r.get(4)?,
+                asset_name: r.get(5)?,
+                amount: r.get(6)?,
+                trip_id: r.get(7)?,
+            },
+        ))
+    })?;
+    for line in found {
+        let (refund_id, line) = line?;
+        lines.entry(refund_id).or_default().push(line);
+    }
+    let mut payouts: HashMap<i64, Vec<RefundPayout>> = HashMap::new();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT p.refund_id, a.id, a.name, a.currency, p.amount, p.received FROM refund_payouts p JOIN accounts a ON a.id = p.account_id
+         WHERE p.refund_id IN ({chosen}) ORDER BY a.id"
+    ))?;
+    let found = stmt.query_map(params![period, transaction_id], |r| {
+        Ok((r.get::<_, i64>(0)?, RefundPayout { account_id: r.get(1)?, account_name: r.get(2)?, currency: r.get(3)?, amount: r.get(4)?, received: r.get(5)? }))
+    })?;
+    for payout in found {
+        let (refund_id, payout) = payout?;
+        payouts.entry(refund_id).or_default().push(payout);
+    }
     for refund in refunds.iter_mut() {
-        refund.lines = lines
-            .query_map(params![refund.id], |r| {
-                Ok(RefundLine {
-                    line_id: r.get(0)?,
-                    category_id: r.get(1)?,
-                    category_name: r.get(2)?,
-                    asset_id: r.get(3)?,
-                    asset_name: r.get(4)?,
-                    amount: r.get(5)?,
-                    trip_id: r.get(6)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        refund.payouts = payouts
-            .query_map(params![refund.id], |r| {
-                Ok(RefundPayout { account_id: r.get(0)?, account_name: r.get(1)?, currency: r.get(2)?, amount: r.get(3)?, received: r.get(4)? })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
+        refund.lines = lines.remove(&refund.id).unwrap_or_default();
+        refund.payouts = payouts.remove(&refund.id).unwrap_or_default();
     }
     Ok(refunds)
 }

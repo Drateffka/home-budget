@@ -215,3 +215,44 @@ fn an_account_changed_during_the_request_stops_the_save() {
     home.decide_with(token, &[category(0, home.food)], friday).unwrap();
     assert_eq!(home.number("SELECT account_id FROM transactions"), second);
 }
+
+#[test]
+fn without_nbp_an_earlier_transaction_rate_is_used_and_nbp_is_still_asked_first() {
+    let earlier = |name: &str| {
+        let home = without_rates(name);
+        home.run(&format!("INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES ('income', '2030-02-01', 'x', {}, 100, 4.15)", home.euro));
+        home
+    };
+    let rates_of_import = "SELECT CAST(rate_to_base AS TEXT) FROM transactions WHERE description <> 'x'";
+
+    let home = earlier("nbp-off-fallback");
+    home.run("UPDATE settings SET value = '0' WHERE key = 'nbp_enabled'");
+    let calls = RefCell::new(0);
+    let token = home.pekao(&[euro_line("11")]);
+    home.decide_with(token, &[category(0, home.food)], |request| {
+        *calls.borrow_mut() += 1;
+        friday(request)
+    })
+    .unwrap();
+    assert_eq!(calls.take(), 0);
+    assert_eq!(home.texts(rates_of_import), ["4.15"]);
+    assert!(home.texts(RATES).is_empty());
+
+    let home = earlier("nbp-failed-fallback");
+    let token = home.pekao(&[euro_line("11")]);
+    home.decide_with(token, &[category(0, home.food)], |_| None).unwrap();
+    assert_eq!(home.texts(rates_of_import), ["4.15"]);
+    assert!(home.texts(RATES).is_empty());
+
+    let home = earlier("nbp-first");
+    let token = home.pekao(&[euro_line("11")]);
+    home.decide_with(token, &[category(0, home.food)], friday).unwrap();
+    assert_eq!(home.texts(rates_of_import), ["4.25"]);
+    assert_eq!(home.texts(RATES), ["EUR 2030-02-08 4.25 nbp"]);
+
+    let home = earlier("nbp-turned-off-fallback");
+    let token = home.pekao(&[euro_line("11")]);
+    save_during(&home, token, || home.run("UPDATE settings SET value = '0' WHERE key = 'nbp_enabled'")).unwrap();
+    assert_eq!(home.texts(rates_of_import), ["4.15"]);
+    assert!(home.texts(RATES).is_empty());
+}

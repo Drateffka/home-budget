@@ -1,5 +1,7 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
+  import SaveButton from './SaveButton.svelte';
+  import { enterSave } from '$lib/enterSave';
   import { tick } from 'svelte';
   import { api, type VehicleReminder } from '$lib/api';
   import { app, refresh, transactionDialogOpen } from '$lib/app.svelte';
@@ -169,7 +171,7 @@
 {#if completing}
   <div class="scrim" role="presentation" {...closeOnBackdrop(closeComplete)}>
     <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="complete-dialog-title">
-      <form onsubmit={(e) => { e.preventDefault(); complete(); }}>
+      <form use:enterSave onsubmit={(e) => { e.preventDefault(); complete(); }}>
         <h2 id="complete-dialog-title">{t('reminder.complete_title')}</h2>
         <p class="subject"><strong>{completing.reminder.title}</strong> <span class="muted">· {vehicleName}</span></p>
         <div class="two">
@@ -184,7 +186,7 @@
         {#if completeError}<p class="error" role="alert">{completeError}</p>{/if}
         <div class="dialog-actions" data-dialog-footer>
           <button class="btn" type="button" onclick={closeComplete}>{t('common.cancel')}</button>
-          <button class="btn primary" type="submit">{t('reminder.mark_done')}</button>
+          <SaveButton label={t('reminder.mark_done')} />
         </div>
       </form>
     </div>

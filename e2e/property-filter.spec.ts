@@ -183,8 +183,14 @@ async function categoryList(page: Page) {
   );
 }
 
-async function heatRows(page: Page) {
-  return page.getByRole('table', { name: 'Spending map: category × month', exact: true }).locator('tbody tr').evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim())));
+function heatTotals(values: number[]) {
+  const total = values.reduce((sum, value) => sum + value, 0);
+  const average = Math.round(Math.round((total * 100) / values.length) / 100);
+  return [total, average].map((value) => (value ? value.toLocaleString('en-GB') : '–'));
+}
+
+async function heatRows(page: Page, part: 'tbody' | 'tfoot' = 'tbody') {
+  return page.getByRole('table', { name: 'Spending map: category × month', exact: true }).locator(`${part} tr`).evaluateAll((rows) => rows.map((row) => [...row.children].map((cell) => (cell.textContent ?? '').replace(/\s+/g, ' ').trim())));
 }
 
 async function seedMonth(page: Page, account: number) {
@@ -299,9 +305,12 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
   foodMonths[monthIndex] += 80;
   const wholeHeat = (values: number[]) => values.map((value) => (value ? value.toLocaleString('en-GB') : '–'));
   expect(await heatRows(page)).toEqual([
-    ['Properties', ...wholeHeat(propertiesMonths)],
-    ['Food', ...wholeHeat(foodMonths)],
+    ['Properties', ...wholeHeat(propertiesMonths), ...heatTotals(propertiesMonths)],
+    ['Food', ...wholeHeat(foodMonths), ...heatTotals(foodMonths)],
   ]);
+  const allMonths = propertiesMonths.map((value, i) => value + foodMonths[i]);
+  expect(await heatRows(page, 'tfoot')).toEqual([['Total', ...wholeHeat(allMonths), ...heatTotals(allMonths)]]);
+  expect(heatTotals(allMonths)[0]).toBe('2,200');
 
   await chooseFilterProperty(page, 'Summary filters', 'Flat A');
   await expect.poll(() => dashboardCards(page)).toEqual([
@@ -334,9 +343,12 @@ test('PFLT-07 dashboard figures follow the filter, net worth is hidden and the b
   billsMonths[monthIndex] += 120;
   const heat = (values: number[]) => values.map((value) => (value ? value.toLocaleString('en-GB') : '–'));
   expect(await heatRows(page)).toEqual([
-    ['Renovation', ...heat(renovationMonths)],
-    ['Water', ...heat(billsMonths)],
+    ['Renovation', ...heat(renovationMonths), ...heatTotals(renovationMonths)],
+    ['Water', ...heat(billsMonths), ...heatTotals(billsMonths)],
   ]);
+  const flatMonths = renovationMonths.map((value, i) => value + billsMonths[i]);
+  expect(await heatRows(page, 'tfoot')).toEqual([['Total', ...heat(flatMonths), ...heatTotals(flatMonths)]]);
+  expect(heatTotals(flatMonths)[0]).toBe('1,420');
 
   const monthly = page.locator('section', { has: page.getByRole('heading', { name: 'Income and expenses by month', exact: true }) });
   const monthlyBox = (await monthly.boundingBox())!;

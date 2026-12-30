@@ -1,5 +1,7 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
+  import SaveButton from './SaveButton.svelte';
+  import { enterSave } from '$lib/enterSave';
   import { onMount, tick, untrack } from 'svelte';
   import { api, type ReminderInput, type ReminderKind, type VehicleReminder } from '$lib/api';
   import { refresh, toastDeleted, transactionDialogOpen } from '$lib/app.svelte';
@@ -99,7 +101,7 @@
 
 <div class="scrim" role="presentation" {...closeOnBackdrop(onclose)}>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="reminder-dialog-title">
-    <form onsubmit={(e) => { e.preventDefault(); save(); }}>
+    <form use:enterSave onsubmit={(e) => { e.preventDefault(); save(); }}>
       <h2 id="reminder-dialog-title">{original === null ? t('reminder.new') : t('reminder.edit')}</h2>
       <div class="two">
         <label class="field">{t('reminder.kind')}
@@ -145,7 +147,7 @@
           <button class="btn danger-text delete" type="button" onclick={remove}>{t('common.delete')}</button>
         {/if}
         <button class="btn" type="button" onclick={onclose}>{t('common.cancel')}</button>
-        <button class="btn primary" type="submit">{t('common.save')}</button>
+        <SaveButton />
       </div>
     </form>
   </div>

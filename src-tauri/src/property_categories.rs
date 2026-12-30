@@ -409,10 +409,14 @@ mod tests {
     }
 
     #[test]
-    fn a_backup_is_written_before_the_migration_only_when_there_are_transactions() {
+    fn a_backup_is_written_before_the_migration_only_when_there_are_accounts() {
         let dir = temp_dir("backup");
         let empty = dir.join("empty.db");
-        version_seven(&Connection::open(&empty).unwrap(), Some("pl"));
+        {
+            let conn = Connection::open(&empty).unwrap();
+            version_seven(&conn, Some("pl"));
+            conn.execute("DELETE FROM accounts", []).unwrap();
+        }
         db::open_profile(&empty, Some(&dir.join("empty-backups"))).unwrap();
         assert!(backups_in(&dir.join("empty-backups")).is_empty());
 
@@ -420,8 +424,6 @@ mod tests {
         {
             let conn = Connection::open(&used).unwrap();
             version_seven(&conn, Some("pl"));
-            let food = old_category(&conn, "expense", Some("operating"), "Jedzenie");
-            post(&conn, "expense", "2026-10-05", &[(5000, food, None)]);
         }
         let conn = db::open_profile(&used, Some(&dir.join("used-backups"))).unwrap();
         assert_eq!(version(&conn), db::schema_version());

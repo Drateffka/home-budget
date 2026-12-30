@@ -19,7 +19,20 @@
     const month = app.month;
     void app.version;
     if (!enabled) return;
-    api.budget(month).then((r) => (rows = r));
+    let current = true;
+    api.budget(month).then(
+      (r) => {
+        if (current) rows = r;
+      },
+      (e) => {
+        if (!current) return;
+        rows = [];
+        toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
 
   const expenses = $derived(rows.filter((r) => r.kind === 'expense'));
@@ -61,7 +74,7 @@
     if (hasPlan(rows) && !(await ask({ title: t('confirm.overwrite_plan_title'), message: t('confirm.overwrite_plan_average_message'), names: { month: monthLabel(app.month) }, confirmLabel: t('confirm.overwrite'), danger: true }))) return;
     try {
       for (const row of rows) {
-        if (row.average > 0) await api.setBudget(app.month, row.category_id, Math.round(row.average / 1000) * 1000);
+        if (row.average > 0 && !row.archived) await api.setBudget(app.month, row.category_id, Math.round(row.average / 1000) * 1000);
       }
       refresh();
     } catch (e) {
@@ -84,7 +97,7 @@
       {#each list as row (row.category_id)}
         {@const share = row.planned ? row.actual / row.planned : null}
         <div class="grid">
-          <strong>{row.name}</strong>
+          <strong>{row.archived ? t('filter.archived', { name: row.name }) : row.name}</strong>
           <span class="right muted num">{row.average ? moneyShort(row.average, app.baseCurrency) : '–'}</span>
           <span class="right muted num">{row.previous_actual ? moneyShort(row.previous_actual, app.baseCurrency) : '–'}</span>
           <input

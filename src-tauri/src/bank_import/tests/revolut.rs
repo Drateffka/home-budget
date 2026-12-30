@@ -218,14 +218,14 @@ fn the_revolut_migration_keeps_every_import_and_then_takes_revolut_rows() {
     let rebuild = include_str!("../../../migrations/0012_revolut_bank.sql");
     let old_rebuild = rebuild.replace(", 'revolut'", "");
     assert_ne!(old_rebuild, rebuild);
-    home.run(&format!("PRAGMA foreign_keys = OFF; BEGIN; {old_rebuild} PRAGMA user_version = 11; COMMIT; PRAGMA foreign_keys = ON;"));
+    home.run(&format!("PRAGMA foreign_keys = OFF; BEGIN; {old_rebuild} DROP TABLE bank_categories; DROP TABLE trip_cost_lines; PRAGMA user_version = 11; COMMIT; PRAGMA foreign_keys = ON;"));
     let refused = home.with(|conn| conn.execute("INSERT INTO import_batches (bank, files) VALUES ('revolut', '[]')", []).unwrap_err());
     assert_eq!(refused.sqlite_extended_error_code(), Some(rusqlite::ffi::SQLITE_CONSTRAINT_CHECK));
-    assert!(home.everything() == before);
+    assert!(super::ubs::with_new_columns(&home.everything()) == before);
     let trips = include_str!("../../../migrations/0020_trips.sql").replace('\r', "");
     let trip_view = &trips[trips.find("CREATE VIEW line_values").unwrap()..trips.find("INSERT INTO settings").unwrap()];
     home.run(&format!(
-        "PRAGMA foreign_keys = OFF; BEGIN; DROP VIEW line_values; DROP INDEX transaction_lines_trip; ALTER TABLE transaction_lines DROP COLUMN trip_id; ALTER TABLE refunds DROP COLUMN excess_transaction_id; ALTER TABLE refunds DROP COLUMN trip_settlement_id; DROP TABLE trip_settlements; DROP TABLE trip_cost_shares; DROP TABLE trip_costs; DROP TABLE trip_participants; DROP TABLE trips; DELETE FROM categories WHERE scope IN ('trip', 'trip_group'); DELETE FROM settings WHERE key = 'module_trips'; {} COMMIT; PRAGMA foreign_keys = ON;",
+        "PRAGMA foreign_keys = OFF; BEGIN; DROP VIEW line_values; DROP INDEX transaction_lines_trip; ALTER TABLE transaction_lines DROP COLUMN trip_id; DROP INDEX idx_refunds_excess; DROP INDEX idx_refunds_trip_settlement; ALTER TABLE refunds DROP COLUMN excess_transaction_id; ALTER TABLE refunds DROP COLUMN trip_settlement_id; DROP TABLE trip_settlements; DROP TABLE trip_cost_shares; DROP TABLE trip_costs; DROP TABLE trip_participants; DROP TABLE trips; DELETE FROM categories WHERE scope IN ('trip', 'trip_group'); DELETE FROM settings WHERE key = 'module_trips'; {} COMMIT; PRAGMA foreign_keys = ON;",
         trip_view.replace(",\n    l.trip_id", "")
     ));
     home.run("DROP INDEX idx_categories_fuel; ALTER TABLE categories DROP COLUMN fuel; DROP TABLE vehicle_readings; ALTER TABLE assets DROP COLUMN created_at; DROP INDEX idx_assets_account; ALTER TABLE assets DROP COLUMN account_id; ALTER TABLE assets DROP COLUMN investment_type_id; ALTER TABLE assets DROP COLUMN purchase_transaction_id; DROP TABLE investment_types; ALTER TABLE asset_valuations DROP COLUMN included_moves;");

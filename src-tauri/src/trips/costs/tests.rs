@@ -28,6 +28,7 @@ fn cost(food: i64, trip_id: i64, amount: i64, currency: &str, date: &str) -> Tri
         currency: currency.into(),
         paid_by: None,
         split: None,
+        lines: Vec::new(),
     }
 }
 
@@ -202,4 +203,22 @@ fn the_cost_list_joins_card_payments_and_outside_costs_by_date() {
     let detail = query_trip(&conn, trip).unwrap();
     assert_eq!(detail.linked_total, rows.iter().filter(|c| c.kind == "linked").map(|c| c.base_amount).sum::<i64>());
     assert_eq!(detail.total, rows.iter().map(|c| c.base_amount).sum::<i64>());
+}
+
+#[test]
+fn a_cost_without_a_stored_rate_takes_the_rate_of_its_time() {
+    let (mut conn, trip) = setup();
+    let food = category(&conn, "trip", "Jedzenie");
+    conn.execute_batch(
+        "DELETE FROM exchange_rates;
+         INSERT INTO accounts (id, name, type, currency, opening_balance, opening_date) VALUES (2, 'Euro', 'current', 'EUR', 0, '2026-01-01');
+         INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES ('income', '2026-03-01', 'x', 2, 100, 4.6), ('income', '2026-05-01', 'y', 2, 100, 4.7);",
+    )
+    .unwrap();
+    let id = insert_cost(&mut conn, &cost(food, trip, 10_000, "EUR", "2026-05-13")).unwrap();
+    assert_eq!(stored_rate(&conn, id), 4.7);
+    edit_cost(&mut conn, id, &cost(food, trip, 10_000, "EUR", "2026-04-01")).unwrap();
+    assert_eq!(stored_rate(&conn, id), 4.6);
+    edit_cost(&mut conn, id, &cost(food, trip, 10_000, "EUR", "2026-01-15")).unwrap();
+    assert_eq!(stored_rate(&conn, id), 4.6);
 }

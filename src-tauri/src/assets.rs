@@ -172,7 +172,7 @@ pub(crate) fn in_asset_currency(conn: &Connection, line: (i64, f64, &str), asset
     if account_currency == asset_currency {
         return Ok(Some(amount));
     }
-    let rate = crate::db::rate_to_base(conn, asset_currency, date)?;
+    let rate = crate::db::value_rate(conn, asset_currency, date)?;
     Ok(rate.map(|rate| (amount as f64 * rate_to_base / rate).round() as i64))
 }
 
@@ -495,17 +495,22 @@ fn write_purchase(conn: &Connection, id: i64, asset: &AssetInput) -> Res<()> {
     if loan {
         return Err("account_required".into());
     }
-    let previous_account: Option<i64> = match linked {
-        Some(transaction_id) => {
-            conn.query_row("SELECT account_id FROM transactions WHERE id = ?1", params![transaction_id], |r| r.get(0)).optional().map_err(err)?
-        }
+    let previous: Option<(i64, String, f64)> = match linked {
+        Some(transaction_id) => conn
+            .query_row("SELECT account_id, date, rate_to_base FROM transactions WHERE id = ?1", params![transaction_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()
+            .map_err(err)?,
         None => None,
     };
+    let previous_account = previous.as_ref().map(|p| p.0);
     if archived && previous_account != Some(account_id) {
         return Err("account_archived".into());
     }
     let amount = if currency == asset.currency { price } else { asset.purchase_amount.filter(|a| *a > 0).ok_or("purchase_amount_required")? };
-    let rate = crate::db::rate_to_base(conn, &currency, date).map_err(err)?.ok_or("missing_rate")?;
+    let rate = match previous {
+        Some((account, ref old_date, old_rate)) if account == account_id && old_date == date => old_rate,
+        _ => crate::db::rate_of_time(conn, &currency, date, linked).map_err(err)?.ok_or("missing_rate")?,
+    };
     let description = booking_description(conn, "Zakup", "Purchase", &asset.name).map_err(err)?;
     match linked {
         Some(transaction_id) => {
@@ -567,7 +572,7 @@ pub(crate) fn dispose_asset(conn: &mut Connection, id: i64, input: &DisposalInpu
         if account_archived {
             return Err("account_archived".into());
         }
-        let rate = if price > 0 { Some(crate::db::rate_to_base(conn, &currency, &input.date).map_err(err)?.ok_or("missing_rate")?) } else { None };
+        let rate = if price > 0 { Some(crate::db::value_rate(conn, &currency, &input.date).map_err(err)?.ok_or("missing_rate")?) } else { None };
         sale = Some((price, account_id, rate));
     }
     let description = booking_description(conn, "Sprzedaż", "Sale", &name).map_err(err)?;
@@ -685,25 +690,31 @@ pub struct PropertyMonthTotals {
 
 #[derive(Serialize, Debug)]
 pub struct PropertyMonth {
-    month: String,
+    from: String,
+    to: String,
     rows: Vec<PropertyMonthRow>,
     totals: PropertyMonthTotals,
 }
 
+#[cfg(test)]
 pub(crate) fn query_property_month(conn: &Connection, month: &str) -> rusqlite::Result<PropertyMonth> {
+    query_property_period(conn, month, month)
+}
+
+pub(crate) fn query_property_period(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<PropertyMonth> {
     let mut stmt = conn.prepare(
         "SELECT a.id, a.role,
             COALESCE(SUM(CASE WHEN v.category_kind = 'income' THEN v.base_amount END), 0),
             COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'operating' THEN v.base_amount END), 0),
             COALESCE(SUM(CASE WHEN v.category_kind = 'expense' AND v.expense_class = 'capital' THEN v.base_amount END), 0)
          FROM assets a
-         LEFT JOIN line_values v ON v.asset_id = a.id AND v.month = ?1
+         LEFT JOIN line_values v ON v.asset_id = a.id AND v.month BETWEEN ?1 AND ?2
          WHERE (a.archived_at IS NULL OR substr(a.archived_at, 1, 7) >= ?1)
            AND a.kind IN ('real_estate', 'other') AND a.role IN ('rental', 'own_use')
          GROUP BY a.id
          ORDER BY a.name, a.id",
     )?;
-    let rows = stmt.query_map(params![month], |r| {
+    let rows = stmt.query_map(params![from, to], |r| {
         let income: i64 = r.get(2)?;
         let costs: i64 = r.get(3)?;
         Ok(PropertyMonthRow { asset_id: r.get(0)?, role: r.get(1)?, income, costs, capex: r.get(4)?, result: income - costs })
@@ -721,12 +732,103 @@ pub(crate) fn query_property_month(conn: &Connection, month: &str) -> rusqlite::
             totals.own_use_capex += row.capex;
         }
     }
-    Ok(PropertyMonth { month: month.to_string(), rows, totals })
+    Ok(PropertyMonth { from: from.to_string(), to: to.to_string(), rows, totals })
 }
 
 #[tauri::command]
-pub fn property_month(state: State<Db>, month: String) -> Res<PropertyMonth> {
-    with_db(&state, |conn| query_property_month(conn, &month))
+pub fn property_month(state: State<Db>, from_month: String, to_month: String) -> Res<PropertyMonth> {
+    with_db(&state, |conn| query_property_period(conn, &from_month, &to_month))
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct PropertyMonthsCategory {
+    category_id: i64,
+    name: String,
+    values: Vec<i64>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct PropertyMonthsRow {
+    asset_id: i64,
+    role: String,
+    last_month: Option<String>,
+    income: Vec<i64>,
+    costs: Vec<i64>,
+    result: Vec<i64>,
+    categories: Vec<PropertyMonthsCategory>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct PropertyMonths {
+    from: String,
+    to: String,
+    months: Vec<String>,
+    rows: Vec<PropertyMonthsRow>,
+}
+
+pub(crate) fn query_property_months(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<PropertyMonths> {
+    let mut months = vec![from.to_string()];
+    while months.len() < 120 && months[months.len() - 1].as_str() < to {
+        months.push(crate::commands::shift_month(&months[months.len() - 1], 1));
+    }
+    let size = months.len();
+    let mut stmt = conn.prepare(
+        "SELECT a.id, a.role, substr(a.archived_at, 1, 7)
+         FROM assets a
+         WHERE (a.archived_at IS NULL OR substr(a.archived_at, 1, 7) >= ?1)
+           AND a.kind IN ('real_estate', 'other') AND a.role IN ('rental', 'own_use')
+         ORDER BY a.name, a.id",
+    )?;
+    let mut rows: Vec<PropertyMonthsRow> = stmt
+        .query_map(params![from], |r| {
+            Ok(PropertyMonthsRow {
+                asset_id: r.get(0)?,
+                role: r.get(1)?,
+                last_month: r.get(2)?,
+                income: vec![0; size],
+                costs: vec![0; size],
+                result: vec![0; size],
+                categories: Vec::new(),
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut stmt = conn.prepare(
+        "SELECT v.asset_id, v.category_id, c.name, v.category_kind, v.month, SUM(v.base_amount)
+         FROM line_values v JOIN categories c ON c.id = v.category_id
+         WHERE v.asset_id IS NOT NULL AND v.month BETWEEN ?1 AND ?2
+           AND (v.category_kind = 'income' OR (v.category_kind = 'expense' AND v.expense_class = 'operating'))
+         GROUP BY v.asset_id, v.category_id, v.month",
+    )?;
+    let cells: Vec<(i64, i64, String, String, String, i64)> = stmt
+        .query_map(params![from, to], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (asset_id, category_id, name, kind, cell_month, amount) in cells {
+        let Some(row) = rows.iter_mut().find(|r| r.asset_id == asset_id) else { continue };
+        let Some(i) = months.iter().position(|m| *m == cell_month) else { continue };
+        if kind == "income" {
+            row.income[i] += amount;
+            continue;
+        }
+        row.costs[i] += amount;
+        let category = match row.categories.iter().position(|c| c.category_id == category_id) {
+            Some(position) => &mut row.categories[position],
+            None => {
+                row.categories.push(PropertyMonthsCategory { category_id, name, values: vec![0; size] });
+                row.categories.last_mut().unwrap()
+            }
+        };
+        category.values[i] += amount;
+    }
+    for row in &mut rows {
+        row.result = row.income.iter().zip(&row.costs).map(|(i, c)| i - c).collect();
+        row.categories.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.category_id.cmp(&b.category_id)));
+    }
+    Ok(PropertyMonths { from: from.to_string(), to: to.to_string(), months, rows })
+}
+
+#[tauri::command]
+pub fn property_months(state: State<Db>, from_month: String, to_month: String) -> Res<PropertyMonths> {
+    with_db(&state, |conn| query_property_months(conn, &from_month, &to_month))
 }
 
 const DETAIL_MONTHS: i32 = 12;
@@ -746,7 +848,6 @@ pub struct DetailTotals {
     costs: i64,
     capex: i64,
     result: i64,
-    average_costs: i64,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -860,13 +961,12 @@ pub(crate) fn query_property_detail(conn: &Connection, asset_id: i64, month: &st
         costs: costs.iter().sum(),
         capex: capex.iter().sum(),
         result: result.iter().sum(),
-        average_costs: average(costs.iter().sum()),
     };
 
     let end = crate::commands::month_end(&to);
     let valued = asset_value(conn, asset_id, &end).map_err(err)?;
     let value_base = match &valued {
-        Some((value, _)) => crate::db::rate_to_base(conn, &currency, &end).map_err(err)?.map(|rate| (*value as f64 * rate).round() as i64),
+        Some((value, _)) => crate::db::value_rate(conn, &currency, &end).map_err(err)?.map(|rate| (*value as f64 * rate).round() as i64),
         None => None,
     };
     let yield_rate = value_base.filter(|v| *v > 0).map(|v| totals.result as f64 / v as f64);
@@ -967,7 +1067,7 @@ fn converted(conn: &Connection, amount: i64, from: &str, to: &str, date: &str) -
     if from == to {
         return Ok(Some(amount));
     }
-    let (Some(from_rate), Some(to_rate)) = (crate::db::rate_to_base(conn, from, date)?, crate::db::rate_to_base(conn, to, date)?) else {
+    let (Some(from_rate), Some(to_rate)) = (crate::db::value_rate(conn, from, date)?, crate::db::value_rate(conn, to, date)?) else {
         return Ok(None);
     };
     Ok(Some((amount as f64 * from_rate / to_rate).round() as i64))
@@ -1333,7 +1433,7 @@ mod tests {
         hand_over(&mut conn, old, "2026-10-20");
 
         let month = query_property_month(&conn, "2026-11").unwrap();
-        assert_eq!(month.month, "2026-11");
+        assert_eq!((month.from.as_str(), month.to.as_str()), ("2026-11", "2026-11"));
         assert_eq!(month.rows.iter().map(|r| r.asset_id).collect::<Vec<_>>(), vec![rental, home, studio]);
         assert_eq!(figures(&month, rental), (420000, 55000, 0, 365000));
         assert_eq!(figures(&month, studio), (42500, 4300, 86000, 38200));
@@ -1360,6 +1460,67 @@ mod tests {
 
         undo_disposal(&mut conn, old).unwrap();
         assert_eq!(figures(&query_property_month(&conn, "2026-11").unwrap(), old), (0, 12300, 0, -12300));
+    }
+
+    #[test]
+    fn property_months_add_up_to_the_period_figures_and_keep_capex_out() {
+        let mut conn = setup();
+        let rental = write_asset(&conn, None, &flat("Flat")).unwrap();
+        let home = write_asset(&conn, None, &AssetInput { role: "own_use".into(), ..flat("Home") }).unwrap();
+        let sold = write_asset(&conn, None, &flat("Studio")).unwrap();
+        let rent = category_of(&conn, "income", None, "Rent");
+        let gas = category_of(&conn, "expense", Some("operating"), "Gas");
+        let power = category_of(&conn, "expense", None, "Power");
+        let repair = category_of(&conn, "expense", Some("capital"), "Renovation");
+        let pln = account_in(&conn, "Main", "PLN");
+        let eur = account_in(&conn, "Euro", "EUR");
+
+        post(&conn, "income", "2026-01-05", pln, 1.0, &[(250000, Some(rent), Some(rental))]);
+        post(&conn, "income", "2026-03-05", eur, 4.2, &[(60000, Some(rent), Some(rental))]);
+        post(&conn, "expense", "2026-01-20", pln, 1.0, &[(18000, Some(gas), Some(rental)), (9000, Some(power), Some(rental)), (7000, Some(gas), Some(home))]);
+        post(&conn, "expense", "2026-03-31", pln, 1.0, &[(11000, Some(power), Some(rental)), (500000, Some(repair), Some(rental))]);
+        post(&conn, "expense", "2026-07-15", eur, 4.3, &[(2000, Some(power), Some(home)), (30000, Some(repair), Some(home))]);
+        post(&conn, "income", "2026-02-01", pln, 1.0, &[(180000, Some(rent), Some(sold))]);
+        post(&conn, "expense", "2026-02-10", pln, 1.0, &[(6000, Some(gas), Some(sold))]);
+        post(&conn, "expense", "2026-06-10", pln, 1.0, &[(4000, Some(gas), Some(sold))]);
+        post(&conn, "expense", "2025-12-31", pln, 1.0, &[(99900, Some(gas), Some(rental))]);
+        post(&conn, "expense", "2027-01-01", pln, 1.0, &[(77700, Some(gas), Some(rental))]);
+        hand_over(&mut conn, sold, "2026-04-20");
+
+        let months = query_property_months(&conn, "2026-01", "2026-12").unwrap();
+        assert_eq!(months.months.len(), 12);
+        assert_eq!((months.months[0].as_str(), months.months[11].as_str()), ("2026-01", "2026-12"));
+        let year = query_property_period(&conn, "2026-01", "2026-12").unwrap();
+        assert_eq!(months.rows.iter().map(|r| r.asset_id).collect::<Vec<_>>(), year.rows.iter().map(|r| r.asset_id).collect::<Vec<_>>());
+        for row in &months.rows {
+            let (income, costs, capex, result) = figures(&year, row.asset_id);
+            assert_eq!(row.income.iter().sum::<i64>(), income);
+            assert_eq!(row.costs.iter().sum::<i64>(), costs);
+            assert_eq!(row.result.iter().sum::<i64>(), result);
+            for i in 0..12 {
+                assert_eq!(row.categories.iter().map(|c| c.values[i]).sum::<i64>(), row.costs[i]);
+                assert_eq!(row.result[i], row.income[i] - row.costs[i]);
+            }
+            assert!(row.categories.iter().all(|c| c.category_id != repair));
+            if row.asset_id != sold {
+                assert!(capex > 0);
+            }
+        }
+
+        let flat_row = months.rows.iter().find(|r| r.asset_id == rental).unwrap();
+        assert_eq!(&flat_row.income[..3], &[250000, 0, 252000]);
+        assert_eq!(&flat_row.costs[..3], &[27000, 0, 11000]);
+        assert_eq!(flat_row.categories.iter().map(|c| (c.name.as_str(), c.values.iter().sum::<i64>())).collect::<Vec<_>>(), vec![("Gas", 18000), ("Power", 20000)]);
+        let home_row = months.rows.iter().find(|r| r.asset_id == home).unwrap();
+        assert_eq!(home_row.costs[6], 8600);
+        assert_eq!(home_row.last_month, None);
+        let sold_row = months.rows.iter().find(|r| r.asset_id == sold).unwrap();
+        assert_eq!(sold_row.last_month.as_deref(), Some("2026-04"));
+        assert_eq!((sold_row.costs[1], sold_row.costs[5]), (6000, 4000));
+
+        let later = query_property_months(&conn, "2026-05", "2026-05").unwrap();
+        assert_eq!(later.months, vec!["2026-05".to_string()]);
+        assert!(later.rows.iter().all(|r| r.asset_id != sold));
     }
 
     #[test]
@@ -1431,7 +1592,7 @@ mod tests {
         assert_eq!(detail.result[at("2026-06")], -12000);
         assert_eq!(detail.capex[at("2026-06")], 300000);
         assert_eq!(detail.capex[at("2026-08")], 200000);
-        assert_eq!(detail.totals, DetailTotals { income: 862500, costs: 71300, capex: 500000, result: 791200, average_costs: 5942 });
+        assert_eq!(detail.totals, DetailTotals { income: 862500, costs: 71300, capex: 500000, result: 791200 });
         assert_eq!(
             detail.capex_lines.iter().map(|l| (l.date.as_str(), l.description.as_str(), l.category.as_str(), l.amount)).collect::<Vec<_>>(),
             vec![("2026-08-02", "Fridge", "Renovation", 200000), ("2026-06-20", "Bathroom", "Renovation", 300000)]
@@ -1454,7 +1615,7 @@ mod tests {
 
         let home_detail = query_property_detail(&conn, home, "2026-11").unwrap();
         assert_eq!(home_detail.rows.iter().map(|r| (r.name.as_str(), r.total)).collect::<Vec<_>>(), vec![("Power", 8000)]);
-        assert_eq!((home_detail.totals.costs, home_detail.totals.average_costs, home_detail.totals.capex), (8000, 667, 0));
+        assert_eq!((home_detail.totals.costs, home_detail.totals.capex), (8000, 0));
         assert!(home_detail.capex_lines.is_empty());
 
         let old_detail = query_property_detail(&conn, old, "2026-11").unwrap();
@@ -2285,6 +2446,35 @@ mod tests {
         undo_disposal(&mut conn, plot).unwrap();
         assert_eq!(purchase_of(&conn, plot).map(|p| p.0), Some(again));
         assert_eq!((count(&conn, "SELECT COUNT(*) FROM transactions"), orphans(&conn)), (1, 0));
+    }
+
+    #[test]
+    fn purchase_sale_and_forgiveness_without_a_stored_rate_take_the_rate_of_their_time() {
+        let mut conn = setup();
+        let c = capex_setup(&conn);
+        let euro = account_in(&conn, "Euro", "EUR");
+        conn.execute_batch(&format!(
+            "INSERT INTO transactions (kind, date, description, account_id, amount, rate_to_base) VALUES ('income', '2026-02-01', 'x', {euro}, 100, 4.4), ('income', '2026-05-01', 'y', {euro}, 100, 4.5);
+             INSERT INTO accounts (name, type, loan_direction, counterparty, currency, opening_balance, opening_date) VALUES ('Lent euro', 'loan', 'lent', 'Friend', 'EUR', 50000, '2026-01-01');"
+        ))
+        .unwrap();
+        let lent = conn.last_insert_rowid();
+        let home = |name: &str, date: &str| AssetInput { purchase_amount: Some(9300000), ..paid(name, Some(date), Some(40000000), Some(euro)) };
+        let id = save_asset(&mut conn, None, &home("Villa", "2026-03-01"), None, None).unwrap();
+        assert_eq!(purchase_of(&conn, id).unwrap().6, 4.4);
+        conn.execute("UPDATE transactions SET rate_to_base = 4.9 WHERE id = (SELECT purchase_transaction_id FROM assets WHERE id = ?1)", params![id]).unwrap();
+        save_asset(&mut conn, Some(id), &home("Villa renamed", "2026-03-01"), None, None).unwrap();
+        assert_eq!(purchase_of(&conn, id).unwrap().6, 4.9);
+        save_asset(&mut conn, Some(id), &home("Villa renamed", "2026-03-02"), None, None).unwrap();
+        assert_eq!(purchase_of(&conn, id).unwrap().6, 4.4);
+
+        dispose_asset(&mut conn, c.rental, &sell(Some(100000), Some(euro), "2026-06-01"), TODAY).unwrap();
+        let sale: f64 = conn.query_row("SELECT t.rate_to_base FROM assets a JOIN transactions t ON t.id = a.sale_transaction_id WHERE a.id = ?1", params![c.rental], |r| r.get(0)).unwrap();
+        assert_eq!(sale, 4.5);
+
+        let forgiven = crate::loans::forgive(&mut conn, lent, 10000, "2026-04-01", TODAY).unwrap();
+        let rate: f64 = conn.query_row("SELECT rate_to_base FROM transactions WHERE id = ?1", params![forgiven], |r| r.get(0)).unwrap();
+        assert_eq!(rate, 4.4);
     }
 
     #[test]

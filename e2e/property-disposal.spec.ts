@@ -21,6 +21,8 @@ const texts = {
     undoHandOver: (name: string) => `Undo hand-over: ${name}`,
     sellTitle: 'Sell property',
     handOverTitle: 'Hand over property',
+    sellDialog: 'Sale',
+    handOverDialog: 'Hand-over',
     saleDate: 'Sale date',
     handOverDate: 'Hand-over date',
     price: (currency: string) => `Sale price (${currency})`,
@@ -29,8 +31,6 @@ const texts = {
     sellSubmit: 'Sell',
     handOverSubmit: 'Hand over',
     cancel: 'Cancel',
-    sellHint: /^The sale price goes to the chosen account on the sale date\. It does not count as income or towards the result/,
-    handOverHint: /^For example a gift\. No money reaches any account\./,
     sold: (name: string) => `Sold: ${name}.`,
     handedOver: (name: string) => `Handed over: ${name}.`,
     undone: (name: string) => `Undone: ${name}. The property is back on the list.`,
@@ -70,6 +70,8 @@ const texts = {
     undoHandOver: (name: string) => `Cofnij przekazanie: ${name}`,
     sellTitle: 'Sprzedaj nieruchomość',
     handOverTitle: 'Przekaż nieruchomość',
+    sellDialog: 'Sprzedaż',
+    handOverDialog: 'Przekazanie',
     saleDate: 'Data sprzedaży',
     handOverDate: 'Data przekazania',
     price: (currency: string) => `Cena sprzedaży (${currency})`,
@@ -78,8 +80,6 @@ const texts = {
     sellSubmit: 'Sprzedaj',
     handOverSubmit: 'Przekaż',
     cancel: 'Anuluj',
-    sellHint: /^Kwota sprzedaży wpłynie na wybrane konto w dniu sprzedaży\. Nie liczy się do przychodów ani wyniku/,
-    handOverHint: /^Na przykład darowizna\. Żadne pieniądze nie wpływają na konto\./,
     sold: (name: string) => `Sprzedano: ${name}.`,
     handedOver: (name: string) => `Przekazano: ${name}.`,
     undone: (name: string) => `Cofnięto: ${name}. Nieruchomość wróciła na listę.`,
@@ -362,11 +362,11 @@ function undoSaleConfirm(name: string, language: Language = 'en') {
 }
 
 function sellDialog(page: Page, language: Language = 'en') {
-  return page.getByRole('dialog', { name: texts[language].sellTitle, exact: true });
+  return page.getByRole('dialog', { name: new RegExp(`^${texts[language].sellDialog} · .+$`) });
 }
 
 function handOverDialog(page: Page, language: Language = 'en') {
-  return page.getByRole('dialog', { name: texts[language].handOverTitle, exact: true });
+  return page.getByRole('dialog', { name: new RegExp(`^${texts[language].handOverDialog} · .+$`) });
 }
 
 function accountSelect(dialog: Locator, language: Language = 'en') {
@@ -484,8 +484,9 @@ test('DISP-01 selling a property from its detail page: the buttons only there, t
   const dialog = sellDialog(page);
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
-  await expect(dialog.locator('.dialog-head')).toContainText('Flat A');
-  await expect(dialog.getByText(en.sellHint)).toBeVisible();
+  await expect(dialog).toHaveAccessibleName('Sale · Flat A');
+  await expect(dialog.getByRole('button', { name: en.sellSubmit, exact: true })).toHaveText(/^Sell\s*\(Enter\)$/);
+  await expect(dialog.getByText(/^The sale price goes to the chosen account/)).toHaveCount(0);
   const date = dialog.getByLabel(en.saleDate, { exact: true });
   await expect(date).toBeFocused();
   await expect(date).toHaveValue(today);
@@ -557,7 +558,7 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
   const summaryBefore = await summary(page);
   const yearBefore = (await invoke<YearMonth[]>(page, 'range_months', { fromMonth: `${year}-01`, toMonth: `${year}-12`, filter: {} })).map(figures);
   const flatYearBefore = await invoke<YearMonth[]>(page, 'range_months', { fromMonth: `${year}-01`, toMonth: `${year}-12`, filter: { asset_id: flat } });
-  const propertyMonthBefore = await invoke(page, 'property_month', { month: monthKey(0) });
+  const propertyMonthBefore = await invoke(page, 'property_month', { fromMonth: monthKey(0), toMonth: monthKey(0) });
   const budgetBefore = await invoke(page, 'budget', { month: monthKey(0) });
   const detailBefore = await invoke<{ totals: unknown }>(page, 'property_detail', { assetId: flat, month: monthKey(0) });
   const boardBefore = await invoke<{ rows: { cells: unknown[] }[] }>(page, 'bills_board', { month: monthKey(0), periods: 6, today });
@@ -570,7 +571,7 @@ test('DISP-02 the sale is booked on the account but is never income: KPI, dashbo
   expect(summaryAfter.funds! - summaryBefore.funds!).toBe(60_000_000);
   expect((await invoke<YearMonth[]>(page, 'range_months', { fromMonth: `${year}-01`, toMonth: `${year}-12`, filter: {} })).map(figures)).toEqual(yearBefore);
   expect((await invoke<YearMonth[]>(page, 'range_months', { fromMonth: `${year}-01`, toMonth: `${year}-12`, filter: { asset_id: flat } })).map(figures)).toEqual(flatYearBefore.map(figures));
-  expect(await invoke(page, 'property_month', { month: monthKey(0) })).toEqual(propertyMonthBefore);
+  expect(await invoke(page, 'property_month', { fromMonth: monthKey(0), toMonth: monthKey(0) })).toEqual(propertyMonthBefore);
   expect(await invoke(page, 'budget', { month: monthKey(0) })).toEqual(budgetBefore);
   expect((await invoke<{ totals: unknown }>(page, 'property_detail', { assetId: flat, month: monthKey(0) })).totals).toEqual(detailBefore.totals);
   const boardAfter = await invoke<{ rows: unknown[] }>(page, 'bills_board', { month: monthKey(0), periods: 6, today });
@@ -641,8 +642,9 @@ test('DISP-05 handing over from the detail page moves no money and shows the han
 
   await detailButton(page, 'handOver').click();
   const dialog = handOverDialog(page);
-  await expect(dialog.locator('.dialog-head')).toContainText('Flat A');
-  await expect(dialog.getByText(en.handOverHint)).toBeVisible();
+  await expect(dialog).toHaveAccessibleName('Hand-over · Flat A');
+  await expect(dialog.getByRole('button', { name: en.handOverSubmit, exact: true })).toHaveText(/^Hand over\s*\(Enter\)$/);
+  await expect(dialog.getByText(/^For example a gift/)).toHaveCount(0);
   await expect(dialog.getByLabel(en.handOverDate, { exact: true })).toHaveValue(today);
   await expect(dialog.getByLabel(en.handOverDate, { exact: true })).toHaveAttribute('max', today);
   await expect(dialog.getByRole('combobox')).toHaveCount(0);
@@ -718,7 +720,7 @@ test('DISP-08 history: month figures up to the disposal month, the detail page, 
   expect(await dispose(page, home, 'handed_over', day(-1, 20))).toBe('ok');
 
   const rows = async (offset: number) =>
-    (await invoke<{ rows: { asset_id: number; income: number; costs: number }[]; totals: { rental_income: number; own_use_costs: number } }>(page, 'property_month', { month: monthKey(offset) }));
+    (await invoke<{ rows: { asset_id: number; income: number; costs: number }[]; totals: { rental_income: number; own_use_costs: number } }>(page, 'property_month', { fromMonth: monthKey(offset), toMonth: monthKey(offset) }));
   const twoAgo = await rows(-2);
   expect(twoAgo.rows.map((r) => [r.asset_id, r.income, r.costs])).toEqual([[flat, 200_000, 0], [home, 0, 0]]);
   const last = await rows(-1);
@@ -745,8 +747,8 @@ test('DISP-08 history: month figures up to the disposal month, the detail page, 
   await page.getByRole('button', { name: 'Next month', exact: true }).click();
   await expect(page.getByRole('region', { name: en.summary })).toHaveCount(0);
 
-  await page.getByRole('button', { name: /^Valuations: Flat A/ }).click();
-  const valuations = page.getByRole('dialog', { name: 'Valuations: Flat A', exact: true });
+  await page.getByRole('button', { name: /^Valuations · Flat A/ }).click();
+  const valuations = page.getByRole('dialog', { name: 'Valuations · Flat A', exact: true });
   await expect(valuations.getByRole('row')).toHaveCount(2);
   await expect(valuations).toContainText('PLN 500,000');
   await page.keyboard.press('Escape');
@@ -763,7 +765,7 @@ test('DISP-08 history: month figures up to the disposal month, the detail page, 
 });
 
 function propertyDialog(page: Page) {
-  return page.getByRole('dialog', { name: /^(Add property|Edit property)$/ });
+  return page.getByRole('dialog', { name: /^(New property|Edit property)$/ });
 }
 
 function paidFrom(dialog: Locator) {

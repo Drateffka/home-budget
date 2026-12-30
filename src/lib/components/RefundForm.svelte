@@ -9,6 +9,7 @@
   import Icon from './Icon.svelte';
   import RefundFrame from './RefundFrame.svelte';
   import RefundPurchase from './RefundPurchase.svelte';
+  import SaveButton from './SaveButton.svelte';
 
   type PayoutRow = { key: number; accountId: number | null; amountText: string; receivedText: string };
 
@@ -288,7 +289,7 @@
   {#snippet actions()}
     {#if loadFailed}<button class="btn" type="button" onclick={start} disabled={loading}>{t('common.retry')}</button>{/if}
     <button class="btn" type="button" onclick={cancel} disabled={saving}>{t('common.cancel')}</button>
-    <button class="btn primary" type="button" aria-keyshortcuts="Enter" onclick={save} disabled={saving || loading || !purchase || loadFailed}>{t('common.save')} <span class="key" aria-hidden="true">(Enter)</span></button>
+    <SaveButton type="button" onclick={save} disabled={saving || loading || !purchase || loadFailed} />
   {/snippet}
 </RefundFrame>
 
@@ -360,10 +361,5 @@
   .remove {
     grid-column: -2 / -1;
     width: 28px;
-  }
-
-  .key {
-    font-weight: 500;
-    opacity: 0.75;
   }
 </style>

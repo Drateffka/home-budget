@@ -321,17 +321,16 @@ fn an_occurrence_without_a_rate_needs_one_and_a_linked_transaction_does_not() {
         json!({ "kind": "expense", "date": "2030-01-12", "description": "Euro", "account_id": home.euro, "to_account_id": null, "amount": 1000, "amount_to": null, "lines": lines }),
         false,
     );
-    let (manual, _) = home.purchase(home.euro, "2030-02-20", &[500]);
-    home.run("DELETE FROM exchange_rates");
     let euro = |date: &str, amount: &str| line(date, amount, "EUR", PEKAO_EURO, "", "A");
-    let token = home.pekao(&[euro("12", "-10,00"), euro("20", "-5,00")]);
+    home.run("DELETE FROM exchange_rates");
+    let token = home.pekao(&[euro("12", "-10,00")]);
     let before = home.everything();
-    let decisions = [same_occurrence(0, rule, "2030-02-12"), same(1, manual)];
-    assert_eq!(home.decide(token, &decisions).unwrap_err(), error(0, "import_missing_rate|EUR"));
+    assert_eq!(home.decide(token, &[same_occurrence(0, rule, "2030-02-12")]).unwrap_err(), error(0, "import_missing_rate|EUR"));
     assert!(home.everything() == before);
+    let (manual, _) = home.purchase(home.euro, "2030-02-20", &[500]);
     home.decide(home.pekao(&[euro("20", "-5,00")]), &[same(0, manual)]).unwrap();
-    home.run("INSERT INTO exchange_rates (currency, date, rate) VALUES ('EUR', '2030-02-01', 4.0)");
     home.decide(home.pekao(&[euro("12", "-10,00")]), &[same_occurrence(0, rule, "2030-02-12")]).unwrap();
+    assert_eq!(home.texts(&format!("SELECT concat_ws(' ', date, CAST(rate_to_base AS TEXT)) FROM transactions WHERE account_id = {} ORDER BY id", home.euro)), ["2030-02-20 1.0", "2030-02-12 1.0"]);
 }
 
 #[test]

@@ -395,7 +395,7 @@ fn property_rows(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<Ve
     .collect()
 }
 
-fn vehicle_rows(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<Vec<VehicleRow>> {
+fn vehicle_rows(conn: &Connection, from: &str, to: &str, today: &str) -> rusqlite::Result<Vec<VehicleRow>> {
     let vehicles: Vec<(i64, String)> = conn
         .prepare(&format!(
             "SELECT id, name FROM assets WHERE {} AND (archived_at IS NULL OR substr(archived_at, 1, 10) >= ?1) ORDER BY name, id",
@@ -411,7 +411,7 @@ fn vehicle_rows(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<Vec
             params![asset_id, from, to],
             |r| r.get(0),
         )?;
-        let months = average_months(conn, asset_id, &from[..7], &to[..7])?;
+        let months = average_months(conn, asset_id, &from[..7], &to[..7], today)?;
         let distance = distance_between(conn, asset_id, from, to)?;
         let (litres, consumption) = fuel_between(conn, asset_id, from, to)?;
         rows.push(VehicleRow {
@@ -469,7 +469,7 @@ pub(crate) fn analysis_on(conn: &Connection, from: &str, to: &str, today: &str) 
         expenses: grid(conn, from, to, &months, "expense", suffixes)?,
         income: grid(conn, from, to, &months, "income", suffixes)?,
         properties: if properties_on(conn)? { property_rows(conn, from, to)? } else { Vec::new() },
-        vehicles: if vehicles_on(conn)? { vehicle_rows(conn, from, to)? } else { Vec::new() },
+        vehicles: if vehicles_on(conn)? { vehicle_rows(conn, from, to, today)? } else { Vec::new() },
         months: month_rows,
     })
 }

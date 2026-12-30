@@ -47,7 +47,7 @@ impl Sum {
 
     fn add(&mut self, conn: &Connection, value: i64, currency: &str, date: &str, missing_when_zero: bool) -> rusqlite::Result<Option<i64>> {
         self.counted = true;
-        match db::rate_to_base(conn, currency, date)? {
+        match db::value_rate(conn, currency, date)? {
             Some(rate) => {
                 let base = (value as f64 * rate).round() as i64;
                 self.amount += base;
@@ -68,7 +68,7 @@ fn part(kind: &str, amount: i64) -> NetWorthPart {
 }
 
 fn base_of(conn: &Connection, value: i64, currency: &str, date: &str) -> rusqlite::Result<Option<i64>> {
-    Ok(db::rate_to_base(conn, currency, date)?.map(|rate| (value as f64 * rate).round() as i64))
+    Ok(db::value_rate(conn, currency, date)?.map(|rate| (value as f64 * rate).round() as i64))
 }
 
 pub(crate) fn query_parts(conn: &Connection, date: &str) -> rusqlite::Result<NetWorthParts> {

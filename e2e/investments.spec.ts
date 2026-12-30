@@ -229,7 +229,7 @@ async function newInvestment(page: Page, data: { name: string; type?: string; cu
 
 async function trade(page: Page, kind: 'Buy more' | 'Sell' | 'Update value', data: { account?: string; date?: string; amount?: string; other?: string; all?: boolean }) {
   await page.locator('.page-head').getByRole('button', { name: kind, exact: true }).click();
-  const dialog = form(page, kind);
+  const dialog = page.getByRole('form', { name: new RegExp(`^${kind} · .+$`) });
   await expect(dialog).toBeVisible();
   if (kind === 'Sell' && data.all === false) await dialog.getByRole('checkbox', { name: 'All of it' }).uncheck();
   if (data.account) await combo(dialog, kind === 'Sell' ? 'To account' : 'From account').selectOption({ label: data.account });
@@ -340,7 +340,9 @@ test('INV-02 an investment from an account: buy more, a value update, a partial 
   expect((await fundsNow(page)) - fundsBefore).toBe(-1_000_000);
 
   const buy = await trade(page, 'Buy more', { account: 'PKO · PLN', date: day(-10) });
-  await expect(buy).toContainText('Fund Alpha · PLN');
+  await expect(buy).toHaveAccessibleName('Buy more · Fund Alpha');
+  await expect(buy.locator('h2 + p')).toHaveText('PLN');
+  await expect(buy.getByRole('button', { name: 'Save', exact: true })).toHaveText(/^Save\s*\(Enter\)$/);
   await amountField(buy, 'Amount').fill('2000');
   await buy.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(buy).toBeHidden();
@@ -355,7 +357,8 @@ test('INV-02 an investment from an account: buy more, a value update, a partial 
   expect((await fundsNow(page)) - fundsBefore).toBe(-1_200_000);
 
   const value = await trade(page, 'Update value', { date: day(-5) });
-  await expect(value).toContainText('Fund Alpha · currently PLN 12,000.00');
+  await expect(value).toHaveAccessibleName('Update value · Fund Alpha');
+  await expect(value.locator('h2 + p')).toHaveText('currently PLN 12,000.00');
   await amountField(value, 'Value').fill('13000');
   await value.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(value).toBeHidden();
@@ -370,7 +373,9 @@ test('INV-02 an investment from an account: buy more, a value update, a partial 
   expect(valued.netWorth - before.netWorth).toBe(100_000);
 
   const partial = await trade(page, 'Sell', {});
-  await expect(partial).toContainText('Fund Alpha · value PLN 13,000.00');
+  await expect(partial).toHaveAccessibleName('Sell · Fund Alpha');
+  await expect(partial.locator('h2 + p')).toHaveText('value PLN 13,000.00');
+  await expect(partial.getByRole('button', { name: 'Sell', exact: true })).toHaveText(/^Sell\s*\(Enter\)$/);
   await expect(partial.getByRole('checkbox', { name: 'All of it' })).toBeChecked();
   await expect(amountField(partial, 'Amount')).toHaveValue('13000.00');
   await partial.getByRole('checkbox', { name: 'All of it' }).uncheck();

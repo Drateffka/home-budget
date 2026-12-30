@@ -33,15 +33,16 @@ pub struct BankData {
 }
 
 pub fn masked_fields(bank: Bank, fields: &[String]) -> Vec<String> {
-    let numbers = number_columns(bank);
+    let numbers = number_columns(bank, fields);
     let mask = |(column, field): (usize, &String)| if numbers.contains(&column) { masked_number(field) } else { masked_text(field) };
     fields.iter().enumerate().map(mask).collect()
 }
 
 fn named_columns(bank: Bank, raw: &str) -> Res<Vec<BankColumn>> {
     let fields: Vec<String> = serde_json::from_str(raw).map_err(|_| "bank_data_unreadable")?;
+    let names = column_names(bank, &fields);
     let values = masked_fields(bank, &fields).into_iter().enumerate();
-    Ok(values.map(|(column, value)| BankColumn { name: column_names(bank).get(column).copied(), value }).collect())
+    Ok(values.map(|(column, value)| BankColumn { name: names.get(column).copied(), value }).collect())
 }
 
 pub fn read(conn: &Connection, source: Source, id: i64) -> Res<Vec<BankData>> {

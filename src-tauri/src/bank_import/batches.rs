@@ -1,4 +1,6 @@
 use super::Bank;
+use super::conversions;
+use super::opening::{self, UndoneImport};
 use crate::commands::{Db, Res, delete_with_refunds, ensure_not_system_booking, err};
 use rusqlite::{Connection, ErrorCode, OptionalExtension, params};
 use serde::Serialize;
@@ -38,18 +40,18 @@ pub fn list(conn: &Connection) -> Res<Vec<BatchView>> {
     Ok(batches)
 }
 
-pub fn undo_import(db: &Db, id: i64) -> Res<()> {
+pub fn undo_import(db: &Db, id: i64) -> Res<UndoneImport> {
     let mut active = db.active.lock().map_err(err)?;
     let active = active.as_mut().ok_or("no_profile")?;
     let mut sessions = db.import.lock().map_err(err)?;
     let mut undo = db.undo.lock().map_err(err)?;
-    remove_batch(&mut active.conn, id)?;
+    let undone = remove_batch(&mut active.conn, id)?;
     undo.clear();
     sessions.clear();
-    Ok(())
+    Ok(undone)
 }
 
-fn remove_batch(conn: &mut Connection, id: i64) -> Res<()> {
+pub(crate) fn remove_batch(conn: &mut Connection, id: i64) -> Res<UndoneImport> {
     let tx = conn.transaction().map_err(err)?;
     let latest: Option<i64> = tx.query_row("SELECT MAX(id) FROM import_batches", [], |r| r.get(0)).map_err(err)?;
     if latest != Some(id) {
@@ -78,9 +80,12 @@ fn remove_batch(conn: &mut Connection, id: i64) -> Res<()> {
     for transaction_id in transactions {
         delete_with_refunds(&tx, transaction_id).map_err(undo_error)?;
     }
+    conversions::undo(&tx, id)?;
+    let undone = opening::undo(&tx, id)?;
     tx.execute("DELETE FROM import_rows WHERE batch_id = ?1", params![id]).map_err(undo_error)?;
     tx.execute("DELETE FROM import_batches WHERE id = ?1", params![id]).map_err(undo_error)?;
-    tx.commit().map_err(undo_error)
+    tx.commit().map_err(undo_error)?;
+    Ok(undone)
 }
 
 fn ensure_no_other_refunds(conn: &Connection, id: i64) -> Res<()> {
@@ -101,6 +106,6 @@ fn ensure_no_other_refunds(conn: &Connection, id: i64) -> Res<()> {
     }
 }
 
-fn undo_error(error: rusqlite::Error) -> String {
+pub(super) fn undo_error(error: rusqlite::Error) -> String {
     if error.sqlite_error_code() == Some(ErrorCode::ConstraintViolation) { "import_undo_blocked".into() } else { err(error) }
 }

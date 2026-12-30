@@ -593,7 +593,7 @@ fn the_view_never_contains_a_full_number_and_the_import_keeps_it() {
                 .replace("sklep.example", "Anna DE09 0000 0000 0000 0000 01"),
             Bank::Alior => alior(ALIOR_FIRST, &alior_row("10-02-2030", "-1,00", ALIOR_FIRST, DUTCH)).replace("Zakup", "Na 42\u{a0}1140\u{a0}0000 0000 0000 0000 0001"),
             Bank::Pekao => pekao(&pekao_row("10.02.2030", "-1,00", "PLN", PEKAO_FIRST, "12345678")).replace("Przelew testowy", GERMAN).replace("TEST0000000001", PEKAO_OTHER),
-            Bank::Revolut => unreachable!(),
+            Bank::Revolut | Bank::Ubs => unreachable!(),
         };
         let loaded = parsed(bank, &text).rows;
         let view = world.start(bank, std::slice::from_ref(&text));

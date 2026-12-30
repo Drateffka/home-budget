@@ -53,3 +53,17 @@ What went wrong:
 
 - 2026-12-21: a regression in quick add (suggestions that did not close, TST-085) reached the owner in 0.4.0. Lesson: test text fields with suggestions by clicking elsewhere and with Tab and Esc, not only by picking a suggestion.
 - 2026-12-21: a top bar fix shortened ordinary amounts at the smaller window size (TST-087). Lesson: when a layout fix changes how amounts are shown, check typical amounts at both window sizes, not only the extreme case.
+
+## Process: phase 12 (trips, 0.5.0)
+
+What worked:
+
+- 2026-12-22: two big topics came in at once (trips to build, shared-profile sync to think through). Both got a written analysis with options, the tester's review and one list of owner questions split into decisions and defaults. The owner answered in the files, which kept every answer next to its question.
+- 2026-12-22: the tester checked the money figures of every batch by hand on a brand-new profile with its own scenario (three people, a split dinner, partial and over-repayments, a refund above the purchase), not only the developer's test data. All figures matched.
+- 2026-12-22: small owner requests that arrived mid-phase (vehicle chart, collapsible capex) became their own tickets, with a mockup only where there was a real choice to make.
+
+What went wrong:
+
+- 2026-12-22: a wording bug reached the owner's manual test: the repayment switch said "Na konto" also when the user pays (TST-089). The mockup showed only the incoming case. Lesson: for a two-way action, mock up and test both directions.
+- 2026-12-22: the real-data guard in E2E tripped while the owner's installed app was open. It was not our runs, but it blocked clean runs. Lesson: ask the owner to close the installed app before the end-of-phase full suite.
+- 2026-12-22: the tester's temporary specs hung twice on its own locators (a closed dialog, a collapsed section after navigation) and cost a 5-minute timeout each time. Lesson: never call innerText on a locator that may be gone; re-open collapsed sections after navigation; give temporary specs a short timeout.

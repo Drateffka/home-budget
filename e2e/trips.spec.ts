@@ -37,6 +37,7 @@ interface TripRow {
   archived: boolean;
   total: number;
   per_person: number;
+  per_person_day: number | null;
 }
 
 interface Category {
@@ -255,7 +256,7 @@ test('TRIP-01 the Trips module switch shows and hides the menu item and the fina
   await expect(activeTable.getByRole('link')).toHaveText(['Krakow Weekend', 'Lisbon Spring']);
   await expect(listRow(page, 'Krakow Weekend').locator('.soon')).toHaveText('In 20 days');
   await expect(listRow(page, 'Lisbon Spring').locator('.soon')).toHaveCount(0);
-  await expect(listRow(page, 'Lisbon Spring').locator('td')).toHaveText(['3', 'PLN 0', 'PLN 0']);
+  await expect(listRow(page, 'Lisbon Spring').locator('td')).toHaveText(['3', 'PLN 0', 'PLN 0', 'PLN 0']);
   await expect(page.locator('details.archived')).toHaveCount(0);
 
   await listRow(page, 'Lisbon Spring').getByRole('link', { name: 'Lisbon Spring', exact: true }).click();
@@ -399,8 +400,20 @@ test('TRIP-02 outside costs in PLN and EUR at an invented rate: trip cards, list
   expect(await moneySnapshot(page, months)).toEqual(moneyBefore);
   expect(await topBar(page)).toEqual(barBefore);
 
+  const openPlans = await invoke<number>(page, 'create_trip', { input: { name: 'Open Plans', destination: 'Somewhere', description: '', start_date: null, end_date: null, people: 2 } });
   await page.getByRole('link', { name: 'Back to trips', exact: true }).click();
-  await expect(listRow(page, 'Lisbon Spring').locator('td')).toHaveText(['3', 'PLN 2,425', 'PLN 808']);
+  await expect(listRow(page, 'Lisbon Spring').locator('td')).toHaveText(['3', 'PLN 2,425', 'PLN 808', 'PLN 135']);
+  await expect(listRow(page, 'Open Plans').locator('td')).toHaveText(['2', 'PLN 0', 'PLN 0', '–']);
+  const listed = await invoke<TripRow[]>(page, 'list_trips', { includeArchived: false, today });
+  const lisbonId = listed.find((trip) => trip.name === 'Lisbon Spring')!.id;
+  expect(listed.find((trip) => trip.name === 'Lisbon Spring')!.per_person_day).toBe(13_472);
+  expect(listed.find((trip) => trip.name === 'Open Plans')!.per_person_day).toBeNull();
+  const compared = await invoke<Comparison>(page, 'compare_trips', { ids: [lisbonId, openPlans], today });
+  expect(compared.trips.map((trip) => [trip.name, trip.per_person_day])).toEqual(expect.arrayContaining([['Lisbon Spring', 13_472], ['Open Plans', null]]));
+  await invoke(page, 'delete_trip', { id: openPlans });
+  await goTo(page, 'Summary');
+  await goTo(page, 'Trips');
+  await expect(listRow(page, 'Open Plans')).toHaveCount(0);
   expect(await topBar(page)).toEqual(barBefore);
 
   await openFinanceSettings(page);
@@ -800,7 +813,7 @@ test('TRIP-03 card payments on a trip: Quick add "Assign to" > Trips switches th
   await goTo(page, 'Trips');
   await listRow(page, 'Lisbon Spring').getByRole('link', { name: 'Lisbon Spring', exact: true }).click();
   await page.getByRole('button', { name: 'Detach: Airport taxi', exact: true }).click();
-  const detach = page.getByRole('dialog', { name: 'Detach from the trip: Airport taxi', exact: true });
+  const detach = page.getByRole('dialog', { name: 'Detach from the trip · Airport taxi', exact: true });
   await expect(detach).toBeVisible();
   const detachCategory = detach.getByRole('combobox', { name: /^Category/ });
   await expect(detachCategory).toHaveValue(String(general.transport));
@@ -1175,4 +1188,131 @@ test('TRIP-05 comparison of 2 and 5 trips: the picker, the columns and rows, the
   await expect
     .poll(() => page.locator('.table-card').evaluate((card) => card.scrollWidth - card.clientWidth), { message: 'the comparison table scrolls sideways at 960x640' })
     .toBeLessThanOrEqual(0);
+});
+
+function costLine(dialog: Locator, index: number) {
+  return dialog.locator('.cost-line').nth(index);
+}
+
+async function fillCostLine(dialog: Locator, index: number, category: string, amount?: string) {
+  const select = dialog.getByRole('combobox', { name: `Line ${index + 1} category`, exact: true });
+  await select.selectOption({ label: category });
+  await expect(select.locator('option:checked')).toHaveText(category);
+  if (amount !== undefined) await dialog.getByRole('textbox', { name: `Line ${index + 1} amount`, exact: true }).fill(amount);
+}
+
+test('TRIP-06 a trip cost split into lines: an outside cost in 3 lines, one with a category from the line "+", is one row "3 lines" with the right category totals and settlement; a cost from an account in 2 lines with shares by amounts is one transaction with 2 lines, the account balance and the per person totals are right (BBB-178)', async ({ page }) => {
+  await startApp(page);
+  await setTripsModule(page, true);
+  const pko = await invoke<number>(page, 'create_account', {
+    input: { name: 'PKO', type: 'current', loan_direction: null, counterparty: null, due_date: null, currency: 'PLN', opening_balance: 1_000_000, opening_date: inDays(-90), notes: '' },
+  });
+
+  await goTo(page, 'Trips');
+  await page.locator('.page-head').getByRole('button', { name: 'New trip', exact: true }).click();
+  const tripDialog = page.getByRole('dialog', { name: 'New trip', exact: true });
+  await tripDialog.getByLabel('Name', { exact: true }).fill('Lisbon Week');
+  await tripDialog.getByLabel('From', { exact: true }).fill(today);
+  await tripDialog.getByLabel('To', { exact: true }).fill(inDays(4));
+  const names = tripDialog.getByRole('group', { name: 'Names', exact: true });
+  const nameField = names.getByRole('textbox', { name: "Person's name", exact: true });
+  await nameField.fill('Alex');
+  await names.getByRole('button', { name: 'Add', exact: true }).click();
+  await nameField.fill('Sam');
+  await names.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(names.locator('.chip')).toHaveText(['Me', 'Alex', 'Sam']);
+  await tripDialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(tripDialog).toHaveCount(0);
+  const lisbon = await tripId(page);
+
+  await page.locator('.page-head').getByRole('button', { name: 'Add cost', exact: true }).click();
+  const outside = costDialog(page, 'New cost · Lisbon Week');
+  await outside.getByRole('switch', { name: 'From an account' }).click();
+  await expect(outside.getByRole('switch', { name: 'From an account' })).toHaveAttribute('aria-checked', 'false');
+  await outside.getByRole('combobox', { name: /^Paid by/ }).selectOption({ label: 'Alex' });
+  await outside.getByLabel('Description', { exact: true }).fill('Guesthouse and meals');
+  await outside.getByLabel('Date', { exact: true }).fill(today);
+  await amountBox(outside).fill('600');
+  await outside.getByRole('button', { name: 'Split into lines', exact: true }).click();
+  await expect(outside.getByRole('textbox', { name: 'Line 1 amount', exact: true })).toHaveValue('600.00');
+  await fillCostLine(outside, 0, 'Accommodation', '300');
+  await fillCostLine(outside, 1, 'Food', '180');
+  await expect(outside.getByText(/^Left to assign: 120\.00$/)).toBeVisible();
+  await outside.getByRole('button', { name: '+ Add line', exact: true }).click();
+  await expect(outside.getByRole('textbox', { name: 'Line 3 amount', exact: true })).toHaveValue('120.00');
+  await costLine(outside, 2).getByRole('button', { name: 'New category', exact: true }).click();
+  await costLine(outside, 2).getByRole('textbox', { name: 'New category', exact: true }).fill('Souvenirs');
+  await costLine(outside, 2).getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(outside.getByRole('combobox', { name: 'Line 3 category', exact: true }).locator('option:checked')).toHaveText('Souvenirs');
+  await expect(outside.getByText(/^Left to assign: 0\.00$/)).toBeVisible();
+  await outside.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(outside).toHaveCount(0);
+
+  await expect(costRows(page)).toHaveCount(1);
+  const outsideRow = costRows(page).nth(0);
+  await expect(outsideRow.getByRole('button', { name: 'Edit: Guesthouse and meals', exact: true })).toBeVisible();
+  await expect(outsideRow.locator('td').nth(1).locator('.small')).toHaveText('3 lines');
+  await expect(outsideRow.locator('td').nth(1).locator('.small')).toHaveAttribute('title', 'Accommodation, Food, Souvenirs');
+  await expect(outsideRow.locator('td').nth(2)).toHaveText('Outside accounts');
+  const afterOutside = await invoke<{ total: number; per_person: number; categories: { name: string | null; amount: number }[] }>(page, 'get_trip', { id: lisbon });
+  expect(afterOutside.total).toBe(60_000);
+  expect(afterOutside.per_person).toBe(20_000);
+  expect(afterOutside.categories.map(({ name, amount }) => [name, amount]).sort()).toEqual([
+    ['Accommodation', 30_000],
+    ['Food', 18_000],
+    ['Souvenirs', 12_000],
+  ]);
+  const firstSettlement = await settlementOf(page, lisbon);
+  expect(firstSettlement.balances).toEqual([
+    ['Alex', 60_000, 20_000, 40_000],
+    ['Me', 0, 20_000, -20_000],
+    ['Sam', 0, 20_000, -20_000],
+  ]);
+  expect(firstSettlement.transfers.map(([from, to, amount]) => `${from}>${to}:${amount}`).sort()).toEqual(['Me>Alex:20000', 'Sam>Alex:20000']);
+
+  await page.locator('.page-head').getByRole('button', { name: 'Add cost', exact: true }).click();
+  const fromAccount = costDialog(page, 'New cost · Lisbon Week');
+  await expect(fromAccount.getByRole('switch', { name: 'From an account' })).toHaveAttribute('aria-checked', 'true');
+  await fromAccount.getByLabel('Description', { exact: true }).fill('Car rental and fuel');
+  await fromAccount.getByLabel('Date', { exact: true }).fill(today);
+  await amountBox(fromAccount).fill('250');
+  await fromAccount.getByRole('button', { name: 'Split into lines', exact: true }).click();
+  await fillCostLine(fromAccount, 0, 'Transport', '200');
+  await fillCostLine(fromAccount, 1, 'Other', '50');
+  await expect(fromAccount.getByText(/^Left to assign: 0\.00$/)).toBeVisible();
+  await fromAccount.getByRole('button', { name: /^Split between/ }).click();
+  await fromAccount.getByRole('group', { name: 'Split', exact: true }).getByRole('button', { name: 'Amounts', exact: true }).click();
+  await fromAccount.getByRole('textbox', { name: 'Amount: Me', exact: true }).fill('150');
+  await fromAccount.getByRole('textbox', { name: 'Amount: Alex', exact: true }).fill('50');
+  await fromAccount.getByRole('textbox', { name: 'Amount: Sam', exact: true }).fill('50');
+  await fromAccount.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(fromAccount).toHaveCount(0);
+
+  await expect(costRows(page)).toHaveCount(3);
+  const transactions = (await invoke<(StoredTransaction & { amount: number })[]>(page, 'list_transactions', { month: thisMonth })).filter((t) => t.description === 'Car rental and fuel');
+  expect(transactions).toHaveLength(1);
+  expect(transactions[0].amount).toBe(25_000);
+  const all = await categories(page);
+  expect(transactions[0].lines.map(({ amount, category_id, trip_id }) => [amount, category_id, trip_id]).sort()).toEqual(
+    [
+      [20_000, categoryOf(all, 'Transport', 'trip'), lisbon],
+      [5_000, categoryOf(all, 'Other', 'trip'), lisbon],
+    ].sort(),
+  );
+  const accounts = await invoke<{ id: number; current_balance: number }[]>(page, 'list_accounts', { month: thisMonth });
+  expect(accounts.find((account) => account.id === pko)!.current_balance).toBe(1_000_000 - 25_000);
+  const afterAccount = await invoke<{ total: number; categories: { name: string | null; amount: number }[] }>(page, 'get_trip', { id: lisbon });
+  expect(afterAccount.total).toBe(85_000);
+  expect(afterAccount.categories.map(({ name, amount }) => [name, amount]).sort()).toEqual([
+    ['Accommodation', 30_000],
+    ['Food', 18_000],
+    ['Other', 5_000],
+    ['Souvenirs', 12_000],
+    ['Transport', 20_000],
+  ]);
+  expect((await settlementOf(page, lisbon)).balances).toEqual([
+    ['Alex', 60_000, 25_000, 35_000],
+    ['Me', 25_000, 35_000, -10_000],
+    ['Sam', 0, 25_000, -25_000],
+  ]);
 });

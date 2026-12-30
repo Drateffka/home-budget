@@ -1,5 +1,7 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
+  import SaveButton from './SaveButton.svelte';
+  import { enterSave } from '$lib/enterSave';
   import { untrack } from 'svelte';
   import { api, type Account, type Investment } from '$lib/api';
   import { refresh } from '$lib/app.svelte';
@@ -89,9 +91,9 @@
 <svelte:window onkeydown={onKeydown} />
 
 <div class="scrim" role="presentation" {...closeOnBackdrop(onclose)}>
-  <form class="dialog" aria-labelledby="investment-trade-title" onsubmit={(e) => { e.preventDefault(); save(); }}>
-    <h2 id="investment-trade-title">{title}</h2>
-    <p><strong>{investment.name}</strong> <span class="muted">· {figure}</span></p>
+  <form class="dialog" aria-labelledby="investment-trade-title" use:enterSave onsubmit={(e) => { e.preventDefault(); save(); }}>
+    <h2 id="investment-trade-title">{title} · {investment.name}</h2>
+    <p class="muted">{figure}</p>
     {#if valuing}
       <div class="two">
         <label class="field">{t('tx.date')}<input class="input" type="date" bind:this={firstInput} bind:value={date} max={today()} required /></label>
@@ -127,7 +129,7 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="dialog-actions" data-dialog-footer>
       <button class="btn" type="button" onclick={onclose}>{t('common.cancel')}</button>
-      <button class="btn primary" type="submit" disabled={saving}>{selling ? t('investments.sell') : t('common.save')}</button>
+      <SaveButton label={selling ? t('investments.sell') : undefined} disabled={saving} />
     </div>
   </form>
 </div>

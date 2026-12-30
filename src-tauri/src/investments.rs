@@ -306,7 +306,7 @@ fn read_investment(conn: &Connection, row: (i64, String, Option<i64>, Option<Str
         None => (0, None, Flows { paid_in: 0, withdrawn: 0, income: 0, missing_rate: false }),
     };
     let gain = value + flows.withdrawn - flows.paid_in + flows.income;
-    let rate = db::rate_to_base(conn, &currency, today)?;
+    let rate = db::value_rate(conn, &currency, today)?;
     let base = |amount: i64| rate.map(|rate| (amount as f64 * rate).round() as i64);
     Ok(Investment {
         id,

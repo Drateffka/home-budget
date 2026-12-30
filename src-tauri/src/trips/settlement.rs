@@ -104,15 +104,12 @@ pub(crate) fn save_participants(conn: &Connection, trip_id: i64, list: &[Partici
         if paid {
             return Err("participant_has_costs".into());
         }
+        let shared: bool = conn.query_row("SELECT EXISTS (SELECT 1 FROM trip_cost_shares WHERE participant_id = ?1)", params![removed], |r| r.get(0)).map_err(err)?;
+        if shared {
+            return Err("participant_has_shares".into());
+        }
     }
     for removed in existing.iter().filter(|id| !list.iter().any(|p| p.id == Some(**id))) {
-        conn.execute(
-            "UPDATE trip_cost_shares SET amount = NULL
-             WHERE line_id IN (SELECT line_id FROM trip_cost_shares WHERE participant_id = ?1 AND line_id IS NOT NULL)
-                OR trip_cost_id IN (SELECT trip_cost_id FROM trip_cost_shares WHERE participant_id = ?1 AND trip_cost_id IS NOT NULL)",
-            params![removed],
-        )
-        .map_err(err)?;
         conn.execute("DELETE FROM trip_participants WHERE id = ?1", params![removed]).map_err(err)?;
     }
     conn.execute("UPDATE trip_participants SET is_me = 0 WHERE trip_id = ?1", params![trip_id]).map_err(err)?;
@@ -139,8 +136,9 @@ fn split_value(value: i64, weights: &[(i64, i64)]) -> Vec<(i64, i64)> {
     }
     let mut parts: Vec<(i64, i64)> =
         weights.iter().map(|(id, w)| (*id, (value as f64 * *w as f64 / total as f64).round() as i64)).collect();
-    let others: i64 = parts.iter().skip(1).map(|(_, v)| v).sum();
-    parts[0].1 = value - others;
+    let largest = weights.iter().enumerate().max_by_key(|(i, (_, w))| (*w, -(*i as i64))).map_or(0, |(i, _)| i);
+    let others: i64 = parts.iter().enumerate().filter(|(i, _)| *i != largest).map(|(_, (_, v))| v).sum();
+    parts[largest].1 = value - others;
     parts
 }
 
@@ -237,7 +235,7 @@ pub(crate) fn settlement(conn: &Connection, trip_id: i64, people: &[Participant]
 }
 
 fn rate_at(conn: &Connection, currency: &str, date: &str) -> Res<f64> {
-    db::rate_to_base(conn, currency, date).map_err(err)?.ok_or_else(|| "missing_rate".into())
+    db::value_rate(conn, currency, date).map_err(err)?.ok_or_else(|| "missing_rate".into())
 }
 
 fn is_me(conn: &Connection, trip_id: i64, id: i64) -> Res<bool> {
@@ -440,8 +438,8 @@ pub(crate) fn edit_repayment(conn: &mut Connection, id: i64, input: &RepaymentIn
         .map_err(err)?;
     let (trip_id, old_date, old_currency, old_rate) = current.ok_or("repayment_not_found")?;
     let (_, to_me) = check(&tx, trip_id, input)?;
-    let rate = if input.date == old_date && input.currency == old_currency { old_rate } else { rate_at(&tx, &input.currency, &input.date)? };
     unbook(&tx, id)?;
+    let rate = if input.date == old_date && input.currency == old_currency { old_rate } else { rate_at(&tx, &input.currency, &input.date)? };
     tx.execute(
         "UPDATE trip_settlements SET from_participant = ?2, to_participant = ?3, date = ?4, amount = ?5, currency = ?6, rate_to_base = ?7 WHERE id = ?1",
         params![id, input.from_participant, input.to_participant, input.date, input.amount, input.currency, rate],

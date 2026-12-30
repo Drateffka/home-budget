@@ -1,4 +1,4 @@
-use super::{CategoryTotal, category_totals, divided, ended, trip_days, trip_totals};
+use super::{CategoryTotal, category_totals, divided, ended, per_person_day, trip_days, trip_totals};
 use crate::commands::{Db, Res, err, with_conn};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -87,7 +87,7 @@ pub(crate) fn compare(conn: &Connection, ids: &[i64], today: &str) -> Res<Compar
             total,
             per_person: divided(total, people),
             per_day: days.map(|d| divided(total, d)),
-            per_person_day: days.map(|d| divided(total, people * d)),
+            per_person_day: per_person_day(total, people, days),
             outside_total: totals.outside,
         });
     }

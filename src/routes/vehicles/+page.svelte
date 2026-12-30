@@ -1,9 +1,10 @@
 <script lang="ts">
   import { closeOnBackdrop } from '$lib/backdrop';
   import { tick } from 'svelte';
-  import { api, type Asset, type VehicleComparison, type VehicleReminder } from '$lib/api';
+  import { api, type Asset, type CategoryMonth, type VehicleComparison, type VehicleReminder } from '$lib/api';
   import { app, refresh, transactionDialogOpen } from '$lib/app.svelte';
-  import { money, monthInText, monthLabel, monthNumberLabel, shiftMonth } from '$lib/format';
+  import { heatWindow, moduleCategories } from '$lib/components/HeatMap.svelte';
+  import { money, monthInText, monthLabel, monthNumberLabel, shiftMonth, today } from '$lib/format';
   import { errorText, intlLocale, t } from '$lib/i18n/index.svelte';
   import { isVehicle } from '$lib/categoryRules';
   import { consumptionText, costPerKmText, earliestStart, kmText, periodYears } from '$lib/vehicles';
@@ -31,6 +32,26 @@
   let costCategoriesDialog: HTMLDivElement | undefined = $state();
 
   const enabled = $derived(app.settings.module_vehicles === '1');
+
+  let categoryMonths = $state<CategoryMonth[]>([]);
+
+  $effect(() => {
+    void app.version;
+    const { from, to } = heatWindow();
+    if (!enabled) return;
+    let current = true;
+    api.categoryMonths(from, to, { scope: 'vehicles', trip: null, categoryIds: [], accountIds: [], range: null }).then(
+      (rows) => {
+        if (current) categoryMonths = rows;
+      },
+      (e) => {
+        if (current) toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
+  });
   const toMonth = $derived(app.month);
   const fromMonth = $derived(shiftMonth(app.month, -11));
   const year = $derived(Number(app.month.slice(0, 4)));
@@ -45,11 +66,21 @@
     void app.version;
     const [from, to] = [fromMonth, toMonth];
     if (!enabled) return;
-    Promise.all([api.listAssets(true), api.vehicleComparison(from, to)]).then(([a, v]) => {
-      assets = a;
-      listFigures = v;
-      loaded = true;
-    });
+    let current = true;
+    Promise.all([api.listAssets(true), api.vehicleComparison(from, to, today())]).then(
+      ([a, v]) => {
+        if (!current) return;
+        assets = a;
+        listFigures = v;
+        loaded = true;
+      },
+      (e) => {
+        if (current) toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
 
   $effect(() => {
@@ -57,9 +88,18 @@
     const { from, to } = range;
     if (!enabled || view !== 'comparison') return;
     const key = `${from}|${to}`;
-    api.vehicleComparison(from, to).then((rows) => {
-      if (`${range.from}|${range.to}` === key) compared = { key, rows };
-    });
+    let current = true;
+    api.vehicleComparison(from, to, today()).then(
+      (rows) => {
+        if (current) compared = { key, rows };
+      },
+      (e) => {
+        if (current) toast.error(errorText(e));
+      },
+    );
+    return () => {
+      current = false;
+    };
   });
 
   const byName = (a: Asset, b: Asset) => a.name.localeCompare(b.name, intlLocale());
@@ -333,6 +373,7 @@
         {/if}
       {/if}
     {/if}
+    {#if shownView === 'list'}{@render moduleCategories(categoryMonths, false)}{/if}
   {/if}
 </div>
 

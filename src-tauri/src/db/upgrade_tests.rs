@@ -155,8 +155,9 @@ pub(crate) fn with_vehicle_columns(mut rows: Snapshot) -> Snapshot {
             table.sort_by_key(|row| format!("{row:?}"));
         }
     }
-    let trip_tables = ["trip_cost_shares", "trip_costs", "trip_participants", "trip_settlements", "trips"].map(|table| (table, Rows::new()));
-    for (table, added) in [("vehicle_readings", Rows::new()), ("investment_types", default_investment_types())].into_iter().chain(trip_tables) {
+    let trip_tables = ["trip_cost_lines", "trip_cost_shares", "trip_costs", "trip_participants", "trip_settlements", "trips"].map(|table| (table, Rows::new()));
+    let ubs_tables = [("bank_categories", Rows::new())];
+    for (table, added) in [("vehicle_readings", Rows::new()), ("investment_types", default_investment_types())].into_iter().chain(trip_tables).chain(ubs_tables) {
         if !rows.iter().any(|(name, _)| name == table) {
             let at = rows.iter().position(|(name, _)| name.as_str() > table || ["account_movements", "line_values"].contains(&name.as_str())).unwrap_or(rows.len());
             rows.insert(at, (table.to_string(), added));
@@ -406,7 +407,8 @@ fn upgrading_from_version_ten_keeps_everything_and_allows_credit_cards() {
             *entry = fresh_schema.iter().find(|(kind, name, _, _)| kind == "view" && name == "line_values").unwrap().clone();
         }
     }
-    expected_schema.extend(fresh_schema.iter().filter(|(_, name, table, _)| table.starts_with("trip") || name == "transaction_lines_trip").cloned());
+    let later_indexes = ["transaction_lines_trip", "idx_lines_to_account", "idx_refunds_excess", "idx_refunds_trip_settlement"];
+    expected_schema.extend(fresh_schema.iter().filter(|(_, name, table, _)| table.starts_with("trip") || table == "bank_categories" || later_indexes.contains(&name.as_str())).cloned());
     expected_schema.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
     let fresh_vehicle_schema: Schema = schema(&fresh).into_iter().filter(|(_, _, table, _)| VEHICLE_TABLES.contains(&table.as_str())).collect();
     assert_eq!(vehicle_schema, fresh_vehicle_schema);
@@ -453,6 +455,26 @@ fn upgrading_from_version_ten_keeps_everything_and_allows_credit_cards() {
 
     open_profile(&path, Some(&backups)).unwrap();
     assert_eq!(files(&backups).len(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_profile_with_accounts_but_no_transactions_is_backed_up_before_a_migration() {
+    let dir = temp_dir("accounts-only");
+    let backups = dir.join("backups");
+    let conn = open(&dir.join("budget.db")).unwrap();
+    let pending = schema_version() - 1;
+    conn.pragma_update(None, "user_version", pending).unwrap();
+    assert_eq!(backup_before_migration(&conn, &backups).unwrap(), None);
+    assert!(!backups.exists());
+
+    conn.execute("INSERT INTO accounts (name, type, currency, opening_date) VALUES ('Main', 'current', 'PLN', '2026-01-01')", []).unwrap();
+    let count: i64 = conn.query_row("SELECT COUNT(*) FROM transactions", [], |r| r.get(0)).unwrap();
+    assert_eq!(count, 0);
+    let backup = backup_before_migration(&conn, &backups).unwrap().unwrap();
+    assert!(backup.to_string_lossy().ends_with(&format!("-before-{:04}.db", pending + 1)), "{}", backup.display());
+    assert_eq!(files(&backups), [backup]);
+    drop(conn);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
