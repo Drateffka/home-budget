@@ -22,7 +22,8 @@ Technical overview of Bad Boy Budget for developers. End-user installation steps
 - Version 0.4.1: Quick add closes the description suggestions when you leave the field or press Esc.
 - Version 0.4.2: Cash next to net worth, an amount filter in Transactions, all transactions of one account, collapsed sections in Settings > Finance, every version in What's new.
 - Version 0.5.0: trips (costs from and outside the accounts, splitting, settlement and repayments, comparison, filter and export), a monthly cost chart on the vehicle page, collapsed capital outlays on the property page, refunds larger than the purchase.
-- Version 0.5.1 (current): UBS bank import (accounts, cards, bank categories, opening balance, card payoff), learning from earlier import decisions, a calmer import review, Categories cards on Properties, Vehicles and Trips, totals and averages in the month tables, net worth at the rates of their time, split trip costs, and consistent dialogs. See [version-history.txt](version-history.txt).
+- Version 0.5.1: UBS bank import (accounts, cards, bank categories, opening balance, card payoff), learning from earlier import decisions, a calmer import review, Categories cards on Properties, Vehicles and Trips, totals and averages in the month tables, net worth at the rates of their time, split trip costs, and consistent dialogs.
+- Version 0.5.2 (current): month tables on the Properties list for a single month too, capital outlays in those tables, valuations only on the property page, and the old Excel import removed. See [version-history.txt](version-history.txt).
 
 See [spec/features.md](spec/features.md#implementation-status) for the detailed status and [backlog.md](backlog.md) for what is next.
 
@@ -57,7 +58,7 @@ Setting `BBB_DATA_DIR` makes the app keep its registry, profile databases, backu
 
 ## Releases
 
-Push a version tag (for example `git tag v0.5.1 && git push origin v0.5.1`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows installers into a draft release. Publishing the release starts `.github/workflows/macos.yml`, which builds a universal ad-hoc signed `.dmg` from the tag and attaches it to the release (it can also be started by hand for a tag). It does not add macOS to `latest.json`, so the updater does not offer the macOS version. The Windows installers are not code-signed (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
+Push a version tag (for example `git tag v0.5.2 && git push origin v0.5.2`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows installers into a draft release. Publishing the release starts `.github/workflows/macos.yml`, which builds a universal ad-hoc signed `.dmg` from the tag and attaches it to the release (it can also be started by hand for a tag). It does not add macOS to `latest.json`, so the updater does not offer the macOS version. The Windows installers are not code-signed (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
 
 ### Updates (BBB-116)
 

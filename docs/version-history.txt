@@ -1,6 +1,17 @@
 BAD BOY BUDGET - HISTORIA WERSJI
 ================================
 
+Wersja 0.5.2 (31.12.2026)
+-------------------------
+Nowe funkcje:
+- Nieruchomości z wybranym miesiącem: ta sama tabela co dla roku, z 12 miesiącami do wybranego miesiąca. Wybrany miesiąc jest wyróżniony.
+- Nieruchomości: kolumna "Nakłady", a po rozwinięciu także wiersz z nakładami w każdym miesiącu. Nakłady nadal nie wchodzą do kosztów ani wyniku.
+
+Poprawki i zmiany:
+- Wyceny nie ma już na liście nieruchomości. Dodasz ją na stronie nieruchomości przyciskiem "Aktualizuj wartość", także dla sprzedanej lub przekazanej.
+- Tabele nieruchomości: miesiące są bliżej nazw i wykorzystują całą szerokość okna, a przy przewijaniu w bok nazwy zostają na miejscu.
+- Import starego pliku Excel został usunięty. Profile utworzone z takiego pliku działają bez zmian. Eksport do Excela zostaje.
+
 Wersja 0.5.1 (30.12.2026)
 -------------------------
 Nowe funkcje:

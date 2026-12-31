@@ -1,6 +1,17 @@
 BAD BOY BUDGET - VERSION HISTORY
 ================================
 
+Version 0.5.2 (31.12.2026)
+--------------------------
+New features:
+- Properties with a month chosen: the same table as for a year, with the 12 months up to the chosen one. The chosen month is highlighted.
+- Properties: an "Outlays" column and, when expanded, a row with the outlays of each month. Outlays still do not count as costs or in the result.
+
+Fixes and changes:
+- The valuation is no longer on the property list. Add one on the property page with "Update value", also for a sold or handed-over property.
+- Property tables: the months are closer to the names and use the whole window width, and the names stay in place when you scroll sideways.
+- The import of the old Excel file is removed. Profiles created from such a file work as before. The export to Excel stays.
+
 Version 0.5.1 (30.12.2026)
 --------------------------
 New features:
