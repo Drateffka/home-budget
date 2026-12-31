@@ -43,21 +43,6 @@ function restoreReason([name, ...values]: string[]): string {
   return t(key, { detail: (name === 'migration_failed' ? values.slice(1) : values).join('|') });
 }
 
-function excelErrorText(name: string, values: string[]): string {
-  if (name === 'excel_layout') {
-    const [what = '', ...sheet] = values;
-    const sheetName = sheet.join('|');
-    return sheetName ? t('error.excel_layout', { what, sheet: sheetName }) : t('error.excel_layout_no_sheet', { what });
-  }
-  const text = t(`error.${name}`);
-  const rowCount = name === 'excel_repeated_account' ? 2 : 1;
-  if (values.length <= rowCount) return text;
-  const [first, second] = values;
-  const sheet = values.slice(rowCount).join('|');
-  const place = rowCount === 2 ? t('excel_import.place_rows', { sheet, first, second }) : t('excel_import.place_row', { sheet, row: first });
-  return `${text} ${place}`;
-}
-
 export function errorText(error: unknown): string {
   const code = String(error);
   if (code.startsWith('migration_failed|')) {
@@ -66,7 +51,6 @@ export function errorText(error: unknown): string {
   }
   if (code.startsWith('migration_backup_failed|')) return t('error.migration_backup_failed', { detail: code.slice('migration_backup_failed|'.length) });
   const [name, ...values] = code.split('|');
-  if (name.startsWith('excel_') && dictionaries[current][`error.${name}`]) return excelErrorText(name, values);
   if (name === 'restore_failed') return t('error.restore_failed', { reason: restoreReason(values) });
   if (['restore_not_opened', 'restore_profile_closed'].includes(name)) return t(`error.${name}`, { backup: values[0], detail: values.slice(1).join('|') });
   if (name === 'import_row' || name === 'import_number') return errorText(values.slice(1).join('|'));

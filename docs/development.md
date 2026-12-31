@@ -57,7 +57,7 @@ Setting `BBB_DATA_DIR` makes the app keep its registry, profile databases, backu
 
 ## Releases
 
-Push a version tag (for example `git tag v0.5.1 && git push origin v0.5.1`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows installers into a draft release. The macOS build is off since 0.2.1. The installers are not code-signed (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
+Push a version tag (for example `git tag v0.5.1 && git push origin v0.5.1`) and GitHub Actions (`.github/workflows/release.yml`) builds the Windows installers into a draft release. Publishing the release starts `.github/workflows/macos.yml`, which builds a universal ad-hoc signed `.dmg` from the tag and attaches it to the release (it can also be started by hand for a tag). It does not add macOS to `latest.json`, so the updater does not offer the macOS version. The Windows installers are not code-signed (ADR-0013). Release notes and the owner checklist live in `docs/release/`.
 
 ### Updates (BBB-116)
 

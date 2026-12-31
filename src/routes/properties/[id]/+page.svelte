@@ -500,7 +500,7 @@
         {/if}
       </div>
       <div class="head-actions">
-        {#if !asset.disposal}<button class="btn" type="button" onclick={() => asset && openValuations(asset)}>{t('investments.update_value')}</button>{/if}
+        <button class="btn" type="button" onclick={() => asset && openValuations(asset)}>{t('investments.update_value')}</button>
         <a class="btn" href="/month" onclick={() => showMonth(app.month)}><Icon name="month" size={18} stroke={2} />{t('property.show_transactions')}</a>
       </div>
     </div>

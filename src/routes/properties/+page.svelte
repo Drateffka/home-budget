@@ -3,7 +3,7 @@
   import SaveButton from '$lib/components/SaveButton.svelte';
   import { enterSave } from '$lib/enterSave';
   import { tick } from 'svelte';
-  import { api, type Account, type Asset, type AssetInput, type AssetKind, type AssetRole, type CategoryMonth, type Currency, type PropertyMonth, type PropertyMonthRow, type PropertyMonths, type PropertyMonthsRow, type PropertyType } from '$lib/api';
+  import { api, type Account, type Asset, type AssetInput, type AssetKind, type AssetRole, type CategoryMonth, type Currency, type PropertyMonth, type PropertyMonths, type PropertyMonthsRow, type PropertyType } from '$lib/api';
   import { app, periodBounds, refresh, toastDeleted, transactionDialogOpen } from '$lib/app.svelte';
   import { heatWindow, moduleCategories } from '$lib/components/HeatMap.svelte';
   import { monthlyAverage, shownMonths } from '$lib/averages';
@@ -14,8 +14,6 @@
   import CategoryEditor from '$lib/components/CategoryEditor.svelte';
   import PropertyTabs from '$lib/components/PropertyTabs.svelte';
   import PropertyTypes from '$lib/components/PropertyTypes.svelte';
-  import PropertyValuationDialog from '$lib/components/PropertyValuationDialog.svelte';
-  import FigureColumns from '$lib/components/FigureColumns.svelte';
   import { figureWidth } from '$lib/figureColumns';
   import { toast } from '$lib/toast.svelte';
   import { ask } from '$lib/confirm.svelte';
@@ -41,11 +39,10 @@
   let error = $state('');
   let nameInput: HTMLInputElement | undefined = $state();
   let opener: HTMLElement | null = null;
-  let valuing = $state<Asset | null>(null);
 
   const enabled = $derived(app.settings.module_properties === '1');
   const bounds = $derived(periodBounds());
-  const yearView = $derived(bounds.from !== bounds.to);
+  const gridBounds = $derived(heatWindow());
 
   let categoryMonths = $state<CategoryMonth[]>([]);
 
@@ -110,8 +107,8 @@
 
   $effect(() => {
     void app.version;
-    const { from, to } = bounds;
-    if (!enabled || !yearView) return;
+    const { from, to } = gridBounds;
+    if (!enabled) return;
     let current = true;
     api.propertyMonths(from, to).then(
       (result) => {
@@ -132,34 +129,36 @@
   const properties = $derived(assets.filter((a) => kinds.includes(a.kind) && a.role !== 'vehicle').sort(byName));
   const active = $derived(properties.filter((a) => !a.archived));
   const disposed = $derived(properties.filter((a) => a.archived));
-  const groups = $derived([
-    ...roles.map((role) => ({ key: role, items: active.filter((a) => a.role === role) })),
-    { key: 'disposed', items: disposed },
-  ].filter((g) => g.items.length > 0));
-
-  const monthRows = $derived(new Map((figures?.rows ?? []).map((row) => [row.asset_id, row])));
   const shownFigures = $derived(figures && figures.from === bounds.from && figures.to === bounds.to ? figures : null);
   const shownRows = $derived(shownFigures?.rows ?? []);
   const hasRental = $derived(shownRows.some((r) => r.role === 'rental'));
   const hasOwnUse = $derived(shownRows.some((r) => r.role === 'own_use'));
 
-  const grid = $derived(yearView && monthGrid && monthGrid.from === bounds.from && monthGrid.to === bounds.to ? monthGrid : null);
+  const grid = $derived(monthGrid);
+  const pickedMonth = $derived(bounds.from === bounds.to ? bounds.to : null);
   const assetById = $derived(new Map(properties.map((a) => [a.id, a])));
   const gridIndexes = $derived.by(() => {
     if (!grid) return [];
     const { months, rows } = grid;
     const hasAmount = (month: string) => {
       const i = months.indexOf(month);
-      return rows.some((row) => row.income[i] !== 0 || row.costs[i] !== 0);
+      return month === pickedMonth || rows.some((row) => row.income[i] !== 0 || row.costs[i] !== 0 || row.capex[i] !== 0);
     };
     return shownMonths(months, currentMonth(), hasAmount).map((month) => months.indexOf(month));
   });
   const gridMonths = $derived(grid ? gridIndexes.map((i) => grid.months[i]) : []);
   const gridGroups = $derived(
-    grid ? roles.map((role) => ({ key: role, rows: grid.rows.filter((row) => row.role === role && assetById.has(row.asset_id)) })).filter((g) => g.rows.length > 0) : [],
+    grid
+      ? roles
+          .map((role) => ({ key: role, rows: properties.flatMap((asset) => grid.rows.filter((row) => row.asset_id === asset.id && row.role === role)) }))
+          .filter((g) => g.rows.length > 0)
+      : [],
   );
-  const totalLabel = $derived(!app.last12 && bounds.from.slice(0, 4) === currentMonth().slice(0, 4) ? t('properties.year_to_date') : t('common.total'));
-  const listGroups = $derived(yearView ? groups.filter((g) => g.key === 'disposed') : groups);
+  const totalLabel = $derived(app.wholeYear && !app.last12 && bounds.from.slice(0, 4) === currentMonth().slice(0, 4) ? t('properties.year_to_date') : t('common.total'));
+
+  function sumOf(values: number[]) {
+    return values.reduce((sum, v) => sum + v, 0);
+  }
 
   function picked(values: number[]) {
     return gridIndexes.map((i) => values[i]);
@@ -191,10 +190,12 @@
   const gridWidths = $derived.by(() => {
     const months: string[] = [];
     const totals: string[] = [];
+    const outlays: string[] = [];
+    const names: number[] = [];
     const add = (values: number[], signed: boolean) => {
       const format = signed ? gridSigned : gridNumber;
       months.push(...values.map(format));
-      totals.push(format(values.reduce((sum, v) => sum + v, 0)));
+      totals.push(format(sumOf(values)));
     };
     for (const group of gridGroups) {
       const signed = group.key === 'rental';
@@ -202,15 +203,35 @@
         add(mainValues(row), signed);
         add(picked(row.income), false);
         add(picked(row.costs), false);
+        add(picked(row.capex), false);
         for (const category of row.categories) add(picked(category.values), false);
+        outlays.push(gridNumber(sumOf(picked(row.capex))));
+        names.push(assetById.get(row.asset_id)?.name.length ?? 0);
       }
-      if (signed) add(columnSums(group.rows.map(mainValues)), true);
+      if (signed) {
+        add(columnSums(group.rows.map(mainValues)), true);
+        outlays.push(gridNumber(sumOf(group.rows.flatMap((row) => picked(row.capex)))));
+      }
     }
-    return { month: figureWidth(months, 8), summary: figureWidth(totals, 18, 1.15) };
+    const lead = Math.min(240, Math.max(160, 52 + 7 * Math.max(0, ...names)));
+    return `--lead-content: ${lead}px; --month-content: ${figureWidth(months, 7)}; --total-content: ${figureWidth(totals, 18, 1.1)}; --average-content: ${figureWidth(months, 18, 1.15)}; --outlays-content: ${figureWidth(outlays, 18, 1.15)}; --shown: ${gridMonths.length}`;
   });
 
-  function monthRow(asset: Asset): PropertyMonthRow | null {
-    return shownFigures ? (monthRows.get(asset.id) ?? null) : null;
+  function showPicked(node: HTMLElement, _key: string) {
+    const measure = () => node.classList.toggle('scrolls', node.scrollWidth > node.clientWidth + 1);
+    const reveal = () => {
+      measure();
+      node.scrollLeft = node.querySelector('thead [aria-current]') ? node.scrollWidth : 0;
+    };
+    let width = node.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (node.clientWidth === width) return measure();
+      width = node.clientWidth;
+      reveal();
+    });
+    observer.observe(node);
+    reveal();
+    return { update: reveal, destroy: () => observer.disconnect() };
   }
 
   function breakableCurrency(text: string) {
@@ -241,17 +262,6 @@
 
   function price(asset: Asset) {
     return asset.purchase_price === null ? '–' : amount(asset.purchase_price, asset.currency);
-  }
-
-  function openHistory(asset: Asset) {
-    opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    valuing = asset;
-  }
-
-  function closeHistory() {
-    valuing = null;
-    opener?.focus();
-    opener = null;
   }
 
   const payingAccounts = $derived(accounts.filter((a) => a.type !== 'loan' && !a.paired && (!a.archived || a.id === editor?.accountId)));
@@ -392,8 +402,8 @@
     costCategoriesOpener = null;
   }
 
-  function typeLine(asset: Asset, disposed: boolean) {
-    return [asset.property_type_name, disposed ? t(`properties.role.${asset.role}`) : null, asset.notes || null].filter(Boolean).join(' · ');
+  function typeLine(asset: Asset) {
+    return [asset.property_type_name, t(`properties.role.${asset.role}`), asset.notes || null].filter(Boolean).join(' · ');
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -473,15 +483,23 @@
       {@const groupValues = columnSums(group.rows.map(mainValues))}
       <section class="group" aria-labelledby="properties-grid-{group.key}">
         <h2 class="muted" id="properties-grid-{group.key}">{t(`properties.group.${group.key}`)}</h2>
-        <div class="card table-card">
-          <table class="grid figures">
-            <FigureColumns months={gridMonths.length} month={gridWidths.month} summary={gridWidths.summary} trailing={1} />
+        <div class="card table-card" use:showPicked={`${gridMonths.join()} ${pickedMonth}`}>
+          <table class="grid figures" style={gridWidths}>
+            <colgroup>
+              <col class="lead" />
+              {#each gridMonths as month (month)}<col class="month" />{/each}
+              <col class="total" />
+              <col class="average" />
+              <col class="outlays" />
+              <col class="trailing" />
+            </colgroup>
             <thead>
               <tr>
-                <th scope="col">{t(signed ? 'properties.result' : 'properties.costs')}</th>
-                {#each gridMonths as month (month)}<th scope="col" class="num-col month-cell">{monthShort(month)}</th>{/each}
+                <th scope="col" class="name-cell">{t(signed ? 'properties.result' : 'properties.costs')}</th>
+                {#each gridMonths as month (month)}<th scope="col" class="num-col month-cell" class:picked={month === pickedMonth} aria-current={month === pickedMonth ? 'date' : undefined}><span>{monthShort(month)}</span></th>{/each}
                 <th scope="col" class="num-col total-col summary-cell">{totalLabel}</th>
                 <th scope="col" class="num-col summary-cell">{t('common.average')}</th>
+                <th scope="col" class="num-col outlays-col summary-cell">{t('properties.outlays')}</th>
                 <th scope="col" class="grid-actions"><span class="visually-hidden">{t('properties.actions')}</span></th>
               </tr>
             </thead>
@@ -489,6 +507,7 @@
               {#each group.rows as row (row.asset_id)}
                 {@const asset = assetById.get(row.asset_id)}
                 {@const open = expanded[`${row.asset_id}`] ?? false}
+                {@const outlays = picked(row.capex)}
                 {@const costsOpen = expanded[`${row.asset_id}:costs`] ?? false}
                 {@const categoryRows = row.categories.map((c) => ({ id: c.category_id, name: c.name, values: picked(c.values) })).filter((c) => c.values.some((v) => v !== 0))}
                 <tr class="property-row" class:archived={asset?.archived}>
@@ -501,7 +520,7 @@
                       </div>
                     </div>
                   </th>
-                  {@render figureCells(mainValues(row), signed, row.last_month, true)}
+                  {@render figureCells(mainValues(row), signed, row.last_month, { strong: true, outlays: sumOf(outlays) })}
                   <td class="grid-actions">
                     {#if asset}
                       <button class="btn ghost icon-btn" type="button" aria-label={t('properties.edit_named', { name: asset.name })} title={t('common.edit')} onclick={() => openEditor(asset)}><Icon name="edit" size={16} /></button>
@@ -511,7 +530,7 @@
                 {#if open && signed}
                   <tr class="detail-row">
                     <th scope="row" class="name-cell indent"><span class="name-line"><span class="toggle-gap"></span>{t('properties.income')}</span></th>
-                    {@render figureCells(picked(row.income), false, row.last_month, false)}
+                    {@render figureCells(picked(row.income), false, row.last_month)}
                     <td class="grid-actions"></td>
                   </tr>
                   <tr class="detail-row">
@@ -525,7 +544,7 @@
                         {t('properties.costs')}
                       </span>
                     </th>
-                    {@render figureCells(picked(row.costs), false, row.last_month, false)}
+                    {@render figureCells(picked(row.costs), false, row.last_month)}
                     <td class="grid-actions"></td>
                   </tr>
                 {/if}
@@ -533,10 +552,17 @@
                   {#each categoryRows as category (category.id)}
                     <tr class="category-row">
                       <th scope="row" class="name-cell indent-2">{category.name}</th>
-                      {@render figureCells(category.values, false, row.last_month, false)}
+                      {@render figureCells(category.values, false, row.last_month)}
                       <td class="grid-actions"></td>
                     </tr>
                   {/each}
+                {/if}
+                {#if open && outlays.some((v) => v !== 0)}
+                  <tr class="detail-row">
+                    <th scope="row" class="name-cell indent"><span class="name-line"><span class="toggle-gap"></span>{t('properties.outlays')}</span></th>
+                    {@render figureCells(outlays, false, row.last_month, { average: false })}
+                    <td class="grid-actions"></td>
+                  </tr>
                 {/if}
               {/each}
             </tbody>
@@ -544,7 +570,7 @@
               <tfoot>
                 <tr>
                   <th scope="row" class="name-cell summary-cell">{t('common.total')}</th>
-                  {@render figureCells(groupValues, true, null, true, true)}
+                  {@render figureCells(groupValues, true, null, { strong: true, summaryRow: true, outlays: sumOf(group.rows.flatMap((row) => picked(row.capex))) })}
                   <td class="grid-actions summary-cell"></td>
                 </tr>
               </tfoot>
@@ -554,87 +580,36 @@
       </section>
     {/each}
 
-    {#each listGroups as group (group.key)}
-      <section class="group" aria-labelledby="properties-group-{group.key}">
-        <h2 class="muted" id="properties-group-{group.key}">{t(`properties.group.${group.key}`)}</h2>
+    {#if disposed.length > 0}
+      <section class="group" aria-labelledby="properties-group-disposed">
+        <h2 class="muted" id="properties-group-disposed">{t('properties.group.disposed')}</h2>
         <div class="card table-card">
           <table>
             <thead>
               <tr>
                 <th scope="col">{t('properties.name')}</th>
-                <th scope="col" class="num-col">{t('properties.value')}</th>
-                {#if group.key === 'rental'}
-                  <th scope="col" class="num-col">{t('properties.income')}</th>
-                  <th scope="col" class="num-col">{t('properties.costs')}</th>
-                  <th scope="col" class="num-col">{t('properties.result')}</th>
-                {:else if group.key === 'own_use'}
-                  <th scope="col" class="num-col">{t('properties.cost_of_living')}</th>
-                {:else}
-                  <th scope="col">{t('properties.status')}</th>
-                  <th scope="col" class="num-col">{t('properties.this_month')}</th>
-                {/if}
+                <th scope="col">{t('properties.status')}</th>
                 <th scope="col" class="actions-col"><span class="visually-hidden">{t('properties.actions')}</span></th>
               </tr>
             </thead>
             <tbody>
-              {#each group.items as asset (asset.id)}
-                <tr class:archived={asset.archived}>
+              {#each disposed as asset (asset.id)}
+                <tr class="archived">
                   <th scope="row" class="name-cell">
                     <div class="name-stack">
                       <a class="name" href="/properties/{asset.id}">{asset.name}</a>
-                      <span class="sub muted" title={asset.notes || undefined}>
-                        {typeLine(asset, group.key === 'disposed')}
-                      </span>
+                      <span class="sub muted" title={asset.notes || undefined}>{typeLine(asset)}</span>
                       {#if purchase(asset)}<span class="sub muted purchase">{purchase(asset)}</span>{/if}
                     </div>
                   </th>
-                  <td class="num-col value-cell">
-                    <button class="value-btn" type="button" onclick={() => openHistory(asset)}>
-                      <span class="visually-hidden">{t('properties.valuations_named', { name: asset.name })}</span>
-                      {#if asset.value !== null && asset.value_date}
-                        <span class="value num">{amount(asset.value, asset.currency)}</span>
-                        <span class="sub muted num">{t('properties.value_as_of', { date: dateLabel(asset.value_date) })}</span>
-                      {:else}
-                        <span class="add-value"><Icon name="plus" size={14} stroke={2} />{t('properties.add_valuation')}</span>
-                      {/if}
-                    </button>
+                  <td class="status-cell">
+                    <span class="status">{disposalStatus(asset)}</span>
+                    {#if asset.disposal_note}<span class="sub muted">{asset.disposal_note}</span>{/if}
                   </td>
-                  {#if group.key === 'disposed'}
-                    {@const row = monthRow(asset)}
-                    <td class="status-cell">
-                      <span class="status">{disposalStatus(asset)}</span>
-                      {#if asset.disposal_note}<span class="sub muted">{asset.disposal_note}</span>{/if}
-                    </td>
-                    <td class="num-col figure">
-                      {#if row === null}
-                        <span class="num">–</span>
-                      {:else if asset.role === 'rental'}
-                        <span class="num" class:income={row.result > 0} class:expense={row.result < 0}>{signedBase(row.result)}</span>
-                        <span class="sub muted">{t('properties.month_result')}</span>
-                      {:else}
-                        <span class="num">{base(row.costs)}</span>
-                        <span class="sub muted">{t('properties.month_costs')}</span>
-                      {/if}
-                    </td>
-                  {:else}
-                    {@const row = monthRow(asset)}
-                    {#if group.key === 'rental'}
-                      <td class="num num-col figure">{row ? base(row.income) : '–'}</td>
-                    {/if}
-                    <td class="num-col figure">
-                      <span class="num">{row ? base(row.costs) : '–'}</span>
-                      {#if row && row.capex !== 0}<span class="sub muted capex">{t('properties.capex', { amount: base(row.capex) })}</span>{/if}
-                    </td>
-                    {#if group.key === 'rental'}
-                      <td class="num num-col figure strong" class:income={row !== null && row.result > 0} class:expense={row !== null && row.result < 0}>{row ? signedBase(row.result) : '–'}</td>
-                    {/if}
-                  {/if}
                   <td class="actions-col">
                     <div class="actions">
                       <button class="btn ghost icon-btn" type="button" aria-label={t('properties.edit_named', { name: asset.name })} title={t('common.edit')} onclick={() => openEditor(asset)}><Icon name="edit" size={16} /></button>
-                      {#if asset.archived}
-                        <button class="btn ghost icon-btn" type="button" aria-label={t(asset.disposal === 'sold' ? 'properties.undo_sale_named' : 'properties.undo_hand_over_named', { name: asset.name })} title={t(asset.disposal === 'sold' ? 'properties.undo_sale' : 'properties.undo_hand_over')} onclick={() => undoDisposal(asset)}><Icon name="refresh" size={16} /></button>
-                      {/if}
+                      <button class="btn ghost icon-btn" type="button" aria-label={t(asset.disposal === 'sold' ? 'properties.undo_sale_named' : 'properties.undo_hand_over_named', { name: asset.name })} title={t(asset.disposal === 'sold' ? 'properties.undo_sale' : 'properties.undo_hand_over')} onclick={() => undoDisposal(asset)}><Icon name="refresh" size={16} /></button>
                     </div>
                   </td>
                 </tr>
@@ -643,20 +618,21 @@
           </table>
         </div>
       </section>
-    {/each}
+    {/if}
 
     {@render moduleCategories(categoryMonths, true)}
   {/if}
 </div>
 
-{#snippet figureCells(values: number[], signed: boolean, last: string | null, strong: boolean, summaryRow = false)}
-  {@const total = values.reduce((sum, v) => sum + v, 0)}
+{#snippet figureCells(values: number[], signed: boolean, last: string | null, { strong = false, summaryRow = false, average: averaged = true, outlays = null }: { strong?: boolean; summaryRow?: boolean; average?: boolean; outlays?: number | null } = {})}
+  {@const total = sumOf(values)}
   {@const average = monthlyAverage(total, gridMonths, currentMonth(), null, last)}
   {#each values as value, i (gridMonths[i])}
-    <td class="num num-col month-cell" class:summary-cell={summaryRow} class:income={signed && Math.round(value / 100) > 0} class:expense={signed && Math.round(value / 100) < 0} title={moneyShort(value, app.baseCurrency)}>{signed ? gridSigned(value) : gridNumber(value)}</td>
+    <td class="num num-col month-cell" class:picked={gridMonths[i] === pickedMonth} class:summary-cell={summaryRow} class:income={signed && Math.round(value / 100) > 0} class:expense={signed && Math.round(value / 100) < 0} title={moneyShort(value, app.baseCurrency)}>{signed ? gridSigned(value) : gridNumber(value)}</td>
   {/each}
   <td class="num num-col total-col summary-cell" class:strong class:income={signed && Math.round(total / 100) > 0} class:expense={signed && Math.round(total / 100) < 0} title={moneyShort(total, app.baseCurrency)}>{signed ? gridSigned(total) : gridNumber(total)}</td>
-  <td class="num num-col average-col summary-cell" class:income={signed && average !== null && Math.round(average / 100) > 0} class:expense={signed && average !== null && Math.round(average / 100) < 0} title={average === null ? undefined : moneyShort(average, app.baseCurrency)}>{signed ? gridSigned(average) : gridNumber(average)}</td>
+  <td class="num num-col average-col summary-cell" class:income={signed && average !== null && Math.round(average / 100) > 0} class:expense={signed && average !== null && Math.round(average / 100) < 0} title={average === null || !averaged ? undefined : moneyShort(average, app.baseCurrency)}>{averaged ? (signed ? gridSigned(average) : gridNumber(average)) : ''}</td>
+  <td class="num num-col outlays-col summary-cell" title={outlays === null ? undefined : moneyShort(outlays, app.baseCurrency)}>{outlays === null ? '' : gridNumber(outlays)}</td>
 {/snippet}
 
 {#if typesOpen}
@@ -730,10 +706,6 @@
   </div>
 {/if}
 
-{#if valuing}
-  <PropertyValuationDialog asset={valuing} onclose={closeHistory} />
-{/if}
-
 <style>
   .cards {
     display: grid;
@@ -757,11 +729,6 @@
 
   .small {
     font-size: 12px;
-  }
-
-  .figure .capex {
-    display: block;
-    font-variant-numeric: tabular-nums;
   }
 
   .name-stack .purchase {
@@ -948,20 +915,6 @@
       padding-left: 12px;
     }
 
-    .value-cell .value-btn {
-      margin-right: -4px;
-    }
-
-    .figure,
-    .value-btn .value {
-      font-size: 13px;
-    }
-
-    .figure,
-    .figure .num {
-      white-space: normal;
-    }
-
     .name-stack {
       min-width: 80px;
     }
@@ -1029,8 +982,7 @@
     font-weight: 600;
   }
 
-  .status-cell .sub,
-  .figure .sub {
+  .status-cell .sub {
     display: block;
   }
 
@@ -1054,61 +1006,43 @@
     resize: vertical;
   }
 
-  .value-cell {
-    padding-top: 6px;
-    padding-bottom: 6px;
-  }
-
-  .value-btn {
-    position: relative;
-    display: inline-flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 2px;
-    max-width: 100%;
-    padding: 6px;
-    margin-right: -6px;
-    border: 0;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--ink);
-    font: inherit;
-    text-align: right;
-    cursor: pointer;
-  }
-
-  .value-btn:hover {
-    background: var(--accent-soft);
-  }
-
-  .value-btn:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 1px;
-  }
-
-  .value-btn .value {
-    font-weight: 600;
-    text-decoration: underline;
-    text-decoration-color: var(--line);
-    text-underline-offset: 3px;
-  }
-
-  .value-btn .sub {
-    white-space: nowrap;
-  }
-
-  .add-value {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--accent-ink);
-    white-space: nowrap;
-  }
-
   .grid {
+    --edit: 38px;
+    --total: max(66px, var(--total-content));
+    --average: max(66px, var(--average-content));
+    --outlays: max(70px, var(--outlays-content));
+    --fixed: calc(var(--total) + var(--average) + var(--outlays) + var(--edit));
+    --month-min: max(46px, var(--month-content));
+    --lead-width: clamp(160px, calc(100cqw - var(--fixed) - 12 * var(--month-min)), var(--lead-content));
+    --month-width: max(var(--month-min), calc((100cqw - var(--fixed) - var(--lead-content)) / 12));
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
     font-size: 13px;
+  }
+
+  .grid .lead {
+    width: var(--lead-width);
+  }
+
+  .grid .month {
+    width: var(--month-width);
+  }
+
+  .grid .total {
+    width: var(--total);
+  }
+
+  .grid .average {
+    width: var(--average);
+  }
+
+  .grid .outlays {
+    width: var(--outlays);
+  }
+
+  .grid .trailing {
+    width: max(var(--edit), calc(100cqw - var(--fixed) + var(--edit) - var(--lead-width) - var(--shown) * var(--month-width)));
   }
 
   .grid thead th {
@@ -1128,17 +1062,25 @@
   }
 
   .grid .name-cell {
+    position: sticky;
+    left: 0;
+    z-index: 1;
     padding-left: 14px;
-    min-width: 130px;
+    background: var(--surface);
+    overflow-wrap: anywhere;
   }
 
-  .grid :global(col) {
+  .table-card:global(.scrolls) .grid .name-cell {
+    box-shadow: 1px 0 0 var(--line);
+  }
+
+  .grid col {
     font-size: 12px;
   }
 
   .grid thead th.month-cell,
   .grid td.month-cell {
-    padding-left: 4px;
+    padding-left: 3px;
     padding-right: 4px;
     font-size: 12px;
   }
@@ -1146,6 +1088,52 @@
   .grid :is(th, td).summary-cell:not(.name-cell, .month-cell, .grid-actions) {
     padding-left: 10px;
     padding-right: 8px;
+  }
+
+  .grid td.picked {
+    position: relative;
+  }
+
+  .grid td.picked::before,
+  .grid td.picked::after {
+    content: '';
+    position: absolute;
+    top: -1px;
+    bottom: 0;
+    width: 1px;
+    background: var(--accent);
+  }
+
+  .grid tbody:first-of-type tr:first-child td.picked::before,
+  .grid tbody:first-of-type tr:first-child td.picked::after {
+    top: 0;
+  }
+
+  .grid tfoot tr:first-child td.picked::before,
+  .grid tfoot tr:first-child td.picked::after {
+    top: -2px;
+  }
+
+  .grid td.picked::before {
+    left: 0;
+  }
+
+  .grid td.picked::after {
+    right: 0;
+  }
+
+  .grid thead .picked span {
+    display: inline-block;
+    margin-right: -3px;
+    padding: 3px 7px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 700;
+  }
+
+  .grid > :last-child tr:last-child td.picked {
+    border-bottom: 1px solid var(--accent);
   }
 
   .grid .name-line {
@@ -1198,28 +1186,32 @@
   }
 
   .grid .indent {
-    padding-left: 44px;
+    padding-left: 40px;
   }
 
   .grid .indent-2 {
-    padding-left: 74px;
+    padding-left: 70px;
+    padding-right: 0;
     font-weight: 400;
     text-align: left;
   }
 
   .grid .grid-actions {
     position: relative;
-    width: 1%;
-    padding: 4px 8px 4px 0;
-    text-align: right;
+    padding: 4px 2px;
+    text-align: left;
   }
 
-  .grid .total-col {
+  .grid .total-col,
+  .grid .outlays-col {
     border-left: 1px solid var(--line);
-    font-weight: 600;
   }
 
-  .grid tfoot tr {
+  .grid tbody :is(th, td) {
+    border-top: 1px solid var(--line);
+  }
+
+  .grid tfoot :is(th, td) {
     border-top: 2px solid var(--ink);
   }
 

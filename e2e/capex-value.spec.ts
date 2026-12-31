@@ -287,23 +287,15 @@ async function openProperties(page: Page, language: Language = 'en') {
   await expect(page.getByRole('heading', { level: 1, name: texts[language].nav, exact: true })).toBeVisible();
 }
 
-function valueButton(page: Page, name: string, language: Language = 'en') {
-  return page.getByRole('button', { name: new RegExp(`^${escapeRegExp(texts[language].dialog(name))}`) });
-}
-
-async function shownValue(page: Page, name: string, language: Language = 'en') {
-  const button = valueButton(page, name, language);
-  return { value: normalise(await button.locator('.value').innerText()), asOf: normalise(await button.locator('.sub').innerText()) };
-}
-
-async function listValue(page: Page, name: string, language: Language = 'en') {
-  await openProperties(page, language);
-  return shownValue(page, name, language);
+async function storedValue(page: Page, name: string) {
+  const assets = await invoke<{ name: string; value: number | null; value_date: string | null }[]>(page, 'list_assets', { includeArchived: true });
+  const asset = assets.find((a) => a.name === name)!;
+  return { value: asset.value, date: asset.value_date };
 }
 
 async function openValuations(page: Page, name: string, language: Language = 'en') {
-  await openProperties(page, language);
-  await valueButton(page, name, language).click();
+  await openDetail(page, name, language);
+  await page.getByRole('button', { name: language === 'en' ? 'Update value' : 'Aktualizuj wartość', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: texts[language].dialog(name), exact: true });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -365,7 +357,7 @@ async function capexRows(page: Page, language: Language = 'en') {
   );
 }
 
-test('CAPX-02 the value checkbox shows only for a capital expense on a property (rental or own use); a flagged line raises the value from its date in the list, the history, net worth and the detail yield; an unflagged outlay does not', async ({ page }) => {
+test('CAPX-02 the value checkbox shows only for a capital expense on a property (rental or own use); a flagged line raises the stored value from its date, the history, net worth and the detail yield; an unflagged outlay does not', async ({ page }) => {
   const { account, renovation, flat } = await startEnglish(page);
   const rent = await createCategory(page, 'income', 'Rent');
 
@@ -445,7 +437,7 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a property 
   await record(page, 'expense', account, today, 'Paint', [{ amount: 100_000, category: renovation, asset: flat }]);
   await goTo(page, texts.en.dashboard);
   await expect.poll(() => netWorth(page)).toBe('PLN 552,000');
-  expect(await listValue(page, 'Flat A')).toEqual({ value: 'PLN 500,000', asOf: 'as of 01/01/2024' });
+  expect(await storedValue(page, 'Flat A')).toEqual({ value: 50_000_000, date: '2024-01-01' });
 
   dialog = await openQuickAdd(page);
   await propertySelect(dialog).selectOption({ label: 'Flat A' });
@@ -455,7 +447,7 @@ test('CAPX-02 the value checkbox shows only for a capital expense on a property 
 
   await expect.poll(() => netWorth(page)).toBe('PLN 552,000');
   await expect(kpi(page, texts.en.expenses)).toContainText('21,000');
-  expect(await listValue(page, 'Flat A')).toEqual({ value: 'PLN 520,000', asOf: `as of ${dateText(today)}` });
+  expect(await storedValue(page, 'Flat A')).toEqual({ value: 52_000_000, date: today });
   expect(await storedFlags(page, today.slice(0, 7), 'New kitchen')).toEqual([[[2_000_000, true]]]);
 
   const history = await openValuations(page, 'Flat A');
@@ -518,7 +510,7 @@ test('CAPX-03 split mode: only the flagged lines count, each as its own history 
   ]);
   await goTo(page, texts.en.dashboard);
   await expect.poll(() => netWorth(page)).toBe('PLN 495,000');
-  expect(await listValue(page, 'Flat A')).toEqual({ value: 'PLN 510,000', asOf: `as of ${dateText(today)}` });
+  expect(await storedValue(page, 'Flat A')).toEqual({ value: 51_000_000, date: today });
   expect(await historyOf(page, 'Flat A')).toEqual([`${dateText(today)} | ${texts.en.capitalised} Works | +PLN 10,000`, `01/01/2024 | ${texts.en.manual} | PLN 500,000`]);
 
   await openDetail(page, 'Flat A');
@@ -544,7 +536,7 @@ test('CAPX-03 split mode: only the flagged lines count, each as its own history 
     `${dateText(today)} | ${texts.en.capitalised} Works | +PLN 10,000`,
     `01/01/2024 | ${texts.en.manual} | PLN 500,000`,
   ]);
-  expect(await shownValue(page, 'Flat A')).toEqual({ value: 'PLN 515,000', asOf: `as of ${dateText(today)}` });
+  expect(await storedValue(page, 'Flat A')).toEqual({ value: 51_500_000, date: today });
 });
 
 test('CAPX-10 with the Properties module off the checkbox is hidden and edits keep the stored flags', async ({ page }) => {
@@ -589,5 +581,5 @@ test('CAPX-10 with the Properties module off the checkbox is hidden and edits ke
   await expect(valueCheckbox(dialog)).toBeChecked();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  expect(await listValue(page, 'Flat A')).toEqual({ value: 'PLN 528,000', asOf: `as of ${dateText(today)}` });
+  expect(await storedValue(page, 'Flat A')).toEqual({ value: 52_800_000, date: today });
 });

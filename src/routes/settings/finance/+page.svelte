@@ -5,8 +5,6 @@
   import { billNames, money, today } from '$lib/format';
   import { errorText, t } from '$lib/i18n/index.svelte';
   import CategoryEditor from '$lib/components/CategoryEditor.svelte';
-  import ExcelImport from '$lib/components/ExcelImport.svelte';
-  import ExcelImportReport from '$lib/components/ExcelImportReport.svelte';
   import HelpTip from '$lib/components/HelpTip.svelte';
   import Icon from '$lib/components/Icon.svelte';
   import ImportRules from '$lib/components/ImportRules.svelte';
@@ -25,7 +23,7 @@
   let importRules = $state<number | null>(null);
 
   const startHash = typeof location === 'undefined' ? '' : location.hash;
-  let opened = $state<string[]>(startHash === '#import-rules' || startHash === '#suggest-rules' ? ['import-rules'] : []);
+  let opened = $state<string[]>(startHash === '#import-rules' ? ['import-rules'] : []);
 
   const properties = $derived(app.settings.module_properties === '1');
   const vehicles = $derived(app.settings.module_vehicles === '1');
@@ -150,7 +148,6 @@
 {#snippet propertyTypeList()}<PropertyTypes inSection />{/snippet}
 {#snippet investmentTypeList()}<InvestmentTypes inSection />{/snippet}
 {#snippet rules()}<ImportRules inSection />{/snippet}
-{#snippet excel()}<ExcelImport inSection />{/snippet}
 {#snippet recurringList()}
   <h2 class="visually-hidden" tabindex="-1" bind:this={recurringHeading}>{t('settings.recurring')}</h2>
   {#if recurringError}
@@ -198,10 +195,7 @@
   <h2 class="group-title">{t('finance.group.transactions')}</h2>
   {@render section('recurring', t('settings.recurring'), recurringCount, '', recurringList)}
   {@render section('import-rules', t('import_rules.title'), importRules === null ? '' : counted('finance.count.rules', importRules), '', rules)}
-  {@render section('excel', t('import.excel_section'), '', '', excel)}
 </div>
-
-<ExcelImportReport />
 
 <style>
   .group {

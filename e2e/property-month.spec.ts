@@ -21,10 +21,10 @@ const texts = {
     costOfLiving: 'Cost of living',
     costsHint: 'excluding capital outlays',
     monthPrefix: 'Month: ',
-    outlays: 'outlays',
-    rentalHeaders: ['Name', 'Value', 'Income', 'Costs', 'Result', 'Actions'],
-    ownUseHeaders: ['Name', 'Value', 'Cost of living', 'Actions'],
-    disposedHeaders: ['Name', 'Value', 'Status', 'This month', 'Actions'],
+    outlays: 'Outlays',
+    total: 'Total',
+    average: 'Average',
+    actions: 'Actions',
     income: 'Income',
     costs: 'Costs',
     result: 'Result',
@@ -58,10 +58,10 @@ const texts = {
     costOfLiving: 'Koszt utrzymania',
     costsHint: 'bez nakładów inwestycyjnych',
     monthPrefix: 'Miesiąc: ',
-    outlays: 'nakłady',
-    rentalHeaders: ['Nazwa', 'Wartość', 'Przychody', 'Koszty', 'Wynik', 'Akcje'],
-    ownUseHeaders: ['Nazwa', 'Wartość', 'Koszt utrzymania', 'Akcje'],
-    disposedHeaders: ['Nazwa', 'Wartość', 'Stan', 'W tym miesiącu', 'Akcje'],
+    outlays: 'Nakłady',
+    total: 'Razem',
+    average: 'Średnio',
+    actions: 'Akcje',
     income: 'Przychody',
     costs: 'Koszty',
     result: 'Wynik',
@@ -178,36 +178,79 @@ function row(scope: Locator, name: string, language: Language = 'en') {
   return scope.getByRole('row').filter({ has: scope.page().getByRole('button', { name: texts[language].edit(name), exact: true }) });
 }
 
-interface RowFigures {
-  cells: Record<string, string>;
-  outlays: Record<string, string>;
+interface GridLine {
+  name: string;
+  property: boolean;
+  months: string[];
+  picked: string | null;
+  total: string;
+  average: string;
+  outlays: string;
 }
 
-async function rowFigures(page: Page, groupName: string, name: string, language: Language = 'en'): Promise<RowFigures> {
-  const scope = group(page, groupName);
-  const headers = (await scope.getByRole('columnheader').allInnerTexts()).map(normalise);
-  const values = await row(scope, name, language)
-    .locator(':scope > th, :scope > td')
-    .evaluateAll((cells) =>
-      cells.map((cell) => {
-        const outlays = cell.querySelector('.capex');
-        const copy = cell.cloneNode(true) as HTMLElement;
-        copy.querySelector('.capex')?.remove();
-        return { main: copy.textContent ?? '', outlays: outlays ? (outlays as HTMLElement).innerText : null };
-      }),
-    );
-  const result: RowFigures = { cells: {}, outlays: {} };
-  headers.forEach((header, index) => {
-    const value = values[index];
-    if (!value) return;
-    result.cells[header] = normalise(value.main);
-    if (value.outlays !== null) result.outlays[header] = normalise(value.outlays);
+async function gridLines(page: Page, groupName: string): Promise<GridLine[]> {
+  return group(page, groupName).locator('table.grid').evaluate((table) => {
+    const clean = (text: string | null) => (text ?? '').replace(/\s+/g, ' ').trim();
+    const heads = [...table.querySelectorAll('thead th')];
+    const pickedIndex = heads.findIndex((th) => th.getAttribute('aria-current') === 'date') - 1;
+    return [...table.querySelectorAll('tbody tr, tfoot tr')].map((tr) => {
+      const head = tr.querySelector('th')!;
+      const cells = [...tr.querySelectorAll('td.num')].map((cell) => clean(cell.textContent));
+      const months = cells.slice(0, cells.length - 3);
+      return {
+        name: clean((head.querySelector('a.name') ?? head).textContent),
+        property: tr.classList.contains('property-row'),
+        months,
+        picked: pickedIndex >= 0 ? months[pickedIndex] : null,
+        total: cells[cells.length - 3],
+        average: cells[cells.length - 2],
+        outlays: cells[cells.length - 1],
+      };
+    });
   });
-  return result;
 }
 
-async function outlays(page: Page, groupName: string, name: string, column: string, language: Language = 'en') {
-  return (await rowFigures(page, groupName, name, language)).outlays[column] ?? null;
+function figures(line: GridLine | undefined) {
+  return line ? { picked: line.picked, total: line.total, average: line.average, outlays: line.outlays } : null;
+}
+
+async function propertyLines(page: Page, groupName: string, name: string) {
+  const lines = await gridLines(page, groupName);
+  const start = lines.findIndex((line) => line.property && line.name === name);
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => line.property || line.name === texts.en.total);
+  return { row: lines[start], details: end === -1 ? rest : rest.slice(0, end) };
+}
+
+async function rowFigures(page: Page, groupName: string, name: string) {
+  return figures((await propertyLines(page, groupName, name)).row);
+}
+
+async function detailFigures(page: Page, groupName: string, name: string) {
+  const { details } = await propertyLines(page, groupName, name);
+  return Object.fromEntries(details.map((line) => [line.name, figures(line)]));
+}
+
+async function totalFigures(page: Page, groupName: string) {
+  return figures((await gridLines(page, groupName)).find((line) => !line.property && line.name === texts.en.total));
+}
+
+async function expand(page: Page, name: string) {
+  await page.getByRole('button', { name: `Expand ${name}`, exact: true }).click();
+  await expect(page.getByRole('button', { name: `Collapse ${name}`, exact: true })).toBeVisible();
+}
+
+async function shortMonths(page: Page, count: number) {
+  return page.evaluate((count) => {
+    const now = new Date();
+    return Array.from({ length: count }, (_, i) => new Intl.DateTimeFormat('en-GB', { month: 'short' }).format(new Date(now.getFullYear(), now.getMonth() - count + 1 + i, 1)).replace('.', ''));
+  }, count);
+}
+
+const dash = Array.from({ length: 12 }, () => '–');
+
+function only(last: string) {
+  return [...dash.slice(1), last];
 }
 
 function summary(page: Page, language: Language = 'en') {
@@ -249,7 +292,7 @@ async function saveWithProperty(page: Page, dialog: Locator, tx: TransactionData
   await expect(dialog).toBeHidden();
 }
 
-test('PMON-01 a rental property shows the month income, operating costs and the result, rounded to whole units', async ({ page }) => {
+test('PMON-01 a single month shows the 12 months ending with it, the chosen month last and framed; a rental property shows its result, income and operating costs in whole units without a symbol (BBB-180)', async ({ page }) => {
   const { account, category } = await startEnglish(page);
   const rent = await createCategory(page, 'income', 'Rent');
   const flat = await createProperty(page, 'Flat A');
@@ -262,15 +305,29 @@ test('PMON-01 a rental property shows the month income, operating costs and the 
   await openProperties(page);
   await expect(page.getByText(new RegExp(`^${texts.en.monthPrefix}`))).toHaveCount(0);
   await expect(shownMonth(page)).toHaveText(monthLabel(0));
-  await expect(group(page, 'Rental').getByRole('columnheader')).toHaveText(texts.en.rentalHeaders);
-  await expect.poll(() => rowFigures(page, 'Rental', 'Flat A').then((f) => f.cells)).toMatchObject({ Income: 'PLN 2,500', Costs: 'PLN 450', Result: '+PLN 2,050' });
-  expect((await rowFigures(page, 'Rental', 'Flat A')).outlays).toEqual({});
-  expect((await rowFigures(page, 'Rental', 'Garage')).cells).toMatchObject({ Income: 'PLN 0', Costs: 'PLN 0', Result: 'PLN 0' });
+  const rental = group(page, 'Rental');
+  const months = await shortMonths(page, 12);
+  await expect(rental.locator('table.grid thead th')).toHaveText(['Result', ...months, 'Total', 'Average', 'Outlays', 'Actions']);
+  const picked = rental.locator('table.grid thead th[aria-current="date"]');
+  await expect(picked).toHaveCount(1);
+  await expect(picked).toHaveText(months[11]);
+  await expect(picked).toHaveClass(/\bpicked\b/);
+  await expect(page.getByRole('columnheader', { name: /^(Value|Income|Status)$/ })).toHaveCount(0);
+  await expect(rental).not.toContainText('PLN');
+  await expect.poll(() => rowFigures(page, 'Rental', 'Flat A')).toEqual({ picked: '+2,050', total: '+2,050', average: '+171', outlays: '–' });
+  expect((await propertyLines(page, 'Rental', 'Flat A')).row.months).toEqual(only('+2,050'));
+  expect(await rowFigures(page, 'Rental', 'Garage')).toEqual({ picked: '–', total: '–', average: '–', outlays: '–' });
+  expect(await totalFigures(page, 'Rental')).toEqual({ picked: '+2,050', total: '+2,050', average: '+171', outlays: '–' });
+  await expand(page, 'Flat A');
+  expect(await detailFigures(page, 'Rental', 'Flat A')).toEqual({
+    Income: { picked: '2,500', total: '2,500', average: '208', outlays: '' },
+    Costs: { picked: '450', total: '450', average: '38', outlays: '' },
+  });
   expect(await cards(page)).toEqual({ 'Rental income': 'PLN 2,500', 'Rental costs': 'PLN 450', 'Rental result': '+PLN 2,050' });
   expect(await cardHint(page, texts.en.rentalCosts)).toContain(texts.en.costsHint);
 });
 
-test('PMON-05 capital outlays are shown separately and never in costs, result or cost of living', async ({ page }) => {
+test('PMON-05 capital outlays have their own column and a last expanded row without an average, and never enter costs, result, cost of living or averages (BBB-180)', async ({ page }) => {
   const { account, category } = await startEnglish(page);
   const rent = await createCategory(page, 'income', 'Rent');
   const renovation = await createCategory(page, 'expense', 'Renovation', 'capital');
@@ -286,13 +343,26 @@ test('PMON-05 capital outlays are shown separately and never in costs, result or
   await record(page, 'expense', account, today, 'New roof', [{ amount: 120_000, category: renovation, asset: home }]);
 
   await openProperties(page);
-  await expect.poll(() => rowFigures(page, 'Rental', 'Flat A').then((f) => f.cells)).toMatchObject({ Income: 'PLN 2,500', Costs: 'PLN 300', Result: '+PLN 2,200' });
-  expect(await outlays(page, 'Rental', 'Flat A', 'Costs')).toBe('outlays PLN 5,000');
-  expect(await outlays(page, 'Rental', 'Flat A', 'Result')).toBeNull();
-  expect((await rowFigures(page, 'Rental', 'Flat B')).cells).toMatchObject({ Costs: 'PLN 40', Result: '−PLN 40' });
-  expect((await rowFigures(page, 'Rental', 'Flat B')).outlays).toEqual({});
-  expect((await rowFigures(page, 'Own use', 'Home')).cells).toMatchObject({ 'Cost of living': 'PLN 0' });
-  expect(await outlays(page, 'Own use', 'Home', 'Cost of living')).toBe('outlays PLN 1,200');
+  await expect(group(page, 'Own use').locator('table.grid thead th')).toHaveText(['Costs', ...(await shortMonths(page, 12)), 'Total', 'Average', 'Outlays', 'Actions']);
+  await expect.poll(() => rowFigures(page, 'Rental', 'Flat A')).toEqual({ picked: '+2,200', total: '+2,200', average: '+183', outlays: '5,000' });
+  expect(await rowFigures(page, 'Rental', 'Flat B')).toEqual({ picked: '−40', total: '−40', average: '−3', outlays: '–' });
+  expect(await totalFigures(page, 'Rental')).toEqual({ picked: '+2,160', total: '+2,160', average: '+180', outlays: '5,000' });
+  expect(await rowFigures(page, 'Own use', 'Home')).toEqual({ picked: '–', total: '–', average: '–', outlays: '1,200' });
+
+  await expand(page, 'Flat A');
+  expect(await detailFigures(page, 'Rental', 'Flat A')).toEqual({
+    Income: { picked: '2,500', total: '2,500', average: '208', outlays: '' },
+    Costs: { picked: '300', total: '300', average: '25', outlays: '' },
+    Outlays: { picked: '5,000', total: '5,000', average: '', outlays: '' },
+  });
+  expect((await propertyLines(page, 'Rental', 'Flat A')).details.find((line) => line.name === 'Outlays')!.months).toEqual(only('5,000'));
+  await page.getByRole('button', { name: 'Expand costs: Flat A', exact: true }).click();
+  await expect.poll(async () => (await propertyLines(page, 'Rental', 'Flat A')).details.map((line) => line.name)).toEqual(['Income', 'Costs', 'Water', 'Outlays']);
+  await expect(group(page, 'Rental').getByText('Renovation')).toHaveCount(0);
+  await expand(page, 'Flat B');
+  expect(Object.keys(await detailFigures(page, 'Rental', 'Flat B'))).toEqual(['Income', 'Costs']);
+  await expand(page, 'Home');
+  expect(await detailFigures(page, 'Own use', 'Home')).toEqual({ Outlays: { picked: '1,200', total: '1,200', average: '', outlays: '' } });
   expect(await cards(page)).toEqual({ 'Rental income': 'PLN 2,500', 'Rental costs': 'PLN 340', 'Rental result': '+PLN 2,160', 'Cost of living': 'PLN 0' });
   await expect(page.getByText(texts.en.note)).toHaveCount(0);
 });
@@ -308,7 +378,7 @@ test('PMON-12 Quick add, also opened with N, and editing a property update the f
   let dialog = await openQuickAdd(page);
   await saveWithProperty(page, dialog, { kind: 'Expense', amount: '120', category: 'Water', description: 'Water A' }
 , 'Flat A');
-  await expect.poll(() => rowFigures(page, 'Rental', 'Flat A').then((f) => f.cells)).toMatchObject({ Income: 'PLN 0', Costs: 'PLN 120', Result: '−PLN 120' });
+  await expect.poll(() => rowFigures(page, 'Rental', 'Flat A').then((f) => f?.picked)).toBe('−120');
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 0', 'Rental costs': 'PLN 120', 'Rental result': '−PLN 120' });
 
   await page.getByRole('heading', { level: 1, name: texts.en.nav }).click();
@@ -316,7 +386,8 @@ test('PMON-12 Quick add, also opened with N, and editing a property update the f
   dialog = quickAdd(page);
   await expect(dialog).toBeVisible();
   await saveWithProperty(page, dialog, { kind: 'Income', amount: '800', category: 'Rent', description: 'Rent B' }, 'Flat B');
-  await expect.poll(() => rowFigures(page, 'Rental', 'Flat B').then((f) => f.cells)).toMatchObject({ Income: 'PLN 800', Costs: 'PLN 0', Result: '+PLN 800' });
+  await expect.poll(() => rowFigures(page, 'Rental', 'Flat B').then((f) => f?.picked)).toBe('+800');
+  expect(await totalFigures(page, 'Rental')).toMatchObject({ picked: '+680', total: '+680' });
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 800', 'Rental costs': 'PLN 120', 'Rental result': '+PLN 680' });
 
   dialog = await openQuickAdd(page);
@@ -331,6 +402,7 @@ test('PMON-12 Quick add, also opened with N, and editing a property update the f
   await editor.getByRole('combobox', { name: /^Use/ }).selectOption({ label: 'Own use' });
   await editor.getByRole('button', { name: texts.en.save, exact: true }).click();
   await expect(editor).toBeHidden();
-  await expect.poll(() => rowFigures(page, 'Own use', 'Flat A').then((f) => f.cells)).toMatchObject({ 'Cost of living': 'PLN 120' });
+  await expect.poll(() => rowFigures(page, 'Own use', 'Flat A').then((f) => f?.picked)).toBe('120');
+  expect(await totalFigures(page, 'Rental')).toBeNull();
   await expect.poll(() => cards(page)).toEqual({ 'Rental income': 'PLN 800', 'Rental costs': 'PLN 0', 'Rental result': '+PLN 800', 'Cost of living': 'PLN 120' });
 });

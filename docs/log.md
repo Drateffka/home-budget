@@ -2078,3 +2078,31 @@ EN:
 ## 2026-12-30 (release 0.5.1)
 
 - The owner approved the 0.5.1 release in the developer session: local main reset to origin/main (3643796; the unpushed 75d4460 is contained in fix/0.5.1), fix/0.5.1 squash-merged into main as one commit (tree identical to fix/0.5.1), then the release commit (version 0.5.1, version history dated 30.12.2026, docs/release/v0.5.1.md). The tag and the push follow after the tester checks the final build's sha and the commits.
+
+## 2026-12-30 (after release 0.5.1)
+
+- The owner reports 0.5.1 as released. BBB-168..179 are Done.
+- First remark for 0.5.2, from the client via the owner: the month view of the Properties list should look like the year view, without the valuation, and the table should show capital outlays (BBB-180). The tester proposed a layout; the owner has not decided yet.
+- Owner: a new phase after the Google Drive sync, a mobile app that can also sync (phase 14, BBB-181 analysis first). Planned as 0.7.0, so Goals (phase 8) moves to 0.8.0.
+- TST-105: a plain-language list of the possible causes was written for the client (kept outside the repository). Read in code: a paired account is hidden on the accounts page, so an unarchived account shown there under "Inwestycje" should be on the list.
+- BBB-180: the owner asked to go on; a mockup is made with the tester's proposed defaults (whole year with the chosen month highlighted, outlays column after "Średnio" and an own row when expanded, no valuation on the list). The owner decides from the mockup.
+
+- Owner accepted the BBB-180 mockup (2026-12-30): (1) a single month shows the 12 months ending with it, a whole year January to December; (2) the "+" on positive amounts stays, she prefers sideways scrolling; (3) the free width on a wide window is shared by the month columns; (4) the rest as shown, with two tester changes: no average on the outlays row, and the valuation history of a sold property opens from its page. Work on BBB-180 starts now.
+- Owner: new for 0.5.2, BBB-182: the old Excel import leaves Settings and a temporary import of the 2025 Excel file replaces it. Recorded as scope only; the build waits for the file layout and the details.
+- BBB-182 has a new scope (owner decision, relayed by the analyst session 2026-12-30): only the old Excel import is removed in 0.5.2; no 2025 import is built in the app. The 2025 data is prepared outside the app and the repository. The idea "Retire the old Excel importer" became this ticket.
+
+## 2026-12-31 (BBB-180 built)
+
+- BBB-180 is built on fix/0.5.2 and In test. Developer decisions: a month with only outlays is shown but does not change the average; when fewer than twelve months are shown (a whole year at its start), a month column keeps the width it has with twelve; at 1280 four-digit amounts fit without scrolling, five-digit ones scroll; the tables are sorted like the rest of the app (Polish letters).
+- Open: a transaction dated after the disposal month still counts in its month of the table (as in the year view since BBB-167), while the summary cards of a later single month leave the property out.
+- docs/development.md now describes the macOS build that starts when a release is published.
+
+## 2026-12-31
+
+- The 2025 data import, prepared outside the app, is on hold (owner, relayed by the analyst session). BBB-182 does not change: the old Excel import is removed in 0.5.2.
+- BBB-182 is built and In test: the old Excel import, its 116 Rust tests, its E2E spec, the calamine dependency (9 packages) and the `#suggest-rules` address that only its report used are removed. The report stored in a profile stays in the file but can no longer be opened in the app.
+- Review of BBB-180: the frame of the chosen month no longer has horizontal lines inside expanded rows, and with a single month chosen a scrolling table opens at its right end (month, "Razem", "Średnio" and "Nakłady" visible together); the year view opens at the start.
+
+## 2026-12-31 (release 0.5.2)
+
+- The owner tested the build of b0aa873 and approved the 0.5.2 release in the developer session. BBB-180 and BBB-182 are Done. fix/0.5.2 is squash-merged into main as one commit, then the release commit (version 0.5.2, version history dated 31.12.2026, docs/release/v0.5.2.md). There is no new migration.

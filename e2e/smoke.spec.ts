@@ -97,7 +97,6 @@ test('GEN-02 English start seeds English categories, shows the version and the s
       ['General categories', 'false'],
       ['Recurring transactions', 'false'],
       ['Import rules', 'false'],
-      ['Old Excel file import', 'false'],
     ]);
   await expect(page.locator('.cat .name')).toHaveCount(0);
   await openFinanceSection(page, 'General categories');

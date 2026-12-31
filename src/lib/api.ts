@@ -776,6 +776,7 @@ export interface PropertyMonthsRow {
   last_month: string | null;
   income: number[];
   costs: number[];
+  capex: number[];
   result: number[];
   categories: { category_id: number; name: string; values: number[] }[];
 }

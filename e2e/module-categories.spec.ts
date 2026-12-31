@@ -163,10 +163,14 @@ function gridSigned(minor: number) {
   return `${whole > 0 ? '+' : '−'}${Math.abs(whole).toLocaleString('en-GB')}`;
 }
 
-function gridLine(name: string, months: number[], signed: boolean) {
+function gridLine(name: string, months: number[], signed: boolean, outlays: number | null = null) {
   const total = months.reduce((sum, value) => sum + value, 0);
   const show = signed ? gridSigned : heatNumber;
-  return [name, ...months.map(show), show(total), show(Math.round(total / months.length))];
+  return [name, ...months.map(show), show(total), show(Math.round(total / months.length)), outlays === null ? '' : heatNumber(outlays)];
+}
+
+function outlaysLine(months: number[]) {
+  return ['Outlays', ...months.map(heatNumber), heatNumber(months.reduce((sum, value) => sum + value, 0)), '', ''];
 }
 
 async function gridRows(page: Page, group: string) {
@@ -237,23 +241,25 @@ test('PYEAR-01 with the year chosen, each rental row holds the monthly results t
     const [y, m] = key.split('-').map(Number);
     return new Intl.DateTimeFormat('en-GB', { month: 'short' }).format(new Date(y, m - 1, 1)).replace('.', '');
   }), months);
-  await expect(rental.locator('table.grid thead th')).toHaveText(['Result', ...shortMonths, 'Year to date', 'Average', 'Actions']);
+  await expect(rental.locator('table.grid thead th')).toHaveText(['Result', ...shortMonths, 'Year to date', 'Average', 'Outlays', 'Actions']);
+  await expect(rental.locator('table.grid thead th[aria-current]')).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: 'Value', exact: true })).toHaveCount(0);
-  for (const header of ['Year to date', 'Average']) await expect(rental.locator('table.grid thead th').filter({ hasText: new RegExp(`^${header}$`) })).toHaveClass(/\bsummary-cell\b/);
+  for (const header of ['Year to date', 'Average', 'Outlays']) await expect(rental.locator('table.grid thead th').filter({ hasText: new RegExp(`^${header}$`) })).toHaveClass(/\bsummary-cell\b/);
   await expect.poll(() => gridRows(page, 'Rental')).toEqual([
-    gridLine('Flat A', aResult, true),
-    gridLine('Flat B', bResult, true),
-    gridLine('Total', plus(aResult, bResult), true),
+    gridLine('Flat A', aResult, true, 100_000),
+    gridLine('Flat B', bResult, true, 0),
+    gridLine('Total', plus(aResult, bResult), true, 100_000),
   ]);
   expect(gridLine('Flat A', aResult, true)[months.length + 1]).toBe('+3,297');
-  expect(await gridRows(page, 'Own use')).toEqual([gridLine('Home', homeCosts, false)]);
+  expect(await gridRows(page, 'Own use')).toEqual([gridLine('Home', homeCosts, false, 0)]);
 
   await page.getByRole('button', { name: 'Expand Flat A', exact: true }).click();
   await page.getByRole('button', { name: 'Expand costs: Flat A', exact: true }).click();
   const expanded = await gridRows(page, 'Rental');
-  expect(expanded.slice(0, 3)).toEqual([gridLine('Flat A', aResult, true), gridLine('Income', aIncome, false), gridLine('Costs', aCosts, false)]);
+  expect(expanded.slice(0, 3)).toEqual([gridLine('Flat A', aResult, true, 100_000), gridLine('Income', aIncome, false), gridLine('Costs', aCosts, false)]);
   expect(expanded.slice(3, 5).sort()).toEqual([gridLine('Electricity', aElectricity, false), gridLine('Gas', aGas, false)].sort());
-  expect(expanded.slice(5)).toEqual([gridLine('Flat B', bResult, true), gridLine('Total', plus(aResult, bResult), true)]);
+  expect(expanded[5]).toEqual(outlaysLine(at({ 0: 100_000 })));
+  expect(expanded.slice(6)).toEqual([gridLine('Flat B', bResult, true, 0), gridLine('Total', plus(aResult, bResult), true, 100_000)]);
   await expect(rental.getByText('Renovation')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Edit: Flat B', exact: true }).click();

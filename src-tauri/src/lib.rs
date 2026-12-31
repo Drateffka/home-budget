@@ -5,7 +5,6 @@ mod bills;
 mod commands;
 mod dates;
 mod db;
-mod excel_import;
 mod import_rules;
 mod investments;
 mod loans;
@@ -77,7 +76,6 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             profiles::migrate_legacy(&dir, &maintenance::files_root(app.handle())?)?;
             app.manage(Db::new(dir));
-            app.manage(excel_import::commands::ExcelImport::default());
             fit_main_window(app)?;
             Ok(())
         })
@@ -257,11 +255,6 @@ pub fn run() {
             vehicles::vehicle_odometer,
             analysis_export::export_analysis,
             maintenance::fetch_nbp_rates,
-            excel_import::commands::choose_excel_file,
-            excel_import::commands::import_excel_file,
-            excel_import::commands::cancel_excel_import,
-            excel_import::commands::excel_import_report,
-            excel_import::commands::save_excel_report,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

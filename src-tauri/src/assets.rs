@@ -754,6 +754,7 @@ pub struct PropertyMonthsRow {
     last_month: Option<String>,
     income: Vec<i64>,
     costs: Vec<i64>,
+    capex: Vec<i64>,
     result: Vec<i64>,
     categories: Vec<PropertyMonthsCategory>,
 }
@@ -787,16 +788,17 @@ pub(crate) fn query_property_months(conn: &Connection, from: &str, to: &str) -> 
                 last_month: r.get(2)?,
                 income: vec![0; size],
                 costs: vec![0; size],
+                capex: vec![0; size],
                 result: vec![0; size],
                 categories: Vec::new(),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
     let mut stmt = conn.prepare(
-        "SELECT v.asset_id, v.category_id, c.name, v.category_kind, v.month, SUM(v.base_amount)
+        "SELECT v.asset_id, v.category_id, c.name, CASE WHEN v.expense_class = 'capital' THEN 'capital' ELSE v.category_kind END, v.month, SUM(v.base_amount)
          FROM line_values v JOIN categories c ON c.id = v.category_id
          WHERE v.asset_id IS NOT NULL AND v.month BETWEEN ?1 AND ?2
-           AND (v.category_kind = 'income' OR (v.category_kind = 'expense' AND v.expense_class = 'operating'))
+           AND (v.category_kind = 'income' OR (v.category_kind = 'expense' AND v.expense_class IN ('operating', 'capital')))
          GROUP BY v.asset_id, v.category_id, v.month",
     )?;
     let cells: Vec<(i64, i64, String, String, String, i64)> = stmt
@@ -807,6 +809,10 @@ pub(crate) fn query_property_months(conn: &Connection, from: &str, to: &str) -> 
         let Some(i) = months.iter().position(|m| *m == cell_month) else { continue };
         if kind == "income" {
             row.income[i] += amount;
+            continue;
+        }
+        if kind == "capital" {
+            row.capex[i] += amount;
             continue;
         }
         row.costs[i] += amount;
@@ -1497,6 +1503,7 @@ mod tests {
             assert_eq!(row.income.iter().sum::<i64>(), income);
             assert_eq!(row.costs.iter().sum::<i64>(), costs);
             assert_eq!(row.result.iter().sum::<i64>(), result);
+            assert_eq!(row.capex.iter().sum::<i64>(), capex);
             for i in 0..12 {
                 assert_eq!(row.categories.iter().map(|c| c.values[i]).sum::<i64>(), row.costs[i]);
                 assert_eq!(row.result[i], row.income[i] - row.costs[i]);
@@ -1521,6 +1528,44 @@ mod tests {
         let later = query_property_months(&conn, "2026-05", "2026-05").unwrap();
         assert_eq!(later.months, vec!["2026-05".to_string()]);
         assert!(later.rows.iter().all(|r| r.asset_id != sold));
+    }
+
+    #[test]
+    fn property_months_list_capital_outlays_per_month_net_of_refunds_and_at_the_stored_rate() {
+        let mut conn = setup();
+        let rental = write_asset(&conn, None, &flat("Flat")).unwrap();
+        let home = write_asset(&conn, None, &AssetInput { role: "own_use".into(), ..flat("Home") }).unwrap();
+        let sold = write_asset(&conn, None, &flat("Studio")).unwrap();
+        let rent = category_of(&conn, "income", None, "Rent");
+        let gas = category_of(&conn, "expense", Some("operating"), "Gas");
+        let repair = category_of(&conn, "expense", Some("capital"), "Renovation");
+        let pln = account_in(&conn, "Main", "PLN");
+        let eur = account_in(&conn, "Euro", "EUR");
+
+        post(&conn, "income", "2026-01-05", pln, 1.0, &[(250000, Some(rent), Some(rental))]);
+        post(&conn, "expense", "2026-01-20", pln, 1.0, &[(18000, Some(gas), Some(rental)), (70000, Some(repair), Some(rental)), (30000, Some(repair), None)]);
+        let renovation = post(&conn, "expense", "2026-03-10", pln, 1.0, &[(500000, Some(repair), Some(rental))]);
+        post(&conn, "expense", "2026-03-15", eur, 4.3, &[(10000, Some(repair), Some(home))]);
+        post(&conn, "expense", "2026-05-15", eur, 4.1, &[(10000, Some(repair), Some(home))]);
+        post(&conn, "expense", "2026-02-10", pln, 1.0, &[(40000, Some(repair), Some(sold))]);
+        hand_over(&mut conn, sold, "2026-04-20");
+        refund(&mut conn, renovation, "2026-05-02", 120000, pln);
+
+        let months = query_property_months(&conn, "2026-01", "2026-06").unwrap();
+        let row = |id: i64| months.rows.iter().find(|r| r.asset_id == id).unwrap();
+        assert_eq!(row(rental).capex, vec![70000, 0, 380000, 0, 0, 0]);
+        assert_eq!(row(home).capex, vec![0, 0, 43000, 0, 41000, 0]);
+        assert_eq!(row(sold).capex, vec![0, 40000, 0, 0, 0, 0]);
+        assert_eq!(row(rental).costs, vec![18000, 0, 0, 0, 0, 0]);
+        assert_eq!(row(rental).result, vec![232000, 0, 0, 0, 0, 0]);
+        assert_eq!(row(home).result, vec![0; 6]);
+        assert!(row(home).categories.is_empty());
+        assert_eq!(row(sold).last_month.as_deref(), Some("2026-04"));
+
+        let period = query_property_period(&conn, "2026-01", "2026-06").unwrap();
+        for id in [rental, home, sold] {
+            assert_eq!(row(id).capex.iter().sum::<i64>(), figures(&period, id).2);
+        }
     }
 
     #[test]

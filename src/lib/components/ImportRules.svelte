@@ -44,7 +44,6 @@
   });
 
   afterNavigate(async ({ to }) => {
-    if (to?.url.hash === '#suggest-rules') open = 'proposals';
     if (to?.url.hash === '#import-rules') {
       jumpPending = true;
       if (rules !== null) await jumpToHeading();

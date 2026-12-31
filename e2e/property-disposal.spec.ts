@@ -15,7 +15,7 @@ const texts = {
     rental: 'Rental',
     ownUse: 'Own use',
     disposedGroup: 'Sold and handed over',
-    disposedHeaders: ['Name', 'Value', 'Status', 'This month', /Actions/],
+    disposedHeaders: ['Name', 'Status', /Actions/],
     edit: (name: string) => `Edit: ${name}`,
     undoSale: (name: string) => `Undo sale: ${name}`,
     undoHandOver: (name: string) => `Undo hand-over: ${name}`,
@@ -64,7 +64,7 @@ const texts = {
     rental: 'Na wynajem',
     ownUse: 'Do własnego użytku',
     disposedGroup: 'Sprzedane i przekazane',
-    disposedHeaders: ['Nazwa', 'Wartość', 'Stan', 'W tym miesiącu', /Akcje/],
+    disposedHeaders: ['Nazwa', 'Stan', /Akcje/],
     edit: (name: string) => `Edytuj: ${name}`,
     undoSale: (name: string) => `Cofnij sprzedaż: ${name}`,
     undoHandOver: (name: string) => `Cofnij przekazanie: ${name}`,
@@ -342,11 +342,19 @@ function row(scope: Page | Locator, name: string, language: Language = 'en') {
 }
 
 function statusCell(rowLocator: Locator) {
-  return rowLocator.getByRole('cell').nth(1);
+  return rowLocator.getByRole('cell').nth(0);
 }
 
-function monthCell(rowLocator: Locator) {
-  return rowLocator.getByRole('cell').nth(2);
+function monthCells(rowLocator: Locator) {
+  return rowLocator.locator('td.num.month-cell');
+}
+
+function pickedCell(rowLocator: Locator) {
+  return rowLocator.locator('td.num.picked');
+}
+
+function dashes(count: number) {
+  return Array.from({ length: count }, () => '–');
 }
 
 async function groupNames(page: Page) {
@@ -387,7 +395,7 @@ async function chosen(select: Locator) {
 
 async function openDetail(page: Page, name: string, language: Language = 'en') {
   await openProperties(page, language);
-  await row(page, name, language).getByRole('link', { name, exact: true }).click();
+  await page.getByRole('link', { name, exact: true }).first().click();
   await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
 }
 
@@ -520,15 +528,18 @@ test('DISP-01 selling a property from its detail page: the buttons only there, t
   expect(await kpiTexts(page)).toEqual(kpiBefore);
 
   await openProperties(page);
-  expect(await groupNames(page)).toEqual([en.disposedGroup]);
+  expect(await groupNames(page)).toEqual([en.rental, en.disposedGroup]);
+  await expect(pickedCell(row(group(page, en.rental), 'Flat A'))).toHaveText('+1,700');
   const disposed = group(page, en.disposedGroup);
   await expect(disposed.getByRole('columnheader')).toHaveText(en.disposedHeaders);
+  await expect(disposed.locator('td.num')).toHaveCount(0);
+  await expect(disposed).not.toContainText('+1,700');
+  await expect(disposed.getByRole('button', { name: /^Valuations · / })).toHaveCount(0);
   const soldRow = row(disposed, 'Flat A');
   await expect(soldRow.getByRole('rowheader')).toContainText('Apartment · Rental');
   await expect(statusCell(soldRow).locator('.status')).toHaveText(spaced(en.soldStatus(dateText(today), 'PLN 600,000')));
   await expect(statusCell(soldRow).locator('.sub')).toHaveText('Buyer paid in full');
-  await expect(monthCell(soldRow).locator('.num')).toHaveText(spaced('+PLN 1,700'));
-  await expect(monthCell(soldRow).locator('.sub')).toHaveText(en.result);
+  await expect(soldRow.getByRole('button')).toHaveCount(2);
   const undo = soldRow.getByRole('button', { name: en.undoSale('Flat A'), exact: true });
   await expect(undo).toHaveAttribute('title', 'Undo sale');
   await expect(undo).toHaveText('');
@@ -704,7 +715,7 @@ test('DISP-07 undoing a sale deletes the sale transaction and brings the propert
   await expect(statusCell(row(group(page, en.disposedGroup), 'Flat A')).locator('.status')).toHaveText(spaced(en.soldStatus(dateText(day(0, 1)), 'PLN 550,000')));
 });
 
-test('DISP-08 history: month figures up to the disposal month, the detail page, valuations and transactions stay', async ({ page }) => {
+test('DISP-08 history: month figures up to the disposal month, the detail page, valuations (opened from the property page, BBB-180) and transactions stay', async ({ page }) => {
   const pko = await startEnglish(page);
   const flat = await createProperty(page, 'Flat A');
   const home = await createProperty(page, 'Home', 'own_use');
@@ -733,13 +744,15 @@ test('DISP-08 history: month figures up to the disposal month, the detail page, 
   await openProperties(page);
   await expect(page.getByRole('region', { name: en.summary })).toHaveCount(0);
   const disposed = group(page, en.disposedGroup);
-  await expect(monthCell(row(disposed, 'Flat A'))).toHaveText('–');
-  await expect(monthCell(row(disposed, 'Home'))).toHaveText('–');
+  expect(await groupNames(page)).toEqual([en.rental, en.ownUse, en.disposedGroup]);
+  await expect(disposed.locator('td.num')).toHaveCount(0);
+  const flatRow = row(group(page, en.rental), 'Flat A');
+  const homeRow = row(group(page, en.ownUse), 'Home');
+  await expect(pickedCell(homeRow)).toHaveText('–');
   await page.getByRole('button', { name: 'Previous month', exact: true }).click();
-  await expect(monthCell(row(disposed, 'Flat A')).locator('.num')).toHaveText(spaced('+PLN 2,100'));
-  await expect(monthCell(row(disposed, 'Flat A')).locator('.sub')).toHaveText(en.result);
-  await expect(monthCell(row(disposed, 'Home')).locator('.num')).toHaveText(spaced('PLN 400'));
-  await expect(monthCell(row(disposed, 'Home')).locator('.sub')).toHaveText(en.costs);
+  await expect(monthCells(flatRow)).toHaveText([...dashes(10), '+2,000', '+2,100']);
+  await expect(pickedCell(flatRow)).toHaveText('+2,100');
+  await expect(monthCells(homeRow)).toHaveText([...dashes(11), '400']);
   const cards = page.getByRole('region', { name: en.summary });
   await expect(cards).toBeVisible();
   await expect(cards).toContainText('Rental income');
@@ -747,17 +760,23 @@ test('DISP-08 history: month figures up to the disposal month, the detail page, 
   await page.getByRole('button', { name: 'Next month', exact: true }).click();
   await expect(page.getByRole('region', { name: en.summary })).toHaveCount(0);
 
-  await page.getByRole('button', { name: /^Valuations · Flat A/ }).click();
-  const valuations = page.getByRole('dialog', { name: 'Valuations · Flat A', exact: true });
-  await expect(valuations.getByRole('row')).toHaveCount(2);
-  await expect(valuations).toContainText('PLN 500,000');
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: /^Valuations · / })).toHaveCount(0);
 
   const detail = await invoke<{ totals: { income: number } }>(page, 'property_detail', { assetId: flat, month: monthKey(0) });
   expect(detail.totals.income).toBe(630_000);
   await row(disposed, 'Flat A').getByRole('link', { name: 'Flat A', exact: true }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Flat A', exact: true })).toBeVisible();
   await expect(page.locator('.disposal-status strong')).toHaveText(en.detailHandedOver(dateText(day(-1, 15))));
+  await expect(page.getByRole('button', { name: /^Undo/ })).toHaveCount(0);
+  const update = page.getByRole('button', { name: 'Update value', exact: true });
+  await update.click();
+  const valuations = page.getByRole('dialog', { name: 'Valuations · Flat A', exact: true });
+  await expect(valuations).toBeVisible();
+  await expect(valuations.getByRole('row')).toHaveCount(2);
+  await expect(valuations).toContainText('PLN 500,000');
+  await page.keyboard.press('Escape');
+  await expect(valuations).toHaveCount(0);
+  await expect(update).toBeFocused();
 
   await openMonth(page);
   await expect(buttonRow(page, 'Rent this month').locator('.what small')).toHaveText('Rent · Flat A');

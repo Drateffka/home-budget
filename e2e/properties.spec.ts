@@ -182,16 +182,28 @@ async function rowNames(scope: Locator) {
   return (await scope.getByRole('rowheader').locator('.name').allInnerTexts()).map((text) => text.trim());
 }
 
-function cells(rowLocator: Locator) {
-  return { value: rowLocator.getByRole('cell').nth(0), purchase: rowLocator.getByRole('rowheader').locator('.purchase') };
+function gridHeaders(first: string) {
+  return [first, ...Array.from({ length: 12 }, () => /^\p{L}{3,5}$/u), 'Razem', 'Średnio', 'Nakłady', /Akcje/];
 }
 
-const rentalHeaders = { pl: ['Nazwa', 'Wartość', 'Przychody', 'Koszty', 'Wynik', /Akcje/], en: ['Name', 'Value', 'Income', 'Costs', 'Result', /Actions/] };
-const ownUseHeaders = { pl: ['Nazwa', 'Wartość', 'Koszt utrzymania', /Akcje/], en: ['Name', 'Value', 'Cost of living', /Actions/] };
+function figureCells(rowLocator: Locator) {
+  return rowLocator.locator('td.num');
+}
+
+function detailMeta(page: Page) {
+  return page.locator('.page-head .meta');
+}
+
+async function openDetail(page: Page, name: string) {
+  await openProperties(page);
+  await page.getByRole('link', { name, exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+}
+
 async function listAssets(page: Page) {
   return page.evaluate(async () =>
     (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke('list_assets', { includeArchived: true }),
-  ) as Promise<{ id: number; name: string; archived: boolean; disposal: string | null }[]>;
+  ) as Promise<{ id: number; name: string; archived: boolean; disposal: string | null; value: number | null; value_date: string | null }[]>;
 }
 
 const valuationTexts = {
@@ -270,8 +282,8 @@ function shownDate(iso: string, language: Language = 'pl') {
   return language === 'pl' ? `${day}.${month}.${year}` : `${day}/${month}/${year}`;
 }
 
-function valueButton(scope: Page | Locator, name: string, language: Language = 'pl') {
-  return scope.getByRole('button', { name: new RegExp(`^${escapeRegExp(valuationTexts[language].dialog(name))}`) });
+function updateButton(page: Page) {
+  return page.getByRole('button', { name: 'Aktualizuj wartość', exact: true });
 }
 
 function valuationsDialog(page: Page, name: string, language: Language = 'pl') {
@@ -296,12 +308,18 @@ function netWorth(page: Page, language: Language = 'pl') {
   return kpi(page, valuationTexts[language].netWorth);
 }
 
-async function shownValue(page: Page, name: string, language: Language = 'pl') {
-  const button = valueButton(page, name, language);
-  return {
-    value: normalise(await button.locator('.value').innerText()),
-    asOf: normalise(await button.locator('.sub').innerText()),
-  };
+async function pageValue(page: Page) {
+  const parts = await page
+    .getByRole('region', { name: 'Wartość i zysk', exact: true })
+    .locator('.card.stat')
+    .first()
+    .evaluate((card) => [...card.children].map((child) => (child as HTMLElement).innerText));
+  return { label: normalise(parts[0] ?? ''), value: normalise(parts[1] ?? ''), asOf: normalise(parts[2] ?? '') };
+}
+
+async function storedValue(page: Page, name: string) {
+  const asset = (await listAssets(page)).find((a) => a.name === name)!;
+  return { value: asset.value, date: asset.value_date };
 }
 
 function historyBody(dialog: Locator, language: Language = 'pl') {
@@ -316,7 +334,8 @@ async function historyRows(dialog: Locator, language: Language = 'pl') {
 }
 
 async function openValuations(page: Page, name: string, language: Language = 'pl') {
-  await valueButton(page, name, language).click();
+  await openDetail(page, name);
+  await updateButton(page).click();
   const dialog = valuationsDialog(page, name, language);
   await expect(dialog).toBeVisible();
   return dialog;
@@ -431,14 +450,21 @@ test('PROP-01 the Properties module shows its page without a restart; the empty 
   const ownUse = group(page, 'Do własnego użytku');
   expect(await rowNames(rental)).toEqual(['Garaż', 'Mieszkanie Wrocław']);
   expect(await rowNames(ownUse)).toEqual(['Altana', 'Dom nad jeziorem', 'Działka']);
-  await expect(rental.getByRole('columnheader')).toHaveText(rentalHeaders.pl);
-  await expect(ownUse.getByRole('columnheader')).toHaveText(ownUseHeaders.pl);
+  await expect(rental.getByRole('columnheader')).toHaveText(gridHeaders('Wynik'));
+  await expect(ownUse.getByRole('columnheader')).toHaveText(gridHeaders('Koszty'));
+  for (const table of [rental, ownUse]) {
+    await expect(table.locator('thead th[aria-current="date"]')).toHaveCount(1);
+    expect(await table.locator('thead th').evaluateAll((ths) => ths.findIndex((th) => th.getAttribute('aria-current') === 'date'))).toBe(12);
+    await expect(table).not.toContainText('zł');
+    await expect(table).not.toContainText('€');
+  }
+  await expect(page.getByRole('button', { name: /^(Wyceny · |Dodaj wycenę)/ })).toHaveCount(0);
+  await expect(page.getByRole('columnheader', { name: /^(Wartość|Przychody)$/ })).toHaveCount(0);
 
   const flatRow = row(rental, flat.name);
-  await expect(flatRow.getByRole('rowheader')).toContainText(flat.name);
-  await expect(flatRow.getByRole('rowheader')).toContainText('Mieszkanie · 52 m2, 3 pokoje');
-  await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
-  expect(await shownValue(page, flat.name)).toEqual({ value: '450 000 zł', asOf: 'z 15.03.2019' });
+  await expect(flatRow.getByRole('rowheader')).toHaveText(/^\s*Mieszkanie Wrocław\s*Mieszkanie\s*$/);
+  await expect(figureCells(flatRow)).toHaveText(Array.from({ length: 15 }, () => '–'));
+  await expect(flatRow.getByRole('button', { name: 'Rozwiń Mieszkanie Wrocław', exact: true })).toBeVisible();
   const editButton = flatRow.getByRole('button', { name: 'Edytuj: Mieszkanie Wrocław', exact: true });
   await expect(editButton).toHaveAttribute('title', 'Edytuj');
   await expect(editButton).toHaveText('');
@@ -448,14 +474,19 @@ test('PROP-01 the Properties module shows its page without a restart; the empty 
 
   const garageRow = row(rental, garage.name);
   await expect(garageRow.getByRole('rowheader')).toHaveText(/^\s*Garaż\s*Działka\s*$/);
-  await expect(cells(garageRow).purchase).toHaveCount(0);
-  await expect(garageRow.getByRole('rowheader')).not.toContainText('Zakup');
 
   const houseRow = row(ownUse, house.name);
-  await expect(houseRow.getByRole('rowheader')).toHaveText(/^\s*Dom nad jeziorem\s*Dom\s*Zakup: 01\.06\.2010 · 250\s000,50\s€\s*$/);
-  await expect(cells(houseRow).purchase).toHaveText(/^Zakup: 01\.06\.2010 · 250\s000,50\s€$/);
-  await expect(cells(row(ownUse, 'Altana')).purchase).toHaveText('Zakup: 01.05.2020');
-  await expect(cells(row(ownUse, 'Działka')).purchase).toHaveText(/^Zakup: 80\s000\szł$/);
+  await expect(houseRow.getByRole('rowheader')).toHaveText(/^\s*Dom nad jeziorem\s*Dom\s*$/);
+  await expect(row(ownUse, 'Altana').getByRole('rowheader')).toHaveText(/^\s*Altana\s*Działka\s*$/);
+
+  await openDetail(page, flat.name);
+  await expect(detailMeta(page)).toHaveText(/^\s*Na wynajem · Mieszkanie · 52 m2, 3 pokoje · Zakup: 15\.03\.2019 · 450\s000\szł\s*$/);
+  await openDetail(page, house.name);
+  await expect(detailMeta(page)).toHaveText(/^\s*Do własnego użytku · Dom · Zakup: 01\.06\.2010 · 250\s000,50\s€\s*$/);
+  await openDetail(page, 'Altana');
+  await expect(detailMeta(page)).toHaveText('Do własnego użytku · Działka · Zakup: 01.05.2020');
+  await openDetail(page, 'Działka');
+  await expect(detailMeta(page)).toHaveText(/^\s*Do własnego użytku · Działka · Zakup: 80\s000\szł\s*$/);
 });
 
 test('PROP-04 editing a property shows its values and moves it when the use changes; Enter in the notes adds a line, Enter in the name saves (BBB-179)', async ({ page }) => {
@@ -498,11 +529,12 @@ test('PROP-04 editing a property shows its values and moves it when the use chan
   expect(await groupNames(page)).toEqual(['Na wynajem', 'Do własnego użytku']);
   expect(await rowNames(group(page, 'Na wynajem'))).toEqual(['Mieszkanie Wrocław']);
   const moved = row(group(page, 'Do własnego użytku'), 'Garaż podziemny');
-  await expect(moved.getByRole('rowheader')).toContainText('Działka · miejsce 12');
-  await expect(cells(moved).purchase).toHaveText(/^Zakup: 10\.01\.2021 · 30\s000\szł$/);
+  await expect(moved.getByRole('rowheader')).toHaveText(/^\s*Garaż podziemny\s*Działka\s*$/);
   await expect(page.getByRole('button', { name: 'Edytuj: Garaż', exact: true })).toHaveCount(0);
-  const flatRow = row(group(page, 'Na wynajem'), flat.name);
-  await expect(cells(flatRow).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
+  await openDetail(page, 'Garaż podziemny');
+  await expect(detailMeta(page)).toHaveText(/^\s*Do własnego użytku · Działka · miejsce 12 · Zakup: 10\.01\.2021 · 30\s000\szł\s*$/);
+  await openDetail(page, flat.name);
+  await expect(detailMeta(page)).toHaveText(/^\s*Na wynajem · Mieszkanie · 52 m2, 3 pokoje · Zakup: 15\.03\.2019 · 450\s000\szł\s*$/);
 });
 
 test('PROP-15 a property type added in Settings is offered in the form; a type in use cannot be deleted until no property has it', async ({ page }) => {
@@ -551,20 +583,21 @@ test('PROP-15 a property type added in Settings is offered in the form; a type i
   await expect(combo(dialog, 'Typ').locator('option')).toHaveText(['Mieszkanie', 'Dom', 'Bliźniak', 'Garaż']);
 });
 
-test('VAL-01 the purchase price with its date is the first valuation: a read-only row, the value in the list and net worth from the purchase date; a price without a date only prefills the form; valuations are listed newest first and the latest one is the value', async ({ page }) => {
+test('VAL-01 the purchase price with its date is the first valuation: a read-only row, the value on the property page and net worth from the purchase date; the list has no value; a price without a date only prefills the form; valuations are listed newest first and the latest one is the value', async ({ page }) => {
   await startWithFlat(page);
   const plot: PropertyData = { name: 'Działka', type: 'Działka', role: 'ownUse', price: '80000' };
   await addProperty(page, plot);
   const t = valuationTexts.pl;
   const purchaseRow = '15.03.2019 | Cena zakupu zmień w „Edytuj” | 450 000 zł';
-  expect(await shownValue(page, flat.name)).toEqual({ value: '450 000 zł', asOf: 'z 15.03.2019' });
-  await expect(valueButton(page, plot.name)).toContainText(t.addValuation);
+  await expect(page.getByRole('button', { name: /^(Wyceny · |Dodaj wycenę)/ })).toHaveCount(0);
+  expect(await storedValue(page, flat.name)).toEqual({ value: 45_000_000, date: '2019-03-15' });
+  expect(await storedValue(page, plot.name)).toEqual({ value: null, date: null });
   await expect(netWorth(page)).toHaveText(spaced('450 000 zł'));
   expect(await netWorthIn(page, '2019-02')).toBe(0);
   expect(await netWorthIn(page, '2019-03')).toBe(45_000_000);
 
-  const opener = valueButton(page, flat.name);
   let dialog = await openValuations(page, flat.name);
+  const opener = updateButton(page);
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
   expect(await historyRows(dialog)).toEqual([purchaseRow]);
   await expect(historyBody(dialog).getByRole('button')).toHaveCount(0);
@@ -591,6 +624,7 @@ test('VAL-01 the purchase price with its date is the first valuation: a read-onl
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
+  await expect.poll(() => pageValue(page)).toEqual({ label: 'Wartość', value: '450 000 zł', asOf: 'z 15.03.2019' });
   expect(await storedValuations(page, flat.name)).toEqual([{ date: '2019-03-15', value: 45_000_000, source: 'purchase' }]);
 
   dialog = await openValuations(page, plot.name);
@@ -615,9 +649,11 @@ test('VAL-01 the purchase price with its date is the first valuation: a read-onl
   await expect(netWorth(page)).toHaveText(spaced('620 000 zł'));
   expect(await netWorthIn(page, '2021-01')).toBe(50_000_000);
   await page.keyboard.press('Escape');
-  expect(await shownValue(page, flat.name)).toEqual({ value: '620 000 zł', asOf: 'z 30.06.2024' });
-  await expect(cells(row(page, flat.name)).purchase).toHaveText(/^Zakup: 15\.03\.2019 · 450\s000\szł$/);
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => pageValue(page)).toEqual({ label: 'Wartość', value: '620 000 zł', asOf: 'z 30.06.2024' });
+  await expect(detailMeta(page)).toHaveText(/Zakup: 15\.03\.2019 · 450\s000\szł\s*$/);
 
+  await openProperties(page);
   await page.getByRole('button', { name: texts.pl.edit(flat.name), exact: true }).click();
   await fillProperty(page, { name: flat.name, date: '2018-01-20', price: '400000' });
   await propertyDialog(page).getByRole('button', { name: texts.pl.save, exact: true }).click();
@@ -668,7 +704,8 @@ test('VAL-03 editing a valuation changes its value and can move its date; deleti
     { date: '2021-01-10', value: 50_000_000, source: 'manual' },
   ]);
   await page.keyboard.press('Escape');
-  expect(await shownValue(page, flat.name)).toEqual({ value: '650 000 zł', asOf: 'z 15.01.2025' });
+  await expect(dialog).toBeHidden();
+  expect(await storedValue(page, flat.name)).toEqual({ value: 65_000_000, date: '2025-01-15' });
 
   await openValuations(page, flat.name);
   await expect(netWorth(page)).toHaveText(spaced('650 000 zł'));
@@ -686,7 +723,8 @@ test('VAL-03 editing a valuation changes its value and can move its date; deleti
   await expect.poll(() => historyRows(dialog)).toEqual(['15.01.2025 | Wycena | 650 000 zł', '10.01.2021 | Wycena | 500 000 zł']);
   await expect(netWorth(page)).toHaveText(spaced('650 000 zł'));
   await page.keyboard.press('Escape');
-  expect(await shownValue(page, flat.name)).toEqual({ value: '650 000 zł', asOf: 'z 15.01.2025' });
+  await expect(dialog).toBeHidden();
+  expect(await storedValue(page, flat.name)).toEqual({ value: 65_000_000, date: '2025-01-15' });
 
   await openValuations(page, flat.name);
   await dialog.getByRole('button', { name: t.remove('15.01.2025'), exact: true }).click();
@@ -704,5 +742,5 @@ test('VAL-03 editing a valuation changes its value and can move its date; deleti
   await expect(netWorth(page)).toHaveText(spaced('0 zł'));
   await expect(confirmation(page)).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await expect(valueButton(page, flat.name)).toContainText(t.addValuation);
+  expect(await storedValue(page, flat.name)).toEqual({ value: null, date: null });
 });

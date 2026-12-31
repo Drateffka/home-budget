@@ -316,23 +316,27 @@ function group(page: Page, name: string) {
   return page.getByRole('region', { name, exact: true });
 }
 
-function listRow(scope: Locator, name: string, language: Language = 'en') {
-  return scope.getByRole('row').filter({ has: scope.page().getByRole('button', { name: texts[language].edit(name), exact: true }) });
-}
-
-async function listFigure(page: Page, groupName: string, name: string, column: string) {
-  const scope = group(page, groupName);
-  const headers = (await scope.getByRole('columnheader').allInnerTexts()).map(normalise);
-  const values = await listRow(scope, name)
-    .locator(':scope > th, :scope > td')
-    .evaluateAll((cells) =>
-      cells.map((cell) => {
-        const copy = cell.cloneNode(true) as HTMLElement;
-        copy.querySelector('.capex')?.remove();
-        return copy.textContent ?? '';
-      }),
+async function listLine(page: Page, groupName: string, name: string, line: string | null = null) {
+  const cells = await group(page, groupName)
+    .locator('table.grid')
+    .evaluate(
+      (table, { name, line }) => {
+        const clean = (text: string | null) => (text ?? '').replace(/\s+/g, ' ').trim();
+        const rows = [...table.querySelectorAll('tbody tr')];
+        const start = rows.findIndex((tr) => tr.classList.contains('property-row') && clean(tr.querySelector('a.name')?.textContent ?? null) === name);
+        if (start === -1) return null;
+        let target: Element | undefined = rows[start];
+        if (line !== null) {
+          const rest = rows.slice(start + 1);
+          const end = rest.findIndex((tr) => tr.classList.contains('property-row'));
+          target = (end === -1 ? rest : rest.slice(0, end)).find((tr) => clean(tr.querySelector('th')?.textContent ?? null) === line);
+        }
+        return target ? [...target.querySelectorAll('td.num')].map((cell) => clean(cell.textContent)) : null;
+      },
+      { name, line },
     );
-  return normalise(values[headers.indexOf(column)] ?? '');
+  if (!cells) return null;
+  return { months: cells.slice(0, cells.length - 3).map(parseEnglish), total: parseEnglish(cells[cells.length - 3]), outlays: cells[cells.length - 1] };
 }
 
 async function tokenColor(page: Page, token: string) {
@@ -456,7 +460,7 @@ test('PDET-04 own-use matrix: cost categories and the cost of living row, no inc
   await expect.poll(() => cards(page).then((c) => c[texts.en.totalCosts])).toBe('PLN 1,450');
 });
 
-test('PDET-11 cost comparison: active properties by 12-month operating costs, averages, links; totals equal the list monthly costs', async ({ page }) => {
+test('PDET-11 cost comparison: active properties by 12-month operating costs, averages, links; totals equal the costs in the list month table (BBB-180)', async ({ page }) => {
   const { account, category } = await startEnglish(page);
   const rent = await createCategory(page, 'income', 'Rent');
   const renovation = await createCategory(page, 'expense', 'Renovation', 'capital');
@@ -499,30 +503,34 @@ test('PDET-11 cost comparison: active properties by 12-month operating costs, av
   await expect(page.getByRole('table', { name: texts.en.compare }).getByRole('link', { name: 'Flat A', exact: true })).toBeVisible();
 
   await openProperties(page);
-  const sums = { 'Flat A': 0, 'Flat B': 0, Home: 0, Garage: 0 };
+  await expect(periodSelect(page).locator('option:checked')).toHaveText(monthLabel(0));
+  for (const name of ['Flat A', 'Flat B', 'Garage']) await page.getByRole('button', { name: `Expand ${name}`, exact: true }).click();
   const expectedCosts = (step: number) => ({
     'Flat A': [0, 5, 11].includes(step) ? 300 : 0,
     'Flat B': step === 1 ? 1_000 : 0,
     Home: step === 6 ? 1_800 : step === 2 ? 1_200 : 0,
     Garage: 0,
   });
+  const window = (pick: (costs: ReturnType<typeof expectedCosts>) => number) => Array.from({ length: 12 }, (_, i) => pick(expectedCosts(11 - i)));
   const shownCosts = async () => ({
-    'Flat A': parseEnglish(await listFigure(page, texts.en.rental, 'Flat A', 'Costs')),
-    'Flat B': parseEnglish(await listFigure(page, texts.en.rental, 'Flat B', 'Costs')),
-    Home: parseEnglish(await listFigure(page, texts.en.ownUse, 'Home', 'Cost of living')),
-    Garage: parseEnglish(await listFigure(page, texts.en.rental, 'Garage', 'Costs')),
+    'Flat A': await listLine(page, texts.en.rental, 'Flat A', 'Costs'),
+    'Flat B': await listLine(page, texts.en.rental, 'Flat B', 'Costs'),
+    Home: await listLine(page, texts.en.ownUse, 'Home'),
+    Garage: await listLine(page, texts.en.rental, 'Garage', 'Costs'),
   });
-  for (let step = 0; step < 12; step++) {
-    await expect(periodSelect(page).locator('option:checked')).toHaveText(monthLabel(-step));
-    await expect.poll(shownCosts).toEqual(expectedCosts(step));
-    const shown = await shownCosts();
-    sums['Flat A'] += shown['Flat A'];
-    sums['Flat B'] += shown['Flat B'];
-    sums.Garage += shown.Garage;
-    sums.Home += shown.Home;
-    await page.getByRole('button', { name: texts.en.prev, exact: true }).click();
-  }
-  expect(sums).toEqual({ 'Flat A': 900, 'Flat B': 1_000, Home: 3_000, Garage: 0 });
+  await expect.poll(shownCosts).toEqual({
+    'Flat A': { months: window((c) => c['Flat A']), total: 900, outlays: '' },
+    'Flat B': { months: window((c) => c['Flat B']), total: 1_000, outlays: '' },
+    Home: { months: window((c) => c.Home), total: 3_000, outlays: '–' },
+    Garage: { months: window((c) => c.Garage), total: 0, outlays: '' },
+  });
+  expect(await listLine(page, texts.en.rental, 'Flat A')).toMatchObject({ outlays: '10,000' });
+  expect(await listLine(page, texts.en.rental, 'Flat A', 'Outlays')).toEqual({ months: window(() => 0).map((value, i) => (i === 8 ? 10_000 : value)), total: 10_000, outlays: '' });
+  await expect(page.locator('table.grid thead th[aria-current="date"]').first()).toHaveText(await page.evaluate(() => new Intl.DateTimeFormat('en-GB', { month: 'short' }).format(new Date()).replace('.', '')));
+
+  await page.getByRole('button', { name: texts.en.prev, exact: true }).click();
+  await expect(periodSelect(page).locator('option:checked')).toHaveText(monthLabel(-1));
+  await expect.poll(() => listLine(page, texts.en.rental, 'Flat A', 'Costs').then((line) => line?.months)).toEqual([5_000, 300, 0, 0, 0, 0, 0, 300, 0, 0, 0, 0]);
 });
 
 test('PDET-15 Quick add, from the sidebar and with the N key, refreshes the detail page without a reload', async ({ page }) => {
@@ -626,6 +634,7 @@ test('PDET-19 value and gain of a property with a purchase price, a valuation an
     ['Purchase price and outlays', 'PLN 420,000', 'PLN 400,000 + outlays PLN 20,000'],
     ['Gain on sale', '+PLN 80,000', '19.0% of price and outlays'],
   ]);
+  await expect(page.getByRole('button', { name: 'Update value', exact: true })).toBeVisible();
   await expect(chart).toHaveAccessibleName(chartName(`Value chart from 15/03/2024 to ${dateText(saleDay)}, latest PLN 0`));
   await expect.poll(() => chartDots(page)).toEqual(['15/03/2024: PLN 400,000', '30/06/2025: PLN 450,000', '10/09/2025: PLN 470,000', `${dateText(saleDay)}: PLN 0`]);
 });
@@ -660,4 +669,7 @@ test('PDET-20 "Update value" on the property page opens the valuation dialog; a 
   expect(await invoke(page, 'asset_value_series', { assetId: flat, today })).toEqual(
     expect.arrayContaining([{ date: today, value: 45_500_000 }]),
   );
+
+  await openProperties(page);
+  await expect(page.getByRole('button', { name: /^(Valuations · |Add valuation)/ })).toHaveCount(0);
 });

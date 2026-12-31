@@ -707,8 +707,6 @@ test('IMP-02 importing an Alior file again adds nothing, also after an edit; one
   await expect(bankSection.getByRole('heading', { level: 2, name: 'Import from bank', exact: true })).toBeVisible();
   await expect(bankSection.getByRole('radiogroup', { name: 'Bank', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Imported files', exact: true }).getByRole('heading', { level: 3, name: 'Imported files', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Old Excel file import', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Import old Excel file', exact: true })).toHaveCount(0);
   await expectTransactions(page, [blik, salary, coffee]);
 
   await transactionRow(page, coffee.description).click();

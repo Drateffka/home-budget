@@ -1,7 +1,7 @@
 # ADR-0021: Temporary importer for the old Excel files
 
 - **Date:** 2026-11-29
-- **Status:** Accepted (2026-11-29)
+- **Status:** Accepted (2026-11-29); retired in 0.5.2 (BBB-182, owner 2026-12-30): the importer is removed
 
 ## Context
 

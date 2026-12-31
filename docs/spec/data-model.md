@@ -486,13 +486,9 @@ Commands (`src-tauri/src/import_rules.rs`). A rule is `{ pattern, account_id, ca
 
 Errors: `import_rule_too_short`, `import_rule_regex` (a regex rule cannot be edited), `import_rule_properties_off`, `import_rule_exists|[id, pattern, category name]`, `import_account_unavailable`, `import_category_unavailable`, `unknown_asset`, `asset_archived`, `property_required`, `property_category_required` and `not_found`. `import_rule_not_saved` is used only in the UI, when the call was not sent. Deleting a used account or category gives `account_used_by_rules|{ "names", "others" }` or `category_used_by_rules|{ "names", "others" }`, before `account_in_use` or `category_in_use`. The part after `|` is JSON, because the texts can contain `|`. `list_categories` also returns `import_rules` (the number of rules), and `merge_category` moves the rules in its transaction.
 
-### Excel import report (BBB-062, temporary)
+### Excel import report (BBB-062), retired in 0.5.2
 
-The last import report is kept as text in `settings` (key `excel_import_report`) of the profile created by the import, so the Import view can show it again. It goes away with the importer (ADR-0021).
-
-The report is written in the import's own database transaction, before the commit. It is in the app language used for the import, which is also the new profile's `locale`, and it is not translated later. Its texts are all in `excel_import/report.rs`. `onboarding_done` is `1` in the new profile. Nothing else is stored for the import, so the schema does not change.
-
-The Import view reads it with `excel_import_report()` (the active profile's report, or nothing) and saves it with `save_excel_report(text)` as a `.txt` file. These commands, `choose_excel_file`, `import_excel_file` and `cancel_excel_import` exist in every build (owner, 2026-12-03; features.md, "Excel import"). The prepared plan is kept only in memory, under a token, until it is imported, cancelled or replaced by another file.
+Profiles created by the old Excel import (0.2.1 to 0.5.1) keep its report as text in `settings` (key `excel_import_report`). The import is removed in 0.5.2 (BBB-182, ADR-0021); nothing reads or writes the key any more, and there is no migration.
 
 ### bank_accounts, import_batches, import_rows (BBB-060, BBB-102, BBB-103, ADR-0025)
 
@@ -658,7 +654,7 @@ The photo lives inside the profile database, so backups, restore and `.bbb` expo
 `key TEXT PK, value TEXT`. Keys:
 
 - `locale`: `pl` (default) / `en` (ADR-0012);
-- module toggles, all `0` by default (ADR-0014): `module_properties`, `module_vehicles`, `module_goals` (`module_loans` is no longer a default or read since BBB-048; an existing row is ignored), `module_budget` (BBB-124, migration 0017: set to `1` in an existing profile that has a budget row with `planned <> 0`, and by the Excel import when the file has a non-zero plan, else the default `0`), `module_investments` (BBB-122), `module_trips` (BBB-136, migration 0020);
+- module toggles, all `0` by default (ADR-0014): `module_properties`, `module_vehicles`, `module_goals` (`module_loans` is no longer a default or read since BBB-048; an existing row is ignored), `module_budget` (BBB-124, migration 0017: set to `1` in an existing profile that has a budget row with `planned <> 0`, else the default `0`), `module_investments` (BBB-122), `module_trips` (BBB-136, migration 0020);
 - `theme`: `light` / `dark` / `system`;
 - `nbp_enabled`, `backup_keep` (number of app backups kept in the backup folder, default 30);
 - `backup_dir` (BBB-029, legacy since BBB-078): a custom backup folder from earlier versions. It is never used. The daily backup on opening the profile removes it after a successful run and returns `{ status: 'moved', custom: '<backup_dir>/<profile id>', used: '<default folder>' }` once; it is also removed on profile import and after `restore_backup`.
